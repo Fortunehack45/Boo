@@ -58,8 +58,7 @@ function XReplyRow({
   const hasChildren = node.children.length > 0;
   const isReplying = replyingToId === node.id;
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     if (!draft.trim() || busy) return;
     setBusy(true);
     try {
@@ -150,18 +149,28 @@ function XReplyRow({
           </div>
 
           {isReplying && (
-            <form className="comment-form" style={{ marginTop: 8, marginBottom: 4 }} onSubmit={submit}>
-              <input
-                className="comment-input"
+            <div className="comment-form" style={{ marginTop: 8, marginBottom: 4, alignItems: 'center' }}>
+              <textarea
+                className="chat-textarea"
+                rows={1}
+                style={{ minHeight: 38, padding: '8px 14px', fontSize: 16 }}
                 placeholder={`Reply to @${node.author_username}…`}
+                autoComplete="off"
+                enterKeyHint="send"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    submit();
+                  }
+                }}
                 autoFocus
               />
-              <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !draft.trim()}>
+              <button type="button" className="btn btn-primary btn-sm" style={{ borderRadius: 999 }} disabled={busy || !draft.trim()} onClick={submit}>
                 Reply
               </button>
-            </form>
+            </div>
           )}
         </div>
       </div>
@@ -237,8 +246,7 @@ export function PostDetailView({
 
   const tree = useMemo(() => buildCommentTree(comments), [comments]);
 
-  const handleReplyTop = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleReplyTop = async () => {
     if (!replyDraft.trim() || submitting) return;
     setSubmitting(true);
     try {
@@ -444,29 +452,41 @@ export function PostDetailView({
             </div>
           </article>
 
-          {/* X-style Inline "Post your reply" Composer */}
-          <form
-            onSubmit={handleReplyTop}
-            style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-hairline)' }}
-          >
-            <div className="muted" style={{ fontSize: 12.5, marginLeft: 48, marginBottom: 4 }}>
+          {/* X-style Inline "Post your reply" Composer (standalone textarea avoids Android autofill bar) */}
+          <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
+            <div className="muted" style={{ fontSize: 12.5, marginLeft: 48, marginBottom: 5 }}>
               Replying to <span style={{ color: '#1D9BF0' }}>@{post.author_username}</span>
             </div>
             <div className="row" style={{ alignItems: 'center', gap: 10 }}>
               <Avatar name={currentUser.display_alias} avatarUrl={currentUser.avatar_url} size={38} />
-              <input
+              <textarea
                 id="input-x-reply"
-                className="comment-input"
-                style={{ height: 40, borderRadius: 20, fontSize: 15 }}
+                className="chat-textarea"
+                rows={1}
+                style={{ minHeight: 40, padding: '9px 14px', fontSize: 16 }}
                 placeholder="Post your reply"
+                autoComplete="off"
+                enterKeyHint="send"
                 value={replyDraft}
                 onChange={(e) => setReplyDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleReplyTop();
+                  }
+                }}
               />
-              <button type="submit" className="btn btn-primary btn-sm" style={{ borderRadius: 999 }} disabled={submitting || !replyDraft.trim()}>
-                Reply
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                style={{ borderRadius: 999, flexShrink: 0 }}
+                disabled={submitting || !replyDraft.trim()}
+                onClick={handleReplyTop}
+              >
+                {submitting ? '…' : 'Reply'}
               </button>
             </div>
-          </form>
+          </div>
 
           {/* Threaded Replies Stream */}
           {tree.length === 0 ? (

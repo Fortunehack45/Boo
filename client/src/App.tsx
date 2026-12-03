@@ -96,7 +96,19 @@ export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
     localStorage.getItem('aegis_theme') === 'dark' ? 'dark' : 'light'
   );
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const initialH = window.innerHeight;
+    const onResize = () => {
+      setKeyboardOpen(vv.height < initialH * 0.78);
+    };
+    vv.addEventListener('resize', onResize);
+    return () => vv.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -1044,33 +1056,35 @@ export default function App() {
         </div>
       )}
 
-      {/* Bottom Navigation: Home, Search, Alerts, Appointments, Messages */}
-      <nav className="bottom-nav" aria-label="Primary navigation">
-        <button id="nav-home" className={`nav-item ${!activePostId && tab === 'home' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('home'); }}>
-          <Home size={20} strokeWidth={!activePostId && tab === 'home' ? 2.4 : 1.9} /> Home
-        </button>
-        <button id="nav-search" className={`nav-item ${!activePostId && tab === 'search' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('search'); }}>
-          <Search size={20} strokeWidth={!activePostId && tab === 'search' ? 2.4 : 1.9} /> Search
-        </button>
-        <button id="nav-notifications" className={`nav-item ${!activePostId && tab === 'notifications' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('notifications'); }}>
-          <Bell size={20} strokeWidth={!activePostId && tab === 'notifications' ? 2.4 : 1.9} /> Alerts
-          {unreadNotifs > 0 && <span className="nav-dot">{unreadNotifs}</span>}
-        </button>
-        <button
-          id="nav-appointments"
-          className={`nav-item ${!activePostId && tab === 'safety' && safetySubTab === 'appointments' ? 'active' : ''}`}
-          onClick={() => {
-            setActivePostId(null);
-            setSafetySubTab('appointments');
-            setTab('safety');
-          }}
-        >
-          <CalendarCheck size={20} strokeWidth={!activePostId && tab === 'safety' && safetySubTab === 'appointments' ? 2.4 : 1.9} /> Bookings
-        </button>
-        <button id="nav-messages" className={`nav-item ${!activePostId && tab === 'messages' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('messages'); }}>
-          <MessageCircle size={20} strokeWidth={!activePostId && tab === 'messages' ? 2.4 : 1.9} /> Messages
-        </button>
-      </nav>
+      {/* Bottom Navigation: Home, Search, Alerts, Appointments, Messages (hidden in post thread or while keyboard is open) */}
+      {!activePostId && !keyboardOpen && (
+        <nav className="bottom-nav" aria-label="Primary navigation">
+          <button id="nav-home" className={`nav-item ${tab === 'home' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('home'); }}>
+            <Home size={20} strokeWidth={tab === 'home' ? 2.4 : 1.9} /> Home
+          </button>
+          <button id="nav-search" className={`nav-item ${tab === 'search' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('search'); }}>
+            <Search size={20} strokeWidth={tab === 'search' ? 2.4 : 1.9} /> Search
+          </button>
+          <button id="nav-notifications" className={`nav-item ${tab === 'notifications' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('notifications'); }}>
+            <Bell size={20} strokeWidth={tab === 'notifications' ? 2.4 : 1.9} /> Alerts
+            {unreadNotifs > 0 && <span className="nav-dot">{unreadNotifs}</span>}
+          </button>
+          <button
+            id="nav-appointments"
+            className={`nav-item ${tab === 'safety' && safetySubTab === 'appointments' ? 'active' : ''}`}
+            onClick={() => {
+              setActivePostId(null);
+              setSafetySubTab('appointments');
+              setTab('safety');
+            }}
+          >
+            <CalendarCheck size={20} strokeWidth={tab === 'safety' && safetySubTab === 'appointments' ? 2.4 : 1.9} /> Bookings
+          </button>
+          <button id="nav-messages" className={`nav-item ${tab === 'messages' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('messages'); }}>
+            <MessageCircle size={20} strokeWidth={tab === 'messages' ? 2.4 : 1.9} /> Messages
+          </button>
+        </nav>
+      )}
 
       {/* Modal: New Appointment */}
       {showNewAppt && (
