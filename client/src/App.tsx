@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -10,7 +10,6 @@ import {
   LogOut,
   MapPin,
   MessageCircle,
-  MoreHorizontal,
   Navigation,
   Plus,
   Radio,
@@ -18,7 +17,9 @@ import {
   ShieldAlert,
   ShieldCheck,
   User as UserIcon,
+  Users,
   Wallet,
+  X,
 } from 'lucide-react';
 import {
   apiRequest,
@@ -36,6 +37,7 @@ import {
   type User,
 } from './api';
 import { AuthView } from './components/AuthView';
+import { Avatar } from './components/Avatar';
 import { ContactsPanel } from './components/ContactsPanel';
 import { DiscreetCover } from './components/DiscreetCover';
 import { Dropdown } from './components/Dropdown';
@@ -75,27 +77,17 @@ export default function App() {
   const [safetySubTab, setSafetySubTab] = useState<SafetySubTab>('hub');
   const [viewingProfileId, setViewingProfileId] = useState<string | null>(null);
   const [chatPeerId, setChatPeerId] = useState<string | null>(null);
-  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
-  const headerMenuRef = useRef<HTMLDivElement>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
 
   useEffect(() => {
-    if (!headerMenuOpen) return;
-    const onOutside = (e: MouseEvent) => {
-      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
-        setHeaderMenuOpen(false);
-      }
-    };
+    if (!sidebarOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setHeaderMenuOpen(false);
+      if (e.key === 'Escape') setSidebarOpen(false);
     };
-    document.addEventListener('mousedown', onOutside);
     document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onOutside);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [headerMenuOpen]);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [sidebarOpen]);
 
   // Modals
   const [showNewAppt, setShowNewAppt] = useState(false);
@@ -377,89 +369,209 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="top-bar">
-        <button
-          type="button"
-          className="wordmark-btn"
-          onClick={() => {
-            setViewingProfileId(null);
-            setTab('home');
-          }}
-        >
-          Aegis
-        </button>
-
-        <div className="top-actions">
+        <div className="header-left">
           <button
-            id="btn-open-wallet"
+            id="btn-open-sidebar"
             type="button"
-            className={`btn btn-icon ${tab === 'wallet' ? 'btn-primary' : 'btn-ghost'}`}
-            title="Wallet"
-            aria-label="Wallet"
-            onClick={() => setTab('wallet')}
+            className="header-avatar-btn"
+            aria-label="Open menu"
+            onClick={() => setSidebarOpen(true)}
           >
-            <Wallet size={17} />
+            <Avatar name={user.display_alias} avatarUrl={user.avatar_url} size={32} />
+            <span
+              className={`header-avatar-dot ${activeSos ? 'sos' : activeAppt ? 'safe' : ''}`}
+              aria-hidden="true"
+            />
           </button>
-          <button
-            id="btn-open-safety"
-            type="button"
-            className={`btn btn-sm ${activeSos ? 'btn-danger' : activeAppt ? 'btn-safe' : tab === 'safety' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setTab('safety')}
-          >
-            {activeSos ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
-            {activeSos ? 'SOS Active' : activeAppt ? 'Live Safe' : 'Safety'}
-          </button>
+        </div>
 
-          <div className="menu-wrap" ref={headerMenuRef}>
+        <div className="header-center">
+          <button
+            id="btn-header-logo"
+            type="button"
+            className="header-logo-btn"
+            aria-label="Aegis Home"
+            onClick={() => {
+              setViewingProfileId(null);
+              setTab('home');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          >
+            <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <path
+                d="M16 3L27 7.5V16C27 22.8 22.2 27.9 16 30C9.8 27.9 5 22.8 5 16V7.5L16 3Z"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M11.5 16.5L14.5 19.5L21 12.5"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
+
+        <div className="header-right">
+          {activeSos && (
             <button
-              id="btn-header-menu"
+              id="btn-header-sos"
               type="button"
-              className="btn btn-ghost btn-icon"
-              aria-label="More options"
-              aria-expanded={headerMenuOpen}
-              onClick={() => setHeaderMenuOpen((v) => !v)}
+              className="btn btn-danger btn-sm"
+              onClick={() => setTab('safety')}
             >
-              <MoreHorizontal size={18} />
+              <ShieldAlert size={13} /> SOS
             </button>
-            {headerMenuOpen && (
-              <div className="menu-popover" role="menu">
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    setTab('wallet');
-                  }}
-                >
-                  <Wallet size={15} /> Wallet
-                </button>
-                <button
-                  id="btn-discreet-cover"
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    setDiscreetCover(true);
-                  }}
-                >
-                  <EyeOff size={15} /> Quick hide screen
-                </button>
-                <div className="divider" style={{ margin: '4px 0' }} />
-                <button
-                  id="btn-logout"
-                  type="button"
-                  className="menu-item danger"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    handleLogout();
-                  }}
-                >
-                  <LogOut size={15} /> Sign out
-                </button>
-              </div>
-            )}
-          </div>
+          )}
         </div>
       </header>
+
+      {/* Slide-out Left Sidebar Drawer */}
+      {sidebarOpen && (
+        <div className="drawer-backdrop" onClick={() => setSidebarOpen(false)}>
+          <aside className="drawer-panel" aria-label="Account menu" onClick={(e) => e.stopPropagation()}>
+            <div className="drawer-header">
+              <div className="row-between" style={{ alignItems: 'flex-start', marginBottom: 10 }}>
+                <Avatar
+                  name={user.display_alias}
+                  avatarUrl={user.avatar_url}
+                  size={48}
+                  onClick={() => {
+                    setSidebarOpen(false);
+                    setViewingProfileId(null);
+                    setTab('profile');
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  aria-label="Close menu"
+                  onClick={() => setSidebarOpen(false)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="row" style={{ gap: 5 }}>
+                <strong style={{ fontSize: 16 }}>{user.display_alias}</strong>
+                {user.kyc_status === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" />}
+              </div>
+              <div className="muted" style={{ fontSize: 13 }}>@{user.username}</div>
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
+                {user.precise_location || user.city}
+              </div>
+            </div>
+
+            <nav className="drawer-nav">
+              <button
+                type="button"
+                className="drawer-item"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setViewingProfileId(null);
+                  setTab('profile');
+                }}
+              >
+                <span className="drawer-item-left"><UserIcon size={18} /> Profile</span>
+              </button>
+
+              <button
+                id="btn-open-wallet"
+                type="button"
+                className="drawer-item"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setTab('wallet');
+                }}
+              >
+                <span className="drawer-item-left"><Wallet size={18} /> Wallet</span>
+              </button>
+
+              <button
+                id="btn-open-safety"
+                type="button"
+                className="drawer-item"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setSafetySubTab('hub');
+                  setTab('safety');
+                }}
+              >
+                <span className="drawer-item-left">
+                  {activeSos ? <ShieldAlert size={18} color="#D92D20" /> : <ShieldCheck size={18} />}
+                  Safety &amp; SOS
+                </span>
+                {activeSos && <span className="badge badge-sos">Active</span>}
+                {!activeSos && activeAppt && <span className="badge badge-safe">Live</span>}
+              </button>
+
+              <button
+                type="button"
+                className="drawer-item"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setSafetySubTab('appointments');
+                  setTab('safety');
+                }}
+              >
+                <span className="drawer-item-left"><CalendarCheck size={18} /> Appointments</span>
+              </button>
+
+              <button
+                type="button"
+                className="drawer-item"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setSafetySubTab('contacts');
+                  setTab('safety');
+                }}
+              >
+                <span className="drawer-item-left"><Users size={18} /> Trusted contacts</span>
+              </button>
+
+              <button
+                type="button"
+                className="drawer-item"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setSafetySubTab('kyc');
+                  setTab('safety');
+                }}
+              >
+                <span className="drawer-item-left"><ShieldCheck size={18} /> Verification (18+)</span>
+                {user.kyc_status === 'VERIFIED' && <span className="badge badge-safe">Verified</span>}
+              </button>
+            </nav>
+
+            <div className="drawer-footer">
+              <button
+                id="btn-discreet-cover"
+                type="button"
+                className="drawer-item"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setDiscreetCover(true);
+                }}
+              >
+                <span className="drawer-item-left"><EyeOff size={18} /> Quick hide screen</span>
+              </button>
+              <button
+                id="btn-logout"
+                type="button"
+                className="drawer-item danger"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  handleLogout();
+                }}
+              >
+                <span className="drawer-item-left"><LogOut size={18} /> Sign out</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
 
       <main className="main-content">
         {/* Active SOS Banner */}
