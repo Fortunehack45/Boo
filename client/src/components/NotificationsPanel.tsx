@@ -31,16 +31,11 @@ export function NotificationsPanel({ items, onRefresh, onOpenProfile, onOpenChat
 
   return (
     <div>
-      <div className="section-pad row-between" style={{ borderBottom: '1px solid var(--border-hairline)', flexDirection: 'row' }}>
-        <div>
-          <h1 className="page-title">Notifications</h1>
-          <p className="muted" style={{ margin: '2px 0 0', fontSize: 13 }}>
-            Subscribers, comments, replies, collabs, and safety alerts.
-          </p>
-        </div>
+      <div className="row-between" style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
+        <h1 className="page-title">Notifications</h1>
         {items.some((i) => i.is_read === 0) && (
           <button id="btn-read-all" className="btn btn-secondary btn-sm" onClick={handleReadAll}>
-            <CheckCheck size={14} /> Mark Read
+            <CheckCheck size={14} /> Mark read
           </button>
         )}
       </div>

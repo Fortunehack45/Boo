@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Building2, Clock, Lock, Unlock } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Clock } from 'lucide-react';
 import { apiRequest, formatNgn, formatRelativeTime, type WalletInfo, type WalletTransaction } from '../api';
 import { Dropdown } from './Dropdown';
 
@@ -8,21 +8,21 @@ interface WalletPanelProps {
 }
 
 const DEPOSIT_CHANNELS = [
-  { value: 'Bank Transfer (NIP)', label: 'Bank Transfer (NIP)', sublabel: 'Instant Nigerian interbank transfer' },
-  { value: 'Virtual Account', label: 'Dedicated Virtual Account', sublabel: 'Transfer from any Nigerian bank app' },
-  { value: 'USSD (*737# / *901#)', label: 'USSD (*737# / *901#)', sublabel: 'Works offline without mobile data' },
-  { value: 'Paystack Transfer', label: 'Paystack Transfer', sublabel: 'Verified bank transfer checkout' },
+  { value: 'Bank Transfer (NIP)', label: 'Bank Transfer (NIP)' },
+  { value: 'Virtual Account', label: 'Dedicated Virtual Account' },
+  { value: 'USSD (*737# / *901#)', label: 'USSD (*737# / *901#)' },
+  { value: 'Paystack Transfer', label: 'Paystack Transfer' },
 ];
 
 const NIGERIAN_BANKS = [
-  { value: 'GTBank', label: 'GTBank (Guaranty Trust)' },
+  { value: 'GTBank', label: 'GTBank' },
   { value: 'Access Bank', label: 'Access Bank' },
   { value: 'Zenith Bank', label: 'Zenith Bank' },
-  { value: 'Kuda Bank', label: 'Kuda Microfinance Bank' },
-  { value: 'OPay', label: 'OPay Digital Services' },
-  { value: 'Moniepoint', label: 'Moniepoint MFB' },
-  { value: 'UBA', label: 'United Bank for Africa (UBA)' },
-  { value: 'First Bank', label: 'First Bank of Nigeria' },
+  { value: 'Kuda Bank', label: 'Kuda Bank' },
+  { value: 'OPay', label: 'OPay' },
+  { value: 'Moniepoint', label: 'Moniepoint' },
+  { value: 'UBA', label: 'UBA' },
+  { value: 'First Bank', label: 'First Bank' },
 ];
 
 const QUICK_AMOUNTS = [10000, 25000, 50000, 100000];
@@ -34,11 +34,9 @@ export function WalletPanel({ onToast }: WalletPanelProps) {
   const [modal, setModal] = useState<'deposit' | 'withdraw' | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Deposit form
   const [depAmount, setDepAmount] = useState('25000');
   const [depChannel, setDepChannel] = useState('Bank Transfer (NIP)');
 
-  // Withdraw form
   const [wdrAmount, setWdrAmount] = useState('20000');
   const [wdrBank, setWdrBank] = useState('GTBank');
   const [wdrAccountNum, setWdrAccountNum] = useState('');
@@ -74,7 +72,7 @@ export function WalletPanel({ onToast }: WalletPanelProps) {
       });
       setModal(null);
       await loadWallet(true);
-      onToast(`Deposited ${formatNgn(amountNgn)} · Ref ${res.reference}`);
+      onToast(`Added ${formatNgn(amountNgn)} (${res.reference})`);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Deposit failed.', true);
     } finally {
@@ -99,7 +97,7 @@ export function WalletPanel({ onToast }: WalletPanelProps) {
       setModal(null);
       setWdrAccountNum('');
       await loadWallet(true);
-      onToast(`Withdrawal of ${formatNgn(amountNgn)} sent · Ref ${res.reference}`);
+      onToast(`Sent ${formatNgn(amountNgn)} to ${wdrBank} (${res.reference})`);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Withdrawal failed.', true);
     } finally {
@@ -112,9 +110,9 @@ export function WalletPanel({ onToast }: WalletPanelProps) {
     try {
       const res = await apiRequest<{ released: number }>('/api/wallet/release-pending', { method: 'POST' });
       await loadWallet(true);
-      onToast(`Released ${formatNgn(res.released)} from pending escrow to available balance.`);
+      onToast(`Released ${formatNgn(res.released)} to available balance.`);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Could not release escrow.', true);
+      onToast(err instanceof Error ? err.message : 'Could not release pending balance.', true);
     } finally {
       setBusy(false);
     }
@@ -126,79 +124,52 @@ export function WalletPanel({ onToast }: WalletPanelProps) {
 
   return (
     <div>
-      {/* Balance Header */}
-      <div className="section-pad" style={{ borderBottom: '1px solid var(--border-hairline)' }}>
-        <div className="row-between">
-          <div>
-            <h1 className="page-title">Wallet</h1>
-            <p className="muted" style={{ margin: '2px 0 0', fontSize: 13 }}>
-              NGN balance, booking safety escrow, and instant bank payouts.
-            </p>
-          </div>
-        </div>
+      {/* Clean White Fintech Balance Display */}
+      <div className="wallet-hero">
+        <div className="muted" style={{ fontSize: 13 }}>Available balance</div>
+        <div className="wallet-amount">{formatNgn(wallet?.available_balance_ngn ?? 0)}</div>
 
-        <div className="grid-2" style={{ gap: 12 }}>
-          <div className="card" style={{ background: 'var(--bg-dark)', color: '#FFFFFF', borderColor: 'var(--bg-dark)' }}>
-            <div style={{ fontSize: 12, opacity: 0.72, fontWeight: 500 }}>Available Balance</div>
-            <div style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.03em', marginTop: 6 }}>
-              {formatNgn(wallet?.available_balance_ngn ?? 0)}
-            </div>
-            <div style={{ fontSize: 11.5, opacity: 0.7, marginTop: 6 }}>Ready for withdrawal</div>
-          </div>
-
-          <div className="card" style={{ background: 'var(--bg-subtle)' }}>
-            <div className="row" style={{ gap: 5, fontSize: 12, color: 'var(--ink-secondary)', fontWeight: 600 }}>
-              <Clock size={13} /> Pending Escrow
-            </div>
-            <div style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.03em', marginTop: 6 }}>
-              {formatNgn(wallet?.pending_balance_ngn ?? 0)}
-            </div>
-            <div style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 6 }}>Releases on safe check-out</div>
-          </div>
-        </div>
-
-        <div className="row-wrap" style={{ gap: 8 }}>
-          <button id="btn-open-deposit" className="btn btn-primary" style={{ flex: 1 }} onClick={() => setModal('deposit')}>
-            <ArrowDownLeft size={16} /> Deposit
-          </button>
-          <button id="btn-open-withdraw" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setModal('withdraw')}>
-            <ArrowUpRight size={16} /> Withdraw
-          </button>
+        <div className="row" style={{ fontSize: 13, color: 'var(--ink-secondary)', gap: 8, flexWrap: 'wrap' }}>
+          <span className="tabular">
+            {formatNgn(wallet?.pending_balance_ngn ?? 0)} pending
+          </span>
           {(wallet?.pending_balance_ngn ?? 0) > 0 && (
             <button
               id="btn-release-escrow"
-              className="btn btn-safe btn-block"
+              type="button"
+              className="link-inline"
+              style={{ color: 'var(--safe-emerald)', fontSize: 13 }}
               disabled={busy}
               onClick={handleReleasePending}
             >
-              <Unlock size={15} /> Release Pending Escrow ({formatNgn(wallet!.pending_balance_ngn)})
+              Release now
             </button>
           )}
         </div>
 
+        <div className="grid-2" style={{ marginTop: 18 }}>
+          <button id="btn-open-deposit" className="btn btn-primary" onClick={() => setModal('deposit')}>
+            Add money
+          </button>
+          <button id="btn-open-withdraw" className="btn btn-secondary" onClick={() => setModal('withdraw')}>
+            Withdraw
+          </button>
+        </div>
+
         {wallet?.bank_name && (
-          <div className="row-between card-subtle" style={{ padding: '10px 12px' }}>
-            <div className="row" style={{ gap: 8, minWidth: 0 }}>
-              <Building2 size={16} color="#525866" />
-              <div style={{ fontSize: 13, minWidth: 0 }}>
-                <strong style={{ whiteSpace: 'nowrap' }}>{wallet.bank_name}</strong>{' '}
-                <span className="mono muted">•••• {wallet.account_last4}</span>
-              </div>
-            </div>
-            <span className="badge badge-safe">Payout Account</span>
+          <div className="muted" style={{ fontSize: 12.5, marginTop: 14 }}>
+            Payout account: <strong style={{ color: 'var(--ink-primary)' }}>{wallet.bank_name}</strong> · •••• {wallet.account_last4}
           </div>
         )}
       </div>
 
-      {/* Transaction History */}
+      {/* Activity */}
       <div>
         <div className="section-heading" style={{ padding: '14px 16px 4px', margin: 0 }}>
-          Transaction History
+          Activity
         </div>
         {transactions.length === 0 ? (
-          <div className="section-pad muted" style={{ fontSize: 13.5 }}>
-            No wallet transactions yet.
-          </div>
+          <div className="section-pad muted" style={{ fontSize: 13.5 }}>No transactions yet.</div>
         ) : (
           transactions.map((tx) => {
             const isCredit = tx.type === 'DEPOSIT' || tx.type === 'ESCROW_RELEASE';
@@ -209,29 +180,30 @@ export function WalletPanel({ onToast }: WalletPanelProps) {
                   <div className="row" style={{ alignItems: 'flex-start', gap: 10, minWidth: 0 }}>
                     <div
                       style={{
-                        width: 34,
-                        height: 34,
+                        width: 32,
+                        height: 32,
                         borderRadius: '50%',
-                        background: isPending ? 'var(--warn-amber-bg)' : isCredit ? 'var(--safe-emerald-bg)' : 'var(--bg-subtle)',
-                        color: isPending ? 'var(--warn-amber)' : isCredit ? 'var(--safe-emerald)' : 'var(--ink-primary)',
+                        background: 'var(--bg-subtle)',
+                        color: isPending ? 'var(--warn-amber)' : isCredit ? 'var(--safe-emerald)' : 'var(--ink-secondary)',
                         display: 'grid',
                         placeItems: 'center',
                         flexShrink: 0,
                       }}
                     >
-                      {isPending ? <Lock size={15} /> : isCredit ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
+                      {isPending ? <Clock size={14} /> : isCredit ? <ArrowDownLeft size={15} /> : <ArrowUpRight size={15} />}
                     </div>
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: 13.5, wordBreak: 'break-word' }}>{tx.description}</div>
+                      <div style={{ fontWeight: 500, fontSize: 14, wordBreak: 'break-word' }}>{tx.description}</div>
                       <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                        {tx.channel} · <span className="mono" style={{ fontSize: 11.5 }}>{tx.reference}</span>
+                        {tx.channel} · {tx.reference}
                       </div>
                     </div>
                   </div>
                   <div style={{ textAlign: 'right', flexShrink: 0 }}>
                     <div
+                      className="tabular"
                       style={{
-                        fontWeight: 700,
+                        fontWeight: 600,
                         fontSize: 14,
                         color: isPending ? 'var(--warn-amber)' : isCredit ? 'var(--safe-emerald)' : 'var(--ink-primary)',
                         whiteSpace: 'nowrap',
@@ -250,17 +222,14 @@ export function WalletPanel({ onToast }: WalletPanelProps) {
         )}
       </div>
 
-      {/* Deposit Modal */}
+      {/* Add Money Modal */}
       {modal === 'deposit' && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ fontSize: 18, marginBottom: 4 }}>Deposit NGN</h2>
-            <p className="muted" style={{ margin: '0 0 14px', fontSize: 13 }}>
-              Fund your wallet via Nigerian bank transfer, virtual account, or USSD.
-            </p>
+            <h2 style={{ fontSize: 17, fontWeight: 600, marginBottom: 14 }}>Add money</h2>
             <form className="form-stack" onSubmit={handleDeposit} autoComplete="off">
               <div className="field">
-                <label>Funding Method</label>
+                <label>Method</label>
                 <Dropdown
                   id="dd-deposit-channel"
                   value={depChannel}
@@ -272,7 +241,7 @@ export function WalletPanel({ onToast }: WalletPanelProps) {
                 <label htmlFor="input-dep-amount">Amount (NGN)</label>
                 <input
                   id="input-dep-amount"
-                  className="input mono"
+                  className="input tabular"
                   type="number"
                   min={1000}
                   step={500}
@@ -296,7 +265,7 @@ export function WalletPanel({ onToast }: WalletPanelProps) {
               <div className="grid-2" style={{ marginTop: 6 }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setModal(null)}>Cancel</button>
                 <button id="btn-confirm-deposit" type="submit" className="btn btn-primary" disabled={busy}>
-                  {busy ? 'Processing…' : `Deposit ${formatNgn(Number(depAmount) || 0)}`}
+                  {busy ? 'Processing…' : `Add ${formatNgn(Number(depAmount) || 0)}`}
                 </button>
               </div>
             </form>
@@ -308,13 +277,13 @@ export function WalletPanel({ onToast }: WalletPanelProps) {
       {modal === 'withdraw' && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ fontSize: 18, marginBottom: 4 }}>Withdraw to Bank</h2>
-            <p className="muted" style={{ margin: '0 0 14px', fontSize: 13 }}>
-              Available: <strong>{formatNgn(wallet?.available_balance_ngn ?? 0)}</strong> · Instant NIP payout.
-            </p>
+            <h2 style={{ fontSize: 17, fontWeight: 600, marginBottom: 4 }}>Withdraw to bank</h2>
+            <div className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
+              Available: {formatNgn(wallet?.available_balance_ngn ?? 0)}
+            </div>
             <form className="form-stack" onSubmit={handleWithdraw} autoComplete="off">
               <div className="field">
-                <label>Nigerian Bank</label>
+                <label>Bank</label>
                 <Dropdown
                   id="dd-withdraw-bank"
                   value={wdrBank}
@@ -323,10 +292,10 @@ export function WalletPanel({ onToast }: WalletPanelProps) {
                 />
               </div>
               <div className="field">
-                <label htmlFor="input-wdr-nuban">10-Digit NUBAN Account Number</label>
+                <label htmlFor="input-wdr-nuban">Account number (10 digits)</label>
                 <input
                   id="input-wdr-nuban"
-                  className="input mono"
+                  className="input tabular"
                   type="text"
                   inputMode="numeric"
                   autoComplete="off"
@@ -338,22 +307,22 @@ export function WalletPanel({ onToast }: WalletPanelProps) {
                 />
               </div>
               <div className="field">
-                <label htmlFor="input-wdr-name">Account Holder Name</label>
+                <label htmlFor="input-wdr-name">Account name</label>
                 <input
                   id="input-wdr-name"
                   className="input"
                   autoComplete="off"
-                  placeholder="e.g. Amara V."
+                  placeholder="Account holder name"
                   value={wdrAccountName}
                   onChange={(e) => setWdrAccountName(e.target.value)}
                   required
                 />
               </div>
               <div className="field">
-                <label htmlFor="input-wdr-amount">Withdrawal Amount (NGN)</label>
+                <label htmlFor="input-wdr-amount">Amount (NGN)</label>
                 <input
                   id="input-wdr-amount"
-                  className="input mono"
+                  className="input tabular"
                   type="number"
                   min={1000}
                   max={wallet?.available_balance_ngn ?? 0}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -10,11 +10,11 @@ import {
   LogOut,
   MapPin,
   MessageCircle,
+  MoreHorizontal,
   Navigation,
   Plus,
   Radio,
   Search,
-  Shield,
   ShieldAlert,
   ShieldCheck,
   User as UserIcon,
@@ -75,7 +75,27 @@ export default function App() {
   const [safetySubTab, setSafetySubTab] = useState<SafetySubTab>('hub');
   const [viewingProfileId, setViewingProfileId] = useState<string | null>(null);
   const [chatPeerId, setChatPeerId] = useState<string | null>(null);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const headerMenuRef = useRef<HTMLDivElement>(null);
   const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!headerMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setHeaderMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHeaderMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [headerMenuOpen]);
 
   // Modals
   const [showNewAppt, setShowNewAppt] = useState(false);
@@ -357,51 +377,87 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="top-bar">
-        <div
-          className="brand-lockup"
-          style={{ cursor: 'pointer' }}
+        <button
+          type="button"
+          className="wordmark-btn"
           onClick={() => {
             setViewingProfileId(null);
             setTab('home');
           }}
         >
-          <div className="brand-mark">
-            <Shield size={16} />
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <div className="brand-name">AegisNG</div>
-            <div className="brand-sub" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              @{user.username}
-            </div>
-          </div>
-        </div>
+          Aegis
+        </button>
+
         <div className="top-actions">
           <button
             id="btn-open-wallet"
-            className={`btn btn-sm ${tab === 'wallet' ? 'btn-primary' : 'btn-secondary'}`}
+            type="button"
+            className={`btn btn-icon ${tab === 'wallet' ? 'btn-primary' : 'btn-ghost'}`}
+            title="Wallet"
+            aria-label="Wallet"
             onClick={() => setTab('wallet')}
           >
-            <Wallet size={14} /> Wallet
+            <Wallet size={17} />
           </button>
           <button
             id="btn-open-safety"
+            type="button"
             className={`btn btn-sm ${activeSos ? 'btn-danger' : activeAppt ? 'btn-safe' : tab === 'safety' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setTab('safety')}
           >
             {activeSos ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
-            {activeSos ? 'SOS' : activeAppt ? 'Live' : 'Safety'}
+            {activeSos ? 'SOS Active' : activeAppt ? 'Live Safe' : 'Safety'}
           </button>
-          <button
-            id="btn-discreet-cover"
-            className="btn btn-ghost btn-icon"
-            title="Quick Hide"
-            onClick={() => setDiscreetCover(true)}
-          >
-            <EyeOff size={16} />
-          </button>
-          <button id="btn-logout" className="btn btn-ghost btn-icon" title="Sign out" onClick={handleLogout}>
-            <LogOut size={16} />
-          </button>
+
+          <div className="menu-wrap" ref={headerMenuRef}>
+            <button
+              id="btn-header-menu"
+              type="button"
+              className="btn btn-ghost btn-icon"
+              aria-label="More options"
+              aria-expanded={headerMenuOpen}
+              onClick={() => setHeaderMenuOpen((v) => !v)}
+            >
+              <MoreHorizontal size={18} />
+            </button>
+            {headerMenuOpen && (
+              <div className="menu-popover" role="menu">
+                <button
+                  type="button"
+                  className="menu-item"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    setTab('wallet');
+                  }}
+                >
+                  <Wallet size={15} /> Wallet
+                </button>
+                <button
+                  id="btn-discreet-cover"
+                  type="button"
+                  className="menu-item"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    setDiscreetCover(true);
+                  }}
+                >
+                  <EyeOff size={15} /> Quick hide screen
+                </button>
+                <div className="divider" style={{ margin: '4px 0' }} />
+                <button
+                  id="btn-logout"
+                  type="button"
+                  className="menu-item danger"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    handleLogout();
+                  }}
+                >
+                  <LogOut size={15} /> Sign out
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 

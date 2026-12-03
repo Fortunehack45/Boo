@@ -214,11 +214,8 @@ export function MessagesPanel({
 
   return (
     <div>
-      <div className="section-pad" style={{ borderBottom: '1px solid var(--border-hairline)', gap: 4 }}>
+      <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
         <h1 className="page-title">Messages</h1>
-        <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-          Private conversations with verified members.
-        </p>
       </div>
 
       {threads.length > 0 && (
