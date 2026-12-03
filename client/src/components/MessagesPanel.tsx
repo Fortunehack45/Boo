@@ -28,7 +28,26 @@ export function MessagesPanel({
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [vpStyle, setVpStyle] = useState<{ height?: number; top?: number }>({});
   const endRef = useRef<HTMLDivElement>(null);
+
+  // Sync chat container strictly to the visible viewport above mobile keyboards
+  useEffect(() => {
+    if (!activePeerId || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const syncViewport = () => {
+      setVpStyle({ height: vv.height, top: vv.offsetTop });
+      window.setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'auto' }), 60);
+    };
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+    return () => {
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+      setVpStyle({});
+    };
+  }, [activePeerId]);
 
   const loadThreads = async () => {
     const res = await apiRequest<{ threads: MessageThread[] }>('/api/messages/threads');
@@ -91,7 +110,10 @@ export function MessagesPanel({
 
   if (activePeerId && peerInfo) {
     return (
-      <div className="chat-screen">
+      <div
+        className="chat-screen"
+        style={vpStyle.height ? { height: `${vpStyle.height}px`, top: `${vpStyle.top ?? 0}px` } : undefined}
+      >
         {/* Frosted Chat Header */}
         <div className="chat-header">
           <div className="row" style={{ gap: 10, minWidth: 0, overflow: 'hidden' }}>

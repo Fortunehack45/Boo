@@ -44,6 +44,7 @@ html, body {
   font-family: var(--font-sans);
   font-size: 14.5px;
   line-height: 1.5;
+  overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -62,6 +63,7 @@ button, input, textarea {
   display: flex;
   flex-direction: column;
   position: relative;
+  overflow-x: clip;
 }
 
 @media (min-width: 600px) {
@@ -74,17 +76,17 @@ button, input, textarea {
   }
 }
 
-/* X-style 3-Column Minimal Header with Haze Frosted Glass */
+/* X-style 3-Column Minimal Header with Dense Frosted Glass */
 .top-bar {
   position: sticky;
   top: 0;
   z-index: 30;
   height: 54px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(247, 248, 251, 0.84) 100%);
-  backdrop-filter: blur(28px) saturate(160%);
-  -webkit-backdrop-filter: blur(28px) saturate(160%);
-  border-bottom: 1px solid rgba(17, 19, 23, 0.09);
-  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.75), 0 1px 6px rgba(17, 19, 23, 0.03);
+  background: rgba(252, 252, 253, 0.96);
+  backdrop-filter: blur(36px) saturate(140%);
+  -webkit-backdrop-filter: blur(36px) saturate(140%);
+  border-bottom: 1px solid var(--border-hairline);
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.9);
   padding: 0 16px;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
@@ -1036,10 +1038,12 @@ h1, h2, h3 {
   background: #FAFBFD;
 }
 
-/* Full-Viewport Mobile & Desktop Chat Screen (Zero bottom gap, keyboard-safe) */
+/* Full-Viewport Mobile & Desktop Chat Screen (Keyboard-safe via visualViewport) */
 .chat-screen {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
   max-width: 580px;
   margin: 0 auto;
   height: 100dvh;
@@ -1047,6 +1051,7 @@ h1, h2, h3 {
   z-index: 45;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 @media (min-width: 600px) {
@@ -1058,12 +1063,12 @@ h1, h2, h3 {
 
 .chat-header {
   flex-shrink: 0;
-  height: 58px;
+  height: 56px;
   padding: 0 12px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(247, 248, 251, 0.86) 100%);
-  backdrop-filter: blur(28px) saturate(160%);
-  -webkit-backdrop-filter: blur(28px) saturate(160%);
-  border-bottom: 1px solid rgba(17, 19, 23, 0.09);
+  background: rgba(252, 252, 253, 0.96);
+  backdrop-filter: blur(36px) saturate(140%);
+  -webkit-backdrop-filter: blur(36px) saturate(140%);
+  border-bottom: 1px solid var(--border-hairline);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1072,8 +1077,9 @@ h1, h2, h3 {
 
 .chat-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 16px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1104,27 +1110,27 @@ h1, h2, h3 {
 
 .chat-composer {
   flex-shrink: 0;
-  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
-  background: linear-gradient(180deg, rgba(247, 248, 251, 0.88) 0%, rgba(255, 255, 255, 0.94) 100%);
-  backdrop-filter: blur(28px) saturate(160%);
-  -webkit-backdrop-filter: blur(28px) saturate(160%);
-  border-top: 1px solid rgba(17, 19, 23, 0.09);
+  padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+  background: rgba(252, 252, 253, 0.97);
+  backdrop-filter: blur(36px) saturate(140%);
+  -webkit-backdrop-filter: blur(36px) saturate(140%);
+  border-top: 1px solid var(--border-hairline);
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 8px;
 }
 
 .chat-textarea {
   flex: 1;
-  min-height: 40px;
-  max-height: 110px;
-  padding: 9px 14px;
-  border-radius: 20px;
+  min-height: 42px;
+  max-height: 100px;
+  padding: 10px 14px;
+  border-radius: 21px;
   border: 1px solid var(--border-strong);
   background: var(--bg-subtle);
   color: var(--ink-primary);
-  font-size: 14.5px;
-  line-height: 1.4;
+  font-size: 16px;
+  line-height: 1.35;
   resize: none;
   outline: none;
 }
@@ -1134,7 +1140,7 @@ h1, h2, h3 {
   border-color: var(--bg-dark);
 }
 
-/* Bottom Navigation with Haze Frosted Glass */
+/* Bottom Navigation with Dense Frosted Glass */
 .bottom-nav {
   position: fixed;
   bottom: 0;
@@ -1143,11 +1149,11 @@ h1, h2, h3 {
   width: 100%;
   max-width: 580px;
   height: calc(58px + env(safe-area-inset-bottom));
-  background: linear-gradient(180deg, rgba(247, 248, 251, 0.84) 0%, rgba(255, 255, 255, 0.92) 100%);
-  backdrop-filter: blur(28px) saturate(160%);
-  -webkit-backdrop-filter: blur(28px) saturate(160%);
-  border-top: 1px solid rgba(17, 19, 23, 0.09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 -2px 10px rgba(17, 19, 23, 0.03);
+  background: rgba(252, 252, 253, 0.96);
+  backdrop-filter: blur(36px) saturate(140%);
+  -webkit-backdrop-filter: blur(36px) saturate(140%);
+  border-top: 1px solid var(--border-hairline);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   padding: 4px 4px env(safe-area-inset-bottom);
