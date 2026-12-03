@@ -813,7 +813,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Bottom Navigation: Home, Search, Alerts, Messages, Profile */}
+      {/* Bottom Navigation: Home, Search, Alerts, Appointments, Messages */}
       <nav className="bottom-nav" aria-label="Primary navigation">
         <button id="nav-home" className={`nav-item ${tab === 'home' ? 'active' : ''}`} onClick={() => setTab('home')}>
           <Home size={20} strokeWidth={tab === 'home' ? 2.4 : 1.9} /> Home
@@ -825,18 +825,18 @@ export default function App() {
           <Bell size={20} strokeWidth={tab === 'notifications' ? 2.4 : 1.9} /> Alerts
           {unreadNotifs > 0 && <span className="nav-dot">{unreadNotifs}</span>}
         </button>
-        <button id="nav-messages" className={`nav-item ${tab === 'messages' ? 'active' : ''}`} onClick={() => setTab('messages')}>
-          <MessageCircle size={20} strokeWidth={tab === 'messages' ? 2.4 : 1.9} /> Messages
-        </button>
         <button
-          id="nav-profile"
-          className={`nav-item ${tab === 'profile' ? 'active' : ''}`}
+          id="nav-appointments"
+          className={`nav-item ${tab === 'safety' && safetySubTab === 'appointments' ? 'active' : ''}`}
           onClick={() => {
-            setViewingProfileId(null);
-            setTab('profile');
+            setSafetySubTab('appointments');
+            setTab('safety');
           }}
         >
-          <UserIcon size={20} strokeWidth={tab === 'profile' ? 2.4 : 1.9} /> Profile
+          <CalendarCheck size={20} strokeWidth={tab === 'safety' && safetySubTab === 'appointments' ? 2.4 : 1.9} /> Bookings
+        </button>
+        <button id="nav-messages" className={`nav-item ${tab === 'messages' ? 'active' : ''}`} onClick={() => setTab('messages')}>
+          <MessageCircle size={20} strokeWidth={tab === 'messages' ? 2.4 : 1.9} /> Messages
         </button>
       </nav>
 

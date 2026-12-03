@@ -71,9 +71,8 @@ export function MessagesPanel({
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
 
-  const handleSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activePeerId || !draft.trim()) return;
+  const handleSend = async () => {
+    if (!activePeerId || !draft.trim() || sending) return;
     setSending(true);
     try {
       await apiRequest(`/api/messages/${activePeerId}`, {
@@ -92,24 +91,14 @@ export function MessagesPanel({
 
   if (activePeerId && peerInfo) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100dvh - 122px)' }}>
-        {/* Sticky Conversation Header */}
-        <div
-          className="row-between"
-          style={{
-            padding: '10px 14px',
-            borderBottom: '1px solid var(--border-hairline)',
-            background: 'var(--bg-canvas)',
-            position: 'sticky',
-            top: 56,
-            zIndex: 15,
-          }}
-        >
+      <div className="chat-screen">
+        {/* Frosted Chat Header */}
+        <div className="chat-header">
           <div className="row" style={{ gap: 10, minWidth: 0, overflow: 'hidden' }}>
             <button
               type="button"
               className="btn btn-ghost btn-icon"
-              aria-label="Back to inbox"
+              aria-label="Back to messages"
               onClick={() => {
                 setActivePeerId(null);
                 setPeerInfo(null);
@@ -129,13 +118,13 @@ export function MessagesPanel({
                 >
                   {peerInfo.display_alias}
                 </button>
-                {peerInfo.kyc_status === 'VERIFIED' && <ShieldCheck size={13} color="#0B7A5C" style={{ flexShrink: 0 }} />}
+                {peerInfo.kyc_status === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />}
               </div>
               <div
                 className="muted"
                 style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
               >
-                @{peerInfo.username} · {peerInfo.precise_location}
+                @{peerInfo.username}
               </div>
             </div>
           </div>
@@ -149,11 +138,11 @@ export function MessagesPanel({
           </button>
         </div>
 
-        {/* Scrollable Message Stream */}
-        <div className="chat-list" style={{ flex: 1 }}>
+        {/* Full-Height Scrollable Message Stream */}
+        <div className="chat-list">
           {messages.length === 0 ? (
             <div className="muted" style={{ textAlign: 'center', padding: '48px 16px', fontSize: 13.5 }}>
-              Start a private conversation with {peerInfo.display_alias}.
+              Say hi to {peerInfo.display_alias}.
             </div>
           ) : (
             messages.map((m) => {
@@ -171,43 +160,34 @@ export function MessagesPanel({
           <div ref={endRef} />
         </div>
 
-        {/* Clean Pill Input Bar (autoComplete off so browsers never trigger autofill prompts) */}
-        <form
-          onSubmit={handleSend}
-          autoComplete="off"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '10px 14px',
-            borderTop: '1px solid var(--border-hairline)',
-            background: 'var(--bg-canvas)',
-            position: 'sticky',
-            bottom: 58,
-          }}
-        >
-          <input
+        {/* Flush Bottom Composer (textarea outside <form> avoids Chrome autofill/payment accessory bar) */}
+        <div className="chat-composer">
+          <textarea
             id="input-chat-message"
-            name="chat_body"
-            type="text"
-            autoComplete="off"
-            className="comment-input"
-            style={{ height: 40 }}
+            className="chat-textarea"
+            rows={1}
             placeholder="Message…"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSend();
+              }
+            }}
           />
           <button
             id="btn-send-chat"
-            type="submit"
+            type="button"
             className="btn btn-primary btn-icon"
-            style={{ width: 40, height: 40, flexShrink: 0 }}
+            style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0 }}
             disabled={sending || !draft.trim()}
             aria-label="Send message"
+            onClick={handleSend}
           >
             <Send size={15} />
           </button>
-        </form>
+        </div>
       </div>
     );
   }
@@ -234,7 +214,7 @@ export function MessagesPanel({
                       <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {t.peer.display_alias}
                       </strong>
-                      {t.peer.kyc_status === 'VERIFIED' && <ShieldCheck size={13} color="#0B7A5C" style={{ flexShrink: 0 }} />}
+                      {t.peer.kyc_status === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />}
                       <span className="muted" style={{ fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         @{t.peer.username}
                       </span>
@@ -268,7 +248,7 @@ export function MessagesPanel({
 
       <div>
         <div className="section-heading" style={{ padding: '14px 16px 4px', margin: 0 }}>
-          Start a Conversation
+          Start a conversation
         </div>
         {profiles.map((p) => (
           <div key={p.id} className="list-row row-between">
@@ -277,7 +257,7 @@ export function MessagesPanel({
               <div style={{ minWidth: 0, overflow: 'hidden' }}>
                 <div className="row" style={{ gap: 4, fontWeight: 600, fontSize: 14 }}>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.display_alias}</span>
-                  {p.kyc_status === 'VERIFIED' && <ShieldCheck size={13} color="#0B7A5C" style={{ flexShrink: 0 }} />}
+                  {p.kyc_status === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />}
                 </div>
                 <div className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   @{p.username} · {p.city}
