@@ -155,6 +155,10 @@ export interface DirectMessage {
   sender_id: string;
   recipient_id: string;
   body: string;
+  media_type?: 'text' | 'image' | 'video' | 'voice';
+  media_data?: string;
+  duration_sec?: number | null;
+  edited_at?: string | null;
   is_read: number;
   created_at: string;
 }

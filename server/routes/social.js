@@ -568,9 +568,18 @@ export function registerSocialRoutes(app, db, requireAuth) {
         const unread = db.prepare(`
           SELECT COUNT(*) as c FROM messages WHERE sender_id = ? AND recipient_id = ? AND is_read = 0
         `).get(r.peer_id, req.user.id).c;
+        const previewText =
+          r.body ||
+          (r.media_type === 'voice'
+            ? '🎤 Voice note'
+            : r.media_type === 'image'
+              ? '📷 Photo'
+              : r.media_type === 'video'
+                ? '🎬 Video'
+                : '');
         threadMap.set(r.peer_id, {
           peer,
-          lastMessage: r.body,
+          lastMessage: previewText,
           lastAt: r.created_at,
           unreadCount: unread,
         });
@@ -601,9 +610,20 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
   app.post('/api/messages/:peerId', requireAuth, (req, res) => {
     const body = String(req.body?.body || '').trim();
-    if (!body || body.length > 1000) {
-      return res.status(400).json({ error: 'Message must be between 1 and 1000 characters.' });
+    const mediaType = ['text', 'image', 'video', 'voice'].includes(req.body?.mediaType) ? req.body.mediaType : 'text';
+    const mediaData = typeof req.body?.mediaData === 'string' ? req.body.mediaData : '';
+    const durationSec = typeof req.body?.durationSec === 'number' ? Math.max(1, Math.round(req.body.durationSec)) : null;
+
+    if (!body && !mediaData) {
+      return res.status(400).json({ error: 'Message text or media attachment is required.' });
     }
+    if (body.length > 1000) {
+      return res.status(400).json({ error: 'Message text cannot exceed 1000 characters.' });
+    }
+    if (mediaData && !mediaData.startsWith('data:')) {
+      return res.status(400).json({ error: 'Invalid media payload.' });
+    }
+
     const peer = db.prepare('SELECT id FROM users WHERE id = ?').get(req.params.peerId);
     if (!peer || peer.id === req.user.id) {
       return res.status(404).json({ error: 'Recipient not found.' });
@@ -611,21 +631,51 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const id = generateId();
     const now = new Date().toISOString();
     db.prepare(`
-      INSERT INTO messages (id, sender_id, recipient_id, body, is_read, created_at)
-      VALUES (?, ?, ?, ?, 0, ?)
-    `).run(id, req.user.id, peer.id, body, now);
+      INSERT INTO messages (id, sender_id, recipient_id, body, media_type, media_data, duration_sec, edited_at, is_read, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)
+    `).run(id, req.user.id, peer.id, body, mediaType, mediaData, durationSec, now);
+
+    const notifPreview =
+      body ||
+      (mediaType === 'voice' ? 'Sent a voice note' : mediaType === 'image' ? 'Sent a photo' : 'Sent a video');
 
     createNotification(db, {
       userId: peer.id,
       actorId: req.user.id,
       type: 'MESSAGE',
       title: 'New Message',
-      body: `${req.user.display_alias} (@${req.user.username}): ${body.slice(0, 70)}`,
+      body: `${req.user.display_alias} (@${req.user.username}): ${notifPreview.slice(0, 70)}`,
       targetId: req.user.id,
     });
 
     const message = db.prepare('SELECT * FROM messages WHERE id = ?').get(id);
     res.status(201).json({ message });
+  });
+
+  app.patch('/api/messages/:messageId', requireAuth, (req, res) => {
+    const msg = db.prepare('SELECT * FROM messages WHERE id = ?').get(req.params.messageId);
+    if (!msg) return res.status(404).json({ error: 'Message not found.' });
+    if (msg.sender_id !== req.user.id) {
+      return res.status(403).json({ error: 'You can only edit your own messages.' });
+    }
+    const body = String(req.body?.body || '').trim();
+    if (!body || body.length > 1000) {
+      return res.status(400).json({ error: 'Edited message must be 1–1000 characters.' });
+    }
+    const now = new Date().toISOString();
+    db.prepare('UPDATE messages SET body = ?, edited_at = ? WHERE id = ?').run(body, now, msg.id);
+    const updated = db.prepare('SELECT * FROM messages WHERE id = ?').get(msg.id);
+    res.json({ message: updated });
+  });
+
+  app.delete('/api/messages/:messageId', requireAuth, (req, res) => {
+    const msg = db.prepare('SELECT * FROM messages WHERE id = ?').get(req.params.messageId);
+    if (!msg) return res.status(404).json({ error: 'Message not found.' });
+    if (msg.sender_id !== req.user.id && msg.recipient_id !== req.user.id) {
+      return res.status(403).json({ error: 'Not authorized to delete this message.' });
+    }
+    db.prepare('DELETE FROM messages WHERE id = ?').run(msg.id);
+    res.json({ deleted: true, id: msg.id });
   });
 
   // ---------------------------------------------------------------------------

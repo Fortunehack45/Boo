@@ -212,13 +212,34 @@ test('social feed (For You & Subscribers), collab/repost, profile username chang
   assert.equal(search.status, 200);
   assert.ok(search.data.users.some((u) => u.username === 'zuri_wuse2'));
 
-  // Direct message
+  // Direct message + edit + delete + voice note
   const msg = await api('/api/messages/user-zuri-003', {
     method: 'POST',
     token,
     body: { body: 'See you at the safety mixer!' },
   });
   assert.equal(msg.status, 201);
+
+  const edited = await api(`/api/messages/${msg.data.message.id}`, {
+    method: 'PATCH',
+    token,
+    body: { body: 'See you at 8pm at the safety mixer!' },
+  });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.data.message.body, 'See you at 8pm at the safety mixer!');
+  assert.ok(edited.data.message.edited_at);
+
+  const voice = await api('/api/messages/user-zuri-003', {
+    method: 'POST',
+    token,
+    body: { body: '', mediaType: 'voice', mediaData: 'data:audio/webm;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZw==', durationSec: 4 },
+  });
+  assert.equal(voice.status, 201);
+  assert.equal(voice.data.message.media_type, 'voice');
+
+  const deleted = await api(`/api/messages/${msg.data.message.id}`, { method: 'DELETE', token });
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.data.deleted, true);
 
   // Infinite-depth nested comments & replies (4 levels deep)
   const r1 = await api('/api/posts/post-amara-001/comments', {

@@ -1092,6 +1092,13 @@ h1, h2, h3 {
   border-radius: 18px;
   font-size: 14.5px;
   line-height: 1.45;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition: transform 0.1s ease, box-shadow 0.12s ease;
+}
+
+.chat-bubble.selected {
+  box-shadow: 0 0 0 2px #1D9BF0;
 }
 
 .chat-bubble.mine {
@@ -1106,6 +1113,49 @@ h1, h2, h3 {
   background: var(--bg-subtle);
   color: var(--ink-primary);
   border-bottom-left-radius: 5px;
+}
+
+.chat-media-img,
+.chat-media-video {
+  display: block;
+  width: 100%;
+  max-width: 260px;
+  max-height: 280px;
+  border-radius: 12px;
+  object-fit: cover;
+  margin-bottom: 6px;
+}
+
+.chat-audio {
+  width: 220px;
+  max-width: 100%;
+  height: 36px;
+  display: block;
+}
+
+.chat-banner {
+  flex-shrink: 0;
+  padding: 8px 14px;
+  background: var(--bg-subtle);
+  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.chat-recording-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--sos-crimson);
+  animation: recPulse 1s infinite ease-in-out;
+}
+
+@keyframes recPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.85); }
 }
 
 .chat-composer {
