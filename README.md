@@ -51,12 +51,14 @@ npm test
 - **Client (Verified, Lagos):** `tunde@aegisng.demo` / `SafetyFirst2026!`
 - **Safe Check-Out PIN:** `2468` · **Silent Duress PIN:** `9110`
 
-## Deploy to Vercel
+## Deploy to Vercel (Multi-Service)
 
-This repository is pre-configured for **Vercel** via `vercel.json`, `package.json` (`node 22.x`), and `api/[...path].js`:
+This repository is configured for **Vercel Services** via `vercel.json`:
+- **`client`** (`root: "client"`, `framework: "vite"`): Public SPA routed on `/(.*)`.
+- **`server`** (`root: "server"`, `framework: "express"`, `entrypoint: "index.js"`): Public API routed on `/api/(.*)`.
 
-1. Push this project to GitHub (or run `npx vercel` from the project root).
-2. Import the repository in the Vercel dashboard (Framework Preset: **Other** — `vercel.json` handles the Vite build into `client/dist` and routes `/api/*` to the Express serverless function).
+1. Run locally with all services wired together via `vercel dev`.
+2. Import **`Fortunehack45/OS`** in the Vercel dashboard.
 3. In **Project Settings → Environment Variables**, set:
    - `AEGIS_TOKEN_SECRET` (random 64-char secret)
    - `AEGIS_KYC_PEPPER` (random 64-char secret)

@@ -20,7 +20,20 @@ const NG_PHONE_REGEX = /^\+234[789][01]\d{8}$/;
 
 export function createApp(db, options = {}) {
   const app = express();
-  const clientBaseUrl = options.clientBaseUrl || process.env.CLIENT_URL || 'http://localhost:5173';
+  const vercelUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
+  const fallbackBaseUrl =
+    options.clientBaseUrl ||
+    process.env.CLIENT_URL ||
+    (vercelUrl ? `https://${vercelUrl}` : 'http://localhost:5173');
+  const getBaseUrl = (req) => {
+    if (process.env.CLIENT_URL) return process.env.CLIENT_URL;
+    const host = req?.headers?.['x-forwarded-host'] || req?.headers?.host;
+    if (host && !String(host).startsWith('127.0.0.1:')) {
+      const proto = req?.headers?.['x-forwarded-proto'] || (String(host).includes('localhost') ? 'http' : 'https');
+      return `${proto}://${host}`;
+    }
+    return fallbackBaseUrl;
+  };
   const requireAuth = createAuthMiddleware(db);
 
   app.use(helmet({ contentSecurityPolicy: false }));
@@ -298,7 +311,7 @@ export function createApp(db, options = {}) {
 
   app.get('/api/appointments', requireAuth, (req, res) => {
     // Run lightweight overdue check on fetch so UI stays synchronized
-    runOverdueCheck(db, clientBaseUrl);
+    runOverdueCheck(db, getBaseUrl(req));
 
     const rows = db.prepare(`
       SELECT
@@ -399,7 +412,7 @@ export function createApp(db, options = {}) {
       `).run(generateId(), appt.id, req.user.id, lat, lng, accuracy ?? 15, batteryPct ?? 88, source || 'GPS', nowIso);
     }
 
-    const trackingUrl = `${clientBaseUrl}/track/${shareToken}`;
+    const trackingUrl = `${getBaseUrl(req)}/track/${shareToken}`;
     const dispatched = dispatchToTrustedContacts(db, {
       userId: req.user.id,
       appointmentId: appt.id,
@@ -486,7 +499,7 @@ export function createApp(db, options = {}) {
       const useLat = typeof lat === 'number' ? lat : latestPing?.lat ?? null;
       const useLng = typeof lng === 'number' ? lng : latestPing?.lng ?? null;
       const coords = useLat !== null ? `${useLat.toFixed(5)}, ${useLng.toFixed(5)}` : 'Location unavailable';
-      const trackingUrl = `${clientBaseUrl}/track/${appt.share_token}`;
+      const trackingUrl = `${getBaseUrl(req)}/track/${appt.share_token}`;
       const message = `[URGENT SILENT DURESS SOS] ${userRow.display_alias} entered their DURESS PIN during checkout in ${appt.area} (${appt.venue_note || 'private venue'}). GPS: ${coords}. Do NOT call directly if unsafe—monitor live location & contact help: ${trackingUrl}`;
 
       db.prepare(`UPDATE appointments SET status = 'SOS_ACTIVE' WHERE id = ?`).run(appt.id);
@@ -524,7 +537,7 @@ export function createApp(db, options = {}) {
 
   // Public Trusted Contact Live Tracking Endpoint (No login required; secured by unguessable shareToken)
   app.get('/api/track/:shareToken', (req, res) => {
-    runOverdueCheck(db, clientBaseUrl);
+    runOverdueCheck(db, getBaseUrl(req));
 
     const appt = db.prepare(`
       SELECT
@@ -594,7 +607,7 @@ export function createApp(db, options = {}) {
 
       if (appt) {
         db.prepare(`UPDATE appointments SET status = 'SOS_ACTIVE' WHERE id = ?`).run(appt.id);
-        apptContext = ` Active appointment in ${appt.area} (${appt.venue_note || 'no venue note'}). Live Safety Link: ${clientBaseUrl}/track/${appt.share_token}`;
+        apptContext = ` Active appointment in ${appt.area} (${appt.venue_note || 'no venue note'}). Live Safety Link: ${getBaseUrl(req)}/track/${appt.share_token}`;
         if (typeof lat === 'number' && typeof lng === 'number') {
           db.prepare(`
             INSERT INTO location_pings (id, appointment_id, user_id, lat, lng, accuracy_m, battery_pct, source, recorded_at)
@@ -656,8 +669,8 @@ export function createApp(db, options = {}) {
   });
 
   // Trigger overdue escalation check manually (also runs on background timer)
-  app.post('/api/system/check-overdue', requireAuth, (_req, res) => {
-    const escalated = runOverdueCheck(db, clientBaseUrl);
+  app.post('/api/system/check-overdue', requireAuth, (req, res) => {
+    const escalated = runOverdueCheck(db, getBaseUrl(req));
     res.json({ escalated });
   });
 
