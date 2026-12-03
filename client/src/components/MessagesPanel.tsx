@@ -322,6 +322,19 @@ export function MessagesPanel({
 
   const formatTimer = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 
+  const formatMessageTime = (iso: string) => {
+    const d = new Date(iso);
+    const now = new Date();
+    const sameDay =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    const timeStr = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if (sameDay) return timeStr;
+    const dateStr = d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    return `${dateStr}, ${timeStr}`;
+  };
+
   if (activePeerId && peerInfo) {
     return (
       <div
@@ -446,9 +459,12 @@ export function MessagesPanel({
                   {m.body && (
                     <div style={{ wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{m.body}</div>
                   )}
-                  <div style={{ fontSize: 10.5, opacity: 0.65, marginTop: 4, textAlign: mine ? 'right' : 'left' }}>
+                  <div
+                    className="tabular"
+                    style={{ fontSize: 11, opacity: 0.68, marginTop: 4, textAlign: 'right', whiteSpace: 'nowrap' }}
+                  >
                     {m.edited_at ? 'edited · ' : ''}
-                    {formatRelativeTime(m.created_at)}
+                    {formatMessageTime(m.created_at)}
                   </div>
                 </div>
               );
