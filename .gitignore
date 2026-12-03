@@ -1,0 +1,8 @@
+node_modules/
+client/dist/
+server/db/*.sqlite
+server/db/*.sqlite-*
+.vercel/
+.env
+.env.local
+.DS_Store

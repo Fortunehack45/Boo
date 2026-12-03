@@ -1,0 +1,26 @@
+import { verifyToken } from '../utils/crypto.js';
+
+export function createAuthMiddleware(db) {
+  return function requireAuth(req, res, next) {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : null;
+    if (!token) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+    const payload = verifyToken(token);
+    if (!payload?.sub) {
+      return res.status(401).json({ error: 'Invalid or expired session token' });
+    }
+    const user = db.prepare(`
+      SELECT
+        id, email, phone, role, display_alias, username, username_change_count,
+        city, precise_location, bio, avatar_url, banner_url, dob, kyc_status, created_at
+      FROM users WHERE id = ?
+    `).get(payload.sub);
+    if (!user) {
+      return res.status(401).json({ error: 'User account not found' });
+    }
+    req.user = user;
+    next();
+  };
+}

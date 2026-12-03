@@ -1,0 +1,223 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createDatabase, seedDemoData } from '../db/database.js';
+import { createApp } from '../app.js';
+
+let server;
+let baseUrl;
+let db;
+
+test.before(async () => {
+  db = createDatabase(':memory:');
+  seedDemoData(db);
+  const app = createApp(db, { clientBaseUrl: 'http://localhost:5173' });
+  await new Promise((resolve) => {
+    server = app.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      baseUrl = `http://127.0.0.1:${port}`;
+      resolve();
+    });
+  });
+});
+
+test.after(async () => {
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+async function api(path, { method = 'GET', token, body } = {}) {
+  const res = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await res.json();
+  return { status: res.status, data };
+}
+
+test('rejects underage (<18) registration strictly', async () => {
+  const { status, data } = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'minor@example.com',
+      phone: '+2348039998877',
+      password: 'Password123!',
+      role: 'client',
+      displayAlias: 'Underage',
+      city: 'Lagos',
+      dob: '2012-05-01',
+    },
+  });
+  assert.equal(status, 403);
+  assert.match(data.error, /18\+/);
+});
+
+test('registers adult user and performs privacy-minimized NIN KYC without storing plaintext NIN', async () => {
+  const reg = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'ngozi@example.com',
+      phone: '+2348035556677',
+      password: 'Password123!',
+      role: 'provider',
+      displayAlias: 'Ngozi M.',
+      city: 'Abuja',
+      dob: '1996-06-15',
+      safePin: '2468',
+      duressPin: '9110',
+    },
+  });
+  assert.equal(reg.status, 201);
+  const token = reg.data.token;
+
+  const rawNin = '55443322119';
+  const kyc = await api('/api/kyc/submit', {
+    method: 'POST',
+    token,
+    body: {
+      documentType: 'NIN',
+      documentNumber: rawNin,
+      selfieLivenessConfirmed: true,
+      consentNdpa: true,
+      sandboxAutoApprove: true,
+    },
+  });
+  assert.equal(kyc.status, 201);
+  assert.equal(kyc.data.kyc_status, 'VERIFIED');
+  assert.equal(kyc.data.kyc.document_last4, '2119');
+
+  // Verify raw NIN is nowhere in kyc_submissions
+  const row = db.prepare('SELECT * FROM kyc_submissions WHERE id = ?').get(kyc.data.kyc.id);
+  assert.ok(row.document_hash && row.document_hash !== rawNin);
+  assert.equal(JSON.stringify(row).includes(rawNin), false);
+});
+
+test('full safety lifecycle: login, appointment check-in, live GPS ping, public tracking, and silent duress PIN', async () => {
+  const login = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'amara@aegisng.demo', password: 'SafetyFirst2026!' },
+  });
+  assert.equal(login.status, 200);
+  const token = login.data.token;
+
+  // Check in to seeded confirmed appointment
+  const checkin = await api('/api/appointments/appt-demo-001/checkin', {
+    method: 'POST',
+    token,
+    body: { lat: 6.4281, lng: 3.4219, accuracy: 12, batteryPct: 91, source: 'GPS' },
+  });
+  assert.equal(checkin.status, 200);
+  assert.equal(checkin.data.status, 'CHECKED_IN');
+  assert.ok(checkin.data.share_token);
+  assert.ok(checkin.data.dispatched.length >= 2);
+
+  // Send a live GPS ping
+  const ping = await api('/api/appointments/appt-demo-001/location', {
+    method: 'POST',
+    token,
+    body: { lat: 6.4295, lng: 3.4231, accuracy: 8, batteryPct: 89, source: 'GPS' },
+  });
+  assert.equal(ping.status, 201);
+
+  // Verify public Trusted Contact tracking endpoint works without auth
+  const track = await api(`/api/track/${checkin.data.share_token}`);
+  assert.equal(track.status, 200);
+  assert.equal(track.data.appointment.status, 'CHECKED_IN');
+  assert.equal(track.data.pings.length, 2);
+
+  // Enter SILENT DURESS PIN (9110) during checkout
+  const duressCheckout = await api('/api/appointments/appt-demo-001/checkout', {
+    method: 'POST',
+    token,
+    body: { pin: '9110', lat: 6.4295, lng: 3.4231 },
+  });
+  assert.equal(duressCheckout.status, 200);
+  // Screen sees calm COMPLETED response
+  assert.equal(duressCheckout.data.status, 'COMPLETED');
+  assert.equal(duressCheckout.data.discreet, true);
+
+  // Meanwhile, live tracking & SOS alerts show ACTIVE SILENT_DURESS emergency!
+  const trackAfter = await api(`/api/track/${checkin.data.share_token}`);
+  assert.equal(trackAfter.data.appointment.status, 'SOS_ACTIVE');
+  assert.equal(trackAfter.data.activeSos.trigger_type, 'SILENT_DURESS');
+
+  // Stand down SOS requires Safe PIN (2468)
+  const badResolve = await api(`/api/sos/${trackAfter.data.activeSos.id}/resolve`, {
+    method: 'POST',
+    token,
+    body: { pin: '0000' },
+  });
+  assert.equal(badResolve.status, 403);
+
+  const goodResolve = await api(`/api/sos/${trackAfter.data.activeSos.id}/resolve`, {
+    method: 'POST',
+    token,
+    body: { pin: '2468', resolution: 'RESOLVED' },
+  });
+  assert.equal(goodResolve.status, 200);
+  assert.equal(goodResolve.data.status, 'RESOLVED');
+});
+
+test('social feed (For You & Subscribers), collab/repost, profile username change counter, search, and messages', async () => {
+  const login = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'amara@aegisng.demo', password: 'SafetyFirst2026!' },
+  });
+  assert.equal(login.status, 200);
+  const token = login.data.token;
+
+  // For You & Subscribers feeds
+  const forYou = await api('/api/feed?tab=for_you', { token });
+  assert.equal(forYou.status, 200);
+  assert.ok(forYou.data.posts.length >= 4);
+
+  const subsFeed = await api('/api/feed?tab=subscribers', { token });
+  assert.equal(subsFeed.status, 200);
+  assert.ok(subsFeed.data.posts.length >= 2);
+
+  // Create a Collab post with Zuri
+  const collab = await api('/api/posts', {
+    method: 'POST',
+    token,
+    body: {
+      content: 'Safety-first Lagos & Abuja collab check!',
+      collabUserId: 'user-zuri-003',
+      locationTag: 'Lekki Phase 1, Lagos',
+    },
+  });
+  assert.equal(collab.status, 201);
+  assert.equal(collab.data.post_type, 'COLLAB');
+
+  // Update @username and verify username_change_count increments
+  const beforeProfile = await api('/api/users/amara_vi/profile', { token });
+  assert.equal(beforeProfile.status, 200);
+  const prevCount = beforeProfile.data.profile.username_change_count;
+  assert.equal(prevCount, 1);
+
+  const patchRes = await api('/api/profile', {
+    method: 'PATCH',
+    token,
+    body: { username: 'amara_lekki', preciseLocation: 'Lekki Phase 1, Eti-Osa, Lagos' },
+  });
+  assert.equal(patchRes.status, 200);
+  assert.equal(patchRes.data.user.username, 'amara_lekki');
+  assert.equal(patchRes.data.user.username_change_count, prevCount + 1);
+
+  // Search by Nigeria location
+  const search = await api('/api/search?location=Abuja&verifiedOnly=true', { token });
+  assert.equal(search.status, 200);
+  assert.ok(search.data.users.some((u) => u.username === 'zuri_wuse2'));
+
+  // Direct message
+  const msg = await api('/api/messages/user-zuri-003', {
+    method: 'POST',
+    token,
+    body: { body: 'See you at the safety mixer!' },
+  });
+  assert.equal(msg.status, 201);
+});
+

@@ -1,0 +1,204 @@
+PRAGMA foreign_keys = ON;
+
+-- 1. Users & Verified Profiles (Pseudonymous public alias, @username, transparency counters)
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT UNIQUE NOT NULL,
+  phone TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL CHECK(role IN ('provider', 'client', 'admin')),
+  display_alias TEXT NOT NULL,
+  username TEXT UNIQUE NOT NULL,
+  username_change_count INTEGER NOT NULL DEFAULT 0,
+  city TEXT NOT NULL DEFAULT 'Lagos',
+  precise_location TEXT NOT NULL DEFAULT 'Victoria Island, Eti-Osa, Lagos',
+  bio TEXT NOT NULL DEFAULT '',
+  avatar_url TEXT NOT NULL DEFAULT '',
+  banner_url TEXT NOT NULL DEFAULT '',
+  dob TEXT NOT NULL,
+  kyc_status TEXT NOT NULL DEFAULT 'UNVERIFIED' CHECK(kyc_status IN ('UNVERIFIED', 'PENDING', 'VERIFIED', 'REJECTED')),
+  safe_pin_hash TEXT,
+  duress_pin_hash TEXT,
+  created_at TEXT NOT NULL
+);
+
+-- 1b. Username Change Audit Log (Anti-impersonation transparency)
+CREATE TABLE IF NOT EXISTS username_history (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  old_username TEXT NOT NULL,
+  new_username TEXT NOT NULL,
+  changed_at TEXT NOT NULL
+);
+
+-- 2. Social Subscriptions (Following / Subscribers)
+CREATE TABLE IF NOT EXISTS subscriptions (
+  subscriber_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  target_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (subscriber_id, target_user_id)
+);
+
+-- 3. Social Posts, Reposts & Collabs
+CREATE TABLE IF NOT EXISTS posts (
+  id TEXT PRIMARY KEY,
+  author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  media_url TEXT NOT NULL DEFAULT '',
+  post_type TEXT NOT NULL DEFAULT 'POST' CHECK(post_type IN ('POST', 'REPOST', 'COLLAB')),
+  original_post_id TEXT REFERENCES posts(id) ON DELETE CASCADE,
+  collab_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  location_tag TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS post_likes (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, post_id)
+);
+
+-- 4. Direct Messages
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY,
+  sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  is_read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+-- 5. In-App Notifications
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  actor_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  type TEXT NOT NULL CHECK(type IN ('SUBSCRIBE', 'LIKE', 'REPOST', 'COLLAB', 'MESSAGE', 'APPOINTMENT', 'SAFETY')),
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  target_id TEXT,
+  is_read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+-- 6. Identity & Age Verification (NDPA 2023 privacy-minimized: no plaintext ID numbers)
+CREATE TABLE IF NOT EXISTS kyc_submissions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  document_type TEXT NOT NULL CHECK(document_type IN ('NIN', 'DRIVERS_LICENSE', 'INTL_PASSPORT', 'VOTERS_CARD')),
+  document_hash TEXT NOT NULL,
+  document_last4 TEXT NOT NULL,
+  selfie_liveness_token TEXT NOT NULL,
+  consent_ndpa_at TEXT NOT NULL,
+  provider_ref TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING', 'VERIFIED', 'REJECTED')),
+  rejection_reason TEXT,
+  submitted_at TEXT NOT NULL,
+  reviewed_at TEXT
+);
+
+-- 7. Trusted Emergency Contacts (up to 5 per user)
+CREATE TABLE IF NOT EXISTS trusted_contacts (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  relationship TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  channel_sms INTEGER NOT NULL DEFAULT 1,
+  channel_whatsapp INTEGER NOT NULL DEFAULT 1,
+  is_primary INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+-- 8. Appointments with Check-In / Check-Out & Live Share Token
+CREATE TABLE IF NOT EXISTS appointments (
+  id TEXT PRIMARY KEY,
+  provider_id TEXT NOT NULL REFERENCES users(id),
+  client_id TEXT NOT NULL REFERENCES users(id),
+  scheduled_start TEXT NOT NULL,
+  duration_minutes INTEGER NOT NULL DEFAULT 60,
+  area TEXT NOT NULL,
+  venue_note TEXT NOT NULL DEFAULT '',
+  checkin_interval_minutes INTEGER NOT NULL DEFAULT 30,
+  status TEXT NOT NULL DEFAULT 'REQUESTED' CHECK(status IN ('REQUESTED', 'CONFIRMED', 'CHECKED_IN', 'OVERDUE', 'COMPLETED', 'CANCELLED', 'SOS_ACTIVE')),
+  share_token TEXT UNIQUE,
+  checked_in_at TEXT,
+  last_safe_ping_at TEXT,
+  next_checkin_due_at TEXT,
+  checked_out_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+-- 9. Live GPS Location Pings during Active Appointments / SOS
+CREATE TABLE IF NOT EXISTS location_pings (
+  id TEXT PRIMARY KEY,
+  appointment_id TEXT NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  lat REAL NOT NULL,
+  lng REAL NOT NULL,
+  accuracy_m REAL,
+  battery_pct INTEGER,
+  source TEXT NOT NULL DEFAULT 'GPS' CHECK(source IN ('GPS', 'SIMULATED', 'SOS')),
+  recorded_at TEXT NOT NULL
+);
+
+-- 10. Emergency SOS Alerts
+CREATE TABLE IF NOT EXISTS sos_alerts (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  appointment_id TEXT REFERENCES appointments(id),
+  trigger_type TEXT NOT NULL CHECK(trigger_type IN ('MANUAL_PANIC', 'SILENT_DURESS', 'MISSED_CHECKIN')),
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK(status IN ('ACTIVE', 'RESOLVED', 'FALSE_ALARM')),
+  lat REAL,
+  lng REAL,
+  message TEXT NOT NULL DEFAULT '',
+  triggered_at TEXT NOT NULL,
+  resolved_at TEXT
+);
+
+-- 11. SMS / WhatsApp Notification Dispatch Audit Log
+CREATE TABLE IF NOT EXISTS notification_logs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  sos_alert_id TEXT REFERENCES sos_alerts(id),
+  appointment_id TEXT REFERENCES appointments(id),
+  contact_name TEXT NOT NULL,
+  contact_phone TEXT NOT NULL,
+  channel TEXT NOT NULL CHECK(channel IN ('SMS', 'WHATSAPP')),
+  provider TEXT NOT NULL DEFAULT 'TERMII_SANDBOX',
+  payload TEXT NOT NULL,
+  delivery_status TEXT NOT NULL DEFAULT 'DELIVERED_SANDBOX',
+  sent_at TEXT NOT NULL
+);
+
+-- 12. Phase 2 Ready: Confidential Sexual-Health Verification (Zero raw lab results stored)
+CREATE TABLE IF NOT EXISTS accredited_labs (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  city TEXT NOT NULL,
+  accreditation_code TEXT UNIQUE NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS health_passes (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  lab_id TEXT NOT NULL REFERENCES accredited_labs(id),
+  pass_token TEXT UNIQUE NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('VALID', 'EXPIRED', 'REVOKED')),
+  screened_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
+CREATE INDEX IF NOT EXISTS idx_posts_author ON posts(author_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_posts_collab ON posts(collab_user_id);
+CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(sender_id, recipient_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_appointments_provider ON appointments(provider_id);
+CREATE INDEX IF NOT EXISTS idx_appointments_client ON appointments(client_id);
+CREATE INDEX IF NOT EXISTS idx_appointments_share_token ON appointments(share_token);
+CREATE INDEX IF NOT EXISTS idx_location_pings_appt ON location_pings(appointment_id, recorded_at);
+CREATE INDEX IF NOT EXISTS idx_sos_user_status ON sos_alerts(user_id, status);
+CREATE INDEX IF NOT EXISTS idx_contacts_user ON trusted_contacts(user_id);

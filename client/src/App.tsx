@@ -1,0 +1,753 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  Bell,
+  CalendarCheck,
+  CheckCircle2,
+  Copy,
+  EyeOff,
+  Home,
+  LogOut,
+  MapPin,
+  MessageCircle,
+  Navigation,
+  Plus,
+  Radio,
+  Search,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  User as UserIcon,
+} from 'lucide-react';
+import {
+  apiRequest,
+  getCurrentPositionOrFallback,
+  getStoredToken,
+  setStoredToken,
+  type Appointment,
+  type HealthPass,
+  type KycSubmission,
+  type NotificationItem,
+  type NotificationLog,
+  type ProfileSummary,
+  type SosAlert,
+  type TrustedContact,
+  type User,
+} from './api';
+import { AuthView } from './components/AuthView';
+import { ContactsPanel } from './components/ContactsPanel';
+import { DiscreetCover } from './components/DiscreetCover';
+import { HoldSosButton } from './components/HoldSosButton';
+import { HomeFeed } from './components/HomeFeed';
+import { KycPanel } from './components/KycPanel';
+import { LiveTrackView } from './components/LiveTrackView';
+import { MessagesPanel } from './components/MessagesPanel';
+import { NotificationsPanel } from './components/NotificationsPanel';
+import { ProfilePanel } from './components/ProfilePanel';
+import { SearchPanel } from './components/SearchPanel';
+
+type MainTab = 'home' | 'search' | 'notifications' | 'messages' | 'profile' | 'safety';
+type SafetySubTab = 'hub' | 'appointments' | 'contacts' | 'kyc';
+
+export default function App() {
+  const [trackToken, setTrackToken] = useState<string | null>(() => {
+    const match = window.location.pathname.match(/^\/track\/([A-Za-z0-9_-]+)/);
+    return match ? match[1] : null;
+  });
+
+  const [discreetCover, setDiscreetCover] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [kyc, setKyc] = useState<KycSubmission | null>(null);
+  const [healthPass, setHealthPass] = useState<HealthPass | null>(null);
+  const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
+  const [contacts, setContacts] = useState<TrustedContact[]>([]);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [sosAlerts, setSosAlerts] = useState<SosAlert[]>([]);
+  const [logs, setLogs] = useState<NotificationLog[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadNotifs, setUnreadNotifs] = useState(0);
+
+  const [booting, setBooting] = useState(true);
+  const [tab, setTab] = useState<MainTab>('home');
+  const [safetySubTab, setSafetySubTab] = useState<SafetySubTab>('hub');
+  const [viewingProfileId, setViewingProfileId] = useState<string | null>(null);
+  const [chatPeerId, setChatPeerId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
+
+  // Modals
+  const [showNewAppt, setShowNewAppt] = useState(false);
+  const [checkoutAppt, setCheckoutAppt] = useState<Appointment | null>(null);
+  const [checkoutPin, setCheckoutPin] = useState('');
+  const [resolveSosId, setResolveSosId] = useState<string | null>(null);
+  const [resolvePin, setResolvePin] = useState('');
+  const [simulatingGps, setSimulatingGps] = useState(false);
+
+  // New Appointment Form
+  const [apptCounterparty, setApptCounterparty] = useState('');
+  const [apptArea, setApptArea] = useState('Victoria Island, Lagos');
+  const [apptVenue, setApptVenue] = useState('');
+  const [apptDuration, setApptDuration] = useState(60);
+  const [apptInterval, setApptInterval] = useState(30);
+
+  const showToast = useCallback((msg: string, isError = false) => {
+    setToast({ msg, isError });
+    window.setTimeout(() => {
+      setToast((prev) => (prev?.msg === msg ? null : prev));
+    }, 4500);
+  }, []);
+
+  const refreshAll = useCallback(async () => {
+    const me = await apiRequest<{ user: User; kyc: KycSubmission | null; healthPass: HealthPass | null }>('/api/auth/me');
+    setUser(me.user);
+    setKyc(me.kyc);
+    setHealthPass(me.healthPass);
+
+    const [pRes, cRes, aRes, sRes, nRes] = await Promise.all([
+      apiRequest<{ profiles: ProfileSummary[] }>('/api/profiles'),
+      apiRequest<{ contacts: TrustedContact[] }>('/api/contacts'),
+      apiRequest<{ appointments: Appointment[] }>('/api/appointments'),
+      apiRequest<{ alerts: SosAlert[]; notificationLogs: NotificationLog[] }>('/api/sos'),
+      apiRequest<{ notifications: NotificationItem[]; unreadCount: number }>('/api/notifications'),
+    ]);
+    setProfiles(pRes.profiles);
+    setContacts(cRes.contacts);
+    setAppointments(aRes.appointments);
+    setSosAlerts(sRes.alerts);
+    setLogs(sRes.notificationLogs);
+    setNotifications(nRes.notifications);
+    setUnreadNotifs(nRes.unreadCount);
+    if (pRes.profiles.length > 0 && !apptCounterparty) {
+      setApptCounterparty(pRes.profiles[0].id);
+    }
+  }, [apptCounterparty]);
+
+  useEffect(() => {
+    if (!getStoredToken()) {
+      setBooting(false);
+      return;
+    }
+    refreshAll()
+      .catch(() => {
+        setStoredToken(null);
+        setUser(null);
+      })
+      .finally(() => setBooting(false));
+  }, [refreshAll]);
+
+  const activeAppt = appointments.find((a) => ['CHECKED_IN', 'OVERDUE', 'SOS_ACTIVE'].includes(a.status)) || null;
+  const activeSos = sosAlerts.find((s) => s.status === 'ACTIVE') || null;
+
+  useEffect(() => {
+    if (!simulatingGps || !activeAppt) return;
+    let step = 0;
+    const baseLat = activeAppt.last_lat ?? 6.4281;
+    const baseLng = activeAppt.last_lng ?? 3.4219;
+    const timer = window.setInterval(async () => {
+      step += 1;
+      const lat = Number((baseLat + step * 0.00055).toFixed(6));
+      const lng = Number((baseLng + Math.sin(step) * 0.00045).toFixed(6));
+      try {
+        await apiRequest(`/api/appointments/${activeAppt.id}/location`, {
+          method: 'POST',
+          body: { lat, lng, accuracy: 9, batteryPct: Math.max(20, 90 - step), source: 'SIMULATED' },
+        });
+        await refreshAll();
+      } catch {
+        setSimulatingGps(false);
+      }
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [simulatingGps, activeAppt?.id]);
+
+  if (discreetCover) {
+    return <DiscreetCover onExit={() => setDiscreetCover(false)} />;
+  }
+
+  if (trackToken) {
+    return (
+      <LiveTrackView
+        shareToken={trackToken}
+        onBack={() => {
+          setTrackToken(null);
+          window.history.replaceState({}, '', '/');
+        }}
+      />
+    );
+  }
+
+  if (booting) {
+    return (
+      <div className="app-shell">
+        <main className="main-content" style={{ justifyContent: 'center', alignItems: 'center', minHeight: '80dvh' }}>
+          <div className="muted">Loading AegisNG…</div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <AuthView
+        onAuthenticated={async (loggedInUser) => {
+          setUser(loggedInUser);
+          await refreshAll();
+        }}
+      />
+    );
+  }
+
+  const openProfile = (usernameOrId: string) => {
+    if (usernameOrId === user.username || usernameOrId === user.id) {
+      setViewingProfileId(null);
+    } else {
+      setViewingProfileId(usernameOrId);
+    }
+    setTab('profile');
+  };
+
+  const openChatWith = (peerId: string) => {
+    setChatPeerId(peerId);
+    setTab('messages');
+  };
+
+  const openBookingWith = (peerId: string) => {
+    setApptCounterparty(peerId);
+    setTab('safety');
+    setSafetySubTab('appointments');
+    setShowNewAppt(true);
+  };
+
+  const handleTriggerSos = async (triggerType: 'MANUAL_PANIC' | 'SILENT_DURESS' = 'MANUAL_PANIC') => {
+    try {
+      const pos = await getCurrentPositionOrFallback();
+      const res = await apiRequest<{ dispatched: unknown[] }>('/api/sos/trigger', {
+        method: 'POST',
+        body: {
+          appointmentId: activeAppt?.id ?? null,
+          lat: pos.lat,
+          lng: pos.lng,
+          triggerType,
+        },
+      });
+      await refreshAll();
+      showToast(
+        triggerType === 'SILENT_DURESS'
+          ? `Silent SOS dispatched to ${res.dispatched.length} channel(s).`
+          : `EMERGENCY SOS ACTIVE — Alerted ${res.dispatched.length} contact channel(s) with GPS.`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'SOS dispatch failed.', true);
+    }
+  };
+
+  const handleResolveSos = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resolveSosId) return;
+    try {
+      await apiRequest(`/api/sos/${resolveSosId}/resolve`, {
+        method: 'POST',
+        body: { pin: resolvePin, resolution: 'RESOLVED' },
+      });
+      setResolveSosId(null);
+      setResolvePin('');
+      await refreshAll();
+      showToast('All-clear sent to your trusted contacts.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to resolve SOS.', true);
+    }
+  };
+
+  const handleCreateAppointment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const scheduledStart = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+      await apiRequest('/api/appointments', {
+        method: 'POST',
+        body: {
+          counterpartyId: apptCounterparty,
+          scheduledStart,
+          durationMinutes: Number(apptDuration),
+          area: apptArea,
+          venueNote: apptVenue,
+          checkinIntervalMinutes: Number(apptInterval),
+        },
+      });
+      setShowNewAppt(false);
+      setApptVenue('');
+      await refreshAll();
+      showToast('Appointment booked. Confirm & Check-In when arriving.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to create appointment.', true);
+    }
+  };
+
+  const handleCheckIn = async (apptId: string) => {
+    try {
+      const pos = await getCurrentPositionOrFallback();
+      const res = await apiRequest<{ dispatched: unknown[] }>(`/api/appointments/${apptId}/checkin`, {
+        method: 'POST',
+        body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy, batteryPct: 89, source: pos.source },
+      });
+      await refreshAll();
+      showToast(`Checked in (${pos.source} GPS). Live safety link sent to ${res.dispatched.length} channel(s).`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Check-in failed.', true);
+    }
+  };
+
+  const handleSafePing = async (apptId: string) => {
+    try {
+      const pos = await getCurrentPositionOrFallback();
+      await apiRequest(`/api/appointments/${apptId}/safe-ping`, {
+        method: 'POST',
+        body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy, batteryPct: 86, source: pos.source },
+      });
+      await refreshAll();
+      showToast('Safe check-in confirmed. Next timer reset.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Safe ping failed.', true);
+    }
+  };
+
+  const handleCheckOut = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!checkoutAppt) return;
+    try {
+      const pos = await getCurrentPositionOrFallback();
+      await apiRequest(`/api/appointments/${checkoutAppt.id}/checkout`, {
+        method: 'POST',
+        body: { pin: checkoutPin, lat: pos.lat, lng: pos.lng },
+      });
+      setCheckoutAppt(null);
+      setCheckoutPin('');
+      setSimulatingGps(false);
+      await refreshAll();
+      showToast('Checked out safely. Live tracking closed.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Check-out failed.', true);
+    }
+  };
+
+  const openLiveTrack = (shareToken: string) => {
+    window.history.pushState({}, '', `/track/${shareToken}`);
+    setTrackToken(shareToken);
+  };
+
+  const copyShareLink = (shareToken: string) => {
+    const url = `${window.location.origin}/track/${shareToken}`;
+    navigator.clipboard?.writeText(url).catch(() => {});
+    showToast('Live Safety Link copied to clipboard.');
+  };
+
+  const handleLogout = () => {
+    setStoredToken(null);
+    setUser(null);
+    setSimulatingGps(false);
+  };
+
+  return (
+    <div className="app-shell">
+      <header className="top-bar">
+        <div
+          className="brand-lockup"
+          style={{ cursor: 'pointer' }}
+          onClick={() => {
+            setViewingProfileId(null);
+            setTab('home');
+          }}
+        >
+          <div className="brand-mark">
+            <Shield size={17} />
+          </div>
+          <div>
+            <div className="brand-name">AegisNG</div>
+            <div className="brand-sub">@{user.username}</div>
+          </div>
+        </div>
+        <div className="top-actions">
+          <button
+            id="btn-open-safety"
+            className={`btn btn-sm ${activeSos ? 'btn-danger' : activeAppt ? 'btn-safe' : tab === 'safety' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setTab('safety')}
+          >
+            {activeSos ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
+            {activeSos ? 'SOS Active' : activeAppt ? 'Live Safe' : 'Safety & SOS'}
+          </button>
+          <button
+            id="btn-discreet-cover"
+            className="btn btn-ghost btn-sm"
+            title="Quick Hide (Weather Cover)"
+            onClick={() => setDiscreetCover(true)}
+          >
+            <EyeOff size={15} />
+          </button>
+          <button id="btn-logout" className="btn btn-ghost btn-sm" title="Sign out" onClick={handleLogout}>
+            <LogOut size={15} />
+          </button>
+        </div>
+      </header>
+
+      <main className="main-content">
+        {toast && (
+          <div className={`toast ${toast.isError ? 'toast-error' : 'toast-info'}`}>
+            <span>{toast.msg}</span>
+          </div>
+        )}
+
+        {/* Active SOS Banner visible across every tab */}
+        {activeSos && (
+          <div className="card-sos">
+            <div className="row-between" style={{ marginBottom: 6 }}>
+              <div className="row" style={{ color: '#9B1826', fontWeight: 700 }}>
+                <AlertTriangle size={18} /> SOS ACTIVE ({activeSos.trigger_type.replace('_', ' ')})
+              </div>
+              <button
+                id="btn-open-standdown"
+                className="btn btn-danger btn-sm"
+                onClick={() => setResolveSosId(activeSos.id)}
+              >
+                Stand Down (PIN)
+              </button>
+            </div>
+            <p style={{ margin: 0, fontSize: 13, color: '#69121B' }}>{activeSos.message}</p>
+          </div>
+        )}
+
+        {/* 1. HOME FEED (For You & Subscribers) */}
+        {tab === 'home' && (
+          <HomeFeed
+            user={user}
+            profiles={profiles}
+            onOpenProfile={openProfile}
+            onToast={showToast}
+          />
+        )}
+
+        {/* 2. SEARCH */}
+        {tab === 'search' && (
+          <SearchPanel onOpenProfile={openProfile} onToast={showToast} />
+        )}
+
+        {/* 3. NOTIFICATIONS */}
+        {tab === 'notifications' && (
+          <NotificationsPanel
+            items={notifications}
+            onRefresh={refreshAll}
+            onOpenProfile={openProfile}
+            onOpenChat={openChatWith}
+          />
+        )}
+
+        {/* 4. MESSAGES */}
+        {tab === 'messages' && (
+          <MessagesPanel
+            user={user}
+            profiles={profiles}
+            initialPeerId={chatPeerId}
+            onClearInitialPeer={() => setChatPeerId(null)}
+            onOpenProfile={openProfile}
+            onBookWithUser={openBookingWith}
+            onToast={showToast}
+          />
+        )}
+
+        {/* 5. PROFILE PAGE (Own or Another Member) */}
+        {tab === 'profile' && (
+          <ProfilePanel
+            currentUser={user}
+            profileIdentifier={viewingProfileId || user.username}
+            isViewingOther={Boolean(viewingProfileId)}
+            onBack={() => {
+              setViewingProfileId(null);
+              setTab('home');
+            }}
+            onOpenProfile={openProfile}
+            onMessageUser={openChatWith}
+            onBookWithUser={openBookingWith}
+            onProfileUpdated={refreshAll}
+            onToast={showToast}
+          />
+        )}
+
+        {/* 6. SAFETY & SOS HUB (Always 1 tap from top bar) */}
+        {tab === 'safety' && (
+          <div className="form-stack" style={{ gap: 14 }}>
+            <div className="seg-tabs" role="tablist" aria-label="Safety modules">
+              <button type="button" className={`seg-tab ${safetySubTab === 'hub' ? 'active' : ''}`} onClick={() => setSafetySubTab('hub')}>
+                SOS Hub
+              </button>
+              <button type="button" className={`seg-tab ${safetySubTab === 'appointments' ? 'active' : ''}`} onClick={() => setSafetySubTab('appointments')}>
+                Bookings
+              </button>
+              <button type="button" className={`seg-tab ${safetySubTab === 'contacts' ? 'active' : ''}`} onClick={() => setSafetySubTab('contacts')}>
+                Contacts
+              </button>
+              <button type="button" className={`seg-tab ${safetySubTab === 'kyc' ? 'active' : ''}`} onClick={() => setSafetySubTab('kyc')}>
+                Verify
+              </button>
+            </div>
+
+            {safetySubTab === 'hub' && (
+              <>
+                <HoldSosButton onTrigger={() => handleTriggerSos('MANUAL_PANIC')} />
+                <div className="row-between card-subtle" style={{ padding: '10px 14px' }}>
+                  <span style={{ fontSize: 12.5 }} className="muted">Discreet silent alert without audio?</span>
+                  <button id="btn-silent-sos" className="btn btn-secondary btn-sm" onClick={() => handleTriggerSos('SILENT_DURESS')}>
+                    Silent SOS
+                  </button>
+                </div>
+
+                {activeAppt ? (
+                  <div className="card-safe">
+                    <div className="row-between" style={{ marginBottom: 8 }}>
+                      <div className="row" style={{ fontWeight: 700, color: '#0F6E52' }}>
+                        <Radio size={16} /> Live Session Active
+                      </div>
+                      <span className="badge badge-safe">{activeAppt.status.replace('_', ' ')}</span>
+                    </div>
+                    <div style={{ fontWeight: 600, fontSize: 15 }}>{activeAppt.area}</div>
+                    {activeAppt.venue_note && <div className="muted" style={{ fontSize: 13 }}>{activeAppt.venue_note}</div>}
+                    <div className="divider" />
+                    <div className="row-between" style={{ fontSize: 12.5 }}>
+                      <span className="muted">Next Check-In Due</span>
+                      <span className="mono">{activeAppt.next_checkin_due_at ? new Date(activeAppt.next_checkin_due_at).toLocaleTimeString() : '—'}</span>
+                    </div>
+                    <div className="row-between" style={{ fontSize: 12.5, marginTop: 4 }}>
+                      <span className="muted">Latest GPS</span>
+                      <span className="mono">
+                        {activeAppt.last_lat !== null && activeAppt.last_lng !== null
+                          ? `${activeAppt.last_lat.toFixed(5)}, ${activeAppt.last_lng.toFixed(5)}`
+                          : 'Pending'}
+                      </span>
+                    </div>
+                    <div className="grid-2" style={{ marginTop: 12 }}>
+                      <button id="btn-im-safe" className="btn btn-safe btn-sm" onClick={() => handleSafePing(activeAppt.id)}>
+                        <CheckCircle2 size={14} /> I&apos;m Safe Ping
+                      </button>
+                      <button id="btn-open-checkout" className="btn btn-primary btn-sm" onClick={() => setCheckoutAppt(activeAppt)}>
+                        Check-Out (PIN)
+                      </button>
+                    </div>
+                    <div className="row-wrap" style={{ marginTop: 8 }}>
+                      <button className="btn btn-secondary btn-sm" onClick={() => openLiveTrack(activeAppt.share_token)}>
+                        <MapPin size={13} /> Open Live Link
+                      </button>
+                      <button className="btn btn-secondary btn-sm" onClick={() => copyShareLink(activeAppt.share_token)}>
+                        <Copy size={13} /> Copy Link
+                      </button>
+                      <button
+                        className={`btn btn-sm ${simulatingGps ? 'btn-safe' : 'btn-secondary'}`}
+                        onClick={() => setSimulatingGps((v) => !v)}
+                      >
+                        <Navigation size={13} /> {simulatingGps ? 'GPS Sim: ON' : 'Sim Movement'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="card">
+                    <div style={{ fontWeight: 600 }}>No active appointment check-in</div>
+                    <p className="muted" style={{ margin: '4px 0 12px', fontSize: 13 }}>
+                      Start a verified appointment check-in to share live GPS tracking and automatic overdue escalation with your trusted contacts.
+                    </p>
+                    <button className="btn btn-primary btn-sm" onClick={() => setSafetySubTab('appointments')}>
+                      <CalendarCheck size={14} /> Manage Bookings
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+
+            {safetySubTab === 'appointments' && (
+              <div className="form-stack" style={{ gap: 12 }}>
+                <div className="row-between">
+                  <h2 style={{ fontSize: 18 }}>Verified Appointments</h2>
+                  <button id="btn-new-appt" className="btn btn-primary btn-sm" onClick={() => setShowNewAppt(true)}>
+                    <Plus size={14} /> New Booking
+                  </button>
+                </div>
+                {appointments.map((a) => {
+                  const otherAlias = user.id === a.provider_id ? a.client_alias : a.provider_alias;
+                  const isActive = ['CHECKED_IN', 'OVERDUE', 'SOS_ACTIVE'].includes(a.status);
+                  return (
+                    <div key={a.id} className={isActive ? 'card-safe' : 'card'}>
+                      <div className="row-between" style={{ marginBottom: 4 }}>
+                        <strong>{a.area}</strong>
+                        <span className={`badge ${a.status === 'SOS_ACTIVE' || a.status === 'OVERDUE' ? 'badge-sos' : isActive || a.status === 'CONFIRMED' ? 'badge-safe' : 'badge-neutral'}`}>
+                          {a.status.replace('_', ' ')}
+                        </span>
+                      </div>
+                      <div className="muted" style={{ fontSize: 13 }}>
+                        With <strong>{otherAlias}</strong> · {a.duration_minutes}m · Check-in every {a.checkin_interval_minutes}m
+                      </div>
+                      {a.venue_note && <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>Venue: {a.venue_note}</div>}
+                      <div className="row-wrap" style={{ marginTop: 10 }}>
+                        {a.status === 'REQUESTED' && (
+                          <button
+                            className="btn btn-safe btn-sm"
+                            onClick={async () => {
+                              await apiRequest(`/api/appointments/${a.id}/confirm`, { method: 'POST' });
+                              await refreshAll();
+                              showToast('Appointment confirmed.');
+                            }}
+                          >
+                            Confirm
+                          </button>
+                        )}
+                        {['REQUESTED', 'CONFIRMED'].includes(a.status) && (
+                          <button className="btn btn-primary btn-sm" onClick={() => handleCheckIn(a.id)}>
+                            <MapPin size={13} /> Check-In &amp; Share GPS
+                          </button>
+                        )}
+                        {isActive && (
+                          <>
+                            <button className="btn btn-safe btn-sm" onClick={() => handleSafePing(a.id)}>I&apos;m Safe</button>
+                            <button className="btn btn-primary btn-sm" onClick={() => setCheckoutAppt(a)}>Check-Out</button>
+                            <button className="btn btn-secondary btn-sm" onClick={() => openLiveTrack(a.share_token)}>Live Link</button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {safetySubTab === 'contacts' && (
+              <ContactsPanel contacts={contacts} logs={logs} onRefresh={refreshAll} onToast={showToast} />
+            )}
+
+            {safetySubTab === 'kyc' && (
+              <KycPanel user={user} kyc={kyc} healthPass={healthPass} onRefresh={refreshAll} onToast={showToast} />
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* Bottom Navigation: Home, Search, Alerts, Messages, Profile */}
+      <nav className="bottom-nav" aria-label="Primary navigation">
+        <button id="nav-home" className={`nav-item ${tab === 'home' ? 'active' : ''}`} onClick={() => setTab('home')}>
+          <Home size={19} /> Home
+        </button>
+        <button id="nav-search" className={`nav-item ${tab === 'search' ? 'active' : ''}`} onClick={() => setTab('search')}>
+          <Search size={19} /> Search
+        </button>
+        <button id="nav-notifications" className={`nav-item ${tab === 'notifications' ? 'active' : ''}`} onClick={() => setTab('notifications')}>
+          <Bell size={19} /> Alerts
+          {unreadNotifs > 0 && <span className="nav-dot">{unreadNotifs}</span>}
+        </button>
+        <button id="nav-messages" className={`nav-item ${tab === 'messages' ? 'active' : ''}`} onClick={() => setTab('messages')}>
+          <MessageCircle size={19} /> Messages
+        </button>
+        <button
+          id="nav-profile"
+          className={`nav-item ${tab === 'profile' ? 'active' : ''}`}
+          onClick={() => {
+            setViewingProfileId(null);
+            setTab('profile');
+          }}
+        >
+          <UserIcon size={19} /> Profile
+        </button>
+      </nav>
+
+      {/* Modal: New Appointment */}
+      {showNewAppt && (
+        <div className="modal-backdrop" onClick={() => setShowNewAppt(false)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ fontSize: 18, marginBottom: 12 }}>Book Verified Appointment</h2>
+            <form className="form-stack" onSubmit={handleCreateAppointment}>
+              <div className="field">
+                <label htmlFor="appt-member">Verified Member</label>
+                <select id="appt-member" className="select" value={apptCounterparty} onChange={(e) => setApptCounterparty(e.target.value)} required>
+                  {profiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.display_alias} (@{p.username} · {p.kyc_status})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="appt-area">Area / District</label>
+                <input id="appt-area" className="input" value={apptArea} onChange={(e) => setApptArea(e.target.value)} required />
+              </div>
+              <div className="field">
+                <label htmlFor="appt-venue">Private Venue / Hotel Note</label>
+                <input id="appt-venue" className="input" placeholder="e.g. Radisson Blu VI, Room 408" value={apptVenue} onChange={(e) => setApptVenue(e.target.value)} />
+              </div>
+              <div className="grid-2">
+                <div className="field">
+                  <label htmlFor="appt-duration">Duration (mins)</label>
+                  <input id="appt-duration" className="input" type="number" min={30} max={720} value={apptDuration} onChange={(e) => setApptDuration(Number(e.target.value))} />
+                </div>
+                <div className="field">
+                  <label htmlFor="appt-interval">Safety Ping Every (mins)</label>
+                  <input id="appt-interval" className="input" type="number" min={5} max={120} value={apptInterval} onChange={(e) => setApptInterval(Number(e.target.value))} />
+                </div>
+              </div>
+              <div className="grid-2" style={{ marginTop: 4 }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowNewAppt(false)}>Cancel</button>
+                <button id="btn-submit-appt" type="submit" className="btn btn-primary">Create Booking</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Check-Out with Safe PIN or Silent Duress PIN */}
+      {checkoutAppt && (
+        <div className="modal-backdrop" onClick={() => setCheckoutAppt(null)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ fontSize: 18, marginBottom: 6 }}>Confirm Safe Check-Out</h2>
+            <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
+              Enter your <strong>Safe PIN</strong> (demo: <span className="mono">2468</span>) or your <strong>Silent Duress PIN</strong> (demo: <span className="mono">9110</span>).
+            </p>
+            <form className="form-stack" onSubmit={handleCheckOut}>
+              <input
+                id="input-checkout-pin"
+                className="input mono"
+                type="password"
+                inputMode="numeric"
+                placeholder="Enter 4-6 digit PIN"
+                value={checkoutPin}
+                onChange={(e) => setCheckoutPin(e.target.value)}
+                required
+              />
+              <div className="grid-2">
+                <button type="button" className="btn btn-secondary" onClick={() => setCheckoutAppt(null)}>Cancel</button>
+                <button id="btn-confirm-checkout" type="submit" className="btn btn-primary">Confirm Check-Out</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Stand Down Active SOS */}
+      {resolveSosId && (
+        <div className="modal-backdrop" onClick={() => setResolveSosId(null)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ fontSize: 18, marginBottom: 6 }}>Stand Down Emergency SOS</h2>
+            <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
+              Enter your verified <strong>Safe PIN</strong> (demo: <span className="mono">2468</span>) to send an All-Clear to your trusted contacts.
+            </p>
+            <form className="form-stack" onSubmit={handleResolveSos}>
+              <input
+                id="input-resolve-pin"
+                className="input mono"
+                type="password"
+                inputMode="numeric"
+                placeholder="Safe PIN"
+                value={resolvePin}
+                onChange={(e) => setResolvePin(e.target.value)}
+                required
+              />
+              <div className="grid-2">
+                <button type="button" className="btn btn-secondary" onClick={() => setResolveSosId(null)}>Cancel</button>
+                <button id="btn-confirm-standdown" type="submit" className="btn btn-safe">Confirm I&apos;m Safe</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

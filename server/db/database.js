@@ -1,0 +1,313 @@
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { hashSecret, hashDocumentNumber, generateId } from '../utils/crypto.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
+
+const DEFAULT_DB_PATH =
+  process.env.DATABASE_PATH ||
+  (process.env.VERCEL ? '/tmp/aegis.sqlite' : path.join(__dirname, 'aegis.sqlite'));
+
+export function createDatabase(dbPath = DEFAULT_DB_PATH) {
+  const db = new DatabaseSync(dbPath);
+  const schema = fs.readFileSync(SCHEMA_PATH, 'utf8');
+  db.exec(schema);
+  return db;
+}
+
+export function seedDemoData(db) {
+  const existing = db.prepare('SELECT COUNT(*) as count FROM users').get();
+  if (existing.count > 0) return;
+
+  const now = new Date().toISOString();
+  const daysAgo = (d) => new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
+  const minsAgo = (m) => new Date(Date.now() - m * 60 * 1000).toISOString();
+
+  // Accredited labs (Phase 2 ready)
+  const labs = [
+    { id: 'lab-lagos-1', name: 'Synlab Nigeria — Victoria Island', city: 'Lagos', code: 'MLSCN-LAG-001' },
+    { id: 'lab-abuja-1', name: 'Clina-Lancet Laboratories — Wuse II', city: 'Abuja', code: 'MLSCN-ABJ-014' },
+    { id: 'lab-ph-1', name: 'Afriglobal Medicare — GRA Phase 2', city: 'Port Harcourt', code: 'MLSCN-PHC-008' },
+  ];
+  const insertLab = db.prepare(
+    'INSERT OR IGNORE INTO accredited_labs (id, name, city, accreditation_code, is_active) VALUES (?, ?, ?, ?, 1)'
+  );
+  for (const lab of labs) {
+    insertLab.run(lab.id, lab.name, lab.city, lab.code);
+  }
+
+  // Seed demo users
+  const amaraId = 'user-amara-001';
+  const tundeId = 'user-tunde-002';
+  const zuriId = 'user-zuri-003';
+  const tolaId = 'user-tola-004';
+
+  const insertUser = db.prepare(`
+    INSERT INTO users (
+      id, email, phone, password_hash, role, display_alias, username, username_change_count,
+      city, precise_location, bio, avatar_url, banner_url, dob,
+      kyc_status, safe_pin_hash, duress_pin_hash, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  insertUser.run(
+    amaraId,
+    'amara@aegisng.demo',
+    '+2348031112233',
+    hashSecret('SafetyFirst2026!'),
+    'provider',
+    'Amara V.',
+    'amara_vi',
+    1,
+    'Lagos',
+    'Victoria Island, Eti-Osa, Lagos',
+    'Verified independent companion in VI & Lekki Phase 1. Safety check-ins & verified profiles only. Monthly Synlab screening active.',
+    'preset:emerald',
+    'banner:lagos-dusk',
+    '1997-04-12',
+    'VERIFIED',
+    hashSecret('2468'),
+    hashSecret('9110'),
+    daysAgo(142)
+  );
+
+  insertUser.run(
+    tundeId,
+    'tunde@aegisng.demo',
+    '+2348094445566',
+    hashSecret('SafetyFirst2026!'),
+    'client',
+    'Tunde K.',
+    'tunde_ikoyi',
+    0,
+    'Lagos',
+    'Old Ikoyi, Eti-Osa, Lagos',
+    'Verified member based in Ikoyi. Respects boundaries, consent, and live safety check-in protocols.',
+    'preset:slate',
+    'banner:ikoyi-bridge',
+    '1992-09-21',
+    'VERIFIED',
+    hashSecret('1357'),
+    hashSecret('9110'),
+    daysAgo(88)
+  );
+
+  insertUser.run(
+    zuriId,
+    'zuri@aegisng.demo',
+    '+2348057778899',
+    hashSecret('SafetyFirst2026!'),
+    'provider',
+    'Zuri A.',
+    'zuri_wuse2',
+    2,
+    'Abuja',
+    'Wuse II, Municipal Area Council, Abuja FCT',
+    'Verified creator & companion in Wuse II & Maitama. Strictly vetted bookings with live trusted-contact sharing.',
+    'preset:terracotta',
+    'banner:abuja-hills',
+    '1998-11-03',
+    'VERIFIED',
+    hashSecret('4321'),
+    hashSecret('9110'),
+    daysAgo(215)
+  );
+
+  insertUser.run(
+    tolaId,
+    'tola@aegisng.demo',
+    '+2348071239876',
+    hashSecret('SafetyFirst2026!'),
+    'provider',
+    'Tola B.',
+    'tola_gra',
+    0,
+    'Port Harcourt',
+    'New GRA Phase 2, Port Harcourt, Rivers',
+    'Safety-first independent host in Port Harcourt GRA. Zero-tolerance for unverified requests.',
+    'preset:ochre',
+    'banner:rivers-warm',
+    '1995-07-19',
+    'PENDING',
+    hashSecret('2468'),
+    hashSecret('9110'),
+    daysAgo(19)
+  );
+
+  // Username history records
+  db.prepare(`
+    INSERT INTO username_history (id, user_id, old_username, new_username, changed_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(generateId(), amaraId, 'amara_lagos', 'amara_vi', daysAgo(60));
+  db.prepare(`
+    INSERT INTO username_history (id, user_id, old_username, new_username, changed_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(generateId(), zuriId, 'zuri_abj', 'zuri_maitama', daysAgo(120));
+  db.prepare(`
+    INSERT INTO username_history (id, user_id, old_username, new_username, changed_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(generateId(), zuriId, 'zuri_maitama', 'zuri_wuse2', daysAgo(35));
+
+  // Subscriptions (Followers)
+  const insertSub = db.prepare('INSERT INTO subscriptions (subscriber_id, target_user_id, created_at) VALUES (?, ?, ?)');
+  insertSub.run(tundeId, amaraId, daysAgo(40));
+  insertSub.run(zuriId, amaraId, daysAgo(30));
+  insertSub.run(tolaId, amaraId, daysAgo(10));
+  insertSub.run(amaraId, zuriId, daysAgo(28));
+  insertSub.run(tundeId, zuriId, daysAgo(14));
+  insertSub.run(amaraId, tolaId, daysAgo(5));
+
+  // Posts, Collabs & Reposts
+  const post1 = 'post-amara-001';
+  const post2 = 'post-zuri-002';
+  const post3 = 'post-collab-003';
+  const post4 = 'post-tola-004';
+  const post5 = 'post-repost-005';
+
+  const insertPost = db.prepare(`
+    INSERT INTO posts (id, author_id, content, media_url, post_type, original_post_id, collab_user_id, location_tag, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  insertPost.run(
+    post1,
+    amaraId,
+    'Weekend availability open in Victoria Island & Lekki Phase 1. Reminder: all bookings must go through AegisNG verified check-in with live safety link active. Stay safe everyone.',
+    '',
+    'POST',
+    null,
+    null,
+    'Victoria Island, Eti-Osa, Lagos',
+    minsAgo(180)
+  );
+
+  insertPost.run(
+    post2,
+    zuriId,
+    'Just completed my quarterly screening at Clina-Lancet Wuse II. Love that we can verify health pass validity without exposing private medical files.',
+    '',
+    'POST',
+    null,
+    null,
+    'Wuse II, Abuja FCT',
+    minsAgo(110)
+  );
+
+  insertPost.run(
+    post3,
+    amaraId,
+    'Hosting a private safety & consent workshop + Lagos-to-Abuja verified community mixer next Friday with @zuri_wuse2. Verified 18+ members only.',
+    '',
+    'COLLAB',
+    null,
+    zuriId,
+    'Lekki Phase 1, Lagos',
+    minsAgo(65)
+  );
+
+  insertPost.run(
+    post4,
+    tolaId,
+    'New on AegisNG from Port Harcourt GRA! Waiting on my NIN verification badge to clear. Already set up my 2 trusted emergency contacts and Silent Duress PIN.',
+    '',
+    'POST',
+    null,
+    null,
+    'New GRA Phase 2, Port Harcourt, Rivers',
+    minsAgo(35)
+  );
+
+  insertPost.run(
+    post5,
+    amaraId,
+    '',
+    '',
+    'REPOST',
+    post2,
+    null,
+    '',
+    minsAgo(20)
+  );
+
+  // Likes
+  const insertLike = db.prepare('INSERT INTO post_likes (user_id, post_id, created_at) VALUES (?, ?, ?)');
+  insertLike.run(tundeId, post1, minsAgo(140));
+  insertLike.run(zuriId, post1, minsAgo(120));
+  insertLike.run(amaraId, post2, minsAgo(90));
+  insertLike.run(tundeId, post3, minsAgo(50));
+
+  // Direct Messages
+  const insertMsg = db.prepare(`
+    INSERT INTO messages (id, sender_id, recipient_id, body, is_read, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  insertMsg.run(generateId(), tundeId, amaraId, 'Hi Amara, saw your verified availability for VI this evening. I already completed my passport KYC.', 1, minsAgo(95));
+  insertMsg.run(generateId(), amaraId, tundeId, 'Hi Tunde! Thanks for being verified. I confirmed our Eko Hotel lounge booking — I will activate my live safety check-in on arrival.', 1, minsAgo(80));
+  insertMsg.run(generateId(), zuriId, amaraId, 'Loved collaborating on the Lagos-Abuja safety post! Let us sync on the guest list.', 0, minsAgo(25));
+
+  // Notifications for Amara
+  const insertNotif = db.prepare(`
+    INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  insertNotif.run(generateId(), amaraId, tolaId, 'SUBSCRIBE', 'New Subscriber', 'Tola B. (@tola_gra) subscribed to your profile.', tolaId, 0, minsAgo(120));
+  insertNotif.run(generateId(), amaraId, tundeId, 'LIKE', 'Post Liked', 'Tunde K. (@tunde_ikoyi) liked your collab post.', post3, 0, minsAgo(50));
+  insertNotif.run(generateId(), amaraId, zuriId, 'MESSAGE', 'New Message', 'Zuri A. (@zuri_wuse2) sent you a direct message.', zuriId, 0, minsAgo(25));
+  insertNotif.run(generateId(), amaraId, tundeId, 'APPOINTMENT', 'Appointment Confirmed', 'Verified booking in Victoria Island, Lagos is ready for Check-In.', 'appt-demo-001', 1, minsAgo(15));
+
+  // KYC records
+  const insertKyc = db.prepare(`
+    INSERT INTO kyc_submissions (
+      id, user_id, document_type, document_hash, document_last4,
+      selfie_liveness_token, consent_ndpa_at, provider_ref, status, submitted_at, reviewed_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  insertKyc.run(generateId(), amaraId, 'NIN', hashDocumentNumber('NIN', '12345678901'), '8901', 'liveness_pass_001', now, 'prembly_sandbox_amara', 'VERIFIED', now, now);
+  insertKyc.run(generateId(), tundeId, 'INTL_PASSPORT', hashDocumentNumber('INTL_PASSPORT', 'A09876543'), '6543', 'liveness_pass_002', now, 'prembly_sandbox_tunde', 'VERIFIED', now, now);
+  insertKyc.run(generateId(), zuriId, 'NIN', hashDocumentNumber('NIN', '99887766554'), '6554', 'liveness_pass_003', now, 'prembly_sandbox_zuri', 'VERIFIED', now, now);
+
+  // Trusted Contacts
+  const insertContact = db.prepare(`
+    INSERT INTO trusted_contacts (
+      id, user_id, name, relationship, phone, channel_sms, channel_whatsapp, is_primary, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  insertContact.run(generateId(), amaraId, 'Chidinma Okafor', 'Sister', '+2348023334455', 1, 1, 1, now);
+  insertContact.run(generateId(), amaraId, 'Kemi Adeyemi', 'Trusted Friend', '+2348189990011', 1, 1, 0, now);
+  insertContact.run(generateId(), tundeId, 'Femi Balogun', 'Brother', '+2348062223344', 1, 1, 1, now);
+
+  // Phase 2 Ready Health Passes
+  const screenedAt = daysAgo(10);
+  const expiresAt = new Date(Date.now() + 80 * 24 * 60 * 60 * 1000).toISOString();
+  db.prepare(`
+    INSERT INTO health_passes (id, user_id, lab_id, pass_token, status, screened_at, expires_at)
+    VALUES (?, ?, ?, ?, 'VALID', ?, ?)
+  `).run(generateId(), amaraId, 'lab-lagos-1', 'HP-NG-84920A', screenedAt, expiresAt);
+  db.prepare(`
+    INSERT INTO health_passes (id, user_id, lab_id, pass_token, status, screened_at, expires_at)
+    VALUES (?, ?, ?, ?, 'VALID', ?, ?)
+  `).run(generateId(), zuriId, 'lab-abuja-1', 'HP-NG-55210Z', daysAgo(4), expiresAt);
+
+  // Upcoming confirmed appointment
+  const start = new Date(Date.now() + 20 * 60 * 1000).toISOString();
+  db.prepare(`
+    INSERT INTO appointments (
+      id, provider_id, client_id, scheduled_start, duration_minutes, area, venue_note,
+      checkin_interval_minutes, status, share_token, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?, ?)
+  `).run(
+    'appt-demo-001',
+    amaraId,
+    tundeId,
+    start,
+    90,
+    'Victoria Island, Lagos',
+    'Eko Hotel Lobby — Lounge Wing',
+    30,
+    'safe-demo-vi-001',
+    now
+  );
+}
