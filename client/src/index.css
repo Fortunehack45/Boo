@@ -20,6 +20,18 @@
   --sos-crimson-dark: #B42318;
   --sos-crimson-bg: #FEF3F2;
 
+  --glass-bg: rgba(255, 255, 255, 0.82);
+  --glass-border: rgba(17, 19, 23, 0.08);
+  --glass-highlight: rgba(255, 255, 255, 0.65);
+  --chat-bar-bg: rgba(252, 252, 253, 0.94);
+  --unread-bg: #FAFBFD;
+
+  --btn-primary-bg: #111317;
+  --btn-primary-fg: #FFFFFF;
+  --btn-primary-hover: #262A33;
+  --bubble-mine-bg: #111317;
+  --bubble-mine-fg: #FFFFFF;
+
   --radius-xs: 6px;
   --radius-sm: 8px;
   --radius-md: 10px;
@@ -30,6 +42,45 @@
   --shadow-modal: 0 12px 40px rgba(17, 19, 23, 0.16);
 
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-outer: #080A0E;
+  --bg-canvas: #0E1116;
+  --bg-subtle: #161B23;
+  --bg-hover: #1E2531;
+  --bg-dark: #E8ECF2;
+
+  --ink-primary: #F3F5F8;
+  --ink-secondary: #A1AAB8;
+  --ink-muted: #707988;
+
+  --border-hairline: #212733;
+  --border-strong: #323B4B;
+
+  --safe-emerald: #10B981;
+  --safe-emerald-bg: rgba(16, 185, 129, 0.14);
+  --warn-amber: #F59E0B;
+  --warn-amber-bg: rgba(245, 158, 11, 0.14);
+  --sos-crimson: #F04438;
+  --sos-crimson-dark: #D92D20;
+  --sos-crimson-bg: rgba(240, 68, 56, 0.15);
+
+  --glass-bg: rgba(14, 17, 22, 0.82);
+  --glass-border: rgba(255, 255, 255, 0.09);
+  --glass-highlight: rgba(255, 255, 255, 0.05);
+  --chat-bar-bg: rgba(14, 17, 22, 0.92);
+  --unread-bg: #131924;
+
+  --btn-primary-bg: #F3F5F8;
+  --btn-primary-fg: #0E1116;
+  --btn-primary-hover: #DCE1EA;
+  --bubble-mine-bg: #0E7C5F;
+  --bubble-mine-fg: #FFFFFF;
+
+  --shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.42), 0 12px 32px rgba(0, 0, 0, 0.5);
+  --shadow-modal: 0 16px 48px rgba(0, 0, 0, 0.65);
 }
 
 *, *::before, *::after {
@@ -54,6 +105,10 @@ button, input, textarea {
   font-size: inherit;
 }
 
+button, a, [role='button'] {
+  -webkit-tap-highlight-color: transparent;
+}
+
 /* Main Column */
 .app-shell {
   min-height: 100dvh;
@@ -76,17 +131,17 @@ button, input, textarea {
   }
 }
 
-/* X-style 3-Column Minimal Header with Dense Frosted Glass */
+/* X-style 3-Column Minimal Header — 82% Solid Frosted Glass (18% transparent) */
 .top-bar {
   position: sticky;
   top: 0;
   z-index: 30;
   height: 54px;
-  background: rgba(252, 252, 253, 0.96);
-  backdrop-filter: blur(36px) saturate(140%);
-  -webkit-backdrop-filter: blur(36px) saturate(140%);
-  border-bottom: 1px solid var(--border-hairline);
-  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.9);
+  background: var(--glass-bg);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border-bottom: 1px solid var(--glass-border);
+  box-shadow: inset 0 -1px 0 var(--glass-highlight);
   padding: 0 16px;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
@@ -414,12 +469,12 @@ h1, h2, h3 {
 }
 
 .btn-primary {
-  background: var(--bg-dark);
-  color: #FFFFFF;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #262A33;
+  background: var(--btn-primary-hover);
 }
 
 .btn-safe {
@@ -1035,7 +1090,7 @@ h1, h2, h3 {
 }
 
 .list-row.unread {
-  background: #FAFBFD;
+  background: var(--unread-bg);
 }
 
 /* Full-Viewport Mobile & Desktop Chat Screen (Keyboard-safe via visualViewport) */
@@ -1065,7 +1120,7 @@ h1, h2, h3 {
   flex-shrink: 0;
   height: 56px;
   padding: 0 12px;
-  background: rgba(252, 252, 253, 0.96);
+  background: var(--chat-bar-bg);
   backdrop-filter: blur(36px) saturate(140%);
   -webkit-backdrop-filter: blur(36px) saturate(140%);
   border-bottom: 1px solid var(--border-hairline);
@@ -1103,8 +1158,8 @@ h1, h2, h3 {
 
 .chat-bubble.mine {
   align-self: flex-end;
-  background: var(--bg-dark);
-  color: #FFFFFF;
+  background: var(--bubble-mine-bg);
+  color: var(--bubble-mine-fg);
   border-bottom-right-radius: 5px;
 }
 
@@ -1161,7 +1216,7 @@ h1, h2, h3 {
 .chat-composer {
   flex-shrink: 0;
   padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
-  background: rgba(252, 252, 253, 0.97);
+  background: var(--chat-bar-bg);
   backdrop-filter: blur(36px) saturate(140%);
   -webkit-backdrop-filter: blur(36px) saturate(140%);
   border-top: 1px solid var(--border-hairline);
@@ -1187,10 +1242,10 @@ h1, h2, h3 {
 
 .chat-textarea:focus {
   background: var(--bg-canvas);
-  border-color: var(--bg-dark);
+  border-color: var(--ink-primary);
 }
 
-/* Bottom Navigation with Dense Frosted Glass */
+/* Bottom Navigation — 82% Solid Frosted Glass (18% transparent) */
 .bottom-nav {
   position: fixed;
   bottom: 0;
@@ -1199,11 +1254,11 @@ h1, h2, h3 {
   width: 100%;
   max-width: 580px;
   height: calc(58px + env(safe-area-inset-bottom));
-  background: rgba(252, 252, 253, 0.96);
-  backdrop-filter: blur(36px) saturate(140%);
-  -webkit-backdrop-filter: blur(36px) saturate(140%);
-  border-top: 1px solid var(--border-hairline);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  background: var(--glass-bg);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border-top: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   padding: 4px 4px env(safe-area-inset-bottom);
@@ -1223,6 +1278,15 @@ h1, h2, h3 {
   font-size: 10.5px;
   font-weight: 500;
   cursor: pointer;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.nav-item:focus,
+.nav-item:active {
+  background: transparent;
+  outline: none;
 }
 
 .nav-item.active {
@@ -1326,3 +1390,249 @@ h1, h2, h3 {
   max-width: 580px;
   margin: 0 auto;
 }
+
+/* Sidebar Theme Toggle Switch */
+.theme-switch {
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  position: relative;
+  transition: background 0.18s ease;
+  flex-shrink: 0;
+}
+
+.theme-switch.on {
+  background: var(--safe-emerald);
+}
+
+.theme-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.18s ease;
+}
+
+.theme-switch.on .theme-switch-thumb {
+  transform: translateX(18px);
+}
+
+/* Multi-Image & Video Post Media Grid */
+.post-media-grid {
+  margin-top: 10px;
+  display: grid;
+  gap: 4px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+}
+
+.post-media-grid.count-1 {
+  grid-template-columns: 1fr;
+}
+
+.post-media-grid.count-2 {
+  grid-template-columns: 1fr 1fr;
+}
+
+.post-media-grid.count-3 {
+  grid-template-columns: 1fr 1fr;
+}
+
+.post-media-grid.count-3 > :first-child {
+  grid-row: span 2;
+}
+
+.post-media-grid.count-4 {
+  grid-template-columns: 1fr 1fr;
+}
+
+.post-media-tile {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  background: #000000;
+}
+
+.post-media-grid.count-1 .post-media-tile img {
+  width: 100%;
+  max-height: 400px;
+  object-fit: cover;
+  display: block;
+}
+
+.post-media-grid:not(.count-1) .post-media-tile img {
+  width: 100%;
+  height: 185px;
+  object-fit: cover;
+  display: block;
+}
+
+.post-media-grid.count-3 > :first-child img {
+  height: 374px;
+}
+
+.post-video {
+  width: 100%;
+  max-height: 400px;
+  display: block;
+  background: #000000;
+}
+
+/* Composer Media Preview Strip */
+.composer-media-strip {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.composer-media-strip.single {
+  grid-template-columns: 1fr;
+}
+
+.composer-media-item {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border-hairline);
+  background: #000000;
+}
+
+.composer-media-item img,
+.composer-media-item video {
+  width: 100%;
+  height: 150px;
+  object-fit: cover;
+  display: block;
+}
+
+.composer-media-strip.single .composer-media-item img,
+.composer-media-strip.single .composer-media-item video {
+  height: 220px;
+}
+
+.composer-media-remove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(14, 17, 22, 0.78);
+  color: #FFFFFF;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.composer-media-badge {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(14, 17, 22, 0.76);
+  color: #10B981;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Fullscreen Image Lightbox */
+.lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(6, 8, 12, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.lightbox-img {
+  max-width: 100%;
+  max-height: 88dvh;
+  border-radius: 12px;
+  object-fit: contain;
+}
+
+/* Profile Camera Overlay Buttons */
+.profile-banner-wrap {
+  position: relative;
+}
+
+.profile-camera-chip {
+  position: absolute;
+  bottom: 10px;
+  right: 12px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(14, 17, 22, 0.68);
+  backdrop-filter: blur(8px);
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.profile-avatar-edit-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.profile-avatar-camera-btn {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--bg-canvas);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.authenticity-status {
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  line-height: 1.4;
+}
+
+.authenticity-status.ok {
+  background: var(--safe-emerald-bg);
+  color: var(--safe-emerald);
+}
+
+.authenticity-status.error {
+  background: var(--sos-crimson-bg);
+  color: var(--sos-crimson);
+}
+
+.authenticity-status.scanning {
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+

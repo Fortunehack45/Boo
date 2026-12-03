@@ -1,7 +1,23 @@
 import { z } from 'zod';
 import { generateId, hashSecret } from '../utils/crypto.js';
+import { inspectAudioPayload, inspectImagePayload, inspectVideoPayload } from '../utils/mediaGuard.js';
 
 const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
+
+function parseMediaItems(raw, fallbackUrl = '') {
+  if (raw && typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    } catch {
+      // ignore malformed JSON
+    }
+  }
+  if (fallbackUrl && (fallbackUrl.startsWith('http') || fallbackUrl.startsWith('data:image/'))) {
+    return [{ type: 'image', url: fallbackUrl }];
+  }
+  return [];
+}
 
 function createNotification(db, { userId, actorId, type, title, body, targetId = null }) {
   if (userId === actorId) return;
@@ -30,18 +46,41 @@ function hydratePosts(db, rawPosts, viewerId) {
   const countComments = db.prepare('SELECT COUNT(*) as c FROM post_comments WHERE post_id = ?');
   const hasLiked = db.prepare('SELECT 1 as ok FROM post_likes WHERE user_id = ? AND post_id = ?');
   const hasReposted = db.prepare(`SELECT 1 as ok FROM posts WHERE author_id = ? AND post_type = 'REPOST' AND original_post_id = ?`);
+  const hasBookmarked = db.prepare('SELECT 1 as ok FROM post_bookmarks WHERE user_id = ? AND post_id = ?');
+  const getTaggedUsers = db.prepare(`
+    SELECT u.id, u.display_alias, u.username
+    FROM post_tags pt
+    JOIN users u ON u.id = pt.tagged_user_id
+    WHERE pt.post_id = ?
+  `);
+  const getHashtags = db.prepare('SELECT tag FROM post_hashtags WHERE post_id = ?');
 
   return rawPosts.map((p) => {
     const targetId = p.post_type === 'REPOST' && p.original_post_id ? p.original_post_id : p.id;
-    const originalPost = p.post_type === 'REPOST' && p.original_post_id ? getPostById.get(p.original_post_id) : null;
+    const rawOriginal = p.post_type === 'REPOST' && p.original_post_id ? getPostById.get(p.original_post_id) : null;
+    const tagged = getTaggedUsers.all(targetId);
+    const hashtags = getHashtags.all(targetId).map((r) => r.tag);
+    const originalPost = rawOriginal
+      ? {
+          ...rawOriginal,
+          media_items: parseMediaItems(rawOriginal.media_items, rawOriginal.media_url),
+          tagged_users: tagged,
+          hashtags,
+        }
+      : null;
 
     return {
       ...p,
+      media_items: parseMediaItems(p.media_items, p.media_url),
+      tagged_users: tagged,
+      hashtags,
+      views_count: originalPost ? originalPost.views_count : p.views_count ?? 0,
       likes_count: countLikes.get(targetId).c,
       reposts_count: countReposts.get(targetId).c,
       comments_count: countComments.get(targetId).c,
       liked_by_me: Boolean(hasLiked.get(viewerId, targetId)),
       reposted_by_me: Boolean(hasReposted.get(viewerId, targetId)),
+      bookmarked_by_me: Boolean(hasBookmarked.get(viewerId, targetId)),
       original_post: originalPost || null,
     };
   });
@@ -85,10 +124,23 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.json({ tab, posts: hydratePosts(db, rows, req.user.id) });
   });
 
+  const mediaItemSchema = z.object({
+    type: z.enum(['image', 'video']),
+    url: z.string().min(10).max(19_000_000),
+    audit: z.object({
+      isAiGenerated: z.boolean().optional(),
+      reason: z.string().max(240).optional(),
+      aiScore: z.number().optional(),
+      hasCameraExif: z.boolean().optional(),
+    }).optional(),
+  });
+
   const createPostSchema = z.object({
-    content: z.string().min(1, 'Post cannot be empty').max(500),
+    content: z.string().max(500).optional().default(''),
     mediaUrl: z.string().max(400).optional().default(''),
+    mediaItems: z.array(mediaItemSchema).max(4, 'You can attach up to 4 media items per post.').optional().default([]),
     collabUserId: z.string().nullable().optional(),
+    taggedUserIds: z.array(z.string()).max(10).optional().default([]),
     hideLocation: z.boolean().optional(),
   });
 
@@ -97,7 +149,44 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid post' });
     }
-    const { content, mediaUrl, collabUserId, hideLocation } = parsed.data;
+    const { content, mediaUrl, mediaItems, collabUserId, taggedUserIds, hideLocation } = parsed.data;
+    const trimmedContent = content.trim();
+    if (!trimmedContent && mediaItems.length === 0 && !mediaUrl.trim()) {
+      return res.status(400).json({ error: 'Add text, photo(s), or video(s) to post.' });
+    }
+
+    // Validate & scan every attached image/video
+    const cleanMedia = [];
+    for (const item of mediaItems) {
+      if (item.type === 'image') {
+        const verdict = inspectImagePayload(item.url, {
+          context: 'post',
+          requireFace: false,
+          clientAudit: item.audit || null,
+        });
+        if (!verdict.ok) {
+          return res.status(422).json({ error: verdict.error, code: verdict.code });
+        }
+        cleanMedia.push({ type: 'image', url: item.url });
+      } else {
+        const verdict = inspectVideoPayload(item.url, { clientAudit: item.audit || null });
+        if (!verdict.ok) {
+          return res.status(422).json({ error: verdict.error, code: verdict.code });
+        }
+        cleanMedia.push({ type: 'video', url: item.url });
+      }
+    }
+
+    if (mediaUrl.trim()) {
+      const verdict = inspectImagePayload(mediaUrl.trim(), { context: 'post', requireFace: false });
+      if (!verdict.ok) {
+        return res.status(422).json({ error: verdict.error, code: verdict.code });
+      }
+      if (cleanMedia.length === 0) {
+        cleanMedia.push({ type: 'image', url: mediaUrl.trim() });
+      }
+    }
+
     const isCollab = Boolean(collabUserId && collabUserId !== req.user.id);
     if (isCollab) {
       const partner = db.prepare('SELECT id FROM users WHERE id = ?').get(collabUserId);
@@ -108,21 +197,66 @@ export function registerSocialRoutes(app, db, requireAuth) {
       hideLocation !== undefined ? !hideLocation : Boolean(req.user.show_location_on_posts);
     const resolvedLocation = shouldShowLocation ? (req.user.precise_location || req.user.city).trim() : '';
 
+    const firstImage = cleanMedia.find((m) => m.type === 'image')?.url || '';
+    const primaryMediaUrl = firstImage.startsWith('http') ? firstImage : mediaUrl.trim();
+
     const id = generateId();
     const now = new Date().toISOString();
     db.prepare(`
-      INSERT INTO posts (id, author_id, content, media_url, post_type, original_post_id, collab_user_id, location_tag, created_at)
-      VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)
+      INSERT INTO posts (id, author_id, content, media_url, media_items, post_type, original_post_id, collab_user_id, location_tag, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
     `).run(
       id,
       req.user.id,
-      content.trim(),
-      mediaUrl.trim(),
+      trimmedContent,
+      primaryMediaUrl,
+      JSON.stringify(cleanMedia),
       isCollab ? 'COLLAB' : 'POST',
       isCollab ? collabUserId : null,
       resolvedLocation,
       now
     );
+
+    // Resolve explicit tagged users + @username mentions in post body
+    const taggedSet = new Set();
+    for (const uid of taggedUserIds) {
+      if (uid && uid !== req.user.id) {
+        const u = db.prepare('SELECT id FROM users WHERE id = ?').get(uid);
+        if (u) taggedSet.add(u.id);
+      }
+    }
+    const mentionMatches = trimmedContent.matchAll(/(?:^|[\s(])@([a-z0-9_]{3,24})/gi);
+    for (const m of mentionMatches) {
+      const uname = m[1].toLowerCase();
+      const u = db.prepare('SELECT id FROM users WHERE lower(username) = ?').get(uname);
+      if (u && u.id !== req.user.id) taggedSet.add(u.id);
+    }
+
+    const insertTag = db.prepare('INSERT OR IGNORE INTO post_tags (post_id, tagged_user_id, created_at) VALUES (?, ?, ?)');
+    for (const taggedId of taggedSet) {
+      insertTag.run(id, taggedId, now);
+      if (!isCollab || taggedId !== collabUserId) {
+        createNotification(db, {
+          userId: taggedId,
+          actorId: req.user.id,
+          type: 'TAG',
+          title: 'Tagged in a Post',
+          body: `${req.user.display_alias} (@${req.user.username}) tagged you in a post.`,
+          targetId: id,
+        });
+      }
+    }
+
+    // Extract & store #hashtags
+    const hashtagSet = new Set();
+    const hashMatches = trimmedContent.matchAll(/(?:^|[\s(])#([a-zA-Z0-9_]{2,32})/g);
+    for (const m of hashMatches) {
+      hashtagSet.add(m[1].toLowerCase());
+    }
+    const insertHashtag = db.prepare('INSERT OR IGNORE INTO post_hashtags (post_id, tag, created_at) VALUES (?, ?, ?)');
+    for (const tag of hashtagSet) {
+      insertHashtag.run(id, tag, now);
+    }
 
     if (isCollab) {
       createNotification(db, {
@@ -135,7 +269,52 @@ export function registerSocialRoutes(app, db, requireAuth) {
       });
     }
 
-    res.status(201).json({ id, post_type: isCollab ? 'COLLAB' : 'POST', created_at: now });
+    res.status(201).json({
+      id,
+      post_type: isCollab ? 'COLLAB' : 'POST',
+      media_count: cleanMedia.length,
+      tagged_count: taggedSet.size,
+      hashtags: Array.from(hashtagSet),
+      created_at: now,
+    });
+  });
+
+  // Private Saved Posts / Bookmarks (only visible to the user who saved them)
+  app.post('/api/posts/:id/bookmark', requireAuth, (req, res) => {
+    const post = db.prepare('SELECT id, post_type, original_post_id FROM posts WHERE id = ?').get(req.params.id);
+    if (!post) return res.status(404).json({ error: 'Post not found.' });
+    const targetId = post.post_type === 'REPOST' && post.original_post_id ? post.original_post_id : post.id;
+
+    const existing = db.prepare('SELECT 1 FROM post_bookmarks WHERE user_id = ? AND post_id = ?').get(req.user.id, targetId);
+    if (existing) {
+      db.prepare('DELETE FROM post_bookmarks WHERE user_id = ? AND post_id = ?').run(req.user.id, targetId);
+      return res.json({ bookmarked: false });
+    }
+    db.prepare('INSERT INTO post_bookmarks (user_id, post_id, created_at) VALUES (?, ?, ?)').run(
+      req.user.id,
+      targetId,
+      new Date().toISOString()
+    );
+    res.json({ bookmarked: true });
+  });
+
+  app.get('/api/bookmarks', requireAuth, (req, res) => {
+    const rows = db.prepare(`
+      SELECT
+        p.*,
+        u.display_alias as author_alias, u.username as author_username,
+        u.avatar_url as author_avatar, u.kyc_status as author_kyc, u.precise_location as author_location,
+        cu.display_alias as collab_alias, cu.username as collab_username,
+        cu.avatar_url as collab_avatar, cu.kyc_status as collab_kyc
+      FROM post_bookmarks pb
+      JOIN posts p ON p.id = pb.post_id
+      JOIN users u ON u.id = p.author_id
+      LEFT JOIN users cu ON cu.id = p.collab_user_id
+      WHERE pb.user_id = ?
+      ORDER BY pb.created_at DESC
+      LIMIT 60
+    `).all(req.user.id);
+    res.json({ posts: hydratePosts(db, rows, req.user.id) });
   });
 
   app.post('/api/posts/:id/like', requireAuth, (req, res) => {
@@ -190,6 +369,98 @@ export function registerSocialRoutes(app, db, requireAuth) {
       targetId,
     });
     res.status(201).json({ reposted: true, id });
+  });
+
+  // Single Post Detail (X-style thread view) + Impression/View Counter
+  app.get('/api/posts/:id', requireAuth, (req, res) => {
+    const raw = db.prepare('SELECT id, post_type, original_post_id FROM posts WHERE id = ?').get(req.params.id);
+    if (!raw) return res.status(404).json({ error: 'Post not found.' });
+    const targetId = raw.post_type === 'REPOST' && raw.original_post_id ? raw.original_post_id : raw.id;
+
+    db.prepare('UPDATE posts SET views_count = views_count + 1 WHERE id = ?').run(targetId);
+
+    const row = db.prepare(`
+      SELECT
+        p.*,
+        u.display_alias as author_alias, u.username as author_username,
+        u.avatar_url as author_avatar, u.kyc_status as author_kyc, u.precise_location as author_location,
+        cu.display_alias as collab_alias, cu.username as collab_username,
+        cu.avatar_url as collab_avatar, cu.kyc_status as collab_kyc
+      FROM posts p
+      JOIN users u ON u.id = p.author_id
+      LEFT JOIN users cu ON cu.id = p.collab_user_id
+      WHERE p.id = ?
+    `).get(targetId);
+
+    if (!row) return res.status(404).json({ error: 'Post not found.' });
+    const [post] = hydratePosts(db, [row], req.user.id);
+    res.json({ post });
+  });
+
+  app.post('/api/posts/:id/view', requireAuth, (req, res) => {
+    const raw = db.prepare('SELECT id, post_type, original_post_id FROM posts WHERE id = ?').get(req.params.id);
+    if (!raw) return res.status(404).json({ error: 'Post not found.' });
+    const targetId = raw.post_type === 'REPOST' && raw.original_post_id ? raw.original_post_id : raw.id;
+    db.prepare('UPDATE posts SET views_count = views_count + 1 WHERE id = ?').run(targetId);
+    const updated = db.prepare('SELECT views_count FROM posts WHERE id = ?').get(targetId);
+    res.json({ views_count: updated.views_count });
+  });
+
+  app.post('/api/posts/:id/share-dm', requireAuth, (req, res) => {
+    const recipientId = String(req.body?.recipientId || '').trim();
+    const note = String(req.body?.note || '').trim().slice(0, 300);
+    if (!recipientId || recipientId === req.user.id) {
+      return res.status(400).json({ error: 'Valid recipient is required.' });
+    }
+    const peer = db.prepare('SELECT id FROM users WHERE id = ?').get(recipientId);
+    if (!peer) return res.status(404).json({ error: 'Recipient not found.' });
+
+    const blocked = db.prepare(
+      'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)'
+    ).get(req.user.id, recipientId, recipientId, req.user.id);
+    if (blocked) {
+      return res.status(403).json({ error: 'Cannot share posts with a blocked account.' });
+    }
+
+    const raw = db.prepare('SELECT id, post_type, original_post_id FROM posts WHERE id = ?').get(req.params.id);
+    if (!raw) return res.status(404).json({ error: 'Post not found.' });
+    const targetId = raw.post_type === 'REPOST' && raw.original_post_id ? raw.original_post_id : raw.id;
+
+    const post = db.prepare(`
+      SELECT p.id, p.content, p.location_tag, u.display_alias, u.username, u.kyc_status
+      FROM posts p
+      JOIN users u ON u.id = p.author_id
+      WHERE p.id = ?
+    `).get(targetId);
+    if (!post) return res.status(404).json({ error: 'Original post not found.' });
+
+    const snapshot = JSON.stringify({
+      postId: post.id,
+      authorAlias: post.display_alias,
+      authorUsername: post.username,
+      authorKyc: post.kyc_status,
+      content: post.content,
+      locationTag: post.location_tag || '',
+    });
+
+    const msgId = generateId();
+    const now = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO messages (id, sender_id, recipient_id, body, media_type, media_data, duration_sec, edited_at, is_read, created_at)
+      VALUES (?, ?, ?, ?, 'shared_post', ?, NULL, NULL, 0, ?)
+    `).run(msgId, req.user.id, recipientId, note, snapshot, now);
+
+    createNotification(db, {
+      userId: recipientId,
+      actorId: req.user.id,
+      type: 'MESSAGE',
+      title: 'Shared a Post',
+      body: `${req.user.display_alias} (@${req.user.username}) shared @${post.username}'s post with you.`,
+      targetId: req.user.id,
+    });
+
+    const message = db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId);
+    res.status(201).json({ message });
   });
 
   // ---------------------------------------------------------------------------
@@ -350,6 +621,33 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const reposts = db.prepare(`${baseSelect} WHERE p.author_id = ? AND p.post_type = 'REPOST' ORDER BY p.created_at DESC`).all(profile.id);
     const collabs = db.prepare(`${baseSelect} WHERE p.post_type = 'COLLAB' AND (p.author_id = ? OR p.collab_user_id = ?) ORDER BY p.created_at DESC`).all(profile.id, profile.id);
 
+    const replies = db.prepare(`
+      SELECT
+        c.id, c.post_id, c.parent_comment_id, c.content, c.created_at,
+        p.content as post_content,
+        pu.display_alias as post_author_alias,
+        pu.username as post_author_username,
+        (SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id) as likes_count
+      FROM post_comments c
+      JOIN posts p ON p.id = c.post_id
+      JOIN users pu ON pu.id = p.author_id
+      WHERE c.author_id = ?
+      ORDER BY c.created_at DESC
+      LIMIT 40
+    `).all(profile.id);
+
+    // Strictly private: Liked posts are ONLY returned when viewing your own profile
+    const isMe = profile.id === req.user.id;
+    const likedRows = isMe
+      ? db.prepare(`
+          ${baseSelect}
+          JOIN post_likes pl ON pl.post_id = p.id
+          WHERE pl.user_id = ?
+          ORDER BY pl.created_at DESC
+          LIMIT 50
+        `).all(profile.id)
+      : [];
+
     res.json({
       profile: {
         ...profile,
@@ -360,17 +658,30 @@ export function registerSocialRoutes(app, db, requireAuth) {
         username_history: usernameHistory,
       },
       posts: hydratePosts(db, ownPosts, req.user.id),
+      replies,
       reposts: hydratePosts(db, reposts, req.user.id),
       collabs: hydratePosts(db, collabs, req.user.id),
+      likes: isMe ? hydratePosts(db, likedRows, req.user.id) : [],
     });
   });
+
+  const mediaAuditSchema = z.object({
+    isAiGenerated: z.boolean().optional(),
+    reason: z.string().max(240).optional(),
+    aiScore: z.number().optional(),
+    hasCameraExif: z.boolean().optional(),
+    faceVerified: z.boolean().optional(),
+    faceMethod: z.string().max(60).optional(),
+  }).optional();
 
   const updateProfileSchema = z.object({
     displayAlias: z.string().min(2).max(40).optional(),
     username: z.string().regex(USERNAME_REGEX, 'Username must be 3-24 lowercase letters, numbers, or underscores').optional(),
     bio: z.string().max(300).optional(),
-    avatarUrl: z.string().max(400).optional(),
-    bannerUrl: z.string().max(400).optional(),
+    avatarUrl: z.string().max(5_000_000).optional(),
+    bannerUrl: z.string().max(5_000_000).optional(),
+    avatarAudit: mediaAuditSchema,
+    bannerAudit: mediaAuditSchema,
   });
 
   app.patch('/api/profile', requireAuth, (req, res) => {
@@ -380,6 +691,30 @@ export function registerSocialRoutes(app, db, requireAuth) {
     }
     const d = parsed.data;
     const current = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+
+    // Inspect new profile picture for AI generation & mandatory real face
+    if (d.avatarUrl !== undefined && d.avatarUrl.trim() !== current.avatar_url) {
+      const verdict = inspectImagePayload(d.avatarUrl.trim(), {
+        context: 'avatar',
+        requireFace: true,
+        clientAudit: d.avatarAudit || null,
+      });
+      if (!verdict.ok) {
+        return res.status(422).json({ error: verdict.error, code: verdict.code });
+      }
+    }
+
+    // Inspect new profile banner for AI generation
+    if (d.bannerUrl !== undefined && d.bannerUrl.trim() !== current.banner_url) {
+      const verdict = inspectImagePayload(d.bannerUrl.trim(), {
+        context: 'banner',
+        requireFace: false,
+        clientAudit: d.bannerAudit || null,
+      });
+      if (!verdict.ok) {
+        return res.status(422).json({ error: verdict.error, code: verdict.code });
+      }
+    }
 
     let nextUsername = current.username;
     let nextChangeCount = current.username_change_count;
@@ -501,9 +836,15 @@ export function registerSocialRoutes(app, db, requireAuth) {
     `;
     const postParams = [];
     if (q) {
-      postsSql += ` AND (lower(p.content) LIKE ? OR lower(p.location_tag) LIKE ? OR lower(u.display_alias) LIKE ? OR lower(u.username) LIKE ?)`;
-      const like = `%${q}%`;
-      postParams.push(like, like, like, like);
+      if (q.startsWith('#') && q.length > 1) {
+        const cleanTag = q.slice(1).replace(/[^a-z0-9_]/g, '');
+        postsSql += ` AND (EXISTS (SELECT 1 FROM post_hashtags ph WHERE ph.post_id = p.id AND ph.tag = ?) OR lower(p.content) LIKE ?)`;
+        postParams.push(cleanTag, `%#${cleanTag}%`);
+      } else {
+        postsSql += ` AND (lower(p.content) LIKE ? OR lower(p.location_tag) LIKE ? OR lower(u.display_alias) LIKE ? OR lower(u.username) LIKE ? OR EXISTS (SELECT 1 FROM post_hashtags ph WHERE ph.post_id = p.id AND ph.tag LIKE ?))`;
+        const like = `%${q}%`;
+        postParams.push(like, like, like, like, like);
+      }
     }
     if (location) {
       postsSql += ` AND (lower(p.location_tag) LIKE ? OR lower(u.precise_location) LIKE ?)`;
@@ -513,10 +854,17 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (verifiedOnly) {
       postsSql += ` AND u.kyc_status = 'VERIFIED'`;
     }
-    postsSql += ` ORDER BY p.created_at DESC LIMIT 20`;
+    postsSql += ` ORDER BY p.created_at DESC LIMIT 30`;
 
     const posts = hydratePosts(db, db.prepare(postsSql).all(...postParams), req.user.id);
-    res.json({ users, posts });
+    const trendingHashtags = db.prepare(`
+      SELECT tag, COUNT(*) as count
+      FROM post_hashtags
+      GROUP BY tag
+      ORDER BY count DESC, MAX(created_at) DESC
+      LIMIT 10
+    `).all();
+    res.json({ users, posts, trendingHashtags });
   });
 
   // ---------------------------------------------------------------------------
@@ -569,14 +917,18 @@ export function registerSocialRoutes(app, db, requireAuth) {
           SELECT COUNT(*) as c FROM messages WHERE sender_id = ? AND recipient_id = ? AND is_read = 0
         `).get(r.peer_id, req.user.id).c;
         const previewText =
-          r.body ||
-          (r.media_type === 'voice'
-            ? '🎤 Voice note'
-            : r.media_type === 'image'
-              ? '📷 Photo'
-              : r.media_type === 'video'
-                ? '🎬 Video'
-                : '');
+          r.media_type === 'payment'
+            ? `₦ Payment: ${r.body || 'Sent payment'}`
+            : r.media_type === 'shared_post'
+              ? `Shared a post${r.body ? `: ${r.body}` : ''}`
+              : r.body ||
+                (r.media_type === 'voice'
+                  ? '🎤 Voice note'
+                  : r.media_type === 'image'
+                    ? '📷 Photo'
+                    : r.media_type === 'video'
+                      ? '🎬 Video'
+                      : '');
         threadMap.set(r.peer_id, {
           peer,
           lastMessage: previewText,
@@ -591,7 +943,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
   app.get('/api/messages/:peerId', requireAuth, (req, res) => {
     const peer = db.prepare(`
-      SELECT id, display_alias, username, avatar_url, kyc_status, precise_location
+      SELECT id, display_alias, username, avatar_url, kyc_status, precise_location, bio, created_at
       FROM users WHERE id = ?
     `).get(req.params.peerId);
     if (!peer) return res.status(404).json({ error: 'Member not found.' });
@@ -605,7 +957,14 @@ export function registerSocialRoutes(app, db, requireAuth) {
       LIMIT 100
     `).all(req.user.id, peer.id, peer.id, req.user.id);
 
-    res.json({ peer, messages });
+    const isBlockedByMe = Boolean(
+      db.prepare('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').get(req.user.id, peer.id)
+    );
+    const hasBlockedMe = Boolean(
+      db.prepare('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').get(peer.id, req.user.id)
+    );
+
+    res.json({ peer, messages, isBlockedByMe, hasBlockedMe });
   });
 
   app.post('/api/messages/:peerId', requireAuth, (req, res) => {
@@ -623,10 +982,30 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (mediaData && !mediaData.startsWith('data:')) {
       return res.status(400).json({ error: 'Invalid media payload.' });
     }
+    if (mediaData) {
+      const clientAudit = req.body?.mediaAudit || null;
+      const verdict =
+        mediaType === 'image'
+          ? inspectImagePayload(mediaData, { context: 'dm', requireFace: false, clientAudit })
+          : mediaType === 'video'
+            ? inspectVideoPayload(mediaData, { clientAudit })
+            : mediaType === 'voice'
+              ? inspectAudioPayload(mediaData, { clientAudit })
+              : { ok: true };
+      if (!verdict.ok) {
+        return res.status(422).json({ error: verdict.error, code: verdict.code });
+      }
+    }
 
     const peer = db.prepare('SELECT id FROM users WHERE id = ?').get(req.params.peerId);
     if (!peer || peer.id === req.user.id) {
       return res.status(404).json({ error: 'Recipient not found.' });
+    }
+    const blocked = db.prepare(
+      'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)'
+    ).get(req.user.id, peer.id, peer.id, req.user.id);
+    if (blocked) {
+      return res.status(403).json({ error: 'You cannot send messages in a blocked conversation.' });
     }
     const id = generateId();
     const now = new Date().toISOString();
@@ -799,47 +1178,47 @@ export function registerSocialRoutes(app, db, requireAuth) {
   // ---------------------------------------------------------------------------
   // 7. SETTINGS & APP-DETECTED NIGERIA LOCATION (Non-Editable by User)
   // ---------------------------------------------------------------------------
-  const NG_DISTRICTS = [
-    { name: 'Victoria Island, Eti-Osa, Lagos', city: 'Lagos', lat: 6.4281, lng: 3.4219 },
-    { name: 'Ikoyi, Eti-Osa, Lagos', city: 'Lagos', lat: 6.4549, lng: 3.4346 },
-    { name: 'Lekki Phase 1, Eti-Osa, Lagos', city: 'Lagos', lat: 6.4474, lng: 3.4723 },
-    { name: 'Ikeja GRA, Ikeja, Lagos', city: 'Lagos', lat: 6.5818, lng: 3.3515 },
-    { name: 'Yaba, Lagos Mainland, Lagos', city: 'Lagos', lat: 6.5095, lng: 3.3711 },
-    { name: 'Surulere, Lagos', city: 'Lagos', lat: 6.5015, lng: 3.3581 },
-    { name: 'Wuse II, Municipal Area Council, Abuja FCT', city: 'Abuja', lat: 9.0765, lng: 7.4760 },
-    { name: 'Maitama, Municipal Area Council, Abuja FCT', city: 'Abuja', lat: 9.0882, lng: 7.4934 },
-    { name: 'Gwarinpa, Abuja FCT', city: 'Abuja', lat: 9.1099, lng: 7.4042 },
-    { name: 'New GRA Phase 2, Port Harcourt, Rivers', city: 'Port Harcourt', lat: 4.8242, lng: 7.0036 },
-    { name: 'Bodija, Ibadan North, Oyo', city: 'Ibadan', lat: 7.4198, lng: 3.9114 },
-    { name: 'GRA, Enugu North, Enugu', city: 'Enugu', lat: 6.4599, lng: 7.4951 },
-    { name: 'Nassarawa GRA, Kano', city: 'Kano', lat: 12.0022, lng: 8.5920 },
-  ];
-
-  function resolveNigeriaDistrict(lat, lng) {
-    let best = NG_DISTRICTS[0];
-    let bestDist = Infinity;
-    for (const d of NG_DISTRICTS) {
-      const dist = Math.hypot(lat - d.lat, lng - d.lng);
-      if (dist < bestDist) {
-        bestDist = dist;
-        best = d;
-      }
-    }
-    return best;
-  }
-
-  async function reverseGeocodeNigeria(lat, lng) {
+  async function reverseGeocodeRealLocation(lat, lng) {
+    // 1. Primary: BigDataCloud Reverse Geocode (fast, reliable on serverless, no API key)
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3000);
-      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=14&addressdetails=1`;
-      const resp = await fetch(url, {
+      const c1 = new AbortController();
+      const t1 = setTimeout(() => c1.abort(), 3500);
+      const bdcUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lng)}&localityLanguage=en`;
+      const r1 = await fetch(bdcUrl, { signal: c1.signal });
+      clearTimeout(t1);
+      if (r1.ok) {
+        const d = await r1.json();
+        const locality = d.locality || '';
+        const city = d.city || d.principalSubdivision || '';
+        const state = d.principalSubdivision || '';
+        const country = d.countryName || '';
+        const parts = [locality, city, state, country].filter((v, i, arr) => v && arr.indexOf(v) === i);
+        if (parts.length > 0) {
+          return {
+            name: parts.slice(0, 3).join(', '),
+            city: city || state || country || 'Detected',
+            lat,
+            lng,
+            source: 'GPS_REAL',
+          };
+        }
+      }
+    } catch {
+      // Fall through to Nominatim
+    }
+
+    // 2. Secondary: OpenStreetMap Nominatim
+    try {
+      const c2 = new AbortController();
+      const t2 = setTimeout(() => c2.abort(), 3500);
+      const nomUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=16&addressdetails=1`;
+      const r2 = await fetch(nomUrl, {
         headers: { 'User-Agent': 'AegisNG-SafetyApp/1.0' },
-        signal: controller.signal,
+        signal: c2.signal,
       });
-      clearTimeout(timeout);
-      if (resp.ok) {
-        const data = await resp.json();
+      clearTimeout(t2);
+      if (r2.ok) {
+        const data = await r2.json();
         const a = data?.address || {};
         const area = a.suburb || a.neighbourhood || a.city_district || a.town || a.village || '';
         const city = a.city || a.county || a.state_district || a.state || '';
@@ -848,16 +1227,24 @@ export function registerSocialRoutes(app, db, requireAuth) {
         if (parts.length > 0) {
           return {
             name: parts.slice(0, 3).join(', '),
-            city: city || state || 'Nigeria',
-            source: 'GPS_GEOCODED',
+            city: city || state || 'Detected',
+            lat,
+            lng,
+            source: 'GPS_REAL',
           };
         }
       }
     } catch {
-      // Offline or rate-limited — fall back cleanly to built-in Nigeria district matcher
+      // Offline fallback: return exact GPS coordinates instead of faking a city
     }
-    const fallback = resolveNigeriaDistrict(lat, lng);
-    return { name: fallback.name, city: fallback.city, source: 'GPS_MATCHED' };
+
+    return {
+      name: `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+      city: `${lat.toFixed(2)}, ${lng.toFixed(2)}`,
+      lat,
+      lng,
+      source: 'GPS_COORDS',
+    };
   }
 
   app.post('/api/location/detect', requireAuth, async (req, res) => {
@@ -865,7 +1252,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (typeof lat !== 'number' || typeof lng !== 'number' || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
       return res.status(400).json({ error: 'Valid GPS coordinates are required to detect your location.' });
     }
-    const matched = await reverseGeocodeNigeria(lat, lng);
+    const matched = await reverseGeocodeRealLocation(lat, lng);
     db.prepare('UPDATE users SET city = ?, precise_location = ? WHERE id = ?').run(
       matched.city,
       matched.name,
@@ -910,5 +1297,155 @@ export function registerSocialRoutes(app, db, requireAuth) {
       req.user.id
     );
     res.json({ updated: true });
+  });
+
+  // ---------------------------------------------------------------------------
+  // 8. BLOCK, REPORT & DIRECT IN-CHAT WALLET PAYMENT (INSTANT OR ESCROW)
+  // ---------------------------------------------------------------------------
+  app.post('/api/users/:id/block', requireAuth, (req, res) => {
+    const targetId = req.params.id;
+    if (targetId === req.user.id) {
+      return res.status(400).json({ error: 'You cannot block yourself.' });
+    }
+    const existing = db.prepare('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').get(req.user.id, targetId);
+    if (existing) {
+      db.prepare('DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').run(req.user.id, targetId);
+      return res.json({ blocked: false });
+    }
+    db.prepare('INSERT INTO user_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)').run(
+      req.user.id,
+      targetId,
+      new Date().toISOString()
+    );
+    res.json({ blocked: true });
+  });
+
+  app.post('/api/users/:id/report', requireAuth, (req, res) => {
+    const targetId = req.params.id;
+    const reason = String(req.body?.reason || '').trim();
+    const details = String(req.body?.details || '').trim().slice(0, 500);
+    if (!reason) {
+      return res.status(400).json({ error: 'Please select a reason for your report.' });
+    }
+    const id = generateId();
+    db.prepare(`
+      INSERT INTO user_reports (id, reporter_id, reported_id, reason, details, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(id, req.user.id, targetId, reason, details, new Date().toISOString());
+    res.status(201).json({ id, submitted: true });
+  });
+
+  const transferSchema = z.object({
+    recipientId: z.string().min(1),
+    amountNgn: z.number().int().min(1000, 'Minimum payment is ₦1,000').max(10000000),
+    mode: z.enum(['ESCROW', 'INSTANT']).default('ESCROW'),
+    note: z.string().max(140).optional().default(''),
+  });
+
+  app.post('/api/wallet/transfer', requireAuth, (req, res) => {
+    const parsed = transferSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid payment details' });
+    }
+    const { recipientId, amountNgn, mode, note } = parsed.data;
+    if (recipientId === req.user.id) {
+      return res.status(400).json({ error: 'You cannot pay yourself.' });
+    }
+    const recipient = db.prepare('SELECT id, display_alias, username FROM users WHERE id = ?').get(recipientId);
+    if (!recipient) return res.status(404).json({ error: 'Recipient not found.' });
+
+    const blocked = db.prepare(
+      'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)'
+    ).get(req.user.id, recipientId, recipientId, req.user.id);
+    if (blocked) {
+      return res.status(403).json({ error: 'Payments are disabled for blocked conversations.' });
+    }
+
+    const senderWallet = ensureWallet(req.user.id);
+    ensureWallet(recipientId);
+    if (amountNgn > senderWallet.available_balance_ngn) {
+      return res.status(400).json({ error: 'Insufficient wallet balance. Deposit funds in Wallet first.' });
+    }
+
+    const now = new Date().toISOString();
+    const ref = `AEG-PAY-${Math.floor(100000 + Math.random() * 900000)}`;
+    const cleanNote = note.trim();
+
+    // Deduct from sender
+    db.prepare('UPDATE wallets SET available_balance_ngn = available_balance_ngn - ?, updated_at = ? WHERE user_id = ?').run(
+      amountNgn,
+      now,
+      req.user.id
+    );
+    db.prepare(`
+      INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+      VALUES (?, ?, 'TRANSFER_OUT', ?, 'COMPLETED', ?, ?, ?, ?)
+    `).run(
+      generateId(),
+      req.user.id,
+      amountNgn,
+      `${ref}-S`,
+      `Payment to ${recipient.display_alias} (@${recipient.username})${cleanNote ? ` · ${cleanNote}` : ''}`,
+      mode === 'ESCROW' ? 'Safety Escrow' : 'Instant Wallet',
+      now
+    );
+
+    // Credit recipient (pending escrow or instant available)
+    if (mode === 'ESCROW') {
+      db.prepare('UPDATE wallets SET pending_balance_ngn = pending_balance_ngn + ?, updated_at = ? WHERE user_id = ?').run(
+        amountNgn,
+        now,
+        recipientId
+      );
+      db.prepare(`
+        INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+        VALUES (?, ?, 'ESCROW_HOLD', ?, 'PENDING', ?, ?, 'Safety Escrow', ?)
+      `).run(
+        generateId(),
+        recipientId,
+        amountNgn,
+        `${ref}-R`,
+        `Escrow payment from ${req.user.display_alias} (@${req.user.username})${cleanNote ? ` · ${cleanNote}` : ''}`,
+        now
+      );
+    } else {
+      db.prepare('UPDATE wallets SET available_balance_ngn = available_balance_ngn + ?, updated_at = ? WHERE user_id = ?').run(
+        amountNgn,
+        now,
+        recipientId
+      );
+      db.prepare(`
+        INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+        VALUES (?, ?, 'TRANSFER_IN', ?, 'COMPLETED', ?, ?, 'Instant Wallet', ?)
+      `).run(
+        generateId(),
+        recipientId,
+        amountNgn,
+        `${ref}-R`,
+        `Payment received from ${req.user.display_alias} (@${req.user.username})${cleanNote ? ` · ${cleanNote}` : ''}`,
+        now
+      );
+    }
+
+    // Drop a structured payment receipt bubble directly into the chat
+    const receiptMeta = JSON.stringify({ amountNgn, mode, reference: ref, note: cleanNote });
+    const msgId = generateId();
+    db.prepare(`
+      INSERT INTO messages (id, sender_id, recipient_id, body, media_type, media_data, duration_sec, edited_at, is_read, created_at)
+      VALUES (?, ?, ?, ?, 'payment', ?, NULL, NULL, 0, ?)
+    `).run(msgId, req.user.id, recipientId, cleanNote || `₦${amountNgn.toLocaleString('en-NG')} payment`, receiptMeta, now);
+
+    createNotification(db, {
+      userId: recipientId,
+      actorId: req.user.id,
+      type: 'MESSAGE',
+      title: mode === 'ESCROW' ? 'Escrow Payment Received' : 'Payment Received',
+      body: `${req.user.display_alias} sent ₦${amountNgn.toLocaleString('en-NG')} (${mode === 'ESCROW' ? 'Safety Escrow' : 'Instant'}).`,
+      targetId: req.user.id,
+    });
+
+    const updatedSenderWallet = db.prepare('SELECT * FROM wallets WHERE user_id = ?').get(req.user.id);
+    const message = db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId);
+    res.status(201).json({ reference: ref, wallet: updatedSenderWallet, message });
   });
 }

@@ -55,6 +55,11 @@ export interface ProfileSummary {
   created_at?: string;
 }
 
+export interface PostMediaItem {
+  type: 'image' | 'video';
+  url: string;
+}
+
 export interface FeedPost {
   id: string;
   author_id: string;
@@ -65,6 +70,7 @@ export interface FeedPost {
   author_location: string;
   content: string;
   media_url: string;
+  media_items?: PostMediaItem[];
   post_type: 'POST' | 'REPOST' | 'COLLAB';
   original_post_id: string | null;
   collab_user_id: string | null;
@@ -73,13 +79,29 @@ export interface FeedPost {
   collab_avatar: string | null;
   collab_kyc: string | null;
   location_tag: string;
+  views_count: number;
   created_at: string;
   likes_count: number;
   reposts_count: number;
   comments_count: number;
   liked_by_me: boolean;
   reposted_by_me: boolean;
-  original_post: Omit<FeedPost, 'original_post' | 'likes_count' | 'reposts_count' | 'comments_count' | 'liked_by_me' | 'reposted_by_me'> | null;
+  bookmarked_by_me?: boolean;
+  tagged_users?: { id: string; display_alias: string; username: string }[];
+  hashtags?: string[];
+  original_post: Omit<FeedPost, 'original_post' | 'likes_count' | 'reposts_count' | 'comments_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
+}
+
+export interface ProfileReplyItem {
+  id: string;
+  post_id: string;
+  parent_comment_id: string | null;
+  content: string;
+  created_at: string;
+  post_content: string;
+  post_author_alias: string;
+  post_author_username: string;
+  likes_count: number;
 }
 
 export interface PostComment {
@@ -118,13 +140,15 @@ export interface FullProfileResponse {
     username_history: { old_username: string; new_username: string; changed_at: string }[];
   };
   posts: FeedPost[];
+  replies: ProfileReplyItem[];
   reposts: FeedPost[];
   collabs: FeedPost[];
+  likes: FeedPost[];
 }
 
 export interface NotificationItem {
   id: string;
-  type: 'SUBSCRIBE' | 'LIKE' | 'REPOST' | 'COLLAB' | 'COMMENT' | 'REPLY' | 'MESSAGE' | 'APPOINTMENT' | 'SAFETY';
+  type: 'SUBSCRIBE' | 'LIKE' | 'REPOST' | 'COLLAB' | 'TAG' | 'COMMENT' | 'REPLY' | 'MESSAGE' | 'APPOINTMENT' | 'SAFETY';
   title: string;
   body: string;
   target_id: string | null;
@@ -156,7 +180,7 @@ export interface DirectMessage {
   sender_id: string;
   recipient_id: string;
   body: string;
-  media_type?: 'text' | 'image' | 'video' | 'voice';
+  media_type?: 'text' | 'image' | 'video' | 'voice' | 'payment' | 'shared_post';
   media_data?: string;
   duration_sec?: number | null;
   edited_at?: string | null;
@@ -262,10 +286,10 @@ export async function apiRequest<T>(path: string, options: { method?: string; bo
   return data as T;
 }
 
-export function getCurrentPositionOrFallback(): Promise<{ lat: number; lng: number; accuracy: number; source: 'GPS' | 'SIMULATED' }> {
-  return new Promise((resolve) => {
+export function getRealDevicePosition(): Promise<{ lat: number; lng: number; accuracy: number; source: 'GPS' }> {
+  return new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) {
-      resolve({ lat: 6.4281, lng: 3.4219, accuracy: 25, source: 'SIMULATED' });
+      reject(new Error('Device GPS geolocation is not supported by this browser.'));
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -273,19 +297,20 @@ export function getCurrentPositionOrFallback(): Promise<{ lat: number; lng: numb
         resolve({
           lat: Number(pos.coords.latitude.toFixed(6)),
           lng: Number(pos.coords.longitude.toFixed(6)),
-          accuracy: Math.round(pos.coords.accuracy || 15),
+          accuracy: Math.round(pos.coords.accuracy || 10),
           source: 'GPS',
         });
       },
-      () => {
-        resolve({
-          lat: Number((6.4281 + (Math.random() - 0.5) * 0.004).toFixed(6)),
-          lng: Number((3.4219 + (Math.random() - 0.5) * 0.004).toFixed(6)),
-          accuracy: 20,
-          source: 'SIMULATED',
-        });
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) {
+          reject(new Error('Location permission denied. Please enable GPS access for this site in your browser settings.'));
+        } else if (err.code === err.TIMEOUT) {
+          reject(new Error('GPS timed out. Move to an open area or retry location detection.'));
+        } else {
+          reject(new Error('Unable to read your device location. Make sure GPS / Location Services is turned on.'));
+        }
       },
-      { enableHighAccuracy: true, timeout: 4500 }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
     );
   });
 }
@@ -302,7 +327,7 @@ export interface WalletInfo {
 
 export interface WalletTransaction {
   id: string;
-  type: 'DEPOSIT' | 'WITHDRAWAL' | 'ESCROW_HOLD' | 'ESCROW_RELEASE';
+  type: 'DEPOSIT' | 'WITHDRAWAL' | 'ESCROW_HOLD' | 'ESCROW_RELEASE' | 'TRANSFER_IN' | 'TRANSFER_OUT';
   amount_ngn: number;
   status: 'COMPLETED' | 'PENDING' | 'FAILED';
   reference: string;
@@ -313,6 +338,13 @@ export interface WalletTransaction {
 
 export function formatNgn(amount: number): string {
   return `₦${Number(amount || 0).toLocaleString('en-NG')}`;
+}
+
+export function formatCompactNumber(n: number): string {
+  const num = Number(n || 0);
+  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (num >= 1_000) return `${(num / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  return String(num);
 }
 
 export function formatRelativeTime(iso: string): string {

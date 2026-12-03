@@ -1,28 +1,46 @@
-import { useState } from 'react';
-import { Heart, MapPin, MessageCircle, Repeat2, ShieldCheck, Users } from 'lucide-react';
-import { formatRelativeTime, type FeedPost } from '../api';
+import { AtSign, BarChart2, Bookmark, Heart, MapPin, MessageCircle, Repeat2, Share2, ShieldCheck, Users } from 'lucide-react';
+import { formatCompactNumber, formatRelativeTime, type FeedPost } from '../api';
 import { Avatar } from './Avatar';
-import { CommentThread } from './CommentThread';
+import { PostMediaGrid } from './PostMediaGrid';
+import { RichPostText } from './RichPostText';
 
 interface PostCardProps {
   post: FeedPost;
   onOpenProfile: (usernameOrId: string) => void;
+  onOpenPost: (postId: string) => void;
+  onSharePost: (post: FeedPost) => void;
+  onClickHashtag?: (tag: string) => void;
   onLike: (postId: string) => void;
   onRepost: (postId: string) => void;
+  onBookmark?: (postId: string) => void;
 }
 
-export function PostCard({ post, onOpenProfile, onLike, onRepost }: PostCardProps) {
+export function PostCard({
+  post,
+  onOpenProfile,
+  onOpenPost,
+  onSharePost,
+  onClickHashtag,
+  onLike,
+  onRepost,
+  onBookmark,
+}: PostCardProps) {
   const isRepost = post.post_type === 'REPOST' && post.original_post;
   const display = isRepost && post.original_post ? post.original_post : post;
   const targetId = display.id;
-
-  const [showComments, setShowComments] = useState(false);
-  const [commentCount, setCommentCount] = useState(post.comments_count ?? 0);
+  const views = post.views_count ?? display.views_count ?? 0;
+  const taggedUsers = display.tagged_users || post.tagged_users || [];
 
   return (
-    <article className="feed-item">
+    <article className="feed-item" style={{ cursor: 'pointer' }} onClick={() => onOpenPost(targetId)}>
       {isRepost && (
-        <div className="repost-header" onClick={() => onOpenProfile(post.author_username)}>
+        <div
+          className="repost-header"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenProfile(post.author_username);
+          }}
+        >
           <Repeat2 size={13} />
           <span>
             <strong>{post.author_alias}</strong> reposted · {formatRelativeTime(post.created_at)}
@@ -39,7 +57,7 @@ export function PostCard({ post, onOpenProfile, onLike, onRepost }: PostCardProp
         />
         <div style={{ flex: 1, minWidth: 0 }}>
           {display.post_type === 'COLLAB' && display.collab_alias && (
-            <div className="collab-strip">
+            <div className="collab-strip" onClick={(e) => e.stopPropagation()}>
               <Users size={11} />
               <span>
                 Collab with{' '}
@@ -61,12 +79,15 @@ export function PostCard({ post, onOpenProfile, onLike, onRepost }: PostCardProp
                 type="button"
                 className="author-name-btn"
                 style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                onClick={() => onOpenProfile(display.author_username)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenProfile(display.author_username);
+                }}
               >
                 {display.author_alias}
               </button>
               {display.author_kyc === 'VERIFIED' && (
-                <ShieldCheck size={14} color="#0B7A5C" style={{ flexShrink: 0 }} aria-label="Verified 18+" />
+                <ShieldCheck size={14} color="#0E7C5F" style={{ flexShrink: 0 }} aria-label="Verified 18+" />
               )}
               <span
                 className="muted"
@@ -80,11 +101,39 @@ export function PostCard({ post, onOpenProfile, onLike, onRepost }: PostCardProp
             </span>
           </div>
 
-          <p className="post-body">{display.content}</p>
-
-          {display.media_url && display.media_url.startsWith('http') && (
-            <img src={display.media_url} alt="Post attachment" className="post-media" />
+          {display.content && (
+            <p className="post-body">
+              <RichPostText
+                text={display.content}
+                onOpenProfile={onOpenProfile}
+                onClickHashtag={onClickHashtag}
+              />
+            </p>
           )}
+
+          {taggedUsers.length > 0 && (
+            <div
+              className="row-wrap muted"
+              style={{ gap: 6, marginTop: 6, fontSize: 12.5 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <AtSign size={12} style={{ color: '#1D9BF0' }} />
+              <span>Tagged:</span>
+              {taggedUsers.map((u) => (
+                <button
+                  key={u.id}
+                  type="button"
+                  className="link-inline"
+                  style={{ color: '#1D9BF0', fontWeight: 500, fontSize: 12.5 }}
+                  onClick={() => onOpenProfile(u.username)}
+                >
+                  @{u.username}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <PostMediaGrid items={display.media_items} fallbackUrl={display.media_url} />
 
           {display.location_tag && (
             <div className="post-location">
@@ -92,18 +141,25 @@ export function PostCard({ post, onOpenProfile, onLike, onRepost }: PostCardProp
             </div>
           )}
 
-          <div className="post-actions">
+          {/* X-style Action Bar: Reply · Repost · Like · Views · Bookmark · Share */}
+          <div
+            className="post-actions"
+            style={{ justifyContent: 'space-between', maxWidth: 420 }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               type="button"
-              className={`post-action-btn ${showComments ? 'active-comment' : ''}`}
-              onClick={() => setShowComments((v) => !v)}
+              className="post-action-btn"
+              aria-label="Replies"
+              onClick={() => onOpenPost(targetId)}
             >
               <MessageCircle size={16} />
-              <span>{commentCount}</span>
+              <span>{post.comments_count ?? 0}</span>
             </button>
             <button
               type="button"
               className={`post-action-btn ${post.reposted_by_me ? 'active-repost' : ''}`}
+              aria-label="Repost"
               onClick={() => onRepost(targetId)}
             >
               <Repeat2 size={17} />
@@ -112,20 +168,41 @@ export function PostCard({ post, onOpenProfile, onLike, onRepost }: PostCardProp
             <button
               type="button"
               className={`post-action-btn ${post.liked_by_me ? 'active-like' : ''}`}
+              aria-label="Like"
               onClick={() => onLike(targetId)}
             >
               <Heart size={16} fill={post.liked_by_me ? 'currentColor' : 'none'} />
               <span>{post.likes_count}</span>
             </button>
+            <button
+              type="button"
+              className="post-action-btn"
+              aria-label="Views"
+              onClick={() => onOpenPost(targetId)}
+            >
+              <BarChart2 size={16} />
+              <span>{formatCompactNumber(views)}</span>
+            </button>
+            {onBookmark && (
+              <button
+                type="button"
+                className="post-action-btn"
+                aria-label={post.bookmarked_by_me ? 'Remove bookmark' : 'Save post'}
+                style={post.bookmarked_by_me ? { color: '#1D9BF0' } : undefined}
+                onClick={() => onBookmark(targetId)}
+              >
+                <Bookmark size={15} fill={post.bookmarked_by_me ? 'currentColor' : 'none'} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="post-action-btn"
+              aria-label="Share post"
+              onClick={() => onSharePost(post)}
+            >
+              <Share2 size={15} />
+            </button>
           </div>
-
-          {showComments && (
-            <CommentThread
-              postId={targetId}
-              onOpenProfile={onOpenProfile}
-              onCountChange={setCommentCount}
-            />
-          )}
         </div>
       </div>
     </article>

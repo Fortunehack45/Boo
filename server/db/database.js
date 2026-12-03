@@ -168,8 +168,8 @@ export function seedDemoData(db) {
   const post5 = 'post-repost-005';
 
   const insertPost = db.prepare(`
-    INSERT INTO posts (id, author_id, content, media_url, post_type, original_post_id, collab_user_id, location_tag, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO posts (id, author_id, content, media_url, post_type, original_post_id, collab_user_id, location_tag, views_count, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   insertPost.run(
@@ -181,6 +181,7 @@ export function seedDemoData(db) {
     null,
     null,
     'Victoria Island, Eti-Osa, Lagos',
+    1248,
     minsAgo(180)
   );
 
@@ -193,6 +194,7 @@ export function seedDemoData(db) {
     null,
     null,
     'Wuse II, Abuja FCT',
+    842,
     minsAgo(110)
   );
 
@@ -205,6 +207,7 @@ export function seedDemoData(db) {
     null,
     zuriId,
     'Lekki Phase 1, Lagos',
+    519,
     minsAgo(65)
   );
 
@@ -217,6 +220,7 @@ export function seedDemoData(db) {
     null,
     null,
     'New GRA Phase 2, Port Harcourt, Rivers',
+    314,
     minsAgo(35)
   );
 
@@ -229,6 +233,7 @@ export function seedDemoData(db) {
     post2,
     null,
     '',
+    0,
     minsAgo(20)
   );
 

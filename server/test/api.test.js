@@ -303,14 +303,15 @@ test('social feed (For You & Subscribers), collab/repost, profile username chang
   assert.equal(rel.data.wallet.available_balance_ngn, 315000);
   assert.equal(rel.data.wallet.pending_balance_ngn, 0);
 
-  // App-detected location & Settings hide-location-on-posts
+  // App-detected real GPS location & Settings hide-location-on-posts
   const det = await api('/api/location/detect', {
     method: 'POST',
     token,
     body: { lat: 9.0765, lng: 7.476 },
   });
   assert.equal(det.status, 200);
-  assert.equal(det.data.user.city, 'Abuja');
+  assert.ok(det.data.user.precise_location.length > 0);
+  assert.ok(det.data.user.city.length > 0);
 
   const setOff = await api('/api/settings', {
     method: 'PATCH',
@@ -329,5 +330,205 @@ test('social feed (For You & Subscribers), collab/repost, profile username chang
   const feedAfter = await api('/api/feed?tab=for_you', { token });
   const foundHidden = feedAfter.data.posts.find((p) => p.id === hiddenPost.data.id);
   assert.equal(foundHidden.location_tag, '');
+
+  // Direct in-chat wallet payment (Safety Escrow) + Report + Block
+  const pay = await api('/api/wallet/transfer', {
+    method: 'POST',
+    token,
+    body: { recipientId: 'user-zuri-003', amountNgn: 15000, mode: 'ESCROW', note: 'Booking deposit' },
+  });
+  assert.equal(pay.status, 201);
+  assert.equal(pay.data.message.media_type, 'payment');
+
+  const rep = await api('/api/users/user-tola-004/report', {
+    method: 'POST',
+    token,
+    body: { reason: 'Spam or unsolicited content', details: 'Test report' },
+  });
+  assert.equal(rep.status, 201);
+
+  const blk = await api('/api/users/user-tola-004/block', { method: 'POST', token });
+  assert.equal(blk.status, 200);
+  assert.equal(blk.data.blocked, true);
+
+  const blockedMsg = await api('/api/messages/user-tola-004', {
+    method: 'POST',
+    token,
+    body: { body: 'Should be blocked' },
+  });
+  assert.equal(blockedMsg.status, 403);
+
+  // Share a post via DM
+  const shared = await api('/api/posts/post-amara-001/share-dm', {
+    method: 'POST',
+    token,
+    body: { recipientId: 'user-zuri-003', note: 'Check this out!' },
+  });
+  assert.equal(shared.status, 201);
+  assert.equal(shared.data.message.media_type, 'shared_post');
 });
+
+test('Multi-modal SynthID/AI media guard (image, video, audio), face-required PFP & multi-media posts', async () => {
+  const login = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'amara@aegisng.demo', password: 'SafetyFirst2026!' },
+  });
+  assert.equal(login.status, 200);
+  const token = login.data.token;
+
+  const cleanJpeg = `data:image/jpeg;base64,${Buffer.from('FFD8FFE0realcameraphoto_iPhone15', 'utf8').toString('base64')}`;
+  const synthIdImage = `data:image/png;base64,${Buffer.from('PNG...SynthID watermark...c2pa.ai_generative', 'utf8').toString('base64')}`;
+  const cleanMp4 = `data:video/mp4;base64,${Buffer.from('ftypmp42realphonevideo', 'utf8').toString('base64')}`;
+  const soraVideo = `data:video/mp4;base64,${Buffer.from('ftypmp42...OpenAI Sora...SynthID', 'utf8').toString('base64')}`;
+  const aiVoice = `data:audio/webm;base64,${Buffer.from('webm...ElevenLabs...SynthID', 'utf8').toString('base64')}`;
+
+  // 1. Block AI-generated profile picture
+  const badPfpAi = await api('/api/profile', {
+    method: 'PATCH',
+    token,
+    body: { avatarUrl: synthIdImage, avatarAudit: { isAiGenerated: false, faceVerified: true } },
+  });
+  assert.equal(badPfpAi.status, 422);
+  assert.equal(badPfpAi.data.code, 'AI_IMAGE_DETECTED');
+
+  // 2. Block profile picture without face verification
+  const badPfpNoFace = await api('/api/profile', {
+    method: 'PATCH',
+    token,
+    body: { avatarUrl: cleanJpeg, avatarAudit: { isAiGenerated: false, faceVerified: false } },
+  });
+  assert.equal(badPfpNoFace.status, 422);
+  assert.equal(badPfpNoFace.data.code, 'FACE_REQUIRED');
+
+  // 3. Block AI-generated banner
+  const badBannerAi = await api('/api/profile', {
+    method: 'PATCH',
+    token,
+    body: { bannerUrl: synthIdImage, bannerAudit: { isAiGenerated: false } },
+  });
+  assert.equal(badBannerAi.status, 422);
+  assert.equal(badBannerAi.data.code, 'AI_IMAGE_DETECTED');
+
+  // 4. Accept authentic face-verified PFP and authentic banner
+  const okProfile = await api('/api/profile', {
+    method: 'PATCH',
+    token,
+    body: {
+      avatarUrl: cleanJpeg,
+      bannerUrl: cleanJpeg,
+      avatarAudit: { isAiGenerated: false, faceVerified: true, faceMethod: 'canvas-cv-portrait' },
+      bannerAudit: { isAiGenerated: false },
+    },
+  });
+  assert.equal(okProfile.status, 200);
+  assert.equal(okProfile.data.user.avatar_url, cleanJpeg);
+  assert.equal(okProfile.data.user.banner_url, cleanJpeg);
+
+  // 5. Block AI-generated post photo and AI-generated post video
+  const badPostImg = await api('/api/posts', {
+    method: 'POST',
+    token,
+    body: { content: 'AI photo test', mediaItems: [{ type: 'image', url: synthIdImage }] },
+  });
+  assert.equal(badPostImg.status, 422);
+  assert.equal(badPostImg.data.code, 'AI_IMAGE_DETECTED');
+
+  const badPostVid = await api('/api/posts', {
+    method: 'POST',
+    token,
+    body: { content: 'AI video test', mediaItems: [{ type: 'video', url: soraVideo }] },
+  });
+  assert.equal(badPostVid.status, 422);
+  assert.equal(badPostVid.data.code, 'AI_VIDEO_DETECTED');
+
+  // 6. Accept authentic multi-image + video post
+  const okPost = await api('/api/posts', {
+    method: 'POST',
+    token,
+    body: {
+      content: 'Evening out in VI!',
+      mediaItems: [
+        { type: 'image', url: cleanJpeg },
+        { type: 'video', url: cleanMp4 },
+      ],
+    },
+  });
+  assert.equal(okPost.status, 201);
+  assert.equal(okPost.data.media_count, 2);
+
+  const fetched = await api(`/api/posts/${okPost.data.id}`, { token });
+  assert.equal(fetched.status, 200);
+  assert.equal(fetched.data.post.media_items.length, 2);
+
+  // 7. Block AI-generated voice note in DM
+  const badVoice = await api('/api/messages/user-zuri-003', {
+    method: 'POST',
+    token,
+    body: { body: '', mediaType: 'voice', mediaData: aiVoice, durationSec: 5 },
+  });
+  assert.equal(badVoice.status, 422);
+  assert.equal(badVoice.data.code, 'AI_AUDIO_DETECTED');
+});
+
+test('User tagging notifications, hashtags search, private bookmarks, replies & owner-only profile likes', async () => {
+  const amaraLogin = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'amara@aegisng.demo', password: 'SafetyFirst2026!' },
+  });
+  const zuriLogin = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'zuri@aegisng.demo', password: 'SafetyFirst2026!' },
+  });
+  assert.equal(amaraLogin.status, 200);
+  assert.equal(zuriLogin.status, 200);
+  const amaraToken = amaraLogin.data.token;
+  const zuriToken = zuriLogin.data.token;
+
+  // 1. Create a post tagging @zuri_wuse2 with #LagosSafety hashtag
+  const postRes = await api('/api/posts', {
+    method: 'POST',
+    token: amaraToken,
+    body: {
+      content: 'Great evening with @zuri_wuse2 #LagosSafety #Verified18',
+      taggedUserIds: ['user-zuri-003'],
+    },
+  });
+  assert.equal(postRes.status, 201);
+  assert.equal(postRes.data.tagged_count, 1);
+  assert.ok(postRes.data.hashtags.includes('lagossafety'));
+
+  // 2. Zuri receives a TAG notification pointing to that exact post
+  const zuriNotifs = await api('/api/notifications', { token: zuriToken });
+  assert.equal(zuriNotifs.status, 200);
+  const tagNotif = zuriNotifs.data.notifications.find((n) => n.type === 'TAG' && n.target_id === postRes.data.id);
+  assert.ok(tagNotif, 'Tagged user should receive TAG notification');
+
+  // 3. Hashtag search finds the post and returns trendingHashtags
+  const hashSearch = await api('/api/search?q=%23LagosSafety', { token: amaraToken });
+  assert.equal(hashSearch.status, 200);
+  assert.ok(hashSearch.data.posts.some((p) => p.id === postRes.data.id));
+  assert.ok(hashSearch.data.trendingHashtags.some((h) => h.tag === 'lagossafety'));
+
+  // 4. Private Bookmarks: Amara saves the post; Zuri does not see Amara's saved post
+  const bm = await api(`/api/posts/${postRes.data.id}/bookmark`, { method: 'POST', token: amaraToken });
+  assert.equal(bm.status, 200);
+  assert.equal(bm.data.bookmarked, true);
+
+  const amaraBookmarks = await api('/api/bookmarks', { token: amaraToken });
+  assert.ok(amaraBookmarks.data.posts.some((p) => p.id === postRes.data.id));
+  const zuriBookmarks = await api('/api/bookmarks', { token: zuriToken });
+  assert.ok(!zuriBookmarks.data.posts.some((p) => p.id === postRes.data.id));
+
+  // 5. Private Profile Likes: Amara likes a post; Amara sees it on her own profile, Zuri does NOT
+  await api(`/api/posts/${postRes.data.id}/like`, { method: 'POST', token: amaraToken });
+  const amaraOwnProfile = await api('/api/users/user-amara-001/profile', { token: amaraToken });
+  assert.ok(amaraOwnProfile.data.likes.some((p) => p.id === postRes.data.id));
+  assert.ok(Array.isArray(amaraOwnProfile.data.replies));
+
+  const zuriViewingAmara = await api('/api/users/user-amara-001/profile', { token: zuriToken });
+  assert.equal(zuriViewingAmara.status, 200);
+  assert.equal(zuriViewingAmara.data.likes.length, 0);
+});
+
+
 

@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
-import { MapPin, Search, ShieldCheck, UserCheck, UserPlus } from 'lucide-react';
+import { Hash, MapPin, Search, ShieldCheck, UserCheck, UserPlus } from 'lucide-react';
 import { apiRequest, type FeedPost, type ProfileSummary } from '../api';
 import { Avatar } from './Avatar';
 import { Dropdown } from './Dropdown';
 import { PostCard } from './PostCard';
 
 interface SearchPanelProps {
+  initialQuery?: string;
   onOpenProfile: (usernameOrId: string) => void;
+  onOpenPost: (postId: string) => void;
+  onSharePost: (post: FeedPost) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -21,13 +24,24 @@ const NG_LOCATION_OPTIONS = [
   { value: 'Port Harcourt', label: 'Port Harcourt, Rivers' },
 ];
 
-export function SearchPanel({ onOpenProfile, onToast }: SearchPanelProps) {
-  const [query, setQuery] = useState('');
+export function SearchPanel({
+  initialQuery = '',
+  onOpenProfile,
+  onOpenPost,
+  onSharePost,
+  onToast,
+}: SearchPanelProps) {
+  const [query, setQuery] = useState(initialQuery);
   const [location, setLocation] = useState('');
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [users, setUsers] = useState<ProfileSummary[]>([]);
   const [posts, setPosts] = useState<FeedPost[]>([]);
+  const [trendingHashtags, setTrendingHashtags] = useState<{ tag: string; count: number }[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
+
+  useEffect(() => {
+    if (initialQuery) setQuery(initialQuery);
+  }, [initialQuery]);
 
   const runSearch = async () => {
     try {
@@ -35,9 +49,14 @@ export function SearchPanel({ onOpenProfile, onToast }: SearchPanelProps) {
       if (query.trim()) params.set('q', query.trim());
       if (location) params.set('location', location);
       if (verifiedOnly) params.set('verifiedOnly', 'true');
-      const res = await apiRequest<{ users: ProfileSummary[]; posts: FeedPost[] }>(`/api/search?${params.toString()}`);
+      const res = await apiRequest<{
+        users: ProfileSummary[];
+        posts: FeedPost[];
+        trendingHashtags?: { tag: string; count: number }[];
+      }>(`/api/search?${params.toString()}`);
       setUsers(res.users);
       setPosts(res.posts);
+      setTrendingHashtags(res.trendingHashtags || []);
       setHasLoaded(true);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Search failed.', true);
@@ -68,6 +87,16 @@ export function SearchPanel({ onOpenProfile, onToast }: SearchPanelProps) {
     await runSearch();
   };
 
+  const handleBookmark = async (postId: string) => {
+    const res = await apiRequest<{ bookmarked: boolean }>(`/api/posts/${postId}/bookmark`, { method: 'POST' });
+    await runSearch();
+    onToast(res.bookmarked ? 'Saved to Bookmarks.' : 'Removed from Bookmarks.');
+  };
+
+  const handleHashtagClick = (tag: string) => {
+    setQuery(`#${tag}`);
+  };
+
   return (
     <div>
       {/* Sticky Search Header */}
@@ -87,7 +116,7 @@ export function SearchPanel({ onOpenProfile, onToast }: SearchPanelProps) {
             id="input-search-query"
             type="text"
             autoComplete="off"
-            placeholder="Search @username, name, location, or posts…"
+            placeholder="Search @username, #hashtag, location, or posts…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             style={{
@@ -117,74 +146,97 @@ export function SearchPanel({ onOpenProfile, onToast }: SearchPanelProps) {
             className={`btn btn-sm ${verifiedOnly ? 'btn-safe' : 'btn-secondary'}`}
             onClick={() => setVerifiedOnly((v) => !v)}
           >
-            <ShieldCheck size={13} /> Verified 18+ Only
+            <ShieldCheck size={14} /> Verified 18+
           </button>
         </div>
-      </div>
 
-      {/* Matching Accounts */}
-      <div>
-        <div className="section-heading" style={{ padding: '14px 16px 4px', margin: 0 }}>
-          Accounts ({users.length})
-        </div>
-        {!hasLoaded ? (
-          <div className="section-pad muted">Searching…</div>
-        ) : users.length === 0 ? (
-          <div className="section-pad muted" style={{ fontSize: 13.5 }}>No matching profiles found.</div>
-        ) : (
-          users.map((u) => (
-            <div key={u.id} className="list-row">
-              <div className="row-between" style={{ alignItems: 'flex-start', gap: 10 }}>
-                <div className="row" style={{ gap: 11, alignItems: 'flex-start', minWidth: 0, overflow: 'hidden' }}>
-                  <Avatar name={u.display_alias} avatarUrl={u.avatar_url} size={42} onClick={() => onOpenProfile(u.username)} />
-                  <div style={{ minWidth: 0, overflow: 'hidden' }}>
-                    <div className="row" style={{ gap: 5 }}>
-                      <button
-                        type="button"
-                        className="author-name-btn"
-                        style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                        onClick={() => onOpenProfile(u.username)}
-                      >
-                        {u.display_alias}
-                      </button>
-                      {u.kyc_status === 'VERIFIED' && <ShieldCheck size={14} color="#0B7A5C" style={{ flexShrink: 0 }} />}
-                    </div>
-                    <div className="muted" style={{ fontSize: 12.5 }}>@{u.username}</div>
-                    <div className="row muted" style={{ gap: 4, fontSize: 12, marginTop: 3 }}>
-                      <MapPin size={11} style={{ flexShrink: 0 }} />
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {u.precise_location || u.city}
-                      </span>
-                    </div>
-                    <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                      <strong>{u.subscribers_count ?? 0}</strong> subscribers · {u.username_change_count} username {u.username_change_count === 1 ? 'change' : 'changes'}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  style={{ flexShrink: 0 }}
-                  className={`btn btn-sm ${u.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
-                  onClick={() => handleToggleSubscribe(u.id)}
-                >
-                  {u.is_subscribed ? <><UserCheck size={13} /> Subscribed</> : <><UserPlus size={13} /> Subscribe</>}
-                </button>
-              </div>
-            </div>
-          ))
+        {trendingHashtags.length > 0 && (
+          <div className="row-wrap" style={{ gap: 6, marginTop: 2 }}>
+            {trendingHashtags.map((h) => (
+              <button
+                key={h.tag}
+                type="button"
+                className={`btn btn-sm ${query.toLowerCase() === `#${h.tag}` ? 'btn-safe' : 'btn-secondary'}`}
+                style={{ height: 28, fontSize: 12, padding: '0 10px' }}
+                onClick={() => handleHashtagClick(h.tag)}
+              >
+                <Hash size={11} />
+                {h.tag} ({h.count})
+              </button>
+            ))}
+          </div>
         )}
       </div>
 
+      {/* Matching People */}
+      {!query.trim().startsWith('#') && (
+        <>
+          <div className="list-section-label">People ({users.length})</div>
+          {users.length === 0 && hasLoaded ? (
+            <div className="section-pad muted" style={{ fontSize: 13.5, borderBottom: '1px solid var(--border-hairline)' }}>
+              No people matched that filter.
+            </div>
+          ) : (
+            users.map((u) => (
+              <div key={u.id} className="list-row clickable" onClick={() => onOpenProfile(u.username)}>
+                <div className="row-between" style={{ gap: 10 }}>
+                  <div className="row" style={{ gap: 11, minWidth: 0, flex: 1 }}>
+                    <Avatar name={u.display_alias} avatarUrl={u.avatar_url} size={42} />
+                    <div style={{ minWidth: 0 }}>
+                      <div className="row" style={{ gap: 5 }}>
+                        <strong style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {u.display_alias}
+                        </strong>
+                        {u.kyc_status === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" style={{ flexShrink: 0 }} />}
+                      </div>
+                      <div className="muted" style={{ fontSize: 12.5 }}>
+                        @{u.username} · {u.subscribers_count} {u.subscribers_count === 1 ? 'subscriber' : 'subscribers'}
+                      </div>
+                      <div className="row muted" style={{ gap: 4, fontSize: 12, marginTop: 2 }}>
+                        <MapPin size={11} style={{ flexShrink: 0 }} />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {u.precise_location || u.city}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${u.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleToggleSubscribe(u.id);
+                    }}
+                  >
+                    {u.is_subscribed ? <><UserCheck size={13} /> Subscribed</> : <><UserPlus size={13} /> Subscribe</>}
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </>
+      )}
+
       {/* Matching Posts */}
-      {posts.length > 0 && (
-        <div>
-          <div className="section-heading" style={{ padding: '16px 16px 4px', margin: 0 }}>
-            Posts ({posts.length})
-          </div>
-          {posts.map((p) => (
-            <PostCard key={p.id} post={p} onOpenProfile={onOpenProfile} onLike={handleLike} onRepost={handleRepost} />
-          ))}
-        </div>
+      <div className="list-section-label">
+        {query.trim().startsWith('#') ? `Posts tagged ${query.trim()} (${posts.length})` : `Posts (${posts.length})`}
+      </div>
+      {posts.length === 0 && hasLoaded ? (
+        <div className="section-pad muted" style={{ fontSize: 13.5 }}>No matching posts found.</div>
+      ) : (
+        posts.map((post) => (
+          <PostCard
+            key={post.id}
+            post={post}
+            onOpenProfile={onOpenProfile}
+            onOpenPost={onOpenPost}
+            onSharePost={onSharePost}
+            onClickHashtag={handleHashtagClick}
+            onLike={handleLike}
+            onRepost={handleRepost}
+            onBookmark={handleBookmark}
+          />
+        ))
       )}
     </div>
   );

@@ -46,10 +46,12 @@ CREATE TABLE IF NOT EXISTS posts (
   author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   content TEXT NOT NULL,
   media_url TEXT NOT NULL DEFAULT '',
+  media_items TEXT NOT NULL DEFAULT '[]',
   post_type TEXT NOT NULL DEFAULT 'POST' CHECK(post_type IN ('POST', 'REPOST', 'COLLAB')),
   original_post_id TEXT REFERENCES posts(id) ON DELETE CASCADE,
   collab_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   location_tag TEXT NOT NULL DEFAULT '',
+  views_count INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
 
@@ -77,13 +79,35 @@ CREATE TABLE IF NOT EXISTS comment_likes (
   PRIMARY KEY (user_id, comment_id)
 );
 
+-- 3c. Post User Tags, Hashtags & Private Saved Bookmarks
+CREATE TABLE IF NOT EXISTS post_tags (
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  tagged_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (post_id, tagged_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS post_hashtags (
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  tag TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (post_id, tag)
+);
+
+CREATE TABLE IF NOT EXISTS post_bookmarks (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, post_id)
+);
+
 -- 4. Direct Messages (text, images, videos, voice notes, edit & delete)
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY,
   sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   body TEXT NOT NULL DEFAULT '',
-  media_type TEXT NOT NULL DEFAULT 'text' CHECK(media_type IN ('text', 'image', 'video', 'voice')),
+  media_type TEXT NOT NULL DEFAULT 'text' CHECK(media_type IN ('text', 'image', 'video', 'voice', 'payment', 'shared_post')),
   media_data TEXT NOT NULL DEFAULT '',
   duration_sec INTEGER,
   edited_at TEXT,
@@ -96,7 +120,7 @@ CREATE TABLE IF NOT EXISTS notifications (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   actor_id TEXT REFERENCES users(id) ON DELETE SET NULL,
-  type TEXT NOT NULL CHECK(type IN ('SUBSCRIBE', 'LIKE', 'REPOST', 'COLLAB', 'COMMENT', 'REPLY', 'MESSAGE', 'APPOINTMENT', 'SAFETY')),
+  type TEXT NOT NULL CHECK(type IN ('SUBSCRIBE', 'LIKE', 'REPOST', 'COLLAB', 'TAG', 'COMMENT', 'REPLY', 'MESSAGE', 'APPOINTMENT', 'SAFETY')),
   title TEXT NOT NULL,
   body TEXT NOT NULL,
   target_id TEXT,
@@ -227,12 +251,29 @@ CREATE TABLE IF NOT EXISTS wallets (
 CREATE TABLE IF NOT EXISTS wallet_transactions (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  type TEXT NOT NULL CHECK(type IN ('DEPOSIT', 'WITHDRAWAL', 'ESCROW_HOLD', 'ESCROW_RELEASE')),
+  type TEXT NOT NULL CHECK(type IN ('DEPOSIT', 'WITHDRAWAL', 'ESCROW_HOLD', 'ESCROW_RELEASE', 'TRANSFER_IN', 'TRANSFER_OUT')),
   amount_ngn INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'COMPLETED' CHECK(status IN ('COMPLETED', 'PENDING', 'FAILED')),
   reference TEXT UNIQUE NOT NULL,
   description TEXT NOT NULL,
   channel TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- 14. Safety Moderation: Blocks & Reports
+CREATE TABLE IF NOT EXISTS user_blocks (
+  blocker_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  blocked_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (blocker_id, blocked_id)
+);
+
+CREATE TABLE IF NOT EXISTS user_reports (
+  id TEXT PRIMARY KEY,
+  reporter_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reported_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,
+  details TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
 

@@ -32,10 +32,12 @@ export function Avatar({
     .map((s) => s[0].toUpperCase())
     .join('') || 'A';
 
-  const isHttp = avatarUrl && (avatarUrl.startsWith('http://') || avatarUrl.startsWith('https://'));
+  const isImageSrc =
+    Boolean(avatarUrl) &&
+    (avatarUrl!.startsWith('http://') || avatarUrl!.startsWith('https://') || avatarUrl!.startsWith('data:image/'));
   const preset = (avatarUrl && AVATAR_PRESETS[avatarUrl]) || AVATAR_PRESETS['preset:emerald'];
 
-  if (isHttp) {
+  if (isImageSrc) {
     return (
       <img
         src={avatarUrl}
@@ -48,7 +50,7 @@ export function Avatar({
           objectFit: 'cover',
           flexShrink: 0,
           cursor: onClick ? 'pointer' : 'default',
-          border: '2px solid #FFFFFF',
+          border: '2px solid var(--bg-canvas)',
         }}
       />
     );
@@ -70,7 +72,7 @@ export function Avatar({
         fontSize: Math.round(size * 0.36),
         flexShrink: 0,
         cursor: onClick ? 'pointer' : 'default',
-        border: '2px solid #FFFFFF',
+        border: '2px solid var(--bg-canvas)',
         userSelect: 'none',
       }}
     >
@@ -80,7 +82,10 @@ export function Avatar({
 }
 
 export function getBannerStyle(bannerUrl?: string): React.CSSProperties {
-  if (bannerUrl && (bannerUrl.startsWith('http://') || bannerUrl.startsWith('https://'))) {
+  if (
+    bannerUrl &&
+    (bannerUrl.startsWith('http://') || bannerUrl.startsWith('https://') || bannerUrl.startsWith('data:image/'))
+  ) {
     return {
       backgroundImage: `url(${bannerUrl})`,
       backgroundSize: 'cover',

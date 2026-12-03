@@ -1,4 +1,4 @@
-import { Bell, CheckCheck, CornerDownRight, Heart, MessageCircle, Repeat2, ShieldAlert, UserPlus, Users } from 'lucide-react';
+import { AtSign, Bell, CheckCheck, CornerDownRight, Heart, MessageCircle, Repeat2, ShieldAlert, UserPlus, Users } from 'lucide-react';
 import { apiRequest, formatRelativeTime, type NotificationItem } from '../api';
 import { Avatar } from './Avatar';
 
@@ -6,10 +6,17 @@ interface NotificationsPanelProps {
   items: NotificationItem[];
   onRefresh: () => Promise<void>;
   onOpenProfile: (usernameOrId: string) => void;
+  onOpenPost: (postId: string) => void;
   onOpenChat: (userId: string) => void;
 }
 
-export function NotificationsPanel({ items, onRefresh, onOpenProfile, onOpenChat }: NotificationsPanelProps) {
+export function NotificationsPanel({
+  items,
+  onRefresh,
+  onOpenProfile,
+  onOpenPost,
+  onOpenChat,
+}: NotificationsPanelProps) {
   const handleReadAll = async () => {
     await apiRequest('/api/notifications/read-all', { method: 'POST' });
     await onRefresh();
@@ -21,11 +28,12 @@ export function NotificationsPanel({ items, onRefresh, onOpenProfile, onOpenChat
       case 'LIKE': return <Heart size={14} color="#D92D20" />;
       case 'REPOST': return <Repeat2 size={14} color="#0B7A5C" />;
       case 'COLLAB': return <Users size={14} color="#0B7A5C" />;
-      case 'COMMENT': return <MessageCircle size={14} color="#0F1115" />;
-      case 'REPLY': return <CornerDownRight size={14} color="#0F1115" />;
-      case 'MESSAGE': return <MessageCircle size={14} color="#0F1115" />;
+      case 'TAG': return <AtSign size={14} color="#1D9BF0" />;
+      case 'COMMENT': return <MessageCircle size={14} color="var(--ink-primary)" />;
+      case 'REPLY': return <CornerDownRight size={14} color="var(--ink-primary)" />;
+      case 'MESSAGE': return <MessageCircle size={14} color="var(--ink-primary)" />;
       case 'SAFETY': return <ShieldAlert size={14} color="#D92D20" />;
-      default: return <Bell size={14} color="#525866" />;
+      default: return <Bell size={14} color="var(--ink-secondary)" />;
     }
   };
 
@@ -48,10 +56,18 @@ export function NotificationsPanel({ items, onRefresh, onOpenProfile, onOpenChat
         items.map((n) => (
           <div
             key={n.id}
-            className={`list-row ${n.actor_username || n.actor_id ? 'clickable' : ''} ${n.is_read === 0 ? 'unread' : ''}`}
+            className={`list-row ${n.target_id || n.actor_username || n.actor_id ? 'clickable' : ''} ${n.is_read === 0 ? 'unread' : ''}`}
             onClick={() => {
-              if (n.type === 'MESSAGE' && n.actor_id) onOpenChat(n.actor_id);
-              else if (n.actor_username) onOpenProfile(n.actor_username);
+              if (n.type === 'MESSAGE' && n.actor_id) {
+                onOpenChat(n.actor_id);
+              } else if (
+                ['TAG', 'LIKE', 'REPOST', 'COLLAB', 'COMMENT', 'REPLY'].includes(n.type) &&
+                n.target_id
+              ) {
+                onOpenPost(n.target_id);
+              } else if (n.actor_username) {
+                onOpenProfile(n.actor_username);
+              }
             }}
           >
             <div className="row" style={{ alignItems: 'flex-start', gap: 11 }}>

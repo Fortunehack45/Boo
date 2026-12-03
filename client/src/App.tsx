@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
+  Bookmark,
   CalendarCheck,
   CheckCircle2,
   Copy,
@@ -10,6 +11,7 @@ import {
   LogOut,
   MapPin,
   MessageCircle,
+  Moon,
   Navigation,
   Plus,
   Radio,
@@ -17,6 +19,7 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Sun,
   User as UserIcon,
   Users,
   Wallet,
@@ -24,10 +27,11 @@ import {
 } from 'lucide-react';
 import {
   apiRequest,
-  getCurrentPositionOrFallback,
+  getRealDevicePosition,
   getStoredToken,
   setStoredToken,
   type Appointment,
+  type FeedPost,
   type HealthPass,
   type KycSubmission,
   type NotificationItem,
@@ -39,6 +43,7 @@ import {
 } from './api';
 import { AuthView } from './components/AuthView';
 import { Avatar } from './components/Avatar';
+import { BookmarksPanel } from './components/BookmarksPanel';
 import { ContactsPanel } from './components/ContactsPanel';
 import { DiscreetCover } from './components/DiscreetCover';
 import { Dropdown } from './components/Dropdown';
@@ -48,12 +53,14 @@ import { KycPanel } from './components/KycPanel';
 import { LiveTrackView } from './components/LiveTrackView';
 import { MessagesPanel } from './components/MessagesPanel';
 import { NotificationsPanel } from './components/NotificationsPanel';
+import { PostDetailView } from './components/PostDetailView';
 import { ProfilePanel } from './components/ProfilePanel';
 import { SearchPanel } from './components/SearchPanel';
 import { SettingsPanel } from './components/SettingsPanel';
+import { SharePostModal } from './components/SharePostModal';
 import { WalletPanel } from './components/WalletPanel';
 
-type MainTab = 'home' | 'search' | 'notifications' | 'messages' | 'profile' | 'safety' | 'wallet' | 'settings';
+type MainTab = 'home' | 'search' | 'notifications' | 'messages' | 'profile' | 'bookmarks' | 'safety' | 'wallet' | 'settings';
 type SafetySubTab = 'hub' | 'appointments' | 'contacts' | 'kyc';
 
 export default function App() {
@@ -78,9 +85,25 @@ export default function App() {
   const [tab, setTab] = useState<MainTab>('home');
   const [safetySubTab, setSafetySubTab] = useState<SafetySubTab>('hub');
   const [viewingProfileId, setViewingProfileId] = useState<string | null>(null);
+  const [activePostId, setActivePostId] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('post');
+  });
+  const [sharingPost, setSharingPost] = useState<FeedPost | null>(null);
+  const [searchInitialQuery, setSearchInitialQuery] = useState('');
   const [chatPeerId, setChatPeerId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
+    localStorage.getItem('aegis_theme') === 'dark' ? 'dark' : 'light'
+  );
   const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('aegis_theme', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#0E1116' : '#FFFFFF');
+  }, [theme]);
 
   useEffect(() => {
     if (!sidebarOpen) return;
@@ -288,7 +311,7 @@ export default function App() {
 
   const handleTriggerSos = async (triggerType: 'MANUAL_PANIC' | 'SILENT_DURESS' = 'MANUAL_PANIC') => {
     try {
-      const pos = await getCurrentPositionOrFallback();
+      const pos = await getRealDevicePosition();
       const res = await apiRequest<{ dispatched: unknown[] }>('/api/sos/trigger', {
         method: 'POST',
         body: {
@@ -352,7 +375,7 @@ export default function App() {
 
   const handleCheckIn = async (apptId: string) => {
     try {
-      const pos = await getCurrentPositionOrFallback();
+      const pos = await getRealDevicePosition();
       const res = await apiRequest<{ dispatched: unknown[] }>(`/api/appointments/${apptId}/checkin`, {
         method: 'POST',
         body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy, batteryPct: 89, source: pos.source },
@@ -366,7 +389,7 @@ export default function App() {
 
   const handleSafePing = async (apptId: string) => {
     try {
-      const pos = await getCurrentPositionOrFallback();
+      const pos = await getRealDevicePosition();
       await apiRequest(`/api/appointments/${apptId}/safe-ping`, {
         method: 'POST',
         body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy, batteryPct: 86, source: pos.source },
@@ -382,7 +405,7 @@ export default function App() {
     e.preventDefault();
     if (!checkoutAppt) return;
     try {
-      const pos = await getCurrentPositionOrFallback();
+      const pos = await getRealDevicePosition();
       await apiRequest(`/api/appointments/${checkoutAppt.id}/checkout`, {
         method: 'POST',
         body: { pin: checkoutPin, lat: pos.lat, lng: pos.lng },
@@ -532,6 +555,19 @@ export default function App() {
               </button>
 
               <button
+                id="btn-open-bookmarks"
+                type="button"
+                className="drawer-item"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setActivePostId(null);
+                  setTab('bookmarks');
+                }}
+              >
+                <span className="drawer-item-left"><Bookmark size={18} /> Bookmarks</span>
+              </button>
+
+              <button
                 id="btn-open-wallet"
                 type="button"
                 className="drawer-item"
@@ -601,6 +637,22 @@ export default function App() {
 
             <div className="drawer-footer">
               <button
+                id="btn-toggle-theme"
+                type="button"
+                className="drawer-item"
+                role="switch"
+                aria-checked={theme === 'dark'}
+                onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              >
+                <span className="drawer-item-left">
+                  {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+                  Dark mode
+                </span>
+                <span className={`theme-switch ${theme === 'dark' ? 'on' : ''}`} aria-hidden="true">
+                  <span className="theme-switch-thumb" />
+                </span>
+              </button>
+              <button
                 id="btn-discreet-cover"
                 type="button"
                 className="drawer-item"
@@ -639,6 +691,51 @@ export default function App() {
       )}
 
       <main className="main-content">
+        {/* Prompt for real device GPS permission when not yet granted */}
+        {locationAccess !== 'granted' && (
+          <div
+            className="row-between"
+            style={{
+              padding: '9px 16px',
+              background: 'var(--bg-subtle)',
+              borderBottom: '1px solid var(--border-hairline)',
+              fontSize: 12.5,
+            }}
+          >
+            <span className="row muted" style={{ gap: 6, minWidth: 0 }}>
+              <MapPin size={14} color="#0E7C5F" style={{ flexShrink: 0 }} />
+              <span>
+                {locationAccess === 'denied'
+                  ? 'Location blocked — enable GPS in browser settings.'
+                  : 'Allow device GPS to verify your real location.'}
+              </span>
+            </span>
+            <button
+              id="btn-allow-gps"
+              type="button"
+              className="btn btn-primary btn-sm"
+              style={{ flexShrink: 0 }}
+              onClick={async () => {
+                try {
+                  const pos = await getRealDevicePosition();
+                  setLocationAccess('granted');
+                  const res = await apiRequest<{ user: User; detected: { name: string } }>('/api/location/detect', {
+                    method: 'POST',
+                    body: { lat: pos.lat, lng: pos.lng },
+                  });
+                  setUser(res.user);
+                  showToast(`Real location verified: ${res.detected.name}`);
+                } catch (err) {
+                  setLocationAccess('denied');
+                  showToast(err instanceof Error ? err.message : 'Unable to access GPS.', true);
+                }
+              }}
+            >
+              Allow GPS
+            </button>
+          </div>
+        )}
+
         {/* Active SOS Banner */}
         {activeSos && (
           <div style={{ padding: '12px 16px 0' }}>
@@ -660,78 +757,132 @@ export default function App() {
           </div>
         )}
 
-        {tab === 'home' && (
-          <HomeFeed
-            user={user}
-            profiles={profiles}
-            onOpenProfile={openProfile}
-            onToast={showToast}
-          />
-        )}
-
-        {tab === 'search' && (
-          <SearchPanel onOpenProfile={openProfile} onToast={showToast} />
-        )}
-
-        {tab === 'notifications' && (
-          <NotificationsPanel
-            items={notifications}
-            onRefresh={refreshAll}
-            onOpenProfile={openProfile}
-            onOpenChat={openChatWith}
-          />
-        )}
-
-        {tab === 'messages' && (
-          <MessagesPanel
-            user={user}
-            profiles={profiles}
-            initialPeerId={chatPeerId}
-            onClearInitialPeer={() => setChatPeerId(null)}
-            onOpenProfile={openProfile}
-            onBookWithUser={openBookingWith}
-            onToast={showToast}
-          />
-        )}
-
-        {tab === 'wallet' && (
-          <WalletPanel onToast={showToast} />
-        )}
-
-        {tab === 'settings' && (
-          <SettingsPanel
-            user={user}
-            locationAccess={locationAccess}
-            onRefresh={refreshAll}
-            onOpenSafetyTab={(sub) => {
-              setSafetySubTab(sub);
-              setTab('safety');
-            }}
-            onQuickHide={() => setDiscreetCover(true)}
-            onLogout={handleLogout}
-            onToast={showToast}
-          />
-        )}
-
-        {tab === 'profile' && (
-          <ProfilePanel
+        {activePostId ? (
+          <PostDetailView
+            postId={activePostId}
             currentUser={user}
-            profileIdentifier={viewingProfileId || user.username}
-            isViewingOther={Boolean(viewingProfileId)}
-            onBack={() => {
-              setViewingProfileId(null);
-              setTab('home');
+            onBack={() => setActivePostId(null)}
+            onOpenProfile={(id) => {
+              setActivePostId(null);
+              openProfile(id);
             }}
-            onOpenProfile={openProfile}
-            onMessageUser={openChatWith}
-            onBookWithUser={openBookingWith}
-            onOpenWallet={() => setTab('wallet')}
-            onProfileUpdated={refreshAll}
+            onSharePost={setSharingPost}
+            onClickHashtag={(tag) => {
+              setActivePostId(null);
+              setSearchInitialQuery(`#${tag}`);
+              setTab('search');
+            }}
             onToast={showToast}
           />
+        ) : (
+          <>
+            {tab === 'home' && (
+              <HomeFeed
+                user={user}
+                profiles={profiles}
+                onOpenProfile={openProfile}
+                onOpenPost={setActivePostId}
+                onSharePost={setSharingPost}
+                onClickHashtag={(tag) => {
+                  setSearchInitialQuery(`#${tag}`);
+                  setTab('search');
+                }}
+                onToast={showToast}
+              />
+            )}
+
+            {tab === 'search' && (
+              <SearchPanel
+                initialQuery={searchInitialQuery}
+                onOpenProfile={openProfile}
+                onOpenPost={setActivePostId}
+                onSharePost={setSharingPost}
+                onToast={showToast}
+              />
+            )}
+
+            {tab === 'bookmarks' && (
+              <BookmarksPanel
+                onOpenProfile={openProfile}
+                onOpenPost={setActivePostId}
+                onSharePost={setSharingPost}
+                onClickHashtag={(tag) => {
+                  setSearchInitialQuery(`#${tag}`);
+                  setTab('search');
+                }}
+                onToast={showToast}
+              />
+            )}
+
+            {tab === 'notifications' && (
+              <NotificationsPanel
+                items={notifications}
+                onRefresh={refreshAll}
+                onOpenProfile={openProfile}
+                onOpenPost={setActivePostId}
+                onOpenChat={openChatWith}
+              />
+            )}
+
+            {tab === 'messages' && (
+              <MessagesPanel
+                user={user}
+                profiles={profiles}
+                initialPeerId={chatPeerId}
+                onClearInitialPeer={() => setChatPeerId(null)}
+                onOpenProfile={openProfile}
+                onOpenPost={(id) => setActivePostId(id)}
+                onBookWithUser={openBookingWith}
+                onToast={showToast}
+              />
+            )}
+
+            {tab === 'wallet' && (
+              <WalletPanel onToast={showToast} />
+            )}
+
+            {tab === 'settings' && (
+              <SettingsPanel
+                user={user}
+                locationAccess={locationAccess}
+                onRefresh={refreshAll}
+                onOpenSafetyTab={(sub) => {
+                  setSafetySubTab(sub);
+                  setTab('safety');
+                }}
+                onQuickHide={() => setDiscreetCover(true)}
+                onLogout={handleLogout}
+                onToast={showToast}
+              />
+            )}
+
+            {tab === 'profile' && (
+              <ProfilePanel
+                currentUser={user}
+                profileIdentifier={viewingProfileId || user.username}
+                isViewingOther={Boolean(viewingProfileId)}
+                onBack={() => {
+                  setViewingProfileId(null);
+                  setTab('home');
+                }}
+                onOpenProfile={openProfile}
+                onOpenPost={setActivePostId}
+                onSharePost={setSharingPost}
+                onClickHashtag={(tag) => {
+                  setSearchInitialQuery(`#${tag}`);
+                  setTab('search');
+                }}
+                onMessageUser={openChatWith}
+                onBookWithUser={openBookingWith}
+                onOpenWallet={() => setTab('wallet')}
+                onProfileUpdated={refreshAll}
+                onToast={showToast}
+              />
+            )}
+          </>
         )}
 
-        {tab === 'safety' && (
+        {!activePostId && tab === 'safety' && (
           <div>
             <div className="underline-tabs" role="tablist" aria-label="Safety modules">
               <button type="button" className={`underline-tab ${safetySubTab === 'hub' ? 'active' : ''}`} onClick={() => setSafetySubTab('hub')}>
@@ -895,28 +1046,29 @@ export default function App() {
 
       {/* Bottom Navigation: Home, Search, Alerts, Appointments, Messages */}
       <nav className="bottom-nav" aria-label="Primary navigation">
-        <button id="nav-home" className={`nav-item ${tab === 'home' ? 'active' : ''}`} onClick={() => setTab('home')}>
-          <Home size={20} strokeWidth={tab === 'home' ? 2.4 : 1.9} /> Home
+        <button id="nav-home" className={`nav-item ${!activePostId && tab === 'home' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('home'); }}>
+          <Home size={20} strokeWidth={!activePostId && tab === 'home' ? 2.4 : 1.9} /> Home
         </button>
-        <button id="nav-search" className={`nav-item ${tab === 'search' ? 'active' : ''}`} onClick={() => setTab('search')}>
-          <Search size={20} strokeWidth={tab === 'search' ? 2.4 : 1.9} /> Search
+        <button id="nav-search" className={`nav-item ${!activePostId && tab === 'search' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('search'); }}>
+          <Search size={20} strokeWidth={!activePostId && tab === 'search' ? 2.4 : 1.9} /> Search
         </button>
-        <button id="nav-notifications" className={`nav-item ${tab === 'notifications' ? 'active' : ''}`} onClick={() => setTab('notifications')}>
-          <Bell size={20} strokeWidth={tab === 'notifications' ? 2.4 : 1.9} /> Alerts
+        <button id="nav-notifications" className={`nav-item ${!activePostId && tab === 'notifications' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('notifications'); }}>
+          <Bell size={20} strokeWidth={!activePostId && tab === 'notifications' ? 2.4 : 1.9} /> Alerts
           {unreadNotifs > 0 && <span className="nav-dot">{unreadNotifs}</span>}
         </button>
         <button
           id="nav-appointments"
-          className={`nav-item ${tab === 'safety' && safetySubTab === 'appointments' ? 'active' : ''}`}
+          className={`nav-item ${!activePostId && tab === 'safety' && safetySubTab === 'appointments' ? 'active' : ''}`}
           onClick={() => {
+            setActivePostId(null);
             setSafetySubTab('appointments');
             setTab('safety');
           }}
         >
-          <CalendarCheck size={20} strokeWidth={tab === 'safety' && safetySubTab === 'appointments' ? 2.4 : 1.9} /> Bookings
+          <CalendarCheck size={20} strokeWidth={!activePostId && tab === 'safety' && safetySubTab === 'appointments' ? 2.4 : 1.9} /> Bookings
         </button>
-        <button id="nav-messages" className={`nav-item ${tab === 'messages' ? 'active' : ''}`} onClick={() => setTab('messages')}>
-          <MessageCircle size={20} strokeWidth={tab === 'messages' ? 2.4 : 1.9} /> Messages
+        <button id="nav-messages" className={`nav-item ${!activePostId && tab === 'messages' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('messages'); }}>
+          <MessageCircle size={20} strokeWidth={!activePostId && tab === 'messages' ? 2.4 : 1.9} /> Messages
         </button>
       </nav>
 
@@ -1019,6 +1171,15 @@ export default function App() {
             </form>
           </div>
         </div>
+      )}
+      {/* Modal: Share Post via DM or External Link */}
+      {sharingPost && (
+        <SharePostModal
+          post={sharingPost}
+          profiles={profiles}
+          onClose={() => setSharingPost(null)}
+          onToast={showToast}
+        />
       )}
     </div>
   );

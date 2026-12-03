@@ -1,20 +1,43 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Ban,
   CalendarCheck,
+  Check,
+  CheckCircle2,
   CheckSquare,
   Copy,
   Edit3,
+  Flag,
   Image as ImageIcon,
+  MapPin,
   Mic,
   Send,
   ShieldCheck,
   Square,
   Trash2,
+  User as UserIcon,
+  Wallet,
   X,
 } from 'lucide-react';
-import { apiRequest, formatRelativeTime, type DirectMessage, type MessageThread, type ProfileSummary, type User } from '../api';
+import {
+  apiRequest,
+  formatNgn,
+  formatRelativeTime,
+  type DirectMessage,
+  type MessageThread,
+  type ProfileSummary,
+  type User,
+  type WalletInfo,
+} from '../api';
+import {
+  analyzeAndPrepareImage,
+  analyzeAndPrepareVideo,
+  analyzeAudioBlob,
+  type MediaAudit,
+} from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
+import { Dropdown } from './Dropdown';
 
 interface MessagesPanelProps {
   user: User;
@@ -22,11 +45,27 @@ interface MessagesPanelProps {
   initialPeerId?: string | null;
   onClearInitialPeer: () => void;
   onOpenProfile: (usernameOrId: string) => void;
+  onOpenPost: (postId: string) => void;
   onBookWithUser: (userId: string) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
-const MAX_MEDIA_BYTES = 3.5 * 1024 * 1024; // 3.5 MB safe limit for serverless JSON
+const MAX_MEDIA_BYTES = 3.5 * 1024 * 1024;
+
+const PAYMENT_MODES = [
+  { value: 'ESCROW', label: 'Safety Escrow (Recommended)', sublabel: 'Held in pending balance until safe check-out' },
+  { value: 'INSTANT', label: 'Instant Wallet Transfer', sublabel: 'Credited immediately to recipient balance' },
+];
+
+const REPORT_REASONS = [
+  { value: 'Harassment or abusive behavior', label: 'Harassment or abusive behavior' },
+  { value: 'Non-consensual or unsafe conduct', label: 'Non-consensual or unsafe conduct' },
+  { value: 'Impersonation or fake identity', label: 'Impersonation or fake identity' },
+  { value: 'Scam or payment fraud', label: 'Scam or payment fraud' },
+  { value: 'Spam or unsolicited content', label: 'Spam or unsolicited content' },
+];
+
+const QUICK_PAY_AMOUNTS = [10000, 25000, 50000, 100000];
 
 export function MessagesPanel({
   user,
@@ -34,16 +73,37 @@ export function MessagesPanel({
   initialPeerId,
   onClearInitialPeer,
   onOpenProfile,
+  onOpenPost,
   onBookWithUser,
   onToast,
 }: MessagesPanelProps) {
   const [threads, setThreads] = useState<MessageThread[]>([]);
   const [activePeerId, setActivePeerId] = useState<string | null>(initialPeerId || null);
-  const [peerInfo, setPeerInfo] = useState<MessageThread['peer'] | null>(null);
+  const [peerInfo, setPeerInfo] = useState<(MessageThread['peer'] & { bio?: string }) | null>(null);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
+  const [isBlockedByMe, setIsBlockedByMe] = useState(false);
+  const [hasBlockedMe, setHasBlockedMe] = useState(false);
+
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [vpStyle, setVpStyle] = useState<{ height?: number; top?: number }>({});
+
+  // Conversation Info Drawer (Shared Media, Report, Block, View Profile, Pay)
+  const [showDetails, setShowDetails] = useState(false);
+  const [detailsMediaTab, setDetailsMediaTab] = useState<'media' | 'voice'>('media');
+
+  // Modals: Pay directly from chat & Report user
+  const [showPayModal, setShowPayModal] = useState(false);
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [payAmount, setPayAmount] = useState('25000');
+  const [payMode, setPayMode] = useState<'ESCROW' | 'INSTANT'>('ESCROW');
+  const [payNote, setPayNote] = useState('');
+  const [paying, setPaying] = useState(false);
+
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportReason, setReportReason] = useState(REPORT_REASONS[0].value);
+  const [reportDetails, setReportDetails] = useState('');
+  const [reporting, setReporting] = useState(false);
 
   // Long-press action sheet, edit mode, multi-select delete
   const [menuMsg, setMenuMsg] = useState<DirectMessage | null>(null);
@@ -52,7 +112,12 @@ export function MessagesPanel({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   // Media attachment preview (image or video)
-  const [pendingMedia, setPendingMedia] = useState<{ type: 'image' | 'video'; dataUrl: string; name: string } | null>(null);
+  const [pendingMedia, setPendingMedia] = useState<{
+    type: 'image' | 'video';
+    dataUrl: string;
+    name: string;
+    audit?: MediaAudit;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Voice note recording
@@ -65,14 +130,16 @@ export function MessagesPanel({
 
   const longPressTimer = useRef<number | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // Sync chat container strictly to visible viewport above mobile keyboard
   useEffect(() => {
     if (!activePeerId || !window.visualViewport) return;
     const vv = window.visualViewport;
     const syncViewport = () => {
       setVpStyle({ height: vv.height, top: vv.offsetTop });
-      window.setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'auto' }), 60);
+      if (!showDetails) {
+        window.setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'auto' }), 60);
+      }
     };
     syncViewport();
     vv.addEventListener('resize', syncViewport);
@@ -82,7 +149,7 @@ export function MessagesPanel({
       vv.removeEventListener('scroll', syncViewport);
       setVpStyle({});
     };
-  }, [activePeerId]);
+  }, [activePeerId, showDetails]);
 
   const loadThreads = async () => {
     const res = await apiRequest<{ threads: MessageThread[] }>('/api/messages/threads');
@@ -90,9 +157,16 @@ export function MessagesPanel({
   };
 
   const loadChat = async (peerId: string) => {
-    const res = await apiRequest<{ peer: MessageThread['peer']; messages: DirectMessage[] }>(`/api/messages/${peerId}`);
+    const res = await apiRequest<{
+      peer: MessageThread['peer'] & { bio?: string };
+      messages: DirectMessage[];
+      isBlockedByMe: boolean;
+      hasBlockedMe: boolean;
+    }>(`/api/messages/${peerId}`);
     setPeerInfo(res.peer);
     setMessages(res.messages);
+    setIsBlockedByMe(Boolean(res.isBlockedByMe));
+    setHasBlockedMe(Boolean(res.hasBlockedMe));
   };
 
   useEffect(() => {
@@ -102,6 +176,7 @@ export function MessagesPanel({
   useEffect(() => {
     if (initialPeerId) {
       setActivePeerId(initialPeerId);
+      setShowDetails(false);
       onClearInitialPeer();
     }
   }, [initialPeerId, onClearInitialPeer]);
@@ -122,8 +197,88 @@ export function MessagesPanel({
   }, [activePeerId]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
+    if (!showDetails) {
+      endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages.length, showDetails]);
+
+  const sharedVisualMedia = useMemo(
+    () => messages.filter((m) => (m.media_type === 'image' || m.media_type === 'video') && m.media_data),
+    [messages]
+  );
+  const sharedVoiceNotes = useMemo(
+    () => messages.filter((m) => m.media_type === 'voice' && m.media_data),
+    [messages]
+  );
+
+  const openPayModal = async () => {
+    setShowPayModal(true);
+    try {
+      const w = await apiRequest<{ wallet: WalletInfo }>('/api/wallet');
+      setWalletBalance(w.wallet.available_balance_ngn);
+    } catch {
+      setWalletBalance(null);
+    }
+  };
+
+  const handleSendPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePeerId || paying) return;
+    setPaying(true);
+    try {
+      const amountNgn = Number(payAmount);
+      const res = await apiRequest<{ reference: string; wallet: WalletInfo }>('/api/wallet/transfer', {
+        method: 'POST',
+        body: {
+          recipientId: activePeerId,
+          amountNgn,
+          mode: payMode,
+          note: payNote.trim(),
+        },
+      });
+      setWalletBalance(res.wallet.available_balance_ngn);
+      setShowPayModal(false);
+      setShowDetails(false);
+      setPayNote('');
+      await loadChat(activePeerId);
+      await loadThreads();
+      onToast(`Sent ${formatNgn(amountNgn)} (${payMode === 'ESCROW' ? 'Safety Escrow' : 'Instant'}) · ${res.reference}`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Payment failed.', true);
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  const handleToggleBlock = async () => {
+    if (!activePeerId || !peerInfo) return;
+    try {
+      const res = await apiRequest<{ blocked: boolean }>(`/api/users/${activePeerId}/block`, { method: 'POST' });
+      setIsBlockedByMe(res.blocked);
+      onToast(res.blocked ? `Blocked @${peerInfo.username}.` : `Unblocked @${peerInfo.username}.`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update block status.', true);
+    }
+  };
+
+  const handleSubmitReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePeerId || !peerInfo || reporting) return;
+    setReporting(true);
+    try {
+      await apiRequest(`/api/users/${activePeerId}/report`, {
+        method: 'POST',
+        body: { reason: reportReason, details: reportDetails.trim() },
+      });
+      setShowReportModal(false);
+      setReportDetails('');
+      onToast(`Report submitted for @${peerInfo.username}. Our safety team will review it.`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to submit report.', true);
+    } finally {
+      setReporting(false);
+    }
+  };
 
   const clearLongPress = () => {
     if (longPressTimer.current !== null) {
@@ -176,27 +331,35 @@ export function MessagesPanel({
     }
   };
 
-  const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (file.size > MAX_MEDIA_BYTES) {
-      onToast('File too large. Keep images/videos under 3.5 MB.', true);
-      return;
-    }
     const isVideo = file.type.startsWith('video/');
     const isImage = file.type.startsWith('image/');
     if (!isImage && !isVideo) {
       onToast('Please choose an image or video file.', true);
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setPendingMedia({ type: isVideo ? 'video' : 'image', dataUrl: reader.result, name: file.name });
+    try {
+      if (isImage) {
+        const result = await analyzeAndPrepareImage(file, { requireFace: false, maxDim: 1280 });
+        if (!result.ok || !result.dataUrl) {
+          onToast(result.error || 'Image blocked by SynthID/AI detector.', true);
+          return;
+        }
+        setPendingMedia({ type: 'image', dataUrl: result.dataUrl, name: file.name, audit: result.audit });
+      } else {
+        const result = await analyzeAndPrepareVideo(file, MAX_MEDIA_BYTES);
+        if (!result.ok || !result.dataUrl) {
+          onToast(result.error || 'Video blocked by SynthID/AI detector.', true);
+          return;
+        }
+        setPendingMedia({ type: 'video', dataUrl: result.dataUrl, name: file.name, audit: result.audit });
       }
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to inspect media file.', true);
+    }
   };
 
   const startVoiceRecording = async () => {
@@ -249,6 +412,13 @@ export function MessagesPanel({
         onToast('Voice note is too long (max 3.5 MB).', true);
         return;
       }
+
+      const audioCheck = await analyzeAudioBlob(blob);
+      if (!audioCheck.ok) {
+        onToast(audioCheck.error || 'Voice note blocked by SynthID/AI detector.', true);
+        return;
+      }
+
       const reader = new FileReader();
       reader.onload = async () => {
         if (typeof reader.result !== 'string') return;
@@ -256,7 +426,13 @@ export function MessagesPanel({
         try {
           await apiRequest(`/api/messages/${activePeerId}`, {
             method: 'POST',
-            body: { body: '', mediaType: 'voice', mediaData: reader.result, durationSec },
+            body: {
+              body: '',
+              mediaType: 'voice',
+              mediaData: reader.result,
+              durationSec,
+              mediaAudit: audioCheck.audit,
+            },
           });
           await loadChat(activePeerId);
           await loadThreads();
@@ -274,22 +450,43 @@ export function MessagesPanel({
     }
   };
 
+  const startEditingMessage = (msg: DirectMessage) => {
+    setPendingMedia(null);
+    setEditingMsg(msg);
+    setDraft(msg.body || '');
+    setMenuMsg(null);
+    window.setTimeout(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        const len = (msg.body || '').length;
+        el.setSelectionRange(len, len);
+      }
+    }, 40);
+  };
+
   const handleSend = async () => {
     if (!activePeerId || sending) return;
 
-    // Save edit
     if (editingMsg) {
-      if (!draft.trim()) return;
-      setSending(true);
-      try {
-        await apiRequest(`/api/messages/${editingMsg.id}`, {
-          method: 'PATCH',
-          body: { body: draft.trim() },
-        });
+      const nextBody = draft.trim();
+      if (!nextBody) return;
+      if (nextBody === (editingMsg.body || '').trim()) {
         setEditingMsg(null);
         setDraft('');
-        await loadChat(activePeerId);
+        return;
+      }
+      setSending(true);
+      try {
+        const res = await apiRequest<{ message: DirectMessage }>(`/api/messages/${editingMsg.id}`, {
+          method: 'PATCH',
+          body: { body: nextBody },
+        });
+        setMessages((prev) => prev.map((m) => (m.id === editingMsg.id ? res.message : m)));
+        setEditingMsg(null);
+        setDraft('');
         await loadThreads();
+        onToast('Message edited.');
       } catch (err) {
         onToast(err instanceof Error ? err.message : 'Failed to edit message.', true);
       } finally {
@@ -307,6 +504,7 @@ export function MessagesPanel({
           body: draft.trim(),
           mediaType: pendingMedia ? pendingMedia.type : 'text',
           mediaData: pendingMedia ? pendingMedia.dataUrl : '',
+          mediaAudit: pendingMedia?.audit,
         },
       });
       setDraft('');
@@ -335,310 +533,760 @@ export function MessagesPanel({
     return `${dateStr}, ${timeStr}`;
   };
 
+  const renderPaymentReceipt = (m: DirectMessage, mine: boolean) => {
+    let meta: { amountNgn?: number; mode?: string; reference?: string; note?: string } = {};
+    try {
+      meta = JSON.parse(m.media_data || '{}');
+    } catch {
+      meta = {};
+    }
+    return (
+      <div
+        style={{
+          padding: '10px 12px',
+          borderRadius: 12,
+          background: mine ? 'rgba(255,255,255,0.12)' : '#FFFFFF',
+          border: mine ? '1px solid rgba(255,255,255,0.18)' : '1px solid var(--border-hairline)',
+          minWidth: 200,
+        }}
+      >
+        <div className="row" style={{ gap: 6, fontSize: 12, opacity: 0.85 }}>
+          <CheckCircle2 size={14} color={mine ? '#6EE7B7' : '#0E7C5F'} />
+          <span>{meta.mode === 'ESCROW' ? 'Safety Escrow Payment' : 'Instant Wallet Payment'}</span>
+        </div>
+        <div className="tabular" style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>
+          {formatNgn(meta.amountNgn || 0)}
+        </div>
+        {meta.note && <div style={{ fontSize: 13, marginTop: 3, opacity: 0.9 }}>{meta.note}</div>}
+        {meta.reference && (
+          <div className="tabular" style={{ fontSize: 11, opacity: 0.65, marginTop: 4 }}>
+            Ref · {meta.reference}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderSharedPost = (m: DirectMessage, mine: boolean) => {
+    let snap: { postId?: string; authorAlias?: string; authorUsername?: string; authorKyc?: string; content?: string } = {};
+    try {
+      snap = JSON.parse(m.media_data || '{}');
+    } catch {
+      snap = {};
+    }
+    return (
+      <div>
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (snap.postId) onOpenPost(snap.postId);
+          }}
+          style={{
+            padding: '10px 12px',
+            borderRadius: 12,
+            background: mine ? 'rgba(255,255,255,0.12)' : '#FFFFFF',
+            border: mine ? '1px solid rgba(255,255,255,0.18)' : '1px solid var(--border-hairline)',
+            cursor: 'pointer',
+            marginBottom: m.body ? 6 : 0,
+            minWidth: 210,
+          }}
+        >
+          <div className="row" style={{ gap: 5, fontSize: 12.5 }}>
+            <strong>{snap.authorAlias || 'Post'}</strong>
+            {snap.authorKyc === 'VERIFIED' && <ShieldCheck size={12} color={mine ? '#6EE7B7' : '#0E7C5F'} />}
+            <span style={{ opacity: 0.72 }}>@{snap.authorUsername}</span>
+          </div>
+          <div
+            style={{
+              fontSize: 13,
+              marginTop: 4,
+              opacity: 0.92,
+              display: '-webkit-box',
+              WebkitLineClamp: 3,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+              wordBreak: 'break-word',
+            }}
+          >
+            {snap.content}
+          </div>
+          <div style={{ fontSize: 11.5, marginTop: 6, fontWeight: 600, opacity: 0.8 }}>
+            Tap to view post →
+          </div>
+        </div>
+        {m.body && <div style={{ wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{m.body}</div>}
+      </div>
+    );
+  };
+
   if (activePeerId && peerInfo) {
     return (
       <div
         className="chat-screen"
         style={vpStyle.height ? { height: `${vpStyle.height}px`, top: `${vpStyle.top ?? 0}px` } : undefined}
       >
-        {/* Chat Header (switches to Multi-Select bar when selecting messages) */}
-        {selectMode ? (
-          <div className="chat-header">
-            <div className="row" style={{ gap: 8 }}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-icon"
-                onClick={() => {
-                  setSelectMode(false);
-                  setSelectedIds([]);
-                }}
-              >
-                <X size={18} />
-              </button>
-              <strong>{selectedIds.length} selected</strong>
-            </div>
-            <button
-              type="button"
-              className="btn btn-danger btn-sm"
-              disabled={selectedIds.length === 0}
-              onClick={handleBulkDelete}
-            >
-              <Trash2 size={14} /> Delete
-            </button>
-          </div>
-        ) : (
-          <div className="chat-header">
-            <div className="row" style={{ gap: 10, minWidth: 0, overflow: 'hidden' }}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-icon"
-                aria-label="Back to messages"
-                onClick={() => {
-                  setActivePeerId(null);
-                  setPeerInfo(null);
-                  setEditingMsg(null);
-                  setPendingMedia(null);
-                  loadThreads().catch(() => {});
-                }}
-              >
-                <ArrowLeft size={18} />
-              </button>
-              <Avatar name={peerInfo.display_alias} avatarUrl={peerInfo.avatar_url} size={36} onClick={() => onOpenProfile(peerInfo.username)} />
-              <div style={{ minWidth: 0, overflow: 'hidden' }}>
-                <div className="row" style={{ gap: 4 }}>
-                  <button
-                    type="button"
-                    className="author-name-btn"
-                    style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                    onClick={() => onOpenProfile(peerInfo.username)}
-                  >
-                    {peerInfo.display_alias}
-                  </button>
-                  {peerInfo.kyc_status === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />}
-                </div>
-                <div className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  @{peerInfo.username}
-                </div>
+        {showDetails ? (
+          /* ===================================================================
+             CONVERSATION DETAILS SCREEN (Shared Media, Pay, Profile, Report, Block)
+             =================================================================== */
+          <>
+            <div className="chat-header">
+              <div className="row" style={{ gap: 8 }}>
+                <button
+                  id="btn-details-back"
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  aria-label="Back to chat"
+                  onClick={() => setShowDetails(false)}
+                >
+                  <ArrowLeft size={18} />
+                </button>
+                <span style={{ fontWeight: 600, fontSize: 16 }}>Details</span>
               </div>
             </div>
-            <button
-              type="button"
-              className="btn btn-safe btn-sm"
-              style={{ flexShrink: 0 }}
-              onClick={() => onBookWithUser(peerInfo.id)}
-            >
-              <CalendarCheck size={13} /> Book
-            </button>
-          </div>
-        )}
 
-        {/* Scrollable Message Stream (Long-press or right-click any bubble for options) */}
-        <div className="chat-list">
-          {messages.length === 0 ? (
-            <div className="muted" style={{ textAlign: 'center', padding: '48px 16px', fontSize: 13.5 }}>
-              Say hi to {peerInfo.display_alias}. Long-press any message to edit or delete.
-            </div>
-          ) : (
-            messages.map((m) => {
-              const mine = m.sender_id === user.id;
-              const isSelected = selectedIds.includes(m.id);
-              return (
-                <div
-                  key={m.id}
-                  className={`chat-bubble ${mine ? 'mine' : 'theirs'} ${isSelected ? 'selected' : ''}`}
-                  onTouchStart={() => startLongPress(m)}
-                  onTouchEnd={clearLongPress}
-                  onTouchMove={clearLongPress}
-                  onMouseDown={() => startLongPress(m)}
-                  onMouseUp={clearLongPress}
-                  onMouseLeave={clearLongPress}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    setMenuMsg(m);
-                  }}
-                  onClick={() => {
-                    if (selectMode) toggleSelectId(m.id);
-                  }}
-                >
-                  {m.media_type === 'image' && m.media_data && (
-                    <img src={m.media_data} alt="Sent photo" className="chat-media-img" />
-                  )}
-                  {m.media_type === 'video' && m.media_data && (
-                    <video src={m.media_data} controls playsInline className="chat-media-video" />
-                  )}
-                  {m.media_type === 'voice' && m.media_data && (
-                    <div style={{ marginBottom: m.body ? 6 : 0 }}>
-                      <audio src={m.media_data} controls className="chat-audio" />
-                      {m.duration_sec ? (
-                        <div style={{ fontSize: 11, opacity: 0.72, marginTop: 2 }}>
-                          Voice note · {formatTimer(m.duration_sec)}
-                        </div>
-                      ) : null}
-                    </div>
-                  )}
-                  {m.body && (
-                    <div style={{ wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{m.body}</div>
-                  )}
-                  <div
-                    className="tabular"
-                    style={{ fontSize: 11, opacity: 0.68, marginTop: 4, textAlign: 'right', whiteSpace: 'nowrap' }}
-                  >
-                    {m.edited_at ? 'edited · ' : ''}
-                    {formatMessageTime(m.created_at)}
-                  </div>
+            <div style={{ flex: 1, overflowY: 'auto' }}>
+              {/* Centered Peer Summary */}
+              <div style={{ padding: '24px 16px 18px', textAlign: 'center', borderBottom: '1px solid var(--border-hairline)' }}>
+                <div style={{ display: 'inline-block' }}>
+                  <Avatar name={peerInfo.display_alias} avatarUrl={peerInfo.avatar_url} size={74} />
                 </div>
-              );
-            })
-          )}
-          <div ref={endRef} />
-        </div>
+                <div className="row" style={{ justifyContent: 'center', gap: 5, marginTop: 10 }}>
+                  <strong style={{ fontSize: 19 }}>{peerInfo.display_alias}</strong>
+                  {peerInfo.kyc_status === 'VERIFIED' && <ShieldCheck size={16} color="#0E7C5F" />}
+                </div>
+                <div className="muted" style={{ fontSize: 13.5, marginTop: 2 }}>@{peerInfo.username}</div>
+                {peerInfo.precise_location && (
+                  <div className="row muted" style={{ justifyContent: 'center', gap: 4, fontSize: 12.5, marginTop: 6 }}>
+                    <MapPin size={12} /> {peerInfo.precise_location}
+                  </div>
+                )}
 
-        {/* Editing Banner */}
-        {editingMsg && (
-          <div className="chat-banner">
-            <span className="muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              Editing message
-            </span>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon"
-              style={{ width: 28, height: 28 }}
-              onClick={() => {
-                setEditingMsg(null);
-                setDraft('');
-              }}
-            >
-              <X size={15} />
-            </button>
-          </div>
-        )}
+                {/* Quick Action Row: Profile · Pay · Book */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 18 }}>
+                  <button
+                    id="btn-details-profile"
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setShowDetails(false);
+                      onOpenProfile(peerInfo.username);
+                    }}
+                  >
+                    <UserIcon size={14} /> Profile
+                  </button>
+                  <button
+                    id="btn-details-pay"
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={isBlockedByMe || hasBlockedMe}
+                    onClick={openPayModal}
+                  >
+                    <Wallet size={14} /> Pay
+                  </button>
+                  <button
+                    id="btn-details-book"
+                    type="button"
+                    className="btn btn-safe btn-sm"
+                    onClick={() => {
+                      setShowDetails(false);
+                      onBookWithUser(peerInfo.id);
+                    }}
+                  >
+                    <CalendarCheck size={14} /> Book
+                  </button>
+                </div>
+              </div>
 
-        {/* Pending Image / Video Preview Banner */}
-        {pendingMedia && (
-          <div className="chat-banner">
-            <div className="row" style={{ gap: 8, minWidth: 0 }}>
-              {pendingMedia.type === 'image' ? (
-                <img src={pendingMedia.dataUrl} alt="Preview" style={{ width: 38, height: 38, borderRadius: 6, objectFit: 'cover' }} />
-              ) : (
-                <video src={pendingMedia.dataUrl} style={{ width: 38, height: 38, borderRadius: 6, objectFit: 'cover' }} />
-              )}
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {pendingMedia.name}
-              </span>
+              {/* Shared Media & Voice Notes */}
+              <div className="underline-tabs static-tabs">
+                <button
+                  type="button"
+                  className={`underline-tab ${detailsMediaTab === 'media' ? 'active' : ''}`}
+                  onClick={() => setDetailsMediaTab('media')}
+                >
+                  Media ({sharedVisualMedia.length})
+                </button>
+                <button
+                  type="button"
+                  className={`underline-tab ${detailsMediaTab === 'voice' ? 'active' : ''}`}
+                  onClick={() => setDetailsMediaTab('voice')}
+                >
+                  Voice notes ({sharedVoiceNotes.length})
+                </button>
+              </div>
+
+              <div style={{ padding: 14, borderBottom: '1px solid var(--border-hairline)' }}>
+                {detailsMediaTab === 'media' ? (
+                  sharedVisualMedia.length === 0 ? (
+                    <div className="muted" style={{ textAlign: 'center', padding: '18px 0', fontSize: 13 }}>
+                      No photos or videos shared in this chat yet.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                      {sharedVisualMedia.map((m) =>
+                        m.media_type === 'image' ? (
+                          <img
+                            key={m.id}
+                            src={m.media_data}
+                            alt="Shared media"
+                            style={{ width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', borderRadius: 8 }}
+                          />
+                        ) : (
+                          <video
+                            key={m.id}
+                            src={m.media_data}
+                            controls
+                            playsInline
+                            style={{ width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', borderRadius: 8 }}
+                          />
+                        )
+                      )}
+                    </div>
+                  )
+                ) : sharedVoiceNotes.length === 0 ? (
+                  <div className="muted" style={{ textAlign: 'center', padding: '18px 0', fontSize: 13 }}>
+                    No voice notes shared in this chat yet.
+                  </div>
+                ) : (
+                  <div className="form-stack" style={{ gap: 10 }}>
+                    {sharedVoiceNotes.map((m) => (
+                      <div key={m.id} className="card-subtle" style={{ padding: 10 }}>
+                        <div className="row-between" style={{ fontSize: 12, marginBottom: 6 }}>
+                          <strong>{m.sender_id === user.id ? 'You' : peerInfo.display_alias}</strong>
+                          <span className="muted tabular">{formatMessageTime(m.created_at)}</span>
+                        </div>
+                        <audio src={m.media_data} controls style={{ width: '100%', height: 34 }} />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Privacy & Safety Actions: Report & Block */}
+              <div style={{ padding: '8px 10px 24px' }}>
+                <button
+                  id="btn-report-user"
+                  type="button"
+                  className="drawer-item danger"
+                  onClick={() => setShowReportModal(true)}
+                >
+                  <span className="drawer-item-left"><Flag size={17} /> Report @{peerInfo.username}</span>
+                </button>
+                <button
+                  id="btn-block-user"
+                  type="button"
+                  className="drawer-item danger"
+                  onClick={handleToggleBlock}
+                >
+                  <span className="drawer-item-left">
+                    <Ban size={17} /> {isBlockedByMe ? `Unblock @${peerInfo.username}` : `Block @${peerInfo.username}`}
+                  </span>
+                </button>
+              </div>
             </div>
-            <button type="button" className="btn btn-ghost btn-icon" style={{ width: 28, height: 28 }} onClick={() => setPendingMedia(null)}>
-              <X size={15} />
-            </button>
-          </div>
-        )}
-
-        {/* Hidden Image/Video File Input */}
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*,video/*"
-          style={{ display: 'none' }}
-          onChange={handleFileSelected}
-        />
-
-        {/* Composer or Voice Recording Bar */}
-        {recording ? (
-          <div className="chat-composer" style={{ justifyContent: 'space-between' }}>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => stopVoiceRecording(false)}>
-              Cancel
-            </button>
-            <div className="row" style={{ gap: 8 }}>
-              <span className="chat-recording-dot" />
-              <span className="tabular" style={{ fontWeight: 600, fontSize: 14 }}>
-                {formatTimer(recordSec)}
-              </span>
-            </div>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => stopVoiceRecording(true)}>
-              <Square size={12} fill="currentColor" /> Send
-            </button>
-          </div>
+          </>
         ) : (
-          <div className="chat-composer">
-            {!editingMsg && (
-              <button
-                id="btn-attach-media"
-                type="button"
-                className="btn btn-ghost btn-icon"
-                aria-label="Attach image or video"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <ImageIcon size={19} />
-              </button>
-            )}
-            <textarea
-              id="input-chat-message"
-              className="chat-textarea"
-              rows={1}
-              placeholder={editingMsg ? 'Edit message…' : 'Message…'}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  handleSend();
-                }
-              }}
-            />
-            {draft.trim() || pendingMedia || editingMsg ? (
-              <button
-                id="btn-send-chat"
-                type="button"
-                className="btn btn-primary btn-icon"
-                style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0 }}
-                disabled={sending}
-                aria-label="Send message"
-                onClick={handleSend}
-              >
-                <Send size={15} />
-              </button>
+          /* ===================================================================
+             ACTIVE CHAT SCREEN
+             =================================================================== */
+          <>
+            {selectMode ? (
+              <div className="chat-header">
+                <div className="row" style={{ gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    onClick={() => {
+                      setSelectMode(false);
+                      setSelectedIds([]);
+                    }}
+                  >
+                    <X size={18} />
+                  </button>
+                  <strong>{selectedIds.length} selected</strong>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  disabled={selectedIds.length === 0}
+                  onClick={handleBulkDelete}
+                >
+                  <Trash2 size={14} /> Delete
+                </button>
+              </div>
             ) : (
-              <button
-                id="btn-record-voice"
-                type="button"
-                className="btn btn-ghost btn-icon"
-                style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0 }}
-                aria-label="Record voice note"
-                onClick={startVoiceRecording}
-              >
-                <Mic size={19} />
-              </button>
-            )}
-          </div>
-        )}
+              <div className="chat-header">
+                <div className="row" style={{ gap: 8, minWidth: 0, overflow: 'hidden', flex: 1 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    aria-label="Back to messages"
+                    onClick={() => {
+                      setActivePeerId(null);
+                      setPeerInfo(null);
+                      setEditingMsg(null);
+                      setPendingMedia(null);
+                      loadThreads().catch(() => {});
+                    }}
+                  >
+                    <ArrowLeft size={18} />
+                  </button>
+                  {/* Clicking avatar/name opens Conversation Details (not public profile directly) */}
+                  <button
+                    id="btn-open-chat-details"
+                    type="button"
+                    className="row"
+                    style={{
+                      gap: 10,
+                      minWidth: 0,
+                      overflow: 'hidden',
+                      border: 'none',
+                      background: 'transparent',
+                      padding: 0,
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                    onClick={() => setShowDetails(true)}
+                  >
+                    <Avatar name={peerInfo.display_alias} avatarUrl={peerInfo.avatar_url} size={36} />
+                    <div style={{ minWidth: 0, overflow: 'hidden' }}>
+                      <div className="row" style={{ gap: 4 }}>
+                        <span
+                          style={{
+                            fontWeight: 600,
+                            fontSize: 14.5,
+                            color: 'var(--ink-primary)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {peerInfo.display_alias}
+                        </span>
+                        {peerInfo.kyc_status === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />}
+                      </div>
+                      <div className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        @{peerInfo.username}
+                      </div>
+                    </div>
+                  </button>
+                </div>
 
-        {/* Long-Press Message Action Sheet */}
-        {menuMsg && (
-          <div className="modal-backdrop" onClick={() => setMenuMsg(null)}>
-            <div className="modal-sheet" style={{ padding: 12 }} onClick={(e) => e.stopPropagation()}>
-              {menuMsg.body && (
-                <button
-                  type="button"
-                  className="drawer-item"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(menuMsg.body).catch(() => {});
-                    setMenuMsg(null);
-                    onToast('Copied.');
-                  }}
-                >
-                  <span className="drawer-item-left"><Copy size={17} /> Copy text</span>
-                </button>
+                <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                  <button
+                    id="btn-chat-pay"
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={isBlockedByMe || hasBlockedMe}
+                    onClick={openPayModal}
+                  >
+                    ₦ Pay
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-safe btn-sm"
+                    onClick={() => onBookWithUser(peerInfo.id)}
+                  >
+                    <CalendarCheck size={13} /> Book
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Message Stream */}
+            <div className="chat-list">
+              {messages.length === 0 ? (
+                <div className="muted" style={{ textAlign: 'center', padding: '48px 16px', fontSize: 13.5 }}>
+                  Say hi to {peerInfo.display_alias}. Tap their name above for media, payment, or safety options.
+                </div>
+              ) : (
+                messages.map((m) => {
+                  const mine = m.sender_id === user.id;
+                  const isSelected = selectedIds.includes(m.id);
+                  const isEditingThis = editingMsg?.id === m.id;
+                  return (
+                    <div
+                      key={m.id}
+                      className={`chat-bubble ${mine ? 'mine' : 'theirs'} ${isSelected ? 'selected' : ''}`}
+                      style={isEditingThis ? { boxShadow: '0 0 0 2px var(--safe-emerald)' } : undefined}
+                      onTouchStart={() => startLongPress(m)}
+                      onTouchEnd={clearLongPress}
+                      onTouchMove={clearLongPress}
+                      onMouseDown={() => startLongPress(m)}
+                      onMouseUp={clearLongPress}
+                      onMouseLeave={clearLongPress}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setMenuMsg(m);
+                      }}
+                      onClick={() => {
+                        if (selectMode) toggleSelectId(m.id);
+                      }}
+                    >
+                      {m.media_type === 'payment' ? (
+                        renderPaymentReceipt(m, mine)
+                      ) : m.media_type === 'shared_post' ? (
+                        renderSharedPost(m, mine)
+                      ) : (
+                        <>
+                          {m.media_type === 'image' && m.media_data && (
+                            <img src={m.media_data} alt="Sent photo" className="chat-media-img" />
+                          )}
+                          {m.media_type === 'video' && m.media_data && (
+                            <video src={m.media_data} controls playsInline className="chat-media-video" />
+                          )}
+                          {m.media_type === 'voice' && m.media_data && (
+                            <div style={{ marginBottom: m.body ? 6 : 0 }}>
+                              <audio src={m.media_data} controls className="chat-audio" />
+                              {m.duration_sec ? (
+                                <div style={{ fontSize: 11, opacity: 0.72, marginTop: 2 }}>
+                                  Voice note · {formatTimer(m.duration_sec)}
+                                </div>
+                              ) : null}
+                            </div>
+                          )}
+                          {m.body && (
+                            <div style={{ wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{m.body}</div>
+                          )}
+                        </>
+                      )}
+                      <div
+                        className="tabular"
+                        style={{ fontSize: 11, opacity: 0.72, marginTop: 4, textAlign: 'right', whiteSpace: 'nowrap' }}
+                      >
+                        {m.edited_at ? <span style={{ fontStyle: 'italic' }}>Edited · </span> : ''}
+                        {formatMessageTime(m.created_at)}
+                      </div>
+                    </div>
+                  );
+                })
               )}
-              {menuMsg.sender_id === user.id && menuMsg.media_type !== 'voice' && (
-                <button
-                  type="button"
-                  className="drawer-item"
-                  onClick={() => {
-                    setEditingMsg(menuMsg);
-                    setDraft(menuMsg.body || '');
-                    setMenuMsg(null);
-                  }}
-                >
-                  <span className="drawer-item-left"><Edit3 size={17} /> Edit message</span>
-                </button>
-              )}
-              <button
-                type="button"
-                className="drawer-item"
-                onClick={() => {
-                  setSelectMode(true);
-                  setSelectedIds([menuMsg.id]);
-                  setMenuMsg(null);
+              <div ref={endRef} />
+            </div>
+
+            {editingMsg && (
+              <div
+                className="chat-banner"
+                style={{
+                  borderLeft: '3px solid var(--safe-emerald)',
+                  padding: '8px 12px',
                 }}
               >
-                <span className="drawer-item-left"><CheckSquare size={17} /> Select messages</span>
-              </button>
-              <button
-                type="button"
-                className="drawer-item danger"
-                onClick={() => handleDeleteSingle(menuMsg)}
-              >
-                <span className="drawer-item-left"><Trash2 size={17} /> Delete message</span>
-              </button>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="row" style={{ gap: 5, fontSize: 12, fontWeight: 700, color: 'var(--safe-emerald)' }}>
+                    <Edit3 size={12} /> Editing message
+                  </div>
+                  <div
+                    className="muted"
+                    style={{
+                      fontSize: 12.5,
+                      marginTop: 2,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {editingMsg.body || 'Caption'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  aria-label="Cancel edit"
+                  style={{ width: 28, height: 28 }}
+                  onClick={() => {
+                    setEditingMsg(null);
+                    setDraft('');
+                  }}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            )}
+
+            {pendingMedia && (
+              <div className="chat-banner">
+                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                  {pendingMedia.type === 'image' ? (
+                    <img src={pendingMedia.dataUrl} alt="Preview" style={{ width: 38, height: 38, borderRadius: 6, objectFit: 'cover' }} />
+                  ) : (
+                    <video src={pendingMedia.dataUrl} style={{ width: 38, height: 38, borderRadius: 6, objectFit: 'cover' }} />
+                  )}
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {pendingMedia.name}
+                  </span>
+                </div>
+                <button type="button" className="btn btn-ghost btn-icon" style={{ width: 28, height: 28 }} onClick={() => setPendingMedia(null)}>
+                  <X size={15} />
+                </button>
+              </div>
+            )}
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,video/*"
+              style={{ display: 'none' }}
+              onChange={handleFileSelected}
+            />
+
+            {/* Blocked Banner or Composer */}
+            {isBlockedByMe || hasBlockedMe ? (
+              <div className="chat-composer" style={{ justifyContent: 'space-between' }}>
+                <span className="muted" style={{ fontSize: 13 }}>
+                  {isBlockedByMe ? `You blocked @${peerInfo.username}.` : 'You cannot message this account.'}
+                </span>
+                {isBlockedByMe && (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={handleToggleBlock}>
+                    Unblock
+                  </button>
+                )}
+              </div>
+            ) : recording ? (
+              <div className="chat-composer" style={{ justifyContent: 'space-between' }}>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => stopVoiceRecording(false)}>
+                  Cancel
+                </button>
+                <div className="row" style={{ gap: 8 }}>
+                  <span className="chat-recording-dot" />
+                  <span className="tabular" style={{ fontWeight: 600, fontSize: 14 }}>
+                    {formatTimer(recordSec)}
+                  </span>
+                </div>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => stopVoiceRecording(true)}>
+                  <Square size={12} fill="currentColor" /> Send
+                </button>
+              </div>
+            ) : (
+              <div className="chat-composer">
+                {!editingMsg && (
+                  <button
+                    id="btn-attach-media"
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    aria-label="Attach image or video"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <ImageIcon size={19} />
+                  </button>
+                )}
+                <textarea
+                  ref={textareaRef}
+                  id="input-chat-message"
+                  className="chat-textarea"
+                  rows={1}
+                  placeholder={editingMsg ? 'Edit your message…' : 'Message…'}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && editingMsg) {
+                      e.preventDefault();
+                      setEditingMsg(null);
+                      setDraft('');
+                    } else if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSend();
+                    }
+                  }}
+                />
+                {editingMsg ? (
+                  <button
+                    id="btn-save-edit-chat"
+                    type="button"
+                    className="btn btn-safe btn-icon"
+                    style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0 }}
+                    disabled={sending || !draft.trim()}
+                    aria-label="Save edited message"
+                    onClick={handleSend}
+                  >
+                    <Check size={18} />
+                  </button>
+                ) : draft.trim() || pendingMedia ? (
+                  <button
+                    id="btn-send-chat"
+                    type="button"
+                    className="btn btn-primary btn-icon"
+                    style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0 }}
+                    disabled={sending}
+                    aria-label="Send message"
+                    onClick={handleSend}
+                  >
+                    <Send size={15} />
+                  </button>
+                ) : (
+                  <button
+                    id="btn-record-voice"
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0 }}
+                    aria-label="Record voice note"
+                    onClick={startVoiceRecording}
+                  >
+                    <Mic size={19} />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Long-Press Message Action Sheet */}
+            {menuMsg && (
+              <div className="modal-backdrop" onClick={() => setMenuMsg(null)}>
+                <div className="modal-sheet" style={{ padding: 12 }} onClick={(e) => e.stopPropagation()}>
+                  {menuMsg.body && menuMsg.media_type !== 'payment' && (
+                    <button
+                      type="button"
+                      className="drawer-item"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(menuMsg.body).catch(() => {});
+                        setMenuMsg(null);
+                        onToast('Copied.');
+                      }}
+                    >
+                      <span className="drawer-item-left"><Copy size={17} /> Copy text</span>
+                    </button>
+                  )}
+                  {menuMsg.sender_id === user.id &&
+                    menuMsg.media_type !== 'voice' &&
+                    menuMsg.media_type !== 'payment' &&
+                    menuMsg.media_type !== 'shared_post' && (
+                      <button
+                        type="button"
+                        className="drawer-item"
+                        onClick={() => startEditingMessage(menuMsg)}
+                      >
+                        <span className="drawer-item-left">
+                          <Edit3 size={17} /> {menuMsg.media_type === 'text' ? 'Edit message' : 'Edit caption'}
+                        </span>
+                      </button>
+                    )}
+                  <button
+                    type="button"
+                    className="drawer-item"
+                    onClick={() => {
+                      setSelectMode(true);
+                      setSelectedIds([menuMsg.id]);
+                      setMenuMsg(null);
+                    }}
+                  >
+                    <span className="drawer-item-left"><CheckSquare size={17} /> Select messages</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="drawer-item danger"
+                    onClick={() => handleDeleteSingle(menuMsg)}
+                  >
+                    <span className="drawer-item-left"><Trash2 size={17} /> Delete message</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Modal: Direct In-Chat Payment */}
+        {showPayModal && (
+          <div className="modal-backdrop" onClick={() => setShowPayModal(false)}>
+            <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+              <h2 style={{ fontSize: 17, fontWeight: 600, marginBottom: 4 }}>Pay {peerInfo.display_alias}</h2>
+              <div className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
+                Wallet balance: <strong className="tabular">{walletBalance !== null ? formatNgn(walletBalance) : '…'}</strong>
+              </div>
+              <form className="form-stack" onSubmit={handleSendPayment} autoComplete="off">
+                <div className="field">
+                  <label htmlFor="input-pay-amount">Amount (NGN)</label>
+                  <input
+                    id="input-pay-amount"
+                    className="input tabular"
+                    type="number"
+                    min={1000}
+                    step={500}
+                    value={payAmount}
+                    onChange={(e) => setPayAmount(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="row-wrap" style={{ gap: 6 }}>
+                  {QUICK_PAY_AMOUNTS.map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      className={`btn btn-sm ${Number(payAmount) === amt ? 'btn-primary' : 'btn-secondary'}`}
+                      onClick={() => setPayAmount(String(amt))}
+                    >
+                      {formatNgn(amt)}
+                    </button>
+                  ))}
+                </div>
+                <div className="field">
+                  <label>Payment protection</label>
+                  <Dropdown
+                    id="dd-pay-mode"
+                    value={payMode}
+                    options={PAYMENT_MODES}
+                    onChange={(v) => setPayMode(v as 'ESCROW' | 'INSTANT')}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="input-pay-note">Note (optional)</label>
+                  <input
+                    id="input-pay-note"
+                    className="input"
+                    placeholder="e.g. Booking deposit"
+                    value={payNote}
+                    onChange={(e) => setPayNote(e.target.value)}
+                  />
+                </div>
+                <div className="grid-2" style={{ marginTop: 6 }}>
+                  <button type="button" className="btn btn-secondary" onClick={() => setShowPayModal(false)}>Cancel</button>
+                  <button id="btn-confirm-pay" type="submit" className="btn btn-primary" disabled={paying}>
+                    {paying ? 'Sending…' : `Pay ${formatNgn(Number(payAmount) || 0)}`}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal: Report User */}
+        {showReportModal && (
+          <div className="modal-backdrop" onClick={() => setShowReportModal(false)}>
+            <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+              <h2 style={{ fontSize: 17, fontWeight: 600, marginBottom: 4 }}>Report @{peerInfo.username}</h2>
+              <p className="muted" style={{ fontSize: 13, margin: '0 0 14px' }}>
+                Reports are confidential and reviewed by our safety team.
+              </p>
+              <form className="form-stack" onSubmit={handleSubmitReport}>
+                <div className="field">
+                  <label>Reason</label>
+                  <Dropdown
+                    id="dd-report-reason"
+                    value={reportReason}
+                    options={REPORT_REASONS}
+                    onChange={setReportReason}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="input-report-details">Additional details (optional)</label>
+                  <textarea
+                    id="input-report-details"
+                    className="textarea"
+                    rows={3}
+                    maxLength={500}
+                    placeholder="Describe what happened…"
+                    value={reportDetails}
+                    onChange={(e) => setReportDetails(e.target.value)}
+                  />
+                </div>
+                <div className="grid-2" style={{ marginTop: 6 }}>
+                  <button type="button" className="btn btn-secondary" onClick={() => setShowReportModal(false)}>Cancel</button>
+                  <button id="btn-submit-report" type="submit" className="btn btn-danger" disabled={reporting}>
+                    {reporting ? 'Submitting…' : 'Submit report'}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}
@@ -658,7 +1306,10 @@ export function MessagesPanel({
             <div
               key={t.peer.id}
               className={`list-row clickable ${t.unreadCount > 0 ? 'unread' : ''}`}
-              onClick={() => setActivePeerId(t.peer.id)}
+              onClick={() => {
+                setShowDetails(false);
+                setActivePeerId(t.peer.id);
+              }}
             >
               <div className="row" style={{ gap: 12 }}>
                 <Avatar name={t.peer.display_alias} avatarUrl={t.peer.avatar_url} size={44} />
@@ -718,7 +1369,15 @@ export function MessagesPanel({
                 </div>
               </div>
             </div>
-            <button type="button" className="btn btn-secondary btn-sm" style={{ flexShrink: 0 }} onClick={() => setActivePeerId(p.id)}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ flexShrink: 0 }}
+              onClick={() => {
+                setShowDetails(false);
+                setActivePeerId(p.id);
+              }}
+            >
               Message
             </button>
           </div>
