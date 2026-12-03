@@ -20,8 +20,13 @@ export function HomeFeed({ user, profiles, onOpenProfile, onToast }: HomeFeedPro
   const [content, setContent] = useState('');
   const [collabUserId, setCollabUserId] = useState('');
   const locationTag = user.precise_location || user.city;
+  const [hideLocation, setHideLocation] = useState(user.show_location_on_posts === 0);
   const [showCollabSelect, setShowCollabSelect] = useState(false);
   const [posting, setPosting] = useState(false);
+
+  useEffect(() => {
+    setHideLocation(user.show_location_on_posts === 0);
+  }, [user.show_location_on_posts]);
 
   const loadFeed = async (tab = feedTab, silent = false) => {
     if (!silent) setLoading(true);
@@ -49,7 +54,7 @@ export function HomeFeed({ user, profiles, onOpenProfile, onToast }: HomeFeedPro
         body: {
           content: content.trim(),
           collabUserId: showCollabSelect && collabUserId ? collabUserId : null,
-          locationTag: locationTag.trim(),
+          hideLocation,
         },
       });
       setContent('');
@@ -146,7 +151,7 @@ export function HomeFeed({ user, profiles, onOpenProfile, onToast }: HomeFeedPro
             )}
 
             <div className="row-between" style={{ marginTop: 8, paddingTop: 10, borderTop: '1px solid var(--border-hairline)' }}>
-              <div className="row" style={{ gap: 8, minWidth: 0, overflow: 'hidden' }}>
+              <div className="row" style={{ gap: 6, minWidth: 0, overflow: 'hidden' }}>
                 <button
                   id="btn-toggle-collab"
                   type="button"
@@ -155,13 +160,24 @@ export function HomeFeed({ user, profiles, onOpenProfile, onToast }: HomeFeedPro
                 >
                   <Users size={13} /> Collab
                 </button>
-                <span
-                  className="muted row"
-                  style={{ fontSize: 12, gap: 4, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                <button
+                  id="btn-toggle-post-location"
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{
+                    fontSize: 12,
+                    color: hideLocation ? 'var(--ink-muted)' : 'var(--safe-emerald)',
+                    maxWidth: 185,
+                    overflow: 'hidden',
+                  }}
+                  title="Toggle showing your detected location on this post"
+                  onClick={() => setHideLocation((v) => !v)}
                 >
                   <MapPin size={12} style={{ flexShrink: 0 }} />
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{locationTag}</span>
-                </span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {hideLocation ? 'Location hidden' : locationTag}
+                  </span>
+                </button>
               </div>
               <button id="btn-publish-post" type="submit" className="btn btn-primary btn-sm" disabled={posting || !content.trim()}>
                 {posting ? 'Posting…' : 'Post'}

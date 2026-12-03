@@ -11,6 +11,7 @@ export interface User {
   bio: string;
   avatar_url: string;
   banner_url: string;
+  show_location_on_posts?: number;
   dob: string;
   kyc_status: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
   created_at: string;

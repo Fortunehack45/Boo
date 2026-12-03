@@ -14,6 +14,7 @@ import {
   Plus,
   Radio,
   Search,
+  Settings,
   ShieldAlert,
   ShieldCheck,
   User as UserIcon,
@@ -49,9 +50,10 @@ import { MessagesPanel } from './components/MessagesPanel';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { ProfilePanel } from './components/ProfilePanel';
 import { SearchPanel } from './components/SearchPanel';
+import { SettingsPanel } from './components/SettingsPanel';
 import { WalletPanel } from './components/WalletPanel';
 
-type MainTab = 'home' | 'search' | 'notifications' | 'messages' | 'profile' | 'safety' | 'wallet';
+type MainTab = 'home' | 'search' | 'notifications' | 'messages' | 'profile' | 'safety' | 'wallet' | 'settings';
 type SafetySubTab = 'hub' | 'appointments' | 'contacts' | 'kyc';
 
 export default function App() {
@@ -558,6 +560,17 @@ export default function App() {
                 <span className="drawer-item-left"><EyeOff size={18} /> Quick hide screen</span>
               </button>
               <button
+                id="btn-open-settings"
+                type="button"
+                className="drawer-item"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setTab('settings');
+                }}
+              >
+                <span className="drawer-item-left"><Settings size={18} /> Settings</span>
+              </button>
+              <button
                 id="btn-logout"
                 type="button"
                 className="drawer-item danger"
@@ -631,6 +644,20 @@ export default function App() {
 
         {tab === 'wallet' && (
           <WalletPanel onToast={showToast} />
+        )}
+
+        {tab === 'settings' && (
+          <SettingsPanel
+            user={user}
+            onRefresh={refreshAll}
+            onOpenSafetyTab={(sub) => {
+              setSafetySubTab(sub);
+              setTab('safety');
+            }}
+            onQuickHide={() => setDiscreetCover(true)}
+            onLogout={handleLogout}
+            onToast={showToast}
+          />
         )}
 
         {tab === 'profile' && (

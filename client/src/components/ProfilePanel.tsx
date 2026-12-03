@@ -64,7 +64,6 @@ export function ProfilePanel({
   const [editAlias, setEditAlias] = useState('');
   const [editUsername, setEditUsername] = useState('');
   const [editBio, setEditBio] = useState('');
-  const [editLocation, setEditLocation] = useState('');
   const [editAvatar, setEditAvatar] = useState('preset:emerald');
   const [editBanner, setEditBanner] = useState('banner:lagos-dusk');
   const [saving, setSaving] = useState(false);
@@ -92,7 +91,6 @@ export function ProfilePanel({
     setEditAlias(data.profile.display_alias);
     setEditUsername(data.profile.username);
     setEditBio(data.profile.bio);
-    setEditLocation(data.profile.precise_location);
     setEditAvatar(data.profile.avatar_url || 'preset:emerald');
     setEditBanner(data.profile.banner_url || 'banner:lagos-dusk');
     setEditing(true);
@@ -108,7 +106,6 @@ export function ProfilePanel({
           displayAlias: editAlias,
           username: editUsername.toLowerCase().trim(),
           bio: editBio,
-          preciseLocation: editLocation,
           avatarUrl: editAvatar,
           bannerUrl: editBanner,
         },
@@ -358,15 +355,10 @@ export function ProfilePanel({
                 />
               </div>
               <div className="field">
-                <label htmlFor="edit-location">Precise Location inside Nigeria</label>
-                <input
-                  id="edit-location"
-                  className="input"
-                  placeholder="e.g. Victoria Island, Eti-Osa, Lagos"
-                  value={editLocation}
-                  onChange={(e) => setEditLocation(e.target.value)}
-                  required
-                />
+                <label>Detected Location (auto-verified in Settings)</label>
+                <div className="card-subtle" style={{ padding: '9px 12px', fontSize: 13.5, color: 'var(--ink-secondary)' }}>
+                  {profile.precise_location || profile.city}
+                </div>
               </div>
               <div className="field">
                 <label htmlFor="edit-bio">Bio</label>

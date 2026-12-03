@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { generateId } from '../utils/crypto.js';
+import { generateId, hashSecret } from '../utils/crypto.js';
 
 const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
 
@@ -89,7 +89,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     content: z.string().min(1, 'Post cannot be empty').max(500),
     mediaUrl: z.string().max(400).optional().default(''),
     collabUserId: z.string().nullable().optional(),
-    locationTag: z.string().max(100).optional().default(''),
+    hideLocation: z.boolean().optional(),
   });
 
   app.post('/api/posts', requireAuth, (req, res) => {
@@ -97,12 +97,16 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid post' });
     }
-    const { content, mediaUrl, collabUserId, locationTag } = parsed.data;
+    const { content, mediaUrl, collabUserId, hideLocation } = parsed.data;
     const isCollab = Boolean(collabUserId && collabUserId !== req.user.id);
     if (isCollab) {
       const partner = db.prepare('SELECT id FROM users WHERE id = ?').get(collabUserId);
       if (!partner) return res.status(404).json({ error: 'Selected collaborator not found.' });
     }
+
+    const shouldShowLocation =
+      hideLocation !== undefined ? !hideLocation : Boolean(req.user.show_location_on_posts);
+    const resolvedLocation = shouldShowLocation ? (req.user.precise_location || req.user.city).trim() : '';
 
     const id = generateId();
     const now = new Date().toISOString();
@@ -116,7 +120,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       mediaUrl.trim(),
       isCollab ? 'COLLAB' : 'POST',
       isCollab ? collabUserId : null,
-      (locationTag || req.user.precise_location || req.user.city).trim(),
+      resolvedLocation,
       now
     );
 
@@ -365,8 +369,6 @@ export function registerSocialRoutes(app, db, requireAuth) {
     displayAlias: z.string().min(2).max(40).optional(),
     username: z.string().regex(USERNAME_REGEX, 'Username must be 3-24 lowercase letters, numbers, or underscores').optional(),
     bio: z.string().max(300).optional(),
-    city: z.string().min(2).max(40).optional(),
-    preciseLocation: z.string().min(3).max(100).optional(),
     avatarUrl: z.string().max(400).optional(),
     bannerUrl: z.string().max(400).optional(),
   });
@@ -399,15 +401,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
     db.prepare(`
       UPDATE users
       SET display_alias = ?, username = ?, username_change_count = ?,
-          bio = ?, city = ?, precise_location = ?, avatar_url = ?, banner_url = ?
+          bio = ?, avatar_url = ?, banner_url = ?
       WHERE id = ?
     `).run(
       d.displayAlias !== undefined ? d.displayAlias.trim() : current.display_alias,
       nextUsername,
       nextChangeCount,
       d.bio !== undefined ? d.bio.trim() : current.bio,
-      d.city !== undefined ? d.city.trim() : current.city,
-      d.preciseLocation !== undefined ? d.preciseLocation.trim() : current.precise_location,
       d.avatarUrl !== undefined ? d.avatarUrl.trim() : current.avatar_url,
       d.bannerUrl !== undefined ? d.bannerUrl.trim() : current.banner_url,
       req.user.id
@@ -415,7 +415,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const updated = db.prepare(`
       SELECT id, email, phone, role, display_alias, username, username_change_count,
-             city, precise_location, bio, avatar_url, banner_url, dob, kyc_status, created_at
+             city, precise_location, bio, avatar_url, banner_url, show_location_on_posts, dob, kyc_status, created_at
       FROM users WHERE id = ?
     `).get(req.user.id);
 
@@ -794,5 +794,89 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const updated = db.prepare('SELECT * FROM wallets WHERE user_id = ?').get(req.user.id);
     res.json({ wallet: updated, released: amount });
+  });
+
+  // ---------------------------------------------------------------------------
+  // 7. SETTINGS & APP-DETECTED NIGERIA LOCATION (Non-Editable by User)
+  // ---------------------------------------------------------------------------
+  const NG_DISTRICTS = [
+    { name: 'Victoria Island, Eti-Osa, Lagos', city: 'Lagos', lat: 6.4281, lng: 3.4219 },
+    { name: 'Ikoyi, Eti-Osa, Lagos', city: 'Lagos', lat: 6.4549, lng: 3.4346 },
+    { name: 'Lekki Phase 1, Eti-Osa, Lagos', city: 'Lagos', lat: 6.4474, lng: 3.4723 },
+    { name: 'Ikeja GRA, Ikeja, Lagos', city: 'Lagos', lat: 6.5818, lng: 3.3515 },
+    { name: 'Yaba, Lagos Mainland, Lagos', city: 'Lagos', lat: 6.5095, lng: 3.3711 },
+    { name: 'Surulere, Lagos', city: 'Lagos', lat: 6.5015, lng: 3.3581 },
+    { name: 'Wuse II, Municipal Area Council, Abuja FCT', city: 'Abuja', lat: 9.0765, lng: 7.4760 },
+    { name: 'Maitama, Municipal Area Council, Abuja FCT', city: 'Abuja', lat: 9.0882, lng: 7.4934 },
+    { name: 'Gwarinpa, Abuja FCT', city: 'Abuja', lat: 9.1099, lng: 7.4042 },
+    { name: 'New GRA Phase 2, Port Harcourt, Rivers', city: 'Port Harcourt', lat: 4.8242, lng: 7.0036 },
+    { name: 'Bodija, Ibadan North, Oyo', city: 'Ibadan', lat: 7.4198, lng: 3.9114 },
+    { name: 'GRA, Enugu North, Enugu', city: 'Enugu', lat: 6.4599, lng: 7.4951 },
+    { name: 'Nassarawa GRA, Kano', city: 'Kano', lat: 12.0022, lng: 8.5920 },
+  ];
+
+  function resolveNigeriaDistrict(lat, lng) {
+    let best = NG_DISTRICTS[0];
+    let bestDist = Infinity;
+    for (const d of NG_DISTRICTS) {
+      const dist = Math.hypot(lat - d.lat, lng - d.lng);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = d;
+      }
+    }
+    return best;
+  }
+
+  app.post('/api/location/detect', requireAuth, (req, res) => {
+    const { lat, lng } = req.body || {};
+    if (typeof lat !== 'number' || typeof lng !== 'number' || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return res.status(400).json({ error: 'Valid GPS coordinates are required to detect your location.' });
+    }
+    const matched = resolveNigeriaDistrict(lat, lng);
+    db.prepare('UPDATE users SET city = ?, precise_location = ? WHERE id = ?').run(
+      matched.city,
+      matched.name,
+      req.user.id
+    );
+    const updated = db.prepare(`
+      SELECT id, email, phone, role, display_alias, username, username_change_count,
+             city, precise_location, bio, avatar_url, banner_url, show_location_on_posts, dob, kyc_status, created_at
+      FROM users WHERE id = ?
+    `).get(req.user.id);
+    res.json({ user: updated, detected: matched });
+  });
+
+  app.patch('/api/settings', requireAuth, (req, res) => {
+    const { showLocationOnPosts } = req.body || {};
+    if (typeof showLocationOnPosts !== 'boolean') {
+      return res.status(400).json({ error: 'showLocationOnPosts boolean is required.' });
+    }
+    db.prepare('UPDATE users SET show_location_on_posts = ? WHERE id = ?').run(
+      showLocationOnPosts ? 1 : 0,
+      req.user.id
+    );
+    const updated = db.prepare(`
+      SELECT id, email, phone, role, display_alias, username, username_change_count,
+             city, precise_location, bio, avatar_url, banner_url, show_location_on_posts, dob, kyc_status, created_at
+      FROM users WHERE id = ?
+    `).get(req.user.id);
+    res.json({ user: updated });
+  });
+
+  app.post('/api/settings/pins', requireAuth, (req, res) => {
+    const { safePin, duressPin } = req.body || {};
+    if (!/^\d{4,6}$/.test(String(safePin || '')) || !/^\d{4,6}$/.test(String(duressPin || ''))) {
+      return res.status(400).json({ error: 'Both Safe PIN and Duress PIN must be 4–6 digits.' });
+    }
+    if (String(safePin) === String(duressPin)) {
+      return res.status(400).json({ error: 'Safe PIN and Silent Duress PIN must be different.' });
+    }
+    db.prepare('UPDATE users SET safe_pin_hash = ?, duress_pin_hash = ? WHERE id = ?').run(
+      hashSecret(String(safePin)),
+      hashSecret(String(duressPin)),
+      req.user.id
+    );
+    res.json({ updated: true });
   });
 }

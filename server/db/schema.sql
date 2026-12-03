@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS users (
   bio TEXT NOT NULL DEFAULT '',
   avatar_url TEXT NOT NULL DEFAULT '',
   banner_url TEXT NOT NULL DEFAULT '',
+  show_location_on_posts INTEGER NOT NULL DEFAULT 1,
   dob TEXT NOT NULL,
   kyc_status TEXT NOT NULL DEFAULT 'UNVERIFIED' CHECK(kyc_status IN ('UNVERIFIED', 'PENDING', 'VERIFIED', 'REJECTED')),
   safe_pin_hash TEXT,

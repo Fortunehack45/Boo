@@ -302,5 +302,32 @@ test('social feed (For You & Subscribers), collab/repost, profile username chang
   assert.equal(rel.status, 200);
   assert.equal(rel.data.wallet.available_balance_ngn, 315000);
   assert.equal(rel.data.wallet.pending_balance_ngn, 0);
+
+  // App-detected location & Settings hide-location-on-posts
+  const det = await api('/api/location/detect', {
+    method: 'POST',
+    token,
+    body: { lat: 9.0765, lng: 7.476 },
+  });
+  assert.equal(det.status, 200);
+  assert.equal(det.data.user.city, 'Abuja');
+
+  const setOff = await api('/api/settings', {
+    method: 'PATCH',
+    token,
+    body: { showLocationOnPosts: false },
+  });
+  assert.equal(setOff.status, 200);
+  assert.equal(setOff.data.user.show_location_on_posts, 0);
+
+  const hiddenPost = await api('/api/posts', {
+    method: 'POST',
+    token,
+    body: { content: 'Post without location tag' },
+  });
+  assert.equal(hiddenPost.status, 201);
+  const feedAfter = await api('/api/feed?tab=for_you', { token });
+  const foundHidden = feedAfter.data.posts.find((p) => p.id === hiddenPost.data.id);
+  assert.equal(foundHidden.location_tag, '');
 });
 
