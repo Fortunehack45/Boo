@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { ChevronRight, EyeOff, Lock, LogOut, MapPin, Navigation, ShieldCheck, Users } from 'lucide-react';
-import { apiRequest, getCurrentPositionOrFallback, type User } from '../api';
+import { apiRequest, type User } from '../api';
 
 interface SettingsPanelProps {
   user: User;
+  locationAccess: 'granted' | 'denied' | 'prompt';
   onRefresh: () => Promise<void>;
   onOpenSafetyTab: (sub: 'contacts' | 'kyc') => void;
   onQuickHide: () => void;
@@ -13,6 +14,7 @@ interface SettingsPanelProps {
 
 export function SettingsPanel({
   user,
+  locationAccess,
   onRefresh,
   onOpenSafetyTab,
   onQuickHide,
@@ -28,20 +30,35 @@ export function SettingsPanel({
   const showLocOnPosts = user.show_location_on_posts !== 0;
 
   const handleDetectLocation = async () => {
-    setDetecting(true);
-    try {
-      const pos = await getCurrentPositionOrFallback();
-      const res = await apiRequest<{ detected: { name: string } }>('/api/location/detect', {
-        method: 'POST',
-        body: { lat: pos.lat, lng: pos.lng },
-      });
-      await onRefresh();
-      onToast(`Location detected: ${res.detected.name}`);
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Unable to detect location.', true);
-    } finally {
-      setDetecting(false);
+    if (!('geolocation' in navigator)) {
+      onToast('Geolocation is not supported on this device.', true);
+      return;
     }
+    setDetecting(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const res = await apiRequest<{ detected: { name: string } }>('/api/location/detect', {
+            method: 'POST',
+            body: {
+              lat: Number(pos.coords.latitude.toFixed(6)),
+              lng: Number(pos.coords.longitude.toFixed(6)),
+            },
+          });
+          await onRefresh();
+          onToast(`Location updated: ${res.detected.name}`);
+        } catch (err) {
+          onToast(err instanceof Error ? err.message : 'Unable to detect location.', true);
+        } finally {
+          setDetecting(false);
+        }
+      },
+      async () => {
+        setDetecting(false);
+        onToast('Location permission denied. Enable location access in your browser settings.', true);
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
   };
 
   const handleTogglePostLocation = async () => {
@@ -94,13 +111,17 @@ export function SettingsPanel({
         <div className="row-between" style={{ gap: 12 }}>
           <div style={{ minWidth: 0 }}>
             <div className="row" style={{ gap: 6, fontWeight: 500, fontSize: 14 }}>
-              <MapPin size={15} color="#0E7C5F" /> Detected location
+              <MapPin size={15} color="#0E7C5F" /> Auto-detected location
+              {locationAccess === 'granted' && <span className="badge badge-safe">Live GPS</span>}
+              {locationAccess === 'denied' && <span className="badge badge-warn">Permission off</span>}
             </div>
             <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>
               {user.precise_location || user.city}
             </div>
             <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
-              Automatically verified by the app — cannot be typed manually.
+              {locationAccess === 'denied'
+                ? 'Allow location access in your browser so the app can verify your area.'
+                : 'Detected automatically by the app from your device GPS.'}
             </div>
           </div>
           <button
@@ -111,7 +132,7 @@ export function SettingsPanel({
             disabled={detecting}
             onClick={handleDetectLocation}
           >
-            <Navigation size={13} /> {detecting ? 'Detecting…' : 'Detect'}
+            <Navigation size={13} /> {detecting ? 'Updating…' : 'Refresh'}
           </button>
         </div>
       </div>

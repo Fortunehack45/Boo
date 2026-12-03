@@ -828,12 +828,44 @@ export function registerSocialRoutes(app, db, requireAuth) {
     return best;
   }
 
-  app.post('/api/location/detect', requireAuth, (req, res) => {
+  async function reverseGeocodeNigeria(lat, lng) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3000);
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=14&addressdetails=1`;
+      const resp = await fetch(url, {
+        headers: { 'User-Agent': 'AegisNG-SafetyApp/1.0' },
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (resp.ok) {
+        const data = await resp.json();
+        const a = data?.address || {};
+        const area = a.suburb || a.neighbourhood || a.city_district || a.town || a.village || '';
+        const city = a.city || a.county || a.state_district || a.state || '';
+        const state = a.state || '';
+        const parts = [area, city, state].filter((v, i, arr) => v && arr.indexOf(v) === i);
+        if (parts.length > 0) {
+          return {
+            name: parts.slice(0, 3).join(', '),
+            city: city || state || 'Nigeria',
+            source: 'GPS_GEOCODED',
+          };
+        }
+      }
+    } catch {
+      // Offline or rate-limited — fall back cleanly to built-in Nigeria district matcher
+    }
+    const fallback = resolveNigeriaDistrict(lat, lng);
+    return { name: fallback.name, city: fallback.city, source: 'GPS_MATCHED' };
+  }
+
+  app.post('/api/location/detect', requireAuth, async (req, res) => {
     const { lat, lng } = req.body || {};
     if (typeof lat !== 'number' || typeof lng !== 'number' || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
       return res.status(400).json({ error: 'Valid GPS coordinates are required to detect your location.' });
     }
-    const matched = resolveNigeriaDistrict(lat, lng);
+    const matched = await reverseGeocodeNigeria(lat, lng);
     db.prepare('UPDATE users SET city = ?, precise_location = ? WHERE id = ?').run(
       matched.city,
       matched.name,

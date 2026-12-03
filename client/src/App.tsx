@@ -153,6 +153,58 @@ export default function App() {
 
   const activeAppt = appointments.find((a) => ['CHECKED_IN', 'OVERDUE', 'SOS_ACTIVE'].includes(a.status)) || null;
   const activeSos = sosAlerts.find((s) => s.status === 'ACTIVE') || null;
+  const [locationAccess, setLocationAccess] = useState<'granted' | 'denied' | 'prompt'>('prompt');
+
+  // Automatically detect & watch the user's real device location when signed in
+  useEffect(() => {
+    if (!user || !('geolocation' in navigator)) return;
+    let lastSyncAt = 0;
+    let lastPingAt = 0;
+
+    const handleCoords = async (pos: GeolocationPosition) => {
+      setLocationAccess('granted');
+      const lat = Number(pos.coords.latitude.toFixed(6));
+      const lng = Number(pos.coords.longitude.toFixed(6));
+      const now = Date.now();
+
+      // Update user's detected Nigeria location at most every 2 minutes
+      if (now - lastSyncAt > 120_000) {
+        lastSyncAt = now;
+        try {
+          const res = await apiRequest<{ user: User }>('/api/location/detect', {
+            method: 'POST',
+            body: { lat, lng },
+          });
+          setUser(res.user);
+        } catch {
+          // Ignore transient network errors
+        }
+      }
+
+      // If checked into an active appointment, automatically stream live GPS pings every 15s
+      if (activeAppt && now - lastPingAt > 15_000) {
+        lastPingAt = now;
+        apiRequest(`/api/appointments/${activeAppt.id}/location`, {
+          method: 'POST',
+          body: { lat, lng, accuracy: Math.round(pos.coords.accuracy || 15), source: 'GPS' },
+        }).catch(() => {});
+      }
+    };
+
+    const handleErr = (err: GeolocationPositionError) => {
+      if (err.code === err.PERMISSION_DENIED) {
+        setLocationAccess('denied');
+      }
+    };
+
+    const watchId = navigator.geolocation.watchPosition(handleCoords, handleErr, {
+      enableHighAccuracy: true,
+      maximumAge: 30_000,
+      timeout: 10_000,
+    });
+
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [user?.id, activeAppt?.id]);
 
   useEffect(() => {
     if (!simulatingGps || !activeAppt) return;
@@ -649,6 +701,7 @@ export default function App() {
         {tab === 'settings' && (
           <SettingsPanel
             user={user}
+            locationAccess={locationAccess}
             onRefresh={refreshAll}
             onOpenSafetyTab={(sub) => {
               setSafetySubTab(sub);
