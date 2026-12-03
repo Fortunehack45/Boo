@@ -59,6 +59,23 @@ CREATE TABLE IF NOT EXISTS post_likes (
   PRIMARY KEY (user_id, post_id)
 );
 
+-- 3b. Infinite-Depth Nested Comments & Replies
+CREATE TABLE IF NOT EXISTS post_comments (
+  id TEXT PRIMARY KEY,
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  parent_comment_id TEXT REFERENCES post_comments(id) ON DELETE CASCADE,
+  author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS comment_likes (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  comment_id TEXT NOT NULL REFERENCES post_comments(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, comment_id)
+);
+
 -- 4. Direct Messages
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY,
@@ -74,7 +91,7 @@ CREATE TABLE IF NOT EXISTS notifications (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   actor_id TEXT REFERENCES users(id) ON DELETE SET NULL,
-  type TEXT NOT NULL CHECK(type IN ('SUBSCRIBE', 'LIKE', 'REPOST', 'COLLAB', 'MESSAGE', 'APPOINTMENT', 'SAFETY')),
+  type TEXT NOT NULL CHECK(type IN ('SUBSCRIBE', 'LIKE', 'REPOST', 'COLLAB', 'COMMENT', 'REPLY', 'MESSAGE', 'APPOINTMENT', 'SAFETY')),
   title TEXT NOT NULL,
   body TEXT NOT NULL,
   target_id TEXT,
@@ -191,11 +208,36 @@ CREATE TABLE IF NOT EXISTS health_passes (
   expires_at TEXT NOT NULL
 );
 
+-- 13. Wallet (NGN Available Balance, Pending Escrow, Deposits & Withdrawals)
+CREATE TABLE IF NOT EXISTS wallets (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  available_balance_ngn INTEGER NOT NULL DEFAULT 0,
+  pending_balance_ngn INTEGER NOT NULL DEFAULT 0,
+  bank_name TEXT NOT NULL DEFAULT '',
+  account_last4 TEXT NOT NULL DEFAULT '',
+  account_name TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS wallet_transactions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL CHECK(type IN ('DEPOSIT', 'WITHDRAWAL', 'ESCROW_HOLD', 'ESCROW_RELEASE')),
+  amount_ngn INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'COMPLETED' CHECK(status IN ('COMPLETED', 'PENDING', 'FAILED')),
+  reference TEXT UNIQUE NOT NULL,
+  description TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
 CREATE INDEX IF NOT EXISTS idx_posts_author ON posts(author_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_posts_collab ON posts(collab_user_id);
+CREATE INDEX IF NOT EXISTS idx_comments_post ON post_comments(post_id, parent_comment_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(sender_id, recipient_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON wallet_transactions(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_appointments_provider ON appointments(provider_id);
 CREATE INDEX IF NOT EXISTS idx_appointments_client ON appointments(client_id);
 CREATE INDEX IF NOT EXISTS idx_appointments_share_token ON appointments(share_token);

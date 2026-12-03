@@ -11,9 +11,11 @@ import {
   ShieldCheck,
   UserCheck,
   UserPlus,
+  Wallet,
 } from 'lucide-react';
 import { apiRequest, type FullProfileResponse, type User } from '../api';
 import { AVATAR_PRESETS, Avatar, BANNER_PRESETS, getBannerStyle } from './Avatar';
+import { Dropdown } from './Dropdown';
 import { PostCard } from './PostCard';
 
 interface ProfilePanelProps {
@@ -24,9 +26,22 @@ interface ProfilePanelProps {
   onOpenProfile: (usernameOrId: string) => void;
   onMessageUser: (userId: string) => void;
   onBookWithUser: (userId: string) => void;
+  onOpenWallet: () => void;
   onProfileUpdated: () => Promise<void>;
   onToast: (msg: string, isError?: boolean) => void;
 }
+
+const AVATAR_DROPDOWN_OPTIONS = Object.entries(AVATAR_PRESETS).map(([value, meta]) => ({
+  value,
+  label: meta.label,
+  swatch: meta.bg,
+}));
+
+const BANNER_DROPDOWN_OPTIONS = Object.entries(BANNER_PRESETS).map(([value, meta]) => ({
+  value,
+  label: meta.label,
+  swatch: meta.css,
+}));
 
 export function ProfilePanel({
   currentUser,
@@ -36,6 +51,7 @@ export function ProfilePanel({
   onOpenProfile,
   onMessageUser,
   onBookWithUser,
+  onOpenWallet,
   onProfileUpdated,
   onToast,
 }: ProfilePanelProps) {
@@ -44,18 +60,17 @@ export function ProfilePanel({
   const [subTab, setSubTab] = useState<'posts' | 'reposts' | 'collabs'>('posts');
   const [showHistory, setShowHistory] = useState(false);
 
-  // Edit profile modal state
   const [editing, setEditing] = useState(false);
   const [editAlias, setEditAlias] = useState('');
   const [editUsername, setEditUsername] = useState('');
   const [editBio, setEditBio] = useState('');
   const [editLocation, setEditLocation] = useState('');
-  const [editAvatar, setEditAvatar] = useState('');
-  const [editBanner, setEditBanner] = useState('');
+  const [editAvatar, setEditAvatar] = useState('preset:emerald');
+  const [editBanner, setEditBanner] = useState('banner:lagos-dusk');
   const [saving, setSaving] = useState(false);
 
-  const loadProfile = async () => {
-    setLoading(true);
+  const loadProfile = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await apiRequest<FullProfileResponse>(`/api/users/${encodeURIComponent(profileIdentifier)}/profile`);
       setData(res);
@@ -67,7 +82,7 @@ export function ProfilePanel({
   };
 
   useEffect(() => {
-    loadProfile();
+    loadProfile(false);
     setSubTab('posts');
     setShowHistory(false);
   }, [profileIdentifier]);
@@ -103,7 +118,7 @@ export function ProfilePanel({
       if (res.user.username !== profileIdentifier && !isViewingOther) {
         onOpenProfile(res.user.username);
       } else {
-        await loadProfile();
+        await loadProfile(true);
       }
       onToast('Profile updated.');
     } catch (err) {
@@ -117,7 +132,7 @@ export function ProfilePanel({
     if (!data) return;
     try {
       await apiRequest(`/api/users/${data.profile.id}/subscribe`, { method: 'POST' });
-      await loadProfile();
+      await loadProfile(true);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to subscribe.', true);
     }
@@ -125,20 +140,20 @@ export function ProfilePanel({
 
   const handleLike = async (postId: string) => {
     await apiRequest(`/api/posts/${postId}/like`, { method: 'POST' });
-    await loadProfile();
+    await loadProfile(true);
   };
 
   const handleRepost = async (postId: string) => {
     await apiRequest(`/api/posts/${postId}/repost`, { method: 'POST' });
-    await loadProfile();
+    await loadProfile(true);
   };
 
   if (loading && !data) {
-    return <div className="card-subtle muted" style={{ textAlign: 'center', padding: 28 }}>Loading profile…</div>;
+    return <div className="section-pad muted" style={{ textAlign: 'center', padding: 36 }}>Loading profile…</div>;
   }
 
   if (!data) {
-    return <div className="card-subtle muted">Profile not found.</div>;
+    return <div className="section-pad muted">Profile not found.</div>;
   }
 
   const { profile } = data;
@@ -152,134 +167,136 @@ export function ProfilePanel({
   const activeList = subTab === 'posts' ? data.posts : subTab === 'reposts' ? data.reposts : data.collabs;
 
   return (
-    <div className="form-stack" style={{ gap: 14 }}>
+    <div>
       {isViewingOther && onBack && (
-        <div className="row">
+        <div className="row" style={{ padding: '8px 12px', borderBottom: '1px solid var(--border-hairline)' }}>
           <button id="btn-profile-back" className="btn btn-ghost btn-sm" onClick={onBack}>
             <ArrowLeft size={16} /> Back
           </button>
         </div>
       )}
 
-      {/* Profile Header Card: Banner, PFP, Name, @username, Verified, Bio, Stats, Nigeria Location, Joined Date, Username Changes */}
-      <div className="profile-card">
-        <div className="profile-banner" style={getBannerStyle(profile.banner_url)} />
-        <div className="profile-body">
-          <div className="profile-avatar-row">
-            <Avatar name={profile.display_alias} avatarUrl={profile.avatar_url} size={74} />
-            <div className="row" style={{ gap: 6 }}>
-              {isMe ? (
-                <button id="btn-edit-profile" className="btn btn-secondary btn-sm" onClick={openEditModal}>
+      {/* Full-Bleed Profile Banner */}
+      <div className="profile-banner" style={getBannerStyle(profile.banner_url)} />
+
+      {/* Profile Info Block */}
+      <div className="profile-body">
+        <div className="profile-avatar-row">
+          <Avatar name={profile.display_alias} avatarUrl={profile.avatar_url} size={78} />
+          <div className="row" style={{ gap: 6 }}>
+            {isMe ? (
+              <>
+                <button id="btn-profile-wallet" className="btn btn-secondary btn-sm" onClick={onOpenWallet}>
+                  <Wallet size={14} /> Wallet
+                </button>
+                <button id="btn-edit-profile" className="btn btn-primary btn-sm" onClick={openEditModal}>
                   <Edit3 size={14} /> Edit Profile
                 </button>
-              ) : (
-                <>
-                  <button
-                    id="btn-subscribe-profile"
-                    className={`btn btn-sm ${profile.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
-                    onClick={handleSubscribe}
-                  >
-                    {profile.is_subscribed ? <><UserCheck size={14} /> Subscribed</> : <><UserPlus size={14} /> Subscribe</>}
-                  </button>
-                  <button className="btn btn-secondary btn-sm" title="Message" onClick={() => onMessageUser(profile.id)}>
-                    <MessageCircle size={14} />
-                  </button>
-                  <button className="btn btn-safe btn-sm" title="Book Safe Appointment" onClick={() => onBookWithUser(profile.id)}>
-                    <CalendarCheck size={14} />
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Name, @username & Verification Badges */}
-          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-            <h1 style={{ fontSize: 20, fontWeight: 700 }}>{profile.display_alias}</h1>
-            {profile.kyc_status === 'VERIFIED' ? (
-              <span className="badge badge-safe">
-                <ShieldCheck size={12} /> Verified 18+
-              </span>
+              </>
             ) : (
-              <span className="badge badge-warn">{profile.kyc_status}</span>
-            )}
-            {profile.health_pass?.status === 'VALID' && (
-              <span className="badge badge-safe">
-                <FlaskConical size={11} /> Lab Pass Valid
-              </span>
-            )}
-          </div>
-          <div className="muted mono" style={{ fontSize: 13, marginTop: 1 }}>@{profile.username}</div>
-
-          {/* Bio */}
-          {profile.bio && (
-            <p style={{ margin: '10px 0 0', fontSize: 14, lineHeight: 1.5 }}>{profile.bio}</p>
-          )}
-
-          {/* Transparency Metadata: Precise Nigeria Location, Account Created Date, Username Change Count */}
-          <div className="profile-meta-list">
-            <div className="profile-meta-item">
-              <MapPin size={14} color="#0F6E52" />
-              <span>
-                <strong>Nigeria Location:</strong> {profile.precise_location || profile.city}
-              </span>
-            </div>
-            <div className="profile-meta-item">
-              <Calendar size={14} />
-              <span>Account created <strong>{joinedFormatted}</strong></span>
-            </div>
-            <div className="profile-meta-item">
-              <History size={14} color={profile.username_change_count > 0 ? '#A65E0B' : '#585E6B'} />
-              <span>
-                Username changed{' '}
-                <strong>
-                  {profile.username_change_count} {profile.username_change_count === 1 ? 'time' : 'times'}
-                </strong>
-              </span>
-              {profile.username_history.length > 0 && (
+              <>
                 <button
-                  type="button"
-                  className="link-inline"
-                  style={{ fontSize: 12, color: '#0F6E52', marginLeft: 4 }}
-                  onClick={() => setShowHistory((v) => !v)}
+                  id="btn-subscribe-profile"
+                  className={`btn btn-sm ${profile.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
+                  onClick={handleSubscribe}
                 >
-                  {showHistory ? 'Hide log' : 'View log'}
+                  {profile.is_subscribed ? <><UserCheck size={14} /> Subscribed</> : <><UserPlus size={14} /> Subscribe</>}
                 </button>
-              )}
-            </div>
+                <button className="btn btn-secondary btn-icon" title="Message" onClick={() => onMessageUser(profile.id)}>
+                  <MessageCircle size={15} />
+                </button>
+                <button className="btn btn-safe btn-icon" title="Book Safe Appointment" onClick={() => onBookWithUser(profile.id)}>
+                  <CalendarCheck size={15} />
+                </button>
+              </>
+            )}
           </div>
+        </div>
 
-          {showHistory && profile.username_history.length > 0 && (
-            <div className="card-subtle" style={{ marginTop: 8, padding: 10, fontSize: 12 }}>
-              <div style={{ fontWeight: 700, marginBottom: 4 }}>Username Change Transparency Log</div>
-              {profile.username_history.map((h, i) => (
-                <div key={i} className="row-between mono" style={{ marginTop: 3 }}>
-                  <span>@{h.old_username} → @{h.new_username}</span>
-                  <span className="muted">{new Date(h.changed_at).toLocaleDateString('en-NG')}</span>
-                </div>
-              ))}
-            </div>
+        {/* Name, @username & Verification */}
+        <div className="row" style={{ gap: 7, flexWrap: 'wrap' }}>
+          <h1 style={{ fontSize: 21, fontWeight: 700 }}>{profile.display_alias}</h1>
+          {profile.kyc_status === 'VERIFIED' ? (
+            <span className="badge badge-safe">
+              <ShieldCheck size={12} /> Verified 18+
+            </span>
+          ) : (
+            <span className="badge badge-warn">{profile.kyc_status}</span>
           )}
+          {profile.health_pass?.status === 'VALID' && (
+            <span className="badge badge-safe">
+              <FlaskConical size={11} /> Lab Pass
+            </span>
+          )}
+        </div>
+        <div className="muted mono" style={{ fontSize: 13, marginTop: 2 }}>@{profile.username}</div>
 
-          {/* Subscribers & Subscribing Counts */}
-          <div className="profile-stats">
-            <span>
-              <strong>{profile.subscribers_count}</strong>{' '}
-              <span className="muted">{profile.subscribers_count === 1 ? 'Subscriber' : 'Subscribers'}</span>
-            </span>
-            <span>
-              <strong>{profile.subscribing_count}</strong>{' '}
-              <span className="muted">Subscribing</span>
-            </span>
+        {/* Bio */}
+        {profile.bio && (
+          <p style={{ margin: '10px 0 0', fontSize: 14.5, lineHeight: 1.5, wordBreak: 'break-word' }}>{profile.bio}</p>
+        )}
+
+        {/* Precise Nigeria Location, Account Created Date, Username Change Count */}
+        <div className="profile-meta-list">
+          <div className="profile-meta-item">
+            <MapPin size={14} color="#0B7A5C" style={{ flexShrink: 0 }} />
+            <span>{profile.precise_location || profile.city}</span>
           </div>
+          <div className="profile-meta-item">
+            <Calendar size={14} style={{ flexShrink: 0 }} />
+            <span>Joined {joinedFormatted}</span>
+          </div>
+          <div className="profile-meta-item">
+            <History size={14} color={profile.username_change_count > 0 ? '#B54708' : '#868C98'} style={{ flexShrink: 0 }} />
+            <span>
+              Username changed{' '}
+              <strong>
+                {profile.username_change_count} {profile.username_change_count === 1 ? 'time' : 'times'}
+              </strong>
+            </span>
+            {profile.username_history.length > 0 && (
+              <button
+                type="button"
+                className="link-inline"
+                style={{ fontSize: 12, color: 'var(--safe-emerald)', marginLeft: 4 }}
+                onClick={() => setShowHistory((v) => !v)}
+              >
+                {showHistory ? 'Hide history' : 'View history'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {showHistory && profile.username_history.length > 0 && (
+          <div className="card-subtle" style={{ marginTop: 10, padding: 10, fontSize: 12 }}>
+            <div style={{ fontWeight: 700, marginBottom: 4 }}>Username Change Log</div>
+            {profile.username_history.map((h, i) => (
+              <div key={i} className="row-between mono" style={{ marginTop: 3 }}>
+                <span>@{h.old_username} → @{h.new_username}</span>
+                <span className="muted">{new Date(h.changed_at).toLocaleDateString('en-NG')}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="profile-stats">
+          <span>
+            <strong>{profile.subscribers_count}</strong>{' '}
+            <span className="muted">{profile.subscribers_count === 1 ? 'Subscriber' : 'Subscribers'}</span>
+          </span>
+          <span>
+            <strong>{profile.subscribing_count}</strong>{' '}
+            <span className="muted">Subscribing</span>
+          </span>
         </div>
       </div>
 
-      {/* Profile Content Tabs: Posts | Reposts | Collabs */}
-      <div className="seg-tabs" role="tablist" aria-label="Profile content tabs">
+      {/* Native Underline Tabs: Posts | Reposts | Collabs */}
+      <div className="underline-tabs static-tabs" role="tablist" aria-label="Profile content tabs">
         <button
           id="profile-tab-posts"
           type="button"
-          className={`seg-tab ${subTab === 'posts' ? 'active' : ''}`}
+          className={`underline-tab ${subTab === 'posts' ? 'active' : ''}`}
           onClick={() => setSubTab('posts')}
         >
           Posts ({data.posts.length})
@@ -287,7 +304,7 @@ export function ProfilePanel({
         <button
           id="profile-tab-reposts"
           type="button"
-          className={`seg-tab ${subTab === 'reposts' ? 'active' : ''}`}
+          className={`underline-tab ${subTab === 'reposts' ? 'active' : ''}`}
           onClick={() => setSubTab('reposts')}
         >
           Reposts ({data.reposts.length})
@@ -295,7 +312,7 @@ export function ProfilePanel({
         <button
           id="profile-tab-collabs"
           type="button"
-          className={`seg-tab ${subTab === 'collabs' ? 'active' : ''}`}
+          className={`underline-tab ${subTab === 'collabs' ? 'active' : ''}`}
           onClick={() => setSubTab('collabs')}
         >
           Collabs ({data.collabs.length})
@@ -303,36 +320,34 @@ export function ProfilePanel({
       </div>
 
       {activeList.length === 0 ? (
-        <div className="card-subtle muted" style={{ textAlign: 'center', padding: 24, fontSize: 13.5 }}>
+        <div className="section-pad muted" style={{ textAlign: 'center', padding: 36, fontSize: 13.5 }}>
           No {subTab} yet.
         </div>
       ) : (
-        <div className="form-stack" style={{ gap: 10 }}>
-          {activeList.map((post) => (
-            <PostCard
-              key={post.id}
-              post={post}
-              onOpenProfile={onOpenProfile}
-              onLike={handleLike}
-              onRepost={handleRepost}
-            />
-          ))}
-        </div>
+        activeList.map((post) => (
+          <PostCard
+            key={post.id}
+            post={post}
+            onOpenProfile={onOpenProfile}
+            onLike={handleLike}
+            onRepost={handleRepost}
+          />
+        ))
       )}
 
-      {/* Edit Profile Modal */}
+      {/* Edit Profile Modal (Built-in Dropdowns) */}
       {editing && (
         <div className="modal-backdrop" onClick={() => setEditing(false)}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ fontSize: 18, marginBottom: 12 }}>Edit Profile</h2>
-            <form className="form-stack" onSubmit={handleSaveProfile}>
+            <h2 style={{ fontSize: 18, marginBottom: 14 }}>Edit Profile</h2>
+            <form className="form-stack" onSubmit={handleSaveProfile} autoComplete="off">
               <div className="field">
                 <label htmlFor="edit-alias">Display Name</label>
                 <input id="edit-alias" className="input" value={editAlias} onChange={(e) => setEditAlias(e.target.value)} required />
               </div>
               <div className="field">
                 <label htmlFor="edit-username">
-                  @username (changing this increments your public username change counter)
+                  @username (changes increment your public transparency counter)
                 </label>
                 <input
                   id="edit-username"
@@ -359,20 +374,23 @@ export function ProfilePanel({
               </div>
               <div className="grid-2">
                 <div className="field">
-                  <label htmlFor="edit-avatar">Profile Picture (PFP)</label>
-                  <select id="edit-avatar" className="select" value={editAvatar} onChange={(e) => setEditAvatar(e.target.value)}>
-                    {Object.entries(AVATAR_PRESETS).map(([key, val]) => (
-                      <option key={key} value={key}>{val.label}</option>
-                    ))}
-                  </select>
+                  <label>Profile Picture (PFP)</label>
+                  <Dropdown
+                    id="dd-edit-avatar"
+                    value={editAvatar}
+                    options={AVATAR_DROPDOWN_OPTIONS}
+                    onChange={setEditAvatar}
+                  />
                 </div>
                 <div className="field">
-                  <label htmlFor="edit-banner">Profile Banner</label>
-                  <select id="edit-banner" className="select" value={editBanner} onChange={(e) => setEditBanner(e.target.value)}>
-                    {Object.entries(BANNER_PRESETS).map(([key, val]) => (
-                      <option key={key} value={key}>{val.label}</option>
-                    ))}
-                  </select>
+                  <label>Profile Banner</label>
+                  <Dropdown
+                    id="dd-edit-banner"
+                    value={editBanner}
+                    options={BANNER_DROPDOWN_OPTIONS}
+                    onChange={setEditBanner}
+                    alignRight
+                  />
                 </div>
               </div>
               <div className="grid-2" style={{ marginTop: 6 }}>

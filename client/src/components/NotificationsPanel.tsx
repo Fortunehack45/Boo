@@ -1,4 +1,4 @@
-import { Bell, CheckCheck, Heart, MessageCircle, Repeat2, ShieldAlert, UserPlus, Users } from 'lucide-react';
+import { Bell, CheckCheck, CornerDownRight, Heart, MessageCircle, Repeat2, ShieldAlert, UserPlus, Users } from 'lucide-react';
 import { apiRequest, formatRelativeTime, type NotificationItem } from '../api';
 import { Avatar } from './Avatar';
 
@@ -17,23 +17,25 @@ export function NotificationsPanel({ items, onRefresh, onOpenProfile, onOpenChat
 
   const renderIcon = (type: NotificationItem['type']) => {
     switch (type) {
-      case 'SUBSCRIBE': return <UserPlus size={15} color="#0F6E52" />;
-      case 'LIKE': return <Heart size={15} color="#C82333" />;
-      case 'REPOST': return <Repeat2 size={15} color="#0F6E52" />;
-      case 'COLLAB': return <Users size={15} color="#0F6E52" />;
-      case 'MESSAGE': return <MessageCircle size={15} color="#16181D" />;
-      case 'SAFETY': return <ShieldAlert size={15} color="#C82333" />;
-      default: return <Bell size={15} color="#585E6B" />;
+      case 'SUBSCRIBE': return <UserPlus size={14} color="#0B7A5C" />;
+      case 'LIKE': return <Heart size={14} color="#D92D20" />;
+      case 'REPOST': return <Repeat2 size={14} color="#0B7A5C" />;
+      case 'COLLAB': return <Users size={14} color="#0B7A5C" />;
+      case 'COMMENT': return <MessageCircle size={14} color="#0F1115" />;
+      case 'REPLY': return <CornerDownRight size={14} color="#0F1115" />;
+      case 'MESSAGE': return <MessageCircle size={14} color="#0F1115" />;
+      case 'SAFETY': return <ShieldAlert size={14} color="#D92D20" />;
+      default: return <Bell size={14} color="#525866" />;
     }
   };
 
   return (
-    <div className="form-stack" style={{ gap: 14 }}>
-      <div className="row-between">
+    <div>
+      <div className="section-pad row-between" style={{ borderBottom: '1px solid var(--border-hairline)', flexDirection: 'row' }}>
         <div>
           <h1 className="page-title">Notifications</h1>
-          <p className="muted" style={{ margin: '2px 0 0', fontSize: 13.5 }}>
-            Subscribers, collabs, reposts, messages, and safety updates.
+          <p className="muted" style={{ margin: '2px 0 0', fontSize: 13 }}>
+            Subscribers, comments, replies, collabs, and safety alerts.
           </p>
         </div>
         {items.some((i) => i.is_read === 0) && (
@@ -44,45 +46,41 @@ export function NotificationsPanel({ items, onRefresh, onOpenProfile, onOpenChat
       </div>
 
       {items.length === 0 ? (
-        <div className="card-subtle muted" style={{ textAlign: 'center', padding: 24 }}>
-          You&apos;re all caught up!
+        <div className="section-pad muted" style={{ textAlign: 'center', padding: 36 }}>
+          You&apos;re all caught up.
         </div>
       ) : (
-        <div className="form-stack" style={{ gap: 8 }}>
-          {items.map((n) => (
-            <div
-              key={n.id}
-              className="card"
-              style={{
-                padding: 13,
-                background: n.is_read === 0 ? '#FFFFFF' : 'var(--bg-subtle)',
-                borderColor: n.is_read === 0 ? 'var(--border-strong)' : 'var(--border-hairline)',
-                cursor: n.actor_username || n.actor_id ? 'pointer' : 'default',
-              }}
-              onClick={() => {
-                if (n.type === 'MESSAGE' && n.actor_id) onOpenChat(n.actor_id);
-                else if (n.actor_username) onOpenProfile(n.actor_username);
-              }}
-            >
-              <div className="row" style={{ alignItems: 'flex-start', gap: 10 }}>
-                {n.actor_alias ? (
-                  <Avatar name={n.actor_alias} avatarUrl={n.actor_avatar || undefined} size={36} />
-                ) : (
-                  <div className="brand-mark" style={{ width: 36, height: 36 }}>{renderIcon(n.type)}</div>
-                )}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="row-between">
-                    <span className="row" style={{ gap: 6, fontWeight: 700, fontSize: 13.5 }}>
-                      {renderIcon(n.type)} {n.title}
-                    </span>
-                    <span className="muted" style={{ fontSize: 11.5 }}>{formatRelativeTime(n.created_at)}</span>
-                  </div>
-                  <p style={{ margin: '4px 0 0', fontSize: 13, color: '#393E47' }}>{n.body}</p>
+        items.map((n) => (
+          <div
+            key={n.id}
+            className={`list-row ${n.actor_username || n.actor_id ? 'clickable' : ''} ${n.is_read === 0 ? 'unread' : ''}`}
+            onClick={() => {
+              if (n.type === 'MESSAGE' && n.actor_id) onOpenChat(n.actor_id);
+              else if (n.actor_username) onOpenProfile(n.actor_username);
+            }}
+          >
+            <div className="row" style={{ alignItems: 'flex-start', gap: 11 }}>
+              {n.actor_alias ? (
+                <Avatar name={n.actor_alias} avatarUrl={n.actor_avatar || undefined} size={38} />
+              ) : (
+                <div className="brand-mark" style={{ width: 38, height: 38 }}>{renderIcon(n.type)}</div>
+              )}
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="row-between" style={{ gap: 8 }}>
+                  <span className="row" style={{ gap: 6, fontWeight: 700, fontSize: 13.5 }}>
+                    {renderIcon(n.type)} {n.title}
+                  </span>
+                  <span className="muted" style={{ fontSize: 12, flexShrink: 0, whiteSpace: 'nowrap' }}>
+                    {formatRelativeTime(n.created_at)}
+                  </span>
                 </div>
+                <p style={{ margin: '3px 0 0', fontSize: 13.5, color: 'var(--ink-secondary)', wordBreak: 'break-word' }}>
+                  {n.body}
+                </p>
               </div>
             </div>
-          ))}
-        </div>
+          </div>
+        ))
       )}
     </div>
   );

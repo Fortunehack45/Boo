@@ -239,6 +239,18 @@ export function seedDemoData(db) {
   insertLike.run(amaraId, post2, minsAgo(90));
   insertLike.run(tundeId, post3, minsAgo(50));
 
+  // Nested Comments & Infinite-Depth Replies demo thread
+  const insertComment = db.prepare(`
+    INSERT INTO post_comments (id, post_id, parent_comment_id, author_id, content, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  insertComment.run('cmt-1', post1, null, zuriId, 'Love that you insist on live check-ins for every single booking. Sets the right standard for Lagos.', minsAgo(150));
+  insertComment.run('cmt-2', post1, 'cmt-1', amaraId, '100%! Once people see how fast the live safety link works, verified clients actually prefer it.', minsAgo(135));
+  insertComment.run('cmt-3', post1, 'cmt-2', tundeId, 'Can confirm from the client side — clear expectations and verified profiles make everyone feel respected.', minsAgo(125));
+  insertComment.run('cmt-4', post3, null, tolaId, 'Count me in if you stream a Q&A for Port Harcourt members too!', minsAgo(45));
+  db.prepare('INSERT INTO comment_likes (user_id, comment_id, created_at) VALUES (?, ?, ?)').run(amaraId, 'cmt-1', minsAgo(140));
+  db.prepare('INSERT INTO comment_likes (user_id, comment_id, created_at) VALUES (?, ?, ?)').run(zuriId, 'cmt-2', minsAgo(130));
+
   // Direct Messages
   const insertMsg = db.prepare(`
     INSERT INTO messages (id, sender_id, recipient_id, body, is_read, created_at)
@@ -310,4 +322,23 @@ export function seedDemoData(db) {
     'safe-demo-vi-001',
     now
   );
+
+  // Seed NGN Wallets & Transactions
+  const insertWallet = db.prepare(`
+    INSERT INTO wallets (user_id, available_balance_ngn, pending_balance_ngn, bank_name, account_last4, account_name, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+  insertWallet.run(amaraId, 245000, 65000, 'GTBank', '4821', 'Amara V.', now);
+  insertWallet.run(tundeId, 180000, 0, 'Zenith Bank', '9014', 'Tunde K.', now);
+  insertWallet.run(zuriId, 310000, 40000, 'Kuda Bank', '3302', 'Zuri A.', now);
+
+  const insertTx = db.prepare(`
+    INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  insertTx.run(generateId(), amaraId, 'ESCROW_HOLD', 65000, 'PENDING', 'AEG-ESC-9012', 'Booking escrow — Victoria Island (releases on safe check-out)', 'Safety Escrow', minsAgo(40));
+  insertTx.run(generateId(), amaraId, 'ESCROW_RELEASE', 120000, 'COMPLETED', 'AEG-REL-8841', 'Completed verified appointment — Lekki Phase 1', 'Safety Escrow', daysAgo(2));
+  insertTx.run(generateId(), amaraId, 'WITHDRAWAL', 80000, 'COMPLETED', 'AEG-WDR-8720', 'Payout to GTBank •••• 4821', 'NIP Bank Transfer', daysAgo(5));
+  insertTx.run(generateId(), amaraId, 'DEPOSIT', 50000, 'COMPLETED', 'AEG-DEP-8615', 'Wallet top-up via Virtual Account', 'Bank Transfer', daysAgo(9));
+  insertTx.run(generateId(), tundeId, 'DEPOSIT', 200000, 'COMPLETED', 'AEG-DEP-9001', 'Wallet top-up via Zenith NIP', 'Bank Transfer', daysAgo(3));
 }

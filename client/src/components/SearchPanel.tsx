@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { MapPin, Search, ShieldCheck, UserCheck, UserPlus } from 'lucide-react';
 import { apiRequest, type FeedPost, type ProfileSummary } from '../api';
 import { Avatar } from './Avatar';
+import { Dropdown } from './Dropdown';
 import { PostCard } from './PostCard';
 
 interface SearchPanelProps {
@@ -9,7 +10,16 @@ interface SearchPanelProps {
   onToast: (msg: string, isError?: boolean) => void;
 }
 
-const NG_LOCATIONS = ['', 'Lagos', 'Victoria Island', 'Lekki', 'Ikoyi', 'Abuja', 'Wuse II', 'Port Harcourt'];
+const NG_LOCATION_OPTIONS = [
+  { value: '', label: 'All Nigeria' },
+  { value: 'Lagos', label: 'Lagos State' },
+  { value: 'Victoria Island', label: 'Victoria Island, Lagos' },
+  { value: 'Lekki', label: 'Lekki, Lagos' },
+  { value: 'Ikoyi', label: 'Ikoyi, Lagos' },
+  { value: 'Abuja', label: 'Abuja FCT' },
+  { value: 'Wuse II', label: 'Wuse II, Abuja' },
+  { value: 'Port Harcourt', label: 'Port Harcourt, Rivers' },
+];
 
 export function SearchPanel({ onOpenProfile, onToast }: SearchPanelProps) {
   const [query, setQuery] = useState('');
@@ -17,10 +27,9 @@ export function SearchPanel({ onOpenProfile, onToast }: SearchPanelProps) {
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [users, setUsers] = useState<ProfileSummary[]>([]);
   const [posts, setPosts] = useState<FeedPost[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
 
   const runSearch = async () => {
-    setLoading(true);
     try {
       const params = new URLSearchParams();
       if (query.trim()) params.set('q', query.trim());
@@ -29,15 +38,14 @@ export function SearchPanel({ onOpenProfile, onToast }: SearchPanelProps) {
       const res = await apiRequest<{ users: ProfileSummary[]; posts: FeedPost[] }>(`/api/search?${params.toString()}`);
       setUsers(res.users);
       setPosts(res.posts);
+      setHasLoaded(true);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Search failed.', true);
-    } finally {
-      setLoading(false);
     }
   };
 
   useEffect(() => {
-    const t = window.setTimeout(runSearch, 200);
+    const t = window.setTimeout(runSearch, 180);
     return () => window.clearTimeout(t);
   }, [query, location, verifiedOnly]);
 
@@ -61,103 +69,121 @@ export function SearchPanel({ onOpenProfile, onToast }: SearchPanelProps) {
   };
 
   return (
-    <div className="form-stack" style={{ gap: 14 }}>
-      <div>
-        <h1 className="page-title">Search Nigeria</h1>
-        <p className="muted" style={{ margin: '2px 0 0', fontSize: 13.5 }}>
-          Find verified profiles by name, @username, or precise Nigerian location.
-        </p>
-      </div>
-
-      <div className="card form-stack" style={{ padding: 13, gap: 10 }}>
-        <div className="row" style={{ gap: 8 }}>
-          <Search size={17} color="#7C828F" />
+    <div>
+      {/* Sticky Search Header */}
+      <div className="section-pad" style={{ borderBottom: '1px solid var(--border-hairline)', gap: 10 }}>
+        <div
+          className="row"
+          style={{
+            background: 'var(--bg-subtle)',
+            border: '1px solid var(--border-hairline)',
+            borderRadius: 'var(--radius-pill)',
+            padding: '0 14px',
+            height: 42,
+          }}
+        >
+          <Search size={16} color="#868C98" style={{ flexShrink: 0 }} />
           <input
             id="input-search-query"
-            className="input"
-            placeholder="Search @username, name, bio, or posts…"
+            type="text"
+            autoComplete="off"
+            placeholder="Search @username, name, location, or posts…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            style={{ border: 'none', padding: '4px 0', boxShadow: 'none' }}
+            style={{
+              flex: 1,
+              border: 'none',
+              background: 'transparent',
+              outline: 'none',
+              fontSize: 14,
+              color: 'var(--ink-primary)',
+            }}
           />
         </div>
-        <div className="row-between" style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 10, flexWrap: 'wrap' }}>
-          <select
-            id="select-search-location"
-            className="select"
+
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <Dropdown
+            id="dd-search-location"
             value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            style={{ width: 'auto', padding: '6px 10px', fontSize: 12.5 }}
+            options={NG_LOCATION_OPTIONS}
+            onChange={setLocation}
+            compact
+            inline
+            ariaLabel="Filter by Nigerian location"
+          />
+          <button
+            id="btn-verified-only"
+            type="button"
+            className={`btn btn-sm ${verifiedOnly ? 'btn-safe' : 'btn-secondary'}`}
+            onClick={() => setVerifiedOnly((v) => !v)}
           >
-            {NG_LOCATIONS.map((loc) => (
-              <option key={loc || 'all'} value={loc}>
-                {loc ? loc : 'All Nigeria Locations'}
-              </option>
-            ))}
-          </select>
-          <label className="row" style={{ gap: 6, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>
-            <input
-              id="check-verified-only"
-              type="checkbox"
-              checked={verifiedOnly}
-              onChange={(e) => setVerifiedOnly(e.target.checked)}
-            />
-            Verified 18+ Only
-          </label>
+            <ShieldCheck size={13} /> Verified 18+ Only
+          </button>
         </div>
       </div>
 
+      {/* Matching Accounts */}
       <div>
-        <div className="section-heading">Accounts ({users.length})</div>
-        {loading && users.length === 0 ? (
-          <div className="card-subtle muted">Searching…</div>
+        <div className="section-heading" style={{ padding: '14px 16px 4px', margin: 0 }}>
+          Accounts ({users.length})
+        </div>
+        {!hasLoaded ? (
+          <div className="section-pad muted">Searching…</div>
         ) : users.length === 0 ? (
-          <div className="card-subtle muted" style={{ fontSize: 13 }}>No matching profiles found.</div>
+          <div className="section-pad muted" style={{ fontSize: 13.5 }}>No matching profiles found.</div>
         ) : (
-          <div className="form-stack" style={{ gap: 8 }}>
-            {users.map((u) => (
-              <div key={u.id} className="card" style={{ padding: 12 }}>
-                <div className="row-between" style={{ alignItems: 'flex-start' }}>
-                  <div className="row" style={{ gap: 10, alignItems: 'flex-start', minWidth: 0 }}>
-                    <Avatar name={u.display_alias} avatarUrl={u.avatar_url} size={42} onClick={() => onOpenProfile(u.username)} />
-                    <div style={{ minWidth: 0 }}>
-                      <div className="row" style={{ gap: 5 }}>
-                        <button type="button" className="author-name-btn" onClick={() => onOpenProfile(u.username)}>
-                          {u.display_alias}
-                        </button>
-                        {u.kyc_status === 'VERIFIED' && <ShieldCheck size={14} color="#0F6E52" />}
-                      </div>
-                      <div className="muted" style={{ fontSize: 12 }}>@{u.username}</div>
-                      <div className="row muted" style={{ gap: 4, fontSize: 12, marginTop: 3 }}>
-                        <MapPin size={11} /> {u.precise_location || u.city}
-                      </div>
-                      <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
-                        <strong>{u.subscribers_count ?? 0}</strong> subscribers · Username changed {u.username_change_count}×
-                      </div>
+          users.map((u) => (
+            <div key={u.id} className="list-row">
+              <div className="row-between" style={{ alignItems: 'flex-start', gap: 10 }}>
+                <div className="row" style={{ gap: 11, alignItems: 'flex-start', minWidth: 0, overflow: 'hidden' }}>
+                  <Avatar name={u.display_alias} avatarUrl={u.avatar_url} size={42} onClick={() => onOpenProfile(u.username)} />
+                  <div style={{ minWidth: 0, overflow: 'hidden' }}>
+                    <div className="row" style={{ gap: 5 }}>
+                      <button
+                        type="button"
+                        className="author-name-btn"
+                        style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                        onClick={() => onOpenProfile(u.username)}
+                      >
+                        {u.display_alias}
+                      </button>
+                      {u.kyc_status === 'VERIFIED' && <ShieldCheck size={14} color="#0B7A5C" style={{ flexShrink: 0 }} />}
+                    </div>
+                    <div className="muted" style={{ fontSize: 12.5 }}>@{u.username}</div>
+                    <div className="row muted" style={{ gap: 4, fontSize: 12, marginTop: 3 }}>
+                      <MapPin size={11} style={{ flexShrink: 0 }} />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {u.precise_location || u.city}
+                      </span>
+                    </div>
+                    <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                      <strong>{u.subscribers_count ?? 0}</strong> subscribers · {u.username_change_count} username {u.username_change_count === 1 ? 'change' : 'changes'}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${u.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
-                    onClick={() => handleToggleSubscribe(u.id)}
-                  >
-                    {u.is_subscribed ? <><UserCheck size={13} /> Subscribed</> : <><UserPlus size={13} /> Subscribe</>}
-                  </button>
                 </div>
+                <button
+                  type="button"
+                  style={{ flexShrink: 0 }}
+                  className={`btn btn-sm ${u.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
+                  onClick={() => handleToggleSubscribe(u.id)}
+                >
+                  {u.is_subscribed ? <><UserCheck size={13} /> Subscribed</> : <><UserPlus size={13} /> Subscribe</>}
+                </button>
               </div>
-            ))}
-          </div>
+            </div>
+          ))
         )}
       </div>
 
+      {/* Matching Posts */}
       {posts.length > 0 && (
         <div>
-          <div className="section-heading">Matching Posts ({posts.length})</div>
-          <div className="form-stack" style={{ gap: 10 }}>
-            {posts.map((p) => (
-              <PostCard key={p.id} post={p} onOpenProfile={onOpenProfile} onLike={handleLike} onRepost={handleRepost} />
-            ))}
+          <div className="section-heading" style={{ padding: '16px 16px 4px', margin: 0 }}>
+            Posts ({posts.length})
           </div>
+          {posts.map((p) => (
+            <PostCard key={p.id} post={p} onOpenProfile={onOpenProfile} onLike={handleLike} onRepost={handleRepost} />
+          ))}
         </div>
       )}
     </div>

@@ -1,21 +1,32 @@
 import { useState } from 'react';
 import { ShieldCheck, Lock, UserCheck } from 'lucide-react';
 import { apiRequest, setStoredToken, type User } from '../api';
+import { Dropdown } from './Dropdown';
 
 interface AuthViewProps {
   onAuthenticated: (user: User) => void;
 }
+
+const ROLE_OPTIONS = [
+  { value: 'provider', label: 'Service Provider', sublabel: 'Independent verified host' },
+  { value: 'client', label: 'Verified Client', sublabel: 'Verified 18+ member' },
+];
+
+const CITY_OPTIONS = [
+  { value: 'Lagos', label: 'Lagos' },
+  { value: 'Abuja', label: 'Abuja FCT' },
+  { value: 'Port Harcourt', label: 'Port Harcourt' },
+  { value: 'Ibadan', label: 'Ibadan' },
+];
 
 export function AuthView({ onAuthenticated }: AuthViewProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Login state
   const [email, setEmail] = useState('amara@aegisng.demo');
   const [password, setPassword] = useState('SafetyFirst2026!');
 
-  // Register state
   const [regRole, setRegRole] = useState<'provider' | 'client'>('provider');
   const [regAlias, setRegAlias] = useState('');
   const [regEmail, setRegEmail] = useState('');
@@ -75,147 +86,159 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
 
   return (
     <div className="app-shell">
-      <main className="main-content" style={{ paddingTop: 28 }}>
-        <div className="brand-lockup" style={{ marginBottom: 4 }}>
-          <div className="brand-mark">
-            <ShieldCheck size={20} />
+      <main className="main-content">
+        <div className="section-pad" style={{ paddingTop: 28, gap: 18 }}>
+          <div className="brand-lockup">
+            <div className="brand-mark">
+              <ShieldCheck size={18} />
+            </div>
+            <div>
+              <div className="brand-name" style={{ fontSize: 17 }}>AegisNG</div>
+              <div className="brand-sub">Safety-First Community · Nigeria</div>
+            </div>
           </div>
+
           <div>
-            <div className="brand-name" style={{ fontSize: 19 }}>AegisNG</div>
-            <div className="brand-sub">Safety-First Adult Services Protection · Nigeria</div>
-          </div>
-        </div>
-
-        <h1 className="page-title">Consent, verification, and real-time personal safety.</h1>
-        <p className="muted" style={{ margin: '-6px 0 4px', fontSize: 14 }}>
-          Built for consenting adults (18+). Verified pseudonymous profiles, live GPS check-ins, and instant SOS alerts to trusted contacts.
-        </p>
-
-        {error && <div className="toast toast-error">{error}</div>}
-
-        <div className="card">
-          <div className="grid-2" style={{ marginBottom: 16 }}>
-            <button
-              id="tab-login"
-              type="button"
-              className={`btn btn-sm ${mode === 'login' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => { setMode('login'); setError(null); }}
-            >
-              Sign In
-            </button>
-            <button
-              id="tab-register"
-              type="button"
-              className={`btn btn-sm ${mode === 'register' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => { setMode('register'); setError(null); }}
-            >
-              Create Account (18+)
-            </button>
+            <h1 className="page-title" style={{ fontSize: 24 }}>
+              Verified connections, built around personal safety.
+            </h1>
+            <p className="muted" style={{ margin: '6px 0 0', fontSize: 14 }}>
+              18+ consenting adults only. Pseudonymous verified profiles, live GPS check-ins, and instant SOS alerts.
+            </p>
           </div>
 
-          {mode === 'login' ? (
-            <form
-              className="form-stack"
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleLogin();
-              }}
-            >
-              <div className="field">
-                <label htmlFor="login-email">Email</label>
-                <input id="login-email" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-              </div>
-              <div className="field">
-                <label htmlFor="login-password">Password</label>
-                <input id="login-password" className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-              </div>
-              <button id="btn-login-submit" className="btn btn-primary btn-block" type="submit" disabled={loading}>
-                <Lock size={15} /> {loading ? 'Signing in…' : 'Sign In'}
-              </button>
-
-              <div className="divider" />
-              <div className="section-heading" style={{ marginBottom: 4 }}>Quick Demo Accounts</div>
-              <div className="form-stack" style={{ gap: 8 }}>
-                <button
-                  id="btn-demo-amara"
-                  type="button"
-                  className="btn btn-secondary btn-sm btn-block"
-                  disabled={loading}
-                  onClick={() => handleLogin('amara@aegisng.demo', 'SafetyFirst2026!')}
-                >
-                  <UserCheck size={14} /> Amara V. (Verified Provider · Lagos)
-                </button>
-                <button
-                  id="btn-demo-tunde"
-                  type="button"
-                  className="btn btn-secondary btn-sm btn-block"
-                  disabled={loading}
-                  onClick={() => handleLogin('tunde@aegisng.demo', 'SafetyFirst2026!')}
-                >
-                  <UserCheck size={14} /> Tunde K. (Verified Client · Lagos)
-                </button>
-              </div>
-            </form>
-          ) : (
-            <form className="form-stack" onSubmit={handleRegister}>
-              <div className="grid-2">
-                <div className="field">
-                  <label htmlFor="reg-role">Account Role</label>
-                  <select id="reg-role" className="select" value={regRole} onChange={(e) => setRegRole(e.target.value as 'provider' | 'client')}>
-                    <option value="provider">Service Provider</option>
-                    <option value="client">Verified Client</option>
-                  </select>
-                </div>
-                <div className="field">
-                  <label htmlFor="reg-city">City</label>
-                  <select id="reg-city" className="select" value={regCity} onChange={(e) => setRegCity(e.target.value)}>
-                    <option value="Lagos">Lagos</option>
-                    <option value="Abuja">Abuja</option>
-                    <option value="Port Harcourt">Port Harcourt</option>
-                    <option value="Ibadan">Ibadan</option>
-                  </select>
-                </div>
-              </div>
-              <div className="field">
-                <label htmlFor="reg-alias">Public Display Alias (never your legal name)</label>
-                <input id="reg-alias" className="input" placeholder="e.g. Adaora M." value={regAlias} onChange={(e) => setRegAlias(e.target.value)} required />
-              </div>
-              <div className="field">
-                <label htmlFor="reg-email">Email</label>
-                <input id="reg-email" className="input" type="email" value={regEmail} onChange={(e) => setRegEmail(e.target.value)} required />
-              </div>
-              <div className="grid-2">
-                <div className="field">
-                  <label htmlFor="reg-phone">Nigerian Phone</label>
-                  <input id="reg-phone" className="input" placeholder="+2348031234567" value={regPhone} onChange={(e) => setRegPhone(e.target.value)} required />
-                </div>
-                <div className="field">
-                  <label htmlFor="reg-dob">Date of Birth (18+)</label>
-                  <input id="reg-dob" className="input" type="date" value={regDob} onChange={(e) => setRegDob(e.target.value)} required />
-                </div>
-              </div>
-              <div className="field">
-                <label htmlFor="reg-password">Password (min 8 chars)</label>
-                <input id="reg-password" className="input" type="password" minLength={8} value={regPassword} onChange={(e) => setRegPassword(e.target.value)} required />
-              </div>
-              <div className="grid-2">
-                <div className="field">
-                  <label htmlFor="reg-safe-pin">Safe Check-Out PIN</label>
-                  <input id="reg-safe-pin" className="input mono" maxLength={6} value={regSafePin} onChange={(e) => setRegSafePin(e.target.value)} required />
-                </div>
-                <div className="field">
-                  <label htmlFor="reg-duress-pin">Silent Duress PIN</label>
-                  <input id="reg-duress-pin" className="input mono" maxLength={6} value={regDuressPin} onChange={(e) => setRegDuressPin(e.target.value)} required />
-                </div>
-              </div>
-              <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-                Entering your Silent Duress PIN during checkout displays a normal screen while silently dispatching an urgent SOS alert to your trusted contacts.
-              </p>
-              <button id="btn-register-submit" className="btn btn-primary btn-block" type="submit" disabled={loading}>
-                {loading ? 'Creating account…' : 'Create Verified Account'}
-              </button>
-            </form>
+          {error && (
+            <div className="card-sos" style={{ color: 'var(--sos-crimson-dark)', fontSize: 13.5, fontWeight: 500 }}>
+              {error}
+            </div>
           )}
+
+          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+            <div className="underline-tabs static-tabs">
+              <button
+                id="tab-login"
+                type="button"
+                className={`underline-tab ${mode === 'login' ? 'active' : ''}`}
+                onClick={() => { setMode('login'); setError(null); }}
+              >
+                Sign In
+              </button>
+              <button
+                id="tab-register"
+                type="button"
+                className={`underline-tab ${mode === 'register' ? 'active' : ''}`}
+                onClick={() => { setMode('register'); setError(null); }}
+              >
+                Create Account (18+)
+              </button>
+            </div>
+
+            <div style={{ padding: 18 }}>
+              {mode === 'login' ? (
+                <form
+                  className="form-stack"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleLogin();
+                  }}
+                >
+                  <div className="field">
+                    <label htmlFor="login-email">Email</label>
+                    <input id="login-email" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="login-password">Password</label>
+                    <input id="login-password" className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+                  </div>
+                  <button id="btn-login-submit" className="btn btn-primary btn-block" type="submit" disabled={loading}>
+                    <Lock size={15} /> {loading ? 'Signing in…' : 'Sign In'}
+                  </button>
+
+                  <div className="divider" />
+                  <div className="section-heading" style={{ marginBottom: 4 }}>Demo Accounts</div>
+                  <div className="form-stack" style={{ gap: 8 }}>
+                    <button
+                      id="btn-demo-amara"
+                      type="button"
+                      className="btn btn-secondary btn-sm btn-block"
+                      disabled={loading}
+                      onClick={() => handleLogin('amara@aegisng.demo', 'SafetyFirst2026!')}
+                    >
+                      <UserCheck size={14} /> Amara V. (@amara_vi · Lagos)
+                    </button>
+                    <button
+                      id="btn-demo-tunde"
+                      type="button"
+                      className="btn btn-secondary btn-sm btn-block"
+                      disabled={loading}
+                      onClick={() => handleLogin('tunde@aegisng.demo', 'SafetyFirst2026!')}
+                    >
+                      <UserCheck size={14} /> Tunde K. (@tunde_ikoyi · Lagos)
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form className="form-stack" onSubmit={handleRegister} autoComplete="off">
+                  <div className="grid-2">
+                    <div className="field">
+                      <label>Account Role</label>
+                      <Dropdown
+                        id="dd-reg-role"
+                        value={regRole}
+                        options={ROLE_OPTIONS}
+                        onChange={(v) => setRegRole(v as 'provider' | 'client')}
+                      />
+                    </div>
+                    <div className="field">
+                      <label>City</label>
+                      <Dropdown
+                        id="dd-reg-city"
+                        value={regCity}
+                        options={CITY_OPTIONS}
+                        onChange={setRegCity}
+                        alignRight
+                      />
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="reg-alias">Public Display Name (never your legal name)</label>
+                    <input id="reg-alias" className="input" placeholder="e.g. Adaora M." value={regAlias} onChange={(e) => setRegAlias(e.target.value)} required />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="reg-email">Email</label>
+                    <input id="reg-email" className="input" type="email" value={regEmail} onChange={(e) => setRegEmail(e.target.value)} required />
+                  </div>
+                  <div className="grid-2">
+                    <div className="field">
+                      <label htmlFor="reg-phone">Nigerian Phone</label>
+                      <input id="reg-phone" className="input" placeholder="+2348031234567" value={regPhone} onChange={(e) => setRegPhone(e.target.value)} required />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="reg-dob">Date of Birth (18+)</label>
+                      <input id="reg-dob" className="input" type="date" value={regDob} onChange={(e) => setRegDob(e.target.value)} required />
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="reg-password">Password (min 8 chars)</label>
+                    <input id="reg-password" className="input" type="password" minLength={8} value={regPassword} onChange={(e) => setRegPassword(e.target.value)} required />
+                  </div>
+                  <div className="grid-2">
+                    <div className="field">
+                      <label htmlFor="reg-safe-pin">Safe Check-Out PIN</label>
+                      <input id="reg-safe-pin" className="input mono" autoComplete="off" maxLength={6} value={regSafePin} onChange={(e) => setRegSafePin(e.target.value)} required />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="reg-duress-pin">Silent Duress PIN</label>
+                      <input id="reg-duress-pin" className="input mono" autoComplete="off" maxLength={6} value={regDuressPin} onChange={(e) => setRegDuressPin(e.target.value)} required />
+                    </div>
+                  </div>
+                  <button id="btn-register-submit" className="btn btn-primary btn-block" type="submit" disabled={loading}>
+                    {loading ? 'Creating account…' : 'Create Verified Account'}
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
         </div>
       </main>
     </div>

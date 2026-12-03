@@ -219,5 +219,67 @@ test('social feed (For You & Subscribers), collab/repost, profile username chang
     body: { body: 'See you at the safety mixer!' },
   });
   assert.equal(msg.status, 201);
+
+  // Infinite-depth nested comments & replies (4 levels deep)
+  const r1 = await api('/api/posts/post-amara-001/comments', {
+    method: 'POST',
+    token,
+    body: { content: 'Level 1 comment' },
+  });
+  assert.equal(r1.status, 201);
+  const r2 = await api('/api/posts/post-amara-001/comments', {
+    method: 'POST',
+    token,
+    body: { content: 'Level 2 reply', parentCommentId: r1.data.comment.id },
+  });
+  assert.equal(r2.status, 201);
+  const r3 = await api('/api/posts/post-amara-001/comments', {
+    method: 'POST',
+    token,
+    body: { content: 'Level 3 reply', parentCommentId: r2.data.comment.id },
+  });
+  assert.equal(r3.status, 201);
+  const r4 = await api('/api/posts/post-amara-001/comments', {
+    method: 'POST',
+    token,
+    body: { content: 'Level 4 reply', parentCommentId: r3.data.comment.id },
+  });
+  assert.equal(r4.status, 201);
+  assert.equal(r4.data.comment.parent_comment_id, r3.data.comment.id);
+
+  const likeCmt = await api(`/api/comments/${r4.data.comment.id}/like`, { method: 'POST', token });
+  assert.equal(likeCmt.status, 200);
+  assert.equal(likeCmt.data.liked, true);
+
+  const list = await api('/api/posts/post-amara-001/comments', { token });
+  assert.equal(list.status, 200);
+  assert.ok(list.data.comments.length >= 7);
+
+  // Wallet: check balance, deposit, withdraw, release pending escrow
+  const w0 = await api('/api/wallet', { token });
+  assert.equal(w0.status, 200);
+  assert.equal(w0.data.wallet.available_balance_ngn, 245000);
+  assert.equal(w0.data.wallet.pending_balance_ngn, 65000);
+
+  const dep = await api('/api/wallet/deposit', {
+    method: 'POST',
+    token,
+    body: { amountNgn: 15000, channel: 'Bank Transfer (NIP)' },
+  });
+  assert.equal(dep.status, 201);
+  assert.equal(dep.data.wallet.available_balance_ngn, 260000);
+
+  const wdr = await api('/api/wallet/withdraw', {
+    method: 'POST',
+    token,
+    body: { amountNgn: 10000, bankName: 'GTBank', accountNumber: '0123456789', accountName: 'Amara V.' },
+  });
+  assert.equal(wdr.status, 201);
+  assert.equal(wdr.data.wallet.available_balance_ngn, 250000);
+
+  const rel = await api('/api/wallet/release-pending', { method: 'POST', token });
+  assert.equal(rel.status, 200);
+  assert.equal(rel.data.wallet.available_balance_ngn, 315000);
+  assert.equal(rel.data.wallet.pending_balance_ngn, 0);
 });
 

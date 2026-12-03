@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { MapPin, Send, Users } from 'lucide-react';
+import { MapPin, Users } from 'lucide-react';
 import { apiRequest, type FeedPost, type ProfileSummary, type User } from '../api';
 import { Avatar } from './Avatar';
+import { Dropdown } from './Dropdown';
 import { PostCard } from './PostCard';
 
 interface HomeFeedProps {
@@ -16,15 +17,14 @@ export function HomeFeed({ user, profiles, onOpenProfile, onToast }: HomeFeedPro
   const [posts, setPosts] = useState<FeedPost[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Composer state
   const [content, setContent] = useState('');
   const [collabUserId, setCollabUserId] = useState('');
   const locationTag = user.precise_location || user.city;
   const [showCollabSelect, setShowCollabSelect] = useState(false);
   const [posting, setPosting] = useState(false);
 
-  const loadFeed = async (tab = feedTab) => {
-    setLoading(true);
+  const loadFeed = async (tab = feedTab, silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await apiRequest<{ posts: FeedPost[] }>(`/api/feed?tab=${tab}`);
       setPosts(res.posts);
@@ -36,7 +36,7 @@ export function HomeFeed({ user, profiles, onOpenProfile, onToast }: HomeFeedPro
   };
 
   useEffect(() => {
-    loadFeed(feedTab);
+    loadFeed(feedTab, false);
   }, [feedTab]);
 
   const handlePublish = async (e: React.FormEvent) => {
@@ -55,8 +55,8 @@ export function HomeFeed({ user, profiles, onOpenProfile, onToast }: HomeFeedPro
       setContent('');
       setCollabUserId('');
       setShowCollabSelect(false);
-      await loadFeed(feedTab);
-      onToast(collabUserId ? 'Collab post published!' : 'Post published.');
+      await loadFeed(feedTab, true);
+      onToast(collabUserId ? 'Collab post published.' : 'Post published.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to publish post.', true);
     } finally {
@@ -67,7 +67,7 @@ export function HomeFeed({ user, profiles, onOpenProfile, onToast }: HomeFeedPro
   const handleLike = async (postId: string) => {
     try {
       await apiRequest(`/api/posts/${postId}/like`, { method: 'POST' });
-      await loadFeed(feedTab);
+      await loadFeed(feedTab, true);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Could not update like.', true);
     }
@@ -76,23 +76,32 @@ export function HomeFeed({ user, profiles, onOpenProfile, onToast }: HomeFeedPro
   const handleRepost = async (postId: string) => {
     try {
       const res = await apiRequest<{ reposted: boolean }>(`/api/posts/${postId}/repost`, { method: 'POST' });
-      await loadFeed(feedTab);
+      await loadFeed(feedTab, true);
       onToast(res.reposted ? 'Reposted to your profile.' : 'Repost removed.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Could not repost.', true);
     }
   };
 
+  const collabOptions = [
+    { value: '', label: 'Standard Post (No Collaborator)' },
+    ...profiles.map((p) => ({
+      value: p.id,
+      label: p.display_alias,
+      sublabel: `@${p.username} · ${p.city}`,
+    })),
+  ];
+
   return (
-    <div className="form-stack" style={{ gap: 14 }}>
-      {/* For You / Subscribers Segmented Switch */}
-      <div className="seg-tabs" role="tablist" aria-label="Feed filter">
+    <div>
+      {/* Native Underline Tabs: For You | Subscribers */}
+      <div className="underline-tabs" role="tablist" aria-label="Feed filter">
         <button
           id="tab-for-you"
           type="button"
           role="tab"
           aria-selected={feedTab === 'for_you'}
-          className={`seg-tab ${feedTab === 'for_you' ? 'active' : ''}`}
+          className={`underline-tab ${feedTab === 'for_you' ? 'active' : ''}`}
           onClick={() => setFeedTab('for_you')}
         >
           For You
@@ -102,94 +111,90 @@ export function HomeFeed({ user, profiles, onOpenProfile, onToast }: HomeFeedPro
           type="button"
           role="tab"
           aria-selected={feedTab === 'subscribers'}
-          className={`seg-tab ${feedTab === 'subscribers' ? 'active' : ''}`}
+          className={`underline-tab ${feedTab === 'subscribers' ? 'active' : ''}`}
           onClick={() => setFeedTab('subscribers')}
         >
           Subscribers
         </button>
       </div>
 
-      {/* Compose Post / Collab */}
-      <form className="card form-stack" onSubmit={handlePublish} style={{ padding: 14, gap: 10 }}>
-        <div className="row" style={{ alignItems: 'flex-start', gap: 10 }}>
-          <Avatar name={user.display_alias} avatarUrl={user.avatar_url} size={38} onClick={() => onOpenProfile(user.username)} />
-          <textarea
-            id="input-post-content"
-            className="textarea"
-            rows={2}
-            maxLength={500}
-            placeholder="Share an update, availability, or safety tip…"
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            style={{ border: 'none', padding: '4px 0', resize: 'none', boxShadow: 'none' }}
-          />
-        </div>
+      {/* Edge-to-Edge Composer */}
+      <form className="composer-box" onSubmit={handlePublish}>
+        <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}>
+          <Avatar name={user.display_alias} avatarUrl={user.avatar_url} size={40} onClick={() => onOpenProfile(user.username)} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <textarea
+              id="input-post-content"
+              className="composer-textarea"
+              rows={2}
+              maxLength={500}
+              placeholder="What's happening?"
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+            />
 
-        {showCollabSelect && (
-          <div className="field">
-            <label htmlFor="select-collab">Tag Verified Collaborator</label>
-            <select
-              id="select-collab"
-              className="select"
-              value={collabUserId}
-              onChange={(e) => setCollabUserId(e.target.value)}
-            >
-              <option value="">None (Standard Post)</option>
-              {profiles.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.display_alias} (@{p.username}) · {p.city}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+            {showCollabSelect && (
+              <div style={{ margin: '8px 0 10px' }}>
+                <Dropdown
+                  id="dd-collab-select"
+                  value={collabUserId}
+                  options={collabOptions}
+                  onChange={setCollabUserId}
+                  placeholder="Tag a verified collaborator…"
+                />
+              </div>
+            )}
 
-        <div className="row-between" style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 10 }}>
-          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-            <button
-              id="btn-toggle-collab"
-              type="button"
-              className={`btn btn-sm ${showCollabSelect ? 'btn-safe' : 'btn-secondary'}`}
-              onClick={() => setShowCollabSelect((v) => !v)}
-            >
-              <Users size={13} /> Collab
-            </button>
-            <span className="badge badge-neutral" style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              <MapPin size={11} /> {locationTag || user.city}
-            </span>
+            <div className="row-between" style={{ marginTop: 8, paddingTop: 10, borderTop: '1px solid var(--border-hairline)' }}>
+              <div className="row" style={{ gap: 8, minWidth: 0, overflow: 'hidden' }}>
+                <button
+                  id="btn-toggle-collab"
+                  type="button"
+                  className={`btn btn-sm ${showCollabSelect ? 'btn-safe' : 'btn-secondary'}`}
+                  onClick={() => setShowCollabSelect((v) => !v)}
+                >
+                  <Users size={13} /> Collab
+                </button>
+                <span
+                  className="muted row"
+                  style={{ fontSize: 12, gap: 4, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                >
+                  <MapPin size={12} style={{ flexShrink: 0 }} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{locationTag}</span>
+                </span>
+              </div>
+              <button id="btn-publish-post" type="submit" className="btn btn-primary btn-sm" disabled={posting || !content.trim()}>
+                {posting ? 'Posting…' : 'Post'}
+              </button>
+            </div>
           </div>
-          <button id="btn-publish-post" type="submit" className="btn btn-primary btn-sm" disabled={posting || !content.trim()}>
-            <Send size={13} /> {posting ? 'Posting…' : 'Post'}
-          </button>
         </div>
       </form>
 
       {/* Feed List */}
-      {loading ? (
-        <div className="card-subtle muted" style={{ textAlign: 'center', padding: 24 }}>
-          Loading {feedTab === 'for_you' ? 'For You' : 'Subscribers'} feed…
+      {loading && posts.length === 0 ? (
+        <div className="section-pad muted" style={{ textAlign: 'center', padding: 36 }}>
+          Loading {feedTab === 'for_you' ? 'For You' : 'Subscribers'}…
         </div>
       ) : posts.length === 0 ? (
-        <div className="card-subtle" style={{ textAlign: 'center', padding: 24 }}>
-          <div style={{ fontWeight: 600 }}>No posts here yet</div>
-          <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
+        <div className="section-pad" style={{ textAlign: 'center', padding: 36 }}>
+          <div style={{ fontWeight: 600 }}>No posts yet</div>
+          <p className="muted" style={{ margin: '4px 0 0', fontSize: 13.5 }}>
             {feedTab === 'subscribers'
-              ? 'Subscribe to verified members in Search to see their posts here.'
-              : 'Be the first to share an update.'}
+              ? 'Subscribe to verified members in Search to see their updates here.'
+              : 'Share the first post with the community.'}
           </p>
         </div>
       ) : (
-        <div className="form-stack" style={{ gap: 10 }}>
-          {posts.map((post) => (
-            <PostCard
-              key={post.id}
-              post={post}
-              onOpenProfile={onOpenProfile}
-              onLike={handleLike}
-              onRepost={handleRepost}
-            />
-          ))}
-        </div>
+        posts.map((post) => (
+          <PostCard
+            key={post.id}
+            post={post}
+            onOpenProfile={onOpenProfile}
+            onLike={handleLike}
+            onRepost={handleRepost}
+          />
+        ))
       )}
     </div>
   );

@@ -27,6 +27,7 @@ function hydratePosts(db, rawPosts, viewerId) {
 
   const countLikes = db.prepare('SELECT COUNT(*) as c FROM post_likes WHERE post_id = ?');
   const countReposts = db.prepare(`SELECT COUNT(*) as c FROM posts WHERE post_type = 'REPOST' AND original_post_id = ?`);
+  const countComments = db.prepare('SELECT COUNT(*) as c FROM post_comments WHERE post_id = ?');
   const hasLiked = db.prepare('SELECT 1 as ok FROM post_likes WHERE user_id = ? AND post_id = ?');
   const hasReposted = db.prepare(`SELECT 1 as ok FROM posts WHERE author_id = ? AND post_type = 'REPOST' AND original_post_id = ?`);
 
@@ -38,6 +39,7 @@ function hydratePosts(db, rawPosts, viewerId) {
       ...p,
       likes_count: countLikes.get(targetId).c,
       reposts_count: countReposts.get(targetId).c,
+      comments_count: countComments.get(targetId).c,
       liked_by_me: Boolean(hasLiked.get(viewerId, targetId)),
       reposted_by_me: Boolean(hasReposted.get(viewerId, targetId)),
       original_post: originalPost || null,
@@ -184,6 +186,110 @@ export function registerSocialRoutes(app, db, requireAuth) {
       targetId,
     });
     res.status(201).json({ reposted: true, id });
+  });
+
+  // ---------------------------------------------------------------------------
+  // 1b. INFINITE-DEPTH COMMENTS & REPLIES
+  // ---------------------------------------------------------------------------
+  app.get('/api/posts/:id/comments', requireAuth, (req, res) => {
+    const post = db.prepare('SELECT id, post_type, original_post_id FROM posts WHERE id = ?').get(req.params.id);
+    if (!post) return res.status(404).json({ error: 'Post not found.' });
+    const targetId = post.post_type === 'REPOST' && post.original_post_id ? post.original_post_id : post.id;
+
+    const rows = db.prepare(`
+      SELECT
+        c.id, c.post_id, c.parent_comment_id, c.author_id, c.content, c.created_at,
+        u.display_alias as author_alias, u.username as author_username,
+        u.avatar_url as author_avatar, u.kyc_status as author_kyc,
+        (SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id) as likes_count,
+        EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = ?) as liked_by_me
+      FROM post_comments c
+      JOIN users u ON u.id = c.author_id
+      WHERE c.post_id = ?
+      ORDER BY c.created_at ASC
+    `).all(req.user.id, targetId);
+
+    const comments = rows.map((r) => ({ ...r, liked_by_me: Boolean(r.liked_by_me) }));
+    res.json({ postId: targetId, comments });
+  });
+
+  const createCommentSchema = z.object({
+    content: z.string().min(1, 'Comment cannot be empty').max(600),
+    parentCommentId: z.string().nullable().optional(),
+  });
+
+  app.post('/api/posts/:id/comments', requireAuth, (req, res) => {
+    const post = db.prepare('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?').get(req.params.id);
+    if (!post) return res.status(404).json({ error: 'Post not found.' });
+    const targetId = post.post_type === 'REPOST' && post.original_post_id ? post.original_post_id : post.id;
+    const targetPost = db.prepare('SELECT id, author_id FROM posts WHERE id = ?').get(targetId);
+    if (!targetPost) return res.status(404).json({ error: 'Original post not found.' });
+
+    const parsed = createCommentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid comment' });
+    }
+
+    const parentId = parsed.data.parentCommentId || null;
+    let parentComment = null;
+    if (parentId) {
+      parentComment = db.prepare('SELECT id, post_id, author_id FROM post_comments WHERE id = ?').get(parentId);
+      if (!parentComment || parentComment.post_id !== targetId) {
+        return res.status(404).json({ error: 'Parent comment not found on this post.' });
+      }
+    }
+
+    const id = generateId();
+    const now = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO post_comments (id, post_id, parent_comment_id, author_id, content, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(id, targetId, parentId, req.user.id, parsed.data.content.trim(), now);
+
+    if (parentComment) {
+      createNotification(db, {
+        userId: parentComment.author_id,
+        actorId: req.user.id,
+        type: 'REPLY',
+        title: 'New Reply',
+        body: `${req.user.display_alias} (@${req.user.username}) replied: ${parsed.data.content.trim().slice(0, 70)}`,
+        targetId: targetId,
+      });
+    } else {
+      createNotification(db, {
+        userId: targetPost.author_id,
+        actorId: req.user.id,
+        type: 'COMMENT',
+        title: 'New Comment',
+        body: `${req.user.display_alias} (@${req.user.username}) commented: ${parsed.data.content.trim().slice(0, 70)}`,
+        targetId: targetId,
+      });
+    }
+
+    const created = db.prepare(`
+      SELECT
+        c.id, c.post_id, c.parent_comment_id, c.author_id, c.content, c.created_at,
+        u.display_alias as author_alias, u.username as author_username,
+        u.avatar_url as author_avatar, u.kyc_status as author_kyc
+      FROM post_comments c
+      JOIN users u ON u.id = c.author_id
+      WHERE c.id = ?
+    `).get(id);
+
+    res.status(201).json({ comment: { ...created, likes_count: 0, liked_by_me: false } });
+  });
+
+  app.post('/api/comments/:id/like', requireAuth, (req, res) => {
+    const comment = db.prepare('SELECT id, post_id, author_id FROM post_comments WHERE id = ?').get(req.params.id);
+    if (!comment) return res.status(404).json({ error: 'Comment not found.' });
+
+    const existing = db.prepare('SELECT 1 FROM comment_likes WHERE user_id = ? AND comment_id = ?').get(req.user.id, comment.id);
+    if (existing) {
+      db.prepare('DELETE FROM comment_likes WHERE user_id = ? AND comment_id = ?').run(req.user.id, comment.id);
+      return res.json({ liked: false });
+    }
+    db.prepare('INSERT INTO comment_likes (user_id, comment_id, created_at) VALUES (?, ?, ?)').run(req.user.id, comment.id, new Date().toISOString());
+    res.json({ liked: true });
   });
 
   // ---------------------------------------------------------------------------
@@ -520,5 +626,123 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const message = db.prepare('SELECT * FROM messages WHERE id = ?').get(id);
     res.status(201).json({ message });
+  });
+
+  // ---------------------------------------------------------------------------
+  // 6. WALLET (NGN Available Balance, Pending Escrow, Deposit & Withdrawal)
+  // ---------------------------------------------------------------------------
+  function ensureWallet(userId) {
+    let w = db.prepare('SELECT * FROM wallets WHERE user_id = ?').get(userId);
+    if (!w) {
+      const now = new Date().toISOString();
+      db.prepare(`
+        INSERT INTO wallets (user_id, available_balance_ngn, pending_balance_ngn, bank_name, account_last4, account_name, updated_at)
+        VALUES (?, 0, 0, '', '', '', ?)
+      `).run(userId, now);
+      w = db.prepare('SELECT * FROM wallets WHERE user_id = ?').get(userId);
+    }
+    return w;
+  }
+
+  app.get('/api/wallet', requireAuth, (req, res) => {
+    const wallet = ensureWallet(req.user.id);
+    const transactions = db.prepare(`
+      SELECT * FROM wallet_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 30
+    `).all(req.user.id);
+    res.json({ wallet, transactions });
+  });
+
+  const depositSchema = z.object({
+    amountNgn: z.number().int().min(1000, 'Minimum deposit is ₦1,000').max(10000000),
+    channel: z.enum(['Bank Transfer (NIP)', 'Virtual Account', 'USSD (*737# / *901#)', 'Paystack Transfer']).default('Bank Transfer (NIP)'),
+  });
+
+  app.post('/api/wallet/deposit', requireAuth, (req, res) => {
+    const parsed = depositSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid deposit amount' });
+    }
+    const { amountNgn, channel } = parsed.data;
+    const wallet = ensureWallet(req.user.id);
+    const now = new Date().toISOString();
+    const ref = `AEG-DEP-${Math.floor(100000 + Math.random() * 900000)}`;
+
+    db.prepare(`
+      UPDATE wallets SET available_balance_ngn = available_balance_ngn + ?, updated_at = ? WHERE user_id = ?
+    `).run(amountNgn, now, req.user.id);
+
+    db.prepare(`
+      INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+      VALUES (?, ?, 'DEPOSIT', ?, 'COMPLETED', ?, ?, ?, ?)
+    `).run(generateId(), req.user.id, amountNgn, ref, `Wallet deposit via ${channel}`, channel, now);
+
+    const updated = db.prepare('SELECT * FROM wallets WHERE user_id = ?').get(req.user.id);
+    res.status(201).json({ wallet: updated, reference: ref, previousBalance: wallet.available_balance_ngn });
+  });
+
+  const withdrawSchema = z.object({
+    amountNgn: z.number().int().min(1000, 'Minimum withdrawal is ₦1,000').max(10000000),
+    bankName: z.string().min(2).max(60),
+    accountNumber: z.string().regex(/^\d{10}$/, 'Enter a valid 10-digit Nigerian NUBAN account number'),
+    accountName: z.string().min(2).max(80),
+  });
+
+  app.post('/api/wallet/withdraw', requireAuth, (req, res) => {
+    const parsed = withdrawSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid withdrawal details' });
+    }
+    const { amountNgn, bankName, accountNumber, accountName } = parsed.data;
+    const wallet = ensureWallet(req.user.id);
+    if (amountNgn > wallet.available_balance_ngn) {
+      return res.status(400).json({ error: 'Insufficient available balance for this withdrawal.' });
+    }
+
+    const now = new Date().toISOString();
+    const last4 = accountNumber.slice(-4);
+    const ref = `AEG-WDR-${Math.floor(100000 + Math.random() * 900000)}`;
+
+    db.prepare(`
+      UPDATE wallets
+      SET available_balance_ngn = available_balance_ngn - ?,
+          bank_name = ?, account_last4 = ?, account_name = ?, updated_at = ?
+      WHERE user_id = ?
+    `).run(amountNgn, bankName.trim(), last4, accountName.trim(), now, req.user.id);
+
+    db.prepare(`
+      INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+      VALUES (?, ?, 'WITHDRAWAL', ?, 'COMPLETED', ?, ?, 'NIP Bank Transfer', ?)
+    `).run(generateId(), req.user.id, amountNgn, ref, `Payout to ${bankName.trim()} •••• ${last4} (${accountName.trim()})`, now);
+
+    const updated = db.prepare('SELECT * FROM wallets WHERE user_id = ?').get(req.user.id);
+    res.status(201).json({ wallet: updated, reference: ref });
+  });
+
+  app.post('/api/wallet/release-pending', requireAuth, (req, res) => {
+    const wallet = ensureWallet(req.user.id);
+    if (wallet.pending_balance_ngn <= 0) {
+      return res.status(400).json({ error: 'No pending escrow balance to release.' });
+    }
+    const amount = wallet.pending_balance_ngn;
+    const now = new Date().toISOString();
+    const ref = `AEG-REL-${Math.floor(100000 + Math.random() * 900000)}`;
+
+    db.prepare(`
+      UPDATE wallets
+      SET available_balance_ngn = available_balance_ngn + ?, pending_balance_ngn = 0, updated_at = ?
+      WHERE user_id = ?
+    `).run(amount, now, req.user.id);
+
+    db.prepare(`
+      UPDATE wallet_transactions SET status = 'COMPLETED' WHERE user_id = ? AND type = 'ESCROW_HOLD' AND status = 'PENDING'
+    `).run(req.user.id);
+
+    db.prepare(`
+      INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+      VALUES (?, ?, 'ESCROW_RELEASE', ?, 'COMPLETED', ?, 'Pending booking escrow released to available balance', 'Safety Escrow', ?)
+    `).run(generateId(), req.user.id, amount, ref, now);
+
+    const updated = db.prepare('SELECT * FROM wallets WHERE user_id = ?').get(req.user.id);
+    res.json({ wallet: updated, released: amount });
   });
 }

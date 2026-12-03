@@ -75,9 +75,25 @@ export interface FeedPost {
   created_at: string;
   likes_count: number;
   reposts_count: number;
+  comments_count: number;
   liked_by_me: boolean;
   reposted_by_me: boolean;
-  original_post: Omit<FeedPost, 'original_post' | 'likes_count' | 'reposts_count' | 'liked_by_me' | 'reposted_by_me'> | null;
+  original_post: Omit<FeedPost, 'original_post' | 'likes_count' | 'reposts_count' | 'comments_count' | 'liked_by_me' | 'reposted_by_me'> | null;
+}
+
+export interface PostComment {
+  id: string;
+  post_id: string;
+  parent_comment_id: string | null;
+  author_id: string;
+  author_alias: string;
+  author_username: string;
+  author_avatar: string;
+  author_kyc: string;
+  content: string;
+  created_at: string;
+  likes_count: number;
+  liked_by_me: boolean;
 }
 
 export interface FullProfileResponse {
@@ -107,7 +123,7 @@ export interface FullProfileResponse {
 
 export interface NotificationItem {
   id: string;
-  type: 'SUBSCRIBE' | 'LIKE' | 'REPOST' | 'COLLAB' | 'MESSAGE' | 'APPOINTMENT' | 'SAFETY';
+  type: 'SUBSCRIBE' | 'LIKE' | 'REPOST' | 'COLLAB' | 'COMMENT' | 'REPLY' | 'MESSAGE' | 'APPOINTMENT' | 'SAFETY';
   title: string;
   body: string;
   target_id: string | null;
@@ -267,6 +283,31 @@ export function getCurrentPositionOrFallback(): Promise<{ lat: number; lng: numb
       { enableHighAccuracy: true, timeout: 4500 }
     );
   });
+}
+
+export interface WalletInfo {
+  user_id: string;
+  available_balance_ngn: number;
+  pending_balance_ngn: number;
+  bank_name: string;
+  account_last4: string;
+  account_name: string;
+  updated_at: string;
+}
+
+export interface WalletTransaction {
+  id: string;
+  type: 'DEPOSIT' | 'WITHDRAWAL' | 'ESCROW_HOLD' | 'ESCROW_RELEASE';
+  amount_ngn: number;
+  status: 'COMPLETED' | 'PENDING' | 'FAILED';
+  reference: string;
+  description: string;
+  channel: string;
+  created_at: string;
+}
+
+export function formatNgn(amount: number): string {
+  return `₦${Number(amount || 0).toLocaleString('en-NG')}`;
 }
 
 export function formatRelativeTime(iso: string): string {
