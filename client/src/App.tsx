@@ -182,7 +182,18 @@ export default function App() {
     localStorage.setItem('aegis_theme', theme);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'dark' ? '#0E1116' : '#FFFFFF');
-    (window as { AndroidTheme?: { setTheme: (t: string) => void } }).AndroidTheme?.setTheme(theme);
+    const androidTheme = (window as {
+      AndroidTheme?: { setTheme: (t: string) => void; getSafeTop?: () => number; getSafeBottom?: () => number };
+    }).AndroidTheme;
+    androidTheme?.setTheme(theme);
+    if (androidTheme?.getSafeTop) {
+      const top = androidTheme.getSafeTop();
+      if (top > 0) document.documentElement.style.setProperty('--safe-top', `${top}px`);
+    }
+    if (androidTheme?.getSafeBottom) {
+      const bottom = androidTheme.getSafeBottom();
+      if (bottom > 0) document.documentElement.style.setProperty('--safe-bottom', `${bottom}px`);
+    }
   }, [theme]);
 
   useEffect(() => {

@@ -16,6 +16,9 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+  private int lastTopPx = 0;
+  private int lastBottomPx = 0;
+
   private void applySystemBarTheme(boolean isLight) {
     WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
     if (controller != null) {
@@ -29,6 +32,16 @@ public class MainActivity extends BridgeActivity {
     public void setTheme(String theme) {
       final boolean isLight = !"dark".equals(theme);
       runOnUiThread(() -> applySystemBarTheme(isLight));
+    }
+
+    @JavascriptInterface
+    public int getSafeTop() {
+      return lastTopPx;
+    }
+
+    @JavascriptInterface
+    public int getSafeBottom() {
+      return lastBottomPx;
     }
   }
 
@@ -50,13 +63,13 @@ public class MainActivity extends BridgeActivity {
     ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content), (v, windowInsets) -> {
       Insets insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
       float density = getResources().getDisplayMetrics().density;
-      int topPx = Math.round(insets.top / density);
-      int bottomPx = Math.round(insets.bottom / density);
+      lastTopPx = Math.round(insets.top / density);
+      lastBottomPx = Math.round(insets.bottom / density);
       if (getBridge() != null && getBridge().getWebView() != null) {
         getBridge().getWebView().post(() ->
           getBridge().getWebView().evaluateJavascript(
-            "document.documentElement.style.setProperty('--safe-top', '" + topPx + "px');" +
-            "document.documentElement.style.setProperty('--safe-bottom', '" + bottomPx + "px');",
+            "document.documentElement.style.setProperty('--safe-top', '" + lastTopPx + "px');" +
+            "document.documentElement.style.setProperty('--safe-bottom', '" + lastBottomPx + "px');",
             null
           )
         );

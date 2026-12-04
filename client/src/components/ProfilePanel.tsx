@@ -599,7 +599,7 @@ export function ProfilePanel({
             onClick={onBack}
             style={{
               position: 'absolute',
-              top: 12,
+              top: 'calc(12px + var(--safe-top))',
               left: 12,
               zIndex: 15,
               width: 34,
@@ -619,7 +619,7 @@ export function ProfilePanel({
         )}
 
         {/* Floating Top-Right ⋮ Options Button (Own & Other Profiles) */}
-        <div style={{ position: 'absolute', top: 12, right: 12, zIndex: 20 }}>
+        <div style={{ position: 'absolute', top: 'calc(12px + var(--safe-top))', right: 12, zIndex: 20 }}>
           <button
             id="btn-profile-more"
             type="button"
@@ -1263,8 +1263,8 @@ export function ProfilePanel({
               className="row-between"
               style={{
                 flexShrink: 0,
-                height: 56,
-                padding: '0 14px',
+                height: 'calc(56px + var(--safe-top))',
+                padding: 'var(--safe-top) 14px 0',
                 borderBottom: '1px solid var(--border-hairline)',
                 background: 'var(--bg-canvas)',
               }}

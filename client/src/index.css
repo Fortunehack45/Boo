@@ -259,7 +259,7 @@ button, a, [role='button'] {
 }
 
 .drawer-header {
-  padding: 20px 18px 16px;
+  padding: calc(20px + var(--safe-top)) 18px 16px;
   border-bottom: 1px solid var(--border-hairline);
 }
 
@@ -1157,8 +1157,8 @@ h1, h2, h3 {
 
 .chat-header {
   flex-shrink: 0;
-  height: 56px;
-  padding: 0 12px;
+  height: calc(56px + var(--safe-top));
+  padding: var(--safe-top) 12px 0;
   background: var(--bg-canvas);
   border-bottom: 1px solid var(--border-hairline);
   display: flex;
