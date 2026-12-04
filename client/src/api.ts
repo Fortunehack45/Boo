@@ -3,6 +3,7 @@ export interface User {
   email: string;
   phone: string;
   role: 'provider' | 'client' | 'admin';
+  sex?: 'male' | 'female';
   display_alias: string;
   username: string;
   username_change_count: number;

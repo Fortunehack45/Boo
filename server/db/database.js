@@ -27,6 +27,12 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!cols.includes('subscription_price_ngn')) {
     db.exec('ALTER TABLE users ADD COLUMN subscription_price_ngn INTEGER NOT NULL DEFAULT 5000');
   }
+  if (!cols.includes('sex')) {
+    db.exec("ALTER TABLE users ADD COLUMN sex TEXT NOT NULL DEFAULT 'female'");
+  }
+  if (!cols.includes('last_active_at')) {
+    db.exec('ALTER TABLE users ADD COLUMN last_active_at TEXT');
+  }
   const subCols = db.prepare('PRAGMA table_info(subscriptions)').all().map((c) => c.name);
   if (!subCols.includes('amount_paid_ngn')) {
     db.exec('ALTER TABLE subscriptions ADD COLUMN amount_paid_ngn INTEGER NOT NULL DEFAULT 0');
@@ -83,10 +89,10 @@ export function seedDemoData(db) {
 
   const insertUser = db.prepare(`
     INSERT INTO users (
-      id, email, phone, password_hash, role, display_alias, username, username_change_count,
+      id, email, phone, password_hash, role, sex, display_alias, username, username_change_count,
       city, precise_location, bio, avatar_url, banner_url, dob,
-      kyc_status, safe_pin_hash, duress_pin_hash, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      kyc_status, safe_pin_hash, duress_pin_hash, last_active_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   insertUser.run(
@@ -95,6 +101,7 @@ export function seedDemoData(db) {
     '+2348031112233',
     hashSecret('SafetyFirst2026!'),
     'provider',
+    'female',
     'Amara V.',
     'amara_vi',
     1,
@@ -107,6 +114,7 @@ export function seedDemoData(db) {
     'VERIFIED',
     hashSecret('2468'),
     hashSecret('9110'),
+    minsAgo(5),
     daysAgo(142)
   );
 
@@ -116,6 +124,7 @@ export function seedDemoData(db) {
     '+2348094445566',
     hashSecret('SafetyFirst2026!'),
     'client',
+    'male',
     'Tunde K.',
     'tunde_ikoyi',
     0,
@@ -128,6 +137,7 @@ export function seedDemoData(db) {
     'VERIFIED',
     hashSecret('1357'),
     hashSecret('9110'),
+    minsAgo(12),
     daysAgo(88)
   );
 
@@ -137,6 +147,7 @@ export function seedDemoData(db) {
     '+2348057778899',
     hashSecret('SafetyFirst2026!'),
     'provider',
+    'female',
     'Zuri A.',
     'zuri_wuse2',
     2,
@@ -149,6 +160,7 @@ export function seedDemoData(db) {
     'VERIFIED',
     hashSecret('4321'),
     hashSecret('9110'),
+    minsAgo(25),
     daysAgo(215)
   );
 
@@ -158,6 +170,7 @@ export function seedDemoData(db) {
     '+2348071239876',
     hashSecret('SafetyFirst2026!'),
     'provider',
+    'female',
     'Tola B.',
     'tola_gra',
     0,

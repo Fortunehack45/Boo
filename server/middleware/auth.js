@@ -13,13 +13,14 @@ export function createAuthMiddleware(db) {
     }
     const user = db.prepare(`
       SELECT
-        id, email, phone, role, display_alias, username, username_change_count,
+        id, email, phone, role, sex, display_alias, username, username_change_count,
         city, precise_location, bio, avatar_url, banner_url, show_location_on_posts, show_subscriptions_public, show_subscribers_public, show_subscribing_public, subscription_price_ngn, dob, kyc_status, created_at
       FROM users WHERE id = ?
     `).get(payload.sub);
     if (!user) {
       return res.status(401).json({ error: 'User account not found' });
     }
+    db.prepare('UPDATE users SET last_active_at = ? WHERE id = ?').run(new Date().toISOString(), user.id);
     req.user = user;
     next();
   };

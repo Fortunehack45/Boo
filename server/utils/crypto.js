@@ -74,3 +74,38 @@ export function isAdult18Plus(dobStr) {
   }
   return age >= 18;
 }
+
+const DEFAULT_DM_KEY = process.env.AEGIS_DM_KEY || 'boo-ng-dm-encryption-key-2026-dev';
+
+function deriveAesKey(secret) {
+  return crypto.createHash('sha256').update(String(secret)).digest();
+}
+
+export function encryptMessage(plaintext, keySecret = DEFAULT_DM_KEY) {
+  const text = String(plaintext ?? '');
+  if (!text) return '';
+  if (text.startsWith('enc:v1:')) return text;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', deriveAesKey(keySecret), iv);
+  const encrypted = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:v1:${iv.toString('base64url')}:${tag.toString('base64url')}:${encrypted.toString('base64url')}`;
+}
+
+export function decryptMessage(payload, keySecret = DEFAULT_DM_KEY) {
+  const raw = String(payload ?? '');
+  if (!raw || !raw.startsWith('enc:v1:')) return raw;
+  const parts = raw.split(':');
+  if (parts.length !== 5) return '[Encrypted message]';
+  try {
+    const iv = Buffer.from(parts[2], 'base64url');
+    const tag = Buffer.from(parts[3], 'base64url');
+    const data = Buffer.from(parts[4], 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', deriveAesKey(keySecret), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch {
+    return '[Unable to decrypt — invalid key]';
+  }
+}
+

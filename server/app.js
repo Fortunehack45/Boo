@@ -14,7 +14,12 @@ import {
 import { createAuthMiddleware } from './middleware/auth.js';
 import { dispatchToTrustedContacts } from './services/notifier.js';
 import { runOverdueCheck } from './services/escalation.js';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { registerSocialRoutes } from './routes/social.js';
+import { registerAdminRoutes } from './routes/admin.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const NG_PHONE_REGEX = /^\+234[789][01]\d{8}$/;
 
@@ -53,6 +58,7 @@ export function createApp(db, options = {}) {
     phone: z.string().regex(NG_PHONE_REGEX, 'Use Nigerian E.164 format, e.g. +2348031234567'),
     password: z.string().min(8, 'Password must be at least 8 characters'),
     role: z.enum(['provider', 'client']),
+    sex: z.enum(['male', 'female']).optional().default('female'),
     displayAlias: z.string().min(2).max(40),
     username: z.string().regex(/^[a-z0-9_]{3,24}$/, 'Username must be 3-24 lowercase letters, numbers, or underscores').optional(),
     city: z.string().min(2).max(40).default('Lagos'),
@@ -95,19 +101,19 @@ export function createApp(db, options = {}) {
     const preciseLoc = (data.preciseLocation || `${data.city.trim()}, Nigeria`).trim();
     db.prepare(`
       INSERT INTO users (
-        id, email, phone, password_hash, role, display_alias, username, username_change_count,
+        id, email, phone, password_hash, role, sex, display_alias, username, username_change_count,
         city, precise_location, bio, avatar_url, banner_url, dob,
-        kyc_status, safe_pin_hash, duress_pin_hash, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'preset:emerald', 'banner:lagos-dusk', ?, 'UNVERIFIED', ?, ?, ?)
+        kyc_status, safe_pin_hash, duress_pin_hash, last_active_at, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'preset:emerald', 'banner:lagos-dusk', ?, 'UNVERIFIED', ?, ?, ?, ?)
     `).run(
-      id, data.email.toLowerCase(), data.phone, hashSecret(data.password), data.role,
+      id, data.email.toLowerCase(), data.phone, hashSecret(data.password), data.role, data.sex,
       data.displayAlias.trim(), finalUsername, data.city.trim(), preciseLoc, data.bio.trim(), data.dob,
-      hashSecret(data.safePin), hashSecret(data.duressPin), now
+      hashSecret(data.safePin), hashSecret(data.duressPin), now, now
     );
 
     const token = signToken({ sub: id, role: data.role });
     const user = db.prepare(`
-      SELECT id, email, phone, role, display_alias, username, username_change_count,
+      SELECT id, email, phone, role, sex, display_alias, username, username_change_count,
              city, precise_location, bio, avatar_url, banner_url, dob, kyc_status, created_at
       FROM users WHERE id = ?
     `).get(id);
@@ -676,6 +682,12 @@ export function createApp(db, options = {}) {
 
   // Mount social feed, profile, search, notifications & messaging routes
   registerSocialRoutes(app, db, requireAuth);
+
+  // Mount Admin API & serve separate root admin/index.html
+  registerAdminRoutes(app, db, requireAuth);
+  app.get('/admin', (_req, res) => {
+    res.sendFile(path.resolve(__dirname, '../../admin/index.html'));
+  });
 
   return app;
 }

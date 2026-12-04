@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { generateId, hashSecret } from '../utils/crypto.js';
+import { decryptMessage, encryptMessage, generateId, hashSecret } from '../utils/crypto.js';
 import { inspectAudioPayload, inspectImagePayload, inspectVideoPayload } from '../utils/mediaGuard.js';
 
 const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
@@ -679,7 +679,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     db.prepare(`
       INSERT INTO messages (id, sender_id, recipient_id, body, media_type, media_data, duration_sec, edited_at, is_read, created_at)
       VALUES (?, ?, ?, ?, 'shared_post', ?, NULL, NULL, 0, ?)
-    `).run(msgId, req.user.id, recipientId, note, snapshot, now);
+    `).run(msgId, req.user.id, recipientId, encryptMessage(note), snapshot, now);
 
     createNotification(db, {
       userId: recipientId,
@@ -1616,7 +1616,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (!w) {
       const now = new Date().toISOString();
       db.prepare(`
-        INSERT INTO wallets (user_id, available_balance_ngn, pending_balance_ngn, bank_name, account_last4, account_name, updated_at)
+        INSERT INTO wallets (user_id, available_balance_ngn, pending_balance_ngn, bank_name, account_last4, account_name, updated_at)RT INTO wallets (user_id, available_balance_ngn, pending_balance_ngn, bank_name, account_last4, account_name, updated_at)
         VALUES (?, 0, 0, '', '', '', ?)
       `).run(userId, now);
       w = db.prepare('SELECT * FROM wallets WHERE user_id = ?').get(userId);
@@ -2079,9 +2079,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (escrow.recipient_id !== req.user.id) {
       return res.status(403).json({ error: 'Only the service provider can mark service as delivered.' });
     }
-    if (escrow.status !== 'HELD') {
-      return res.status(400).json({ error: `Cannot mark delivered from status ${escrow.status}.` });
-    }
+    if (escrow.status !== 'HELD')   }
     const now = new Date().toISOString();
     db.prepare(`UPDATE escrow_payments SET status = 'DELIVERED', delivered_at = ? WHERE id = ?`).run(now, escrow.id);
 
@@ -2237,6 +2235,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
     });
 
     const updated = db.prepare('SELECT * FROM escrow_payments WHERE id = ?').get(escrow.id);
+    res.json({ escrow: updated });
+  });
+}
+'SELECT * FROM escrow_payments WHERE id = ?').get(escrow.id);
     res.json({ escrow: updated });
   });
 }

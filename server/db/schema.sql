@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
   phone TEXT UNIQUE NOT NULL,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK(role IN ('provider', 'client', 'admin')),
+  sex TEXT NOT NULL DEFAULT 'female' CHECK(sex IN ('male', 'female')),
   display_alias TEXT NOT NULL,
   username TEXT UNIQUE NOT NULL,
   username_change_count INTEGER NOT NULL DEFAULT 0,
@@ -24,6 +25,7 @@ CREATE TABLE IF NOT EXISTS users (
   kyc_status TEXT NOT NULL DEFAULT 'UNVERIFIED' CHECK(kyc_status IN ('UNVERIFIED', 'PENDING', 'VERIFIED', 'REJECTED')),
   safe_pin_hash TEXT,
   duress_pin_hash TEXT,
+  last_active_at TEXT,
   created_at TEXT NOT NULL
 );
 
