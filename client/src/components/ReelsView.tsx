@@ -6,25 +6,25 @@ import {
   Play,
   Repeat2,
   Send,
+  Share2,
   ShieldCheck,
   Volume2,
   VolumeX,
   X,
   Film,
 } from 'lucide-react';
-import { apiRequest, type FeedPost as Post, type PostComment, type User } from '../api';
+import { apiRequest, type FeedPost, type PostComment, type User } from '../api';
+import type { SubscribeTarget } from './SubscribeModal';
 
 interface ReelsViewProps {
-  posts: Post[];
   currentUser: User;
-  onLike: (postId: string) => void;
-  onBookmark: (postId: string) => void;
-  onRepost: (postId: string) => void;
   onOpenProfile: (userId: string) => void;
+  onSharePost: (post: FeedPost) => void;
+  onRequestSubscribe: (target: SubscribeTarget) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
-function extractVideoUrl(post: Post): string | null {
+function extractVideoUrl(post: FeedPost): string | null {
   if (Array.isArray(post.media_items)) {
     const vid = post.media_items.find((m: { type: string; url: string }) => m.type === 'video' && m.url);
     if (vid) return vid.url;
@@ -35,25 +35,53 @@ function extractVideoUrl(post: Post): string | null {
   return null;
 }
 
+function formatCompactCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  return String(n);
+}
+
 export function ReelsView({
-  posts,
   currentUser,
-  onLike,
-  onBookmark,
-  onRepost,
   onOpenProfile,
+  onSharePost,
+  onRequestSubscribe,
   onToast,
 }: ReelsViewProps) {
-  const videoPosts = posts.filter((p) => extractVideoUrl(p) !== null);
+  const [feedMode, setFeedMode] = useState<'for_you' | 'subscribers'>('for_you');
+  const [posts, setPosts] = useState<FeedPost[]>([]);
+  const [loading, setLoading] = useState(true);
   const [muted, setMuted] = useState(true);
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
-  const [activeCommentPost, setActiveCommentPost] = useState<Post | null>(null);
+  const [activeCommentPost, setActiveCommentPost] = useState<FeedPost | null>(null);
   const [comments, setComments] = useState<PostComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [replyTo, setReplyTo] = useState<PostComment | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    apiRequest<{ posts: FeedPost[] }>(`/api/feed?tab=${feedMode}`)
+      .then((res) => {
+        if (!cancelled) {
+          setPosts((res.posts || []).filter((p) => extractVideoUrl(p) !== null));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          onToast(err instanceof Error ? err.message : 'Failed to load reels', true);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [feedMode]);
 
   useEffect(() => {
     const observer = new IntersectionObserver(
@@ -74,9 +102,67 @@ export function ReelsView({
       if (el) observer.observe(el);
     }
     return () => observer.disconnect();
-  }, [videoPosts.length]);
+  }, [posts.length]);
 
-  async function openComments(post: Post) {
+  async function handleLike(postId: string) {
+    try {
+      const res = await apiRequest<{ liked: boolean }>(`/api/posts/${postId}/like`, { method: 'POST' });
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                liked_by_me: res.liked,
+                likes_count: Math.max(0, (p.likes_count || 0) + (res.liked ? 1 : -1)),
+              }
+            : p
+        )
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to like', true);
+    }
+  }
+
+  async function handleBookmark(postId: string) {
+    try {
+      const res = await apiRequest<{ bookmarked: boolean }>(`/api/posts/${postId}/bookmark`, { method: 'POST' });
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                bookmarked_by_me: res.bookmarked,
+                bookmarks_count: Math.max(0, (p.bookmarks_count || 0) + (res.bookmarked ? 1 : -1)),
+              }
+            : p
+        )
+      );
+      onToast(res.bookmarked ? 'Saved to Bookmarks' : 'Removed from Bookmarks');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to bookmark', true);
+    }
+  }
+
+  async function handleRepost(postId: string) {
+    try {
+      const res = await apiRequest<{ reposted: boolean }>(`/api/posts/${postId}/repost`, { method: 'POST' });
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                reposted_by_me: res.reposted,
+                reposts_count: Math.max(0, (p.reposts_count || 0) + (res.reposted ? 1 : -1)),
+              }
+            : p
+        )
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to repost', true);
+    }
+  }
+
+  async function openComments(post: FeedPost) {
     setActiveCommentPost(post);
     setReplyTo(null);
     setCommentText('');
@@ -107,6 +193,11 @@ export function ReelsView({
       setReplyTo(null);
       const res = await apiRequest<{ comments: PostComment[] }>(`/api/posts/${activeCommentPost.id}/comments`);
       setComments(res.comments || []);
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === activeCommentPost.id ? { ...p, comments_count: (p.comments_count || 0) + 1 } : p
+        )
+      );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to post comment', true);
     } finally {
@@ -126,276 +217,440 @@ export function ReelsView({
     }
   }
 
-  if (videoPosts.length === 0) {
-    return (
-      <div
-        style={{
-          height: 'calc(100dvh - 120px)',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          textAlign: 'center',
-          padding: 24,
-          background: '#0a0a0c',
-          color: '#fff',
-          borderRadius: 16,
-        }}
-      >
-        <Film size={44} strokeWidth={1.6} style={{ opacity: 0.7, marginBottom: 12 }} />
-        <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 6 }}>No Reels Yet</h3>
-        <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.68)', maxWidth: 280 }}>
-          Video posts from creators will appear here in a full-screen TikTok &amp; YouTube Shorts-style feed.
-        </p>
-      </div>
-    );
-  }
-
   return (
-    <div style={{ position: 'relative', height: 'calc(100dvh - 116px)', background: '#000', borderRadius: 14, overflow: 'hidden' }}>
-      {/* Vertical Snap-Scroll Feed */}
+    <div
+      style={{
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 'calc(58px + var(--safe-bottom, 0px))',
+        background: '#050608',
+        zIndex: 15,
+        overflow: 'hidden',
+      }}
+    >
+      {/* Floating Instagram-style Top Overlay (Boo style) */}
       <div
         style={{
-          height: '100%',
-          overflowY: 'scroll',
-          scrollSnapType: 'y mandatory',
-          scrollbarWidth: 'none',
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          paddingTop: 'calc(var(--safe-top, 10px) + 8px)',
+          paddingLeft: 16,
+          paddingRight: 16,
+          paddingBottom: 14,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          background: 'linear-gradient(to bottom, rgba(0,0,0,0.65), rgba(0,0,0,0))',
+          zIndex: 12,
+          pointerEvents: 'none',
         }}
       >
-        {videoPosts.map((post) => {
-          const videoUrl = extractVideoUrl(post)!;
-          const isPaused = !!pausedMap[post.id];
+        <div style={{ width: 36 }} />
 
-          return (
-            <div
-              key={post.id}
-              style={{
-                position: 'relative',
-                height: '100%',
-                width: '100%',
-                scrollSnapAlign: 'start',
-                background: '#000',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-              onClick={() => togglePlay(post.id)}
-            >
-              <video
-                ref={(el) => {
-                  videoRefs.current[post.id] = el;
-                }}
-                src={videoUrl}
-                loop
-                playsInline
-                muted={muted}
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 18, pointerEvents: 'auto' }}>
+          <button
+            type="button"
+            onClick={() => setFeedMode('for_you')}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: feedMode === 'for_you' ? '#ffffff' : 'rgba(255,255,255,0.6)',
+              fontSize: 17,
+              fontWeight: feedMode === 'for_you' ? 800 : 600,
+              cursor: 'pointer',
+              textShadow: '0 1px 4px rgba(0,0,0,0.7)',
+              borderBottom: feedMode === 'for_you' ? '2px solid #10b981' : '2px solid transparent',
+              paddingBottom: 3,
+            }}
+          >
+            Reels
+          </button>
+          <button
+            type="button"
+            onClick={() => setFeedMode('subscribers')}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: feedMode === 'subscribers' ? '#ffffff' : 'rgba(255,255,255,0.6)',
+              fontSize: 17,
+              fontWeight: feedMode === 'subscribers' ? 800 : 600,
+              cursor: 'pointer',
+              textShadow: '0 1px 4px rgba(0,0,0,0.7)',
+              borderBottom: feedMode === 'subscribers' ? '2px solid #10b981' : '2px solid transparent',
+              paddingBottom: 3,
+            }}
+          >
+            Subscribers
+          </button>
+        </div>
 
-              {isPaused && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    pointerEvents: 'none',
-                    background: 'rgba(0,0,0,0.18)',
-                  }}
-                >
-                  <div
-                    style={{
-                      width: 60,
-                      height: 60,
-                      borderRadius: '50%',
-                      background: 'rgba(0,0,0,0.55)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: '#fff',
-                    }}
-                  >
-                    <Play size={28} fill="#fff" />
-                  </div>
-                </div>
-              )}
+        <button
+          type="button"
+          aria-label={muted ? 'Unmute' : 'Mute'}
+          onClick={() => setMuted((m) => !m)}
+          style={{
+            pointerEvents: 'auto',
+            width: 36,
+            height: 36,
+            borderRadius: '50%',
+            border: 'none',
+            background: 'rgba(0,0,0,0.45)',
+            color: '#fff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+          }}
+        >
+          {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+        </button>
+      </div>
 
-              {/* Top-right Mute Toggle */}
-              <button
-                type="button"
-                aria-label={muted ? 'Unmute' : 'Mute'}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setMuted((m) => !m);
-                }}
+      {loading ? (
+        <div
+          style={{
+            height: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: 'rgba(255,255,255,0.7)',
+            fontSize: 14,
+          }}
+        >
+          Loading Reels...
+        </div>
+      ) : posts.length === 0 ? (
+        <div
+          style={{
+            height: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            textAlign: 'center',
+            padding: 28,
+            color: '#fff',
+          }}
+        >
+          <div
+            style={{
+              width: 68,
+              height: 68,
+              borderRadius: '50%',
+              background: 'rgba(16, 185, 129, 0.14)',
+              border: '1px solid rgba(16, 185, 129, 0.35)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: 14,
+            }}
+          >
+            <Film size={32} color="#10b981" strokeWidth={1.8} />
+          </div>
+          <h3 style={{ fontSize: 19, fontWeight: 700, marginBottom: 6 }}>No Reels Yet</h3>
+          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.68)', maxWidth: 270, lineHeight: 1.45 }}>
+            {feedMode === 'subscribers'
+              ? 'Video posts from creators you subscribe to will appear here.'
+              : 'Video posts from Boo creators will appear here in full-screen Reels.'}
+          </p>
+        </div>
+      ) : (
+        <div
+          style={{
+            height: '100%',
+            overflowY: 'scroll',
+            scrollSnapType: 'y mandatory',
+            scrollbarWidth: 'none',
+          }}
+        >
+          {posts.map((post) => {
+            const videoUrl = extractVideoUrl(post)!;
+            const isPaused = !!pausedMap[post.id];
+            const isSelf = post.author_id === currentUser.id;
+
+            return (
+              <div
+                key={post.id}
                 style={{
-                  position: 'absolute',
-                  top: 14,
-                  right: 14,
-                  width: 36,
-                  height: 36,
-                  borderRadius: '50%',
-                  border: 'none',
-                  background: 'rgba(0,0,0,0.5)',
-                  color: '#fff',
+                  position: 'relative',
+                  height: '100%',
+                  width: '100%',
+                  scrollSnapAlign: 'start',
+                  background: '#000',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  cursor: 'pointer',
                 }}
+                onClick={() => togglePlay(post.id)}
               >
-                {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-              </button>
-
-              {/* Right-side TikTok / YouTube Shorts Action Rail */}
-              <div
-                onClick={(e) => e.stopPropagation()}
-                style={{
-                  position: 'absolute',
-                  right: 12,
-                  bottom: 84,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 18,
-                  zIndex: 5,
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => onOpenProfile(post.author_id)}
-                  style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: '50%',
-                    border: '2px solid #fff',
-                    background: '#1f2937',
-                    color: '#fff',
-                    fontWeight: 700,
-                    fontSize: 15,
-                    cursor: 'pointer',
-                    overflow: 'hidden',
+                <video
+                  ref={(el) => {
+                    videoRefs.current[post.id] = el;
                   }}
-                >
-                  {post.author_alias?.slice(0, 2).toUpperCase() || 'BO'}
-                </button>
+                  src={videoUrl}
+                  loop
+                  playsInline
+                  muted={muted}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
 
-                <button
-                  type="button"
-                  onClick={() => onLike(post.id)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: post.liked_by_me ? '#ff2d55' : '#fff',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: 3,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <Heart size={28} fill={post.liked_by_me ? '#ff2d55' : 'none'} />
-                  <span style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>{post.likes_count || 0}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openComments(post)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#fff',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: 3,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <MessageCircle size={28} />
-                  <span style={{ fontSize: 12, fontWeight: 600 }}>{post.comments_count || 0}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onRepost(post.id)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#fff',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: 3,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <Repeat2 size={26} />
-                  <span style={{ fontSize: 12, fontWeight: 600 }}>{post.reposts_count || 0}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onBookmark(post.id)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: post.bookmarked_by_me ? '#facc15' : '#fff',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: 3,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <Bookmark size={26} fill={post.bookmarked_by_me ? '#facc15' : 'none'} />
-                </button>
-              </div>
-
-              {/* Bottom-left Creator & Caption Overlay */}
-              <div
-                onClick={(e) => e.stopPropagation()}
-                style={{
-                  position: 'absolute',
-                  left: 14,
-                  right: 72,
-                  bottom: 20,
-                  color: '#fff',
-                  textShadow: '0 1px 4px rgba(0,0,0,0.75)',
-                  zIndex: 5,
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => onOpenProfile(post.author_id)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#fff',
-                    fontWeight: 700,
-                    fontSize: 15,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    padding: 0,
-                    marginBottom: 6,
-                    cursor: 'pointer',
-                  }}
-                >
-                  @{post.author_username}
-                  {post.author_kyc === 'VERIFIED' && <ShieldCheck size={15} color="#34d399" />}
-                </button>
-                {post.content && (
-                  <p style={{ fontSize: 14, lineHeight: 1.35, margin: 0, maxHeight: 60, overflow: 'hidden' }}>
-                    {post.content}
-                  </p>
+                {isPaused && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      pointerEvents: 'none',
+                      background: 'rgba(0,0,0,0.18)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 64,
+                        height: 64,
+                        borderRadius: '50%',
+                        background: 'rgba(0,0,0,0.55)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#fff',
+                      }}
+                    >
+                      <Play size={30} fill="#fff" />
+                    </div>
+                  </div>
                 )}
+
+                {/* Bottom Gradient Scrim */}
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 220,
+                    background: 'linear-gradient(to top, rgba(0,0,0,0.82), rgba(0,0,0,0))',
+                    pointerEvents: 'none',
+                  }}
+                />
+
+                {/* Right-side Instagram/TikTok Action Rail */}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    position: 'absolute',
+                    right: 12,
+                    bottom: 20,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 18,
+                    zIndex: 6,
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleLike(post.id)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: post.liked_by_me ? '#ff2d55' : '#fff',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 3,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Heart size={28} fill={post.liked_by_me ? '#ff2d55' : 'none'} />
+                    <span style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>
+                      {formatCompactCount(post.likes_count || 0)}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openComments(post)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: '#fff',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 3,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <MessageCircle size={28} />
+                    <span style={{ fontSize: 12, fontWeight: 600 }}>
+                      {formatCompactCount(post.comments_count || 0)}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleRepost(post.id)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: post.reposted_by_me ? '#10b981' : '#fff',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 3,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Repeat2 size={26} />
+                    <span style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>
+                      {formatCompactCount(post.reposts_count || 0)}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onSharePost(post)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: '#fff',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 3,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Share2 size={25} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleBookmark(post.id)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: post.bookmarked_by_me ? '#facc15' : '#fff',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 3,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Bookmark size={26} fill={post.bookmarked_by_me ? '#facc15' : 'none'} />
+                  </button>
+                </div>
+
+                {/* Bottom-left Creator, Subscribe Pill & Caption */}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    position: 'absolute',
+                    left: 14,
+                    right: 76,
+                    bottom: 20,
+                    color: '#fff',
+                    zIndex: 6,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenProfile(post.author_id)}
+                      style={{
+                        width: 38,
+                        height: 38,
+                        borderRadius: '50%',
+                        border: '2px solid #10b981',
+                        background: '#0f291e',
+                        color: '#fff',
+                        fontWeight: 700,
+                        fontSize: 13,
+                        cursor: 'pointer',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {post.author_alias?.slice(0, 2).toUpperCase() || 'BO'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenProfile(post.author_id)}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: '#fff',
+                        fontWeight: 700,
+                        fontSize: 15,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        padding: 0,
+                        cursor: 'pointer',
+                        textShadow: '0 1px 4px rgba(0,0,0,0.75)',
+                      }}
+                    >
+                      @{post.author_username}
+                      {post.author_kyc === 'VERIFIED' && <ShieldCheck size={15} color="#10b981" />}
+                    </button>
+
+                    {!isSelf && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onRequestSubscribe({
+                            id: post.author_id,
+                            display_alias: post.author_alias,
+                            username: post.author_username,
+                            avatar_url: post.author_avatar,
+                            kyc_status: post.author_kyc,
+                            price_ngn: 5000,
+                          })
+                        }
+                        style={{
+                          padding: '4px 12px',
+                          borderRadius: 8,
+                          border: '1px solid rgba(255,255,255,0.55)',
+                          background: 'rgba(16, 185, 129, 0.22)',
+                          color: '#fff',
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Subscribe
+                      </button>
+                    )}
+                  </div>
+
+                  {post.content && (
+                    <p
+                      style={{
+                        fontSize: 14,
+                        lineHeight: 1.38,
+                        margin: 0,
+                        maxHeight: 58,
+                        overflow: 'hidden',
+                        textShadow: '0 1px 4px rgba(0,0,0,0.8)',
+                      }}
+                    >
+                      {post.content}
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* TikTok / YouTube Shorts Bottom-Sheet Comment Drawer */}
       {activeCommentPost && (
@@ -404,10 +659,10 @@ export function ReelsView({
           style={{
             position: 'absolute',
             inset: 0,
-            background: 'rgba(0,0,0,0.45)',
+            background: 'rgba(0,0,0,0.5)',
             display: 'flex',
             alignItems: 'flex-end',
-            zIndex: 20,
+            zIndex: 25,
           }}
         >
           <div
@@ -415,7 +670,7 @@ export function ReelsView({
             style={{
               width: '100%',
               height: '68%',
-              background: '#141418',
+              background: '#111316',
               color: '#fff',
               borderTopLeftRadius: 18,
               borderTopRightRadius: 18,
@@ -433,9 +688,7 @@ export function ReelsView({
                 justifyContent: 'space-between',
               }}
             >
-              <span style={{ fontWeight: 700, fontSize: 14 }}>
-                Comments ({comments.length})
-              </span>
+              <span style={{ fontWeight: 700, fontSize: 14 }}>Comments ({comments.length})</span>
               <button
                 type="button"
                 onClick={() => setActiveCommentPost(null)}
@@ -445,7 +698,16 @@ export function ReelsView({
               </button>
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div
+              style={{
+                flex: 1,
+                overflowY: 'auto',
+                padding: '12px 16px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 14,
+              }}
+            >
               {loadingComments ? (
                 <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.6)', textAlign: 'center', marginTop: 24 }}>
                   Loading comments...
@@ -460,10 +722,17 @@ export function ReelsView({
                     key={c.id}
                     style={{
                       paddingLeft: c.parent_comment_id ? 20 : 0,
-                      borderLeft: c.parent_comment_id ? '2px solid rgba(255,255,255,0.12)' : 'none',
+                      borderLeft: c.parent_comment_id ? '2px solid rgba(16, 185, 129, 0.35)' : 'none',
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        marginBottom: 3,
+                      }}
+                    >
                       <span style={{ fontSize: 12, fontWeight: 700, color: 'rgba(255,255,255,0.85)' }}>
                         @{c.author_username}
                       </span>
@@ -473,8 +742,9 @@ export function ReelsView({
                         style={{
                           background: 'none',
                           border: 'none',
-                          color: 'rgba(255,255,255,0.6)',
+                          color: '#10b981',
                           fontSize: 11,
+                          fontWeight: 600,
                           cursor: 'pointer',
                         }}
                       >
@@ -494,7 +764,7 @@ export function ReelsView({
               style={{
                 padding: '10px 14px',
                 borderTop: '1px solid rgba(255,255,255,0.1)',
-                background: '#1c1c22',
+                background: '#181b20',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 6,
@@ -523,7 +793,7 @@ export function ReelsView({
                     height: 38,
                     borderRadius: 999,
                     border: '1px solid rgba(255,255,255,0.15)',
-                    background: '#101014',
+                    background: '#0d0f12',
                     color: '#fff',
                     padding: '0 14px',
                     fontSize: 13.5,

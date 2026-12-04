@@ -555,7 +555,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      {!activePostId && tab !== 'profile' && (
+      {!activePostId && tab !== 'profile' && tab !== 'reels' && (
       <header className="top-bar">
         <div className="header-left">
           <button
@@ -886,12 +886,10 @@ export default function App() {
           <>
             {tab === 'reels' && (
               <ReelsView
-                posts={[]}
                 currentUser={user}
-                onLike={() => {}}
-                onBookmark={() => {}}
-                onRepost={() => {}}
                 onOpenProfile={openProfile}
+                onSharePost={setSharingPost}
+                onRequestSubscribe={setSubscribeTarget}
                 onToast={showToast}
               />
             )}
