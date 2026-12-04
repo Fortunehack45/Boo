@@ -1339,7 +1339,7 @@ export function ProfilePanel({
         />
       )}
       {/* Floating + New Post button on own profile */}
-      {isMe && !editing && !subsModal && (
+      {isMe && !editing && !subsModal && !composeOpen && (
         <button
           id="btn-profile-new-post"
           type="button"

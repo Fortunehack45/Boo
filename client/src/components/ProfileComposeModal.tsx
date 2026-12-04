@@ -160,72 +160,114 @@ export function ProfileComposeModal({
       role="dialog"
       aria-modal="true"
       aria-label="Create new post"
-      onClick={onClose}
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 130,
-        background: 'rgba(10, 13, 18, 0.62)',
+        zIndex: 140,
+        background: 'var(--bg-canvas)',
         display: 'flex',
-        alignItems: 'flex-start',
         justifyContent: 'center',
-        padding: '24px 12px',
-        overflowY: 'auto',
       }}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
+      <form
+        onSubmit={handleSubmit}
         style={{
           width: '100%',
-          maxWidth: 500,
+          maxWidth: 580,
+          height: '100dvh',
+          display: 'flex',
+          flexDirection: 'column',
           background: 'var(--bg-canvas)',
-          border: '1px solid var(--border-strong)',
-          borderRadius: 'var(--radius-lg)',
-          boxShadow: 'var(--shadow-modal)',
-          overflow: 'hidden',
         }}
       >
+        {/* Top Compose Bar */}
         <div
           className="row-between"
           style={{
-            padding: '12px 14px',
+            height: 54,
+            padding: '0 14px',
             borderBottom: '1px solid var(--border-hairline)',
+            flexShrink: 0,
           }}
         >
           <button
             type="button"
-            className="btn btn-ghost btn-icon"
-            aria-label="Close composer"
+            className="btn btn-ghost btn-sm"
+            style={{ padding: '0 6px', fontSize: 15, fontWeight: 500, color: 'var(--ink-primary)' }}
             onClick={onClose}
           >
-            <X size={18} />
+            Cancel
           </button>
-          <strong style={{ fontSize: 15 }}>New Post</strong>
           <button
             id="btn-profile-publish-post"
-            type="button"
+            type="submit"
             className="btn btn-primary btn-sm"
-            style={{ borderRadius: 999, padding: '0 16px' }}
+            style={{ borderRadius: 999, padding: '0 18px', height: 34, fontSize: 14, fontWeight: 600 }}
             disabled={posting || scanningMedia || (!content.trim() && pendingMedia.length === 0)}
-            onClick={handleSubmit}
           >
             {posting ? 'Posting…' : 'Post'}
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} style={{ padding: 14 }}>
-          <div className="row" style={{ alignItems: 'flex-start', gap: 11 }}>
+        {/* Scrollable Compose Area */}
+        <div
+          style={{
+            flex: 1,
+            overflowY: 'auto',
+            padding: '16px 16px 24px',
+            WebkitOverflowScrolling: 'touch',
+          }}
+        >
+          <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}>
             <Avatar name={user.display_alias} avatarUrl={user.avatar_url} size={40} />
             <div style={{ flex: 1, minWidth: 0 }}>
+              {/* X-style Audience Pill above text */}
+              <div className="row" style={{ gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${subscribersOnly ? 'btn-safe' : 'btn-secondary'}`}
+                  style={{
+                    height: 26,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    padding: '0 10px',
+                    borderRadius: 999,
+                  }}
+                  onClick={() => setSubscribersOnly((v) => !v)}
+                >
+                  {subscribersOnly ? (
+                    <>
+                      <Lock size={11} /> Subscribers only
+                    </>
+                  ) : (
+                    <>
+                      <Globe size={11} /> Everyone
+                    </>
+                  )}
+                </button>
+                {subscribersOnly && (
+                  <span className="muted" style={{ fontSize: 11.5 }}>
+                    Blurred for non-subscribers · ₦{(user.subscription_price_ngn ?? 5000).toLocaleString('en-NG')}/mo
+                  </span>
+                )}
+              </div>
+
               <textarea
                 ref={textareaRef}
                 id="input-profile-post-content"
                 className="composer-textarea"
-                rows={4}
+                rows={5}
                 maxLength={500}
                 autoFocus
-                placeholder="What's happening? Use @username to tag or #hashtags…"
+                placeholder="What's happening?"
                 value={content}
+                style={{
+                  fontSize: 17,
+                  lineHeight: 1.5,
+                  minHeight: 120,
+                  width: '100%',
+                  padding: 0,
+                }}
                 onChange={(e) => {
                   const nextVal = e.target.value;
                   setContent(nextVal);
@@ -266,14 +308,14 @@ export function ProfileComposeModal({
               />
 
               {scanningMedia && (
-                <div className="authenticity-status scanning" style={{ marginTop: 8 }}>
+                <div className="authenticity-status scanning" style={{ marginTop: 10 }}>
                   <Loader2 size={14} />
-                  <span>Scanning media with SynthID / AI authenticity detector…</span>
+                  <span>Verifying media authenticity…</span>
                 </div>
               )}
 
               {pendingMedia.length > 0 && (
-                <div className={`composer-media-strip ${pendingMedia.length === 1 ? 'single' : ''}`}>
+                <div className={`composer-media-strip ${pendingMedia.length === 1 ? 'single' : ''}`} style={{ marginTop: 12 }}>
                   {pendingMedia.map((item) => (
                     <div key={item.id} className="composer-media-item">
                       {item.type === 'image' ? (
@@ -296,96 +338,85 @@ export function ProfileComposeModal({
                   ))}
                 </div>
               )}
-
-              <div className="row" style={{ gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${subscribersOnly ? 'btn-safe' : 'btn-secondary'}`}
-                  style={{ height: 28, fontSize: 12, padding: '0 10px', borderRadius: 999 }}
-                  onClick={() => setSubscribersOnly((v) => !v)}
-                >
-                  {subscribersOnly ? (
-                    <>
-                      <Lock size={12} /> Subscribers only
-                    </>
-                  ) : (
-                    <>
-                      <Globe size={12} /> Everyone can see
-                    </>
-                  )}
-                </button>
-                {subscribersOnly && (
-                  <span className="muted" style={{ fontSize: 11.5 }}>
-                    Blurred for non-subscribers (₦{(user.subscription_price_ngn ?? 5000).toLocaleString('en-NG')}/mo)
-                  </span>
-                )}
-              </div>
-
-              <input
-                ref={photoInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                style={{ display: 'none' }}
-                onChange={handleSelectPhotos}
-              />
-              <input
-                ref={videoInputRef}
-                type="file"
-                accept="video/*"
-                multiple
-                style={{ display: 'none' }}
-                onChange={handleSelectVideos}
-              />
-
-              <div
-                className="row"
-                style={{
-                  gap: 4,
-                  marginTop: 10,
-                  paddingTop: 10,
-                  borderTop: '1px solid var(--border-hairline)',
-                }}
-              >
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon"
-                  title="Add photo(s)"
-                  disabled={scanningMedia || pendingMedia.length >= 4}
-                  onClick={() => photoInputRef.current?.click()}
-                >
-                  <ImageIcon size={17} />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon"
-                  title="Add video(s)"
-                  disabled={scanningMedia || pendingMedia.length >= 4}
-                  onClick={() => videoInputRef.current?.click()}
-                >
-                  <Video size={17} />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  style={{
-                    fontSize: 12,
-                    color: hideLocation ? 'var(--ink-muted)' : 'var(--safe-emerald)',
-                    maxWidth: 180,
-                    overflow: 'hidden',
-                  }}
-                  onClick={() => setHideLocation((v) => !v)}
-                >
-                  <MapPin size={12} style={{ flexShrink: 0 }} />
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {hideLocation ? 'Hidden' : locationTag}
-                  </span>
-                </button>
-              </div>
             </div>
           </div>
-        </form>
-      </div>
+        </div>
+
+        <input
+          ref={photoInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          style={{ display: 'none' }}
+          onChange={handleSelectPhotos}
+        />
+        <input
+          ref={videoInputRef}
+          type="file"
+          accept="video/*"
+          multiple
+          style={{ display: 'none' }}
+          onChange={handleSelectVideos}
+        />
+
+        {/* Pinned Bottom Toolbar (sits cleanly above mobile keyboard) */}
+        <div
+          className="row-between"
+          style={{
+            padding: '10px 14px calc(10px + env(safe-area-inset-bottom))',
+            borderTop: '1px solid var(--border-hairline)',
+            background: 'var(--bg-canvas)',
+            flexShrink: 0,
+          }}
+        >
+          <div className="row" style={{ gap: 4, minWidth: 0 }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              title="Add photo(s)"
+              disabled={scanningMedia || pendingMedia.length >= 4}
+              onClick={() => photoInputRef.current?.click()}
+            >
+              <ImageIcon size={19} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              title="Add video(s)"
+              disabled={scanningMedia || pendingMedia.length >= 4}
+              onClick={() => videoInputRef.current?.click()}
+            >
+              <Video size={19} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{
+                fontSize: 12.5,
+                color: hideLocation ? 'var(--ink-muted)' : 'var(--safe-emerald)',
+                maxWidth: 180,
+                overflow: 'hidden',
+              }}
+              onClick={() => setHideLocation((v) => !v)}
+            >
+              <MapPin size={13} style={{ flexShrink: 0 }} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {hideLocation ? 'Location hidden' : locationTag}
+              </span>
+            </button>
+          </div>
+          <span
+            className="muted tabular"
+            style={{
+              fontSize: 12,
+              color: content.length >= 460 ? 'var(--warn-amber)' : 'var(--ink-muted)',
+              flexShrink: 0,
+            }}
+          >
+            {content.length}/500
+          </span>
+        </div>
+      </form>
     </div>
   );
 }
