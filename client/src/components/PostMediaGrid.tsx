@@ -4,13 +4,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Heart,
-  Maximize2,
   MessageCircle,
   Repeat2,
   Share2,
   X,
 } from 'lucide-react';
 import type { PostMediaItem } from '../api';
+import { XVideoPlayer } from './XVideoPlayer';
 
 export interface MediaViewerPostMeta {
   id: string;
@@ -230,63 +230,21 @@ export function PostMediaGrid({
           }}
           onContextMenu={blockContext}
         >
-          <video
-            ref={(el) => {
+          <XVideoPlayer
+            src={item.url}
+            mode="inline"
+            protectedMedia={protectedMedia}
+            blackedOut={blackedOut}
+            onOpenFullscreen={() => setViewerIndex(idx)}
+            videoRefCallback={(el) => {
               videoRefs.current[idx] = el;
             }}
-            src={item.url}
-            controls
-            playsInline
-            preload="metadata"
-            controlsList={protectedMedia ? 'nodownload noplaybackrate' : undefined}
-            disablePictureInPicture={protectedMedia}
-            disableRemotePlayback={protectedMedia}
-            onContextMenu={blockContext}
-            onLoadedMetadata={(e) => {
+            onLoadedMetadata={(w, h) => {
               if (layout === 'carousel' && idx === 0) {
-                const v = e.currentTarget;
-                if (v.videoWidth && v.videoHeight) {
-                  setSwipeAspectRatio(pickClosestAspectRatio(v.videoWidth, v.videoHeight));
-                }
+                setSwipeAspectRatio(pickClosestAspectRatio(w, h));
               }
             }}
-            className="post-video"
-            style={{
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-              visibility: protectedMedia && blackedOut ? 'hidden' : 'visible',
-            }}
           />
-          <button
-            type="button"
-            aria-label="Open full-screen viewer"
-            onClick={(e) => {
-              e.stopPropagation();
-              setViewerIndex(idx);
-            }}
-            style={{
-              position: 'absolute',
-              top: 8,
-              right: 8,
-              zIndex: 3,
-              width: 28,
-              height: 28,
-              borderRadius: '50%',
-              border: 'none',
-              background: 'rgba(14, 17, 22, 0.68)',
-              color: '#FFFFFF',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-            }}
-          >
-            <Maximize2 size={13} />
-          </button>
-          {protectedMedia && blackedOut && (
-            <div aria-hidden="true" style={{ position: 'absolute', inset: 0, background: '#000000', zIndex: 4 }} />
-          )}
         </div>
       );
     }
@@ -542,21 +500,13 @@ export function PostMediaGrid({
                 }}
               >
                 {item.type === 'video' ? (
-                  <video
+                  <XVideoPlayer
                     src={item.url}
-                    controls
-                    playsInline
-                    controlsList={protectedMedia ? 'nodownload noplaybackrate' : undefined}
-                    disablePictureInPicture={protectedMedia}
-                    disableRemotePlayback={protectedMedia}
-                    onContextMenu={blockContext}
-                    onClick={(e) => e.stopPropagation()}
-                    style={{
-                      maxWidth: '100%',
-                      maxHeight: '100%',
-                      objectFit: 'contain',
-                      visibility: protectedMedia && blackedOut ? 'hidden' : 'visible',
-                    }}
+                    mode="fullscreen"
+                    protectedMedia={protectedMedia}
+                    blackedOut={blackedOut}
+                    chromeVisible={chromeVisible}
+                    onToggleChrome={() => setChromeVisible((v) => !v)}
                   />
                 ) : (
                   <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', maxWidth: '100%', maxHeight: '100%' }}>

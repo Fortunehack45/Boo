@@ -424,10 +424,11 @@ h1, h2, h3 {
   content: '';
   position: absolute;
   bottom: 0;
-  left: 16%;
-  right: 16%;
-  height: 2px;
-  background: var(--ink-primary);
+  left: 20%;
+  right: 20%;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--safe-emerald);
 }
 
 /* Restrained Badges */
@@ -1699,3 +1700,169 @@ h1, h2, h3 {
     opacity: 0 !important;
   }
 }
+
+/* ============================================================================
+   X / Twitter-Style Custom Video Player Controls
+   ============================================================================ */
+.x-vid-center-btn {
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  background: rgba(14, 17, 22, 0.72);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 5;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38);
+  transition: transform 120ms ease, background 140ms ease;
+}
+
+.x-vid-center-btn:active {
+  transform: scale(0.92);
+}
+
+.x-vid-skip-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(14, 17, 22, 0.64);
+  color: #FFFFFF;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 120ms ease, background 140ms ease;
+}
+
+.x-vid-skip-btn:active {
+  transform: scale(0.9);
+}
+
+.x-vid-pill-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(14, 17, 22, 0.72);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 110ms ease, background 140ms ease;
+}
+
+.x-vid-pill-btn:active {
+  transform: scale(0.9);
+}
+
+.x-vid-time-pill {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 4;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(14, 17, 22, 0.76);
+  color: #FFFFFF;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+}
+
+.x-vid-speed-pill {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(14, 17, 22, 0.72);
+  color: #FFFFFF;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 110ms ease, background 140ms ease;
+}
+
+.x-vid-speed-pill:active {
+  transform: scale(0.92);
+}
+
+/* ============================================================================
+   UI / UX Polish: Tactile Interactions, Smooth Sheets & Refined Focus Rings
+   ============================================================================ */
+.btn,
+.post-action-btn,
+.nav-item {
+  transition: transform 110ms cubic-bezier(0.2, 0, 0, 1), background-color 140ms ease, color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.btn:active:not(:disabled),
+.post-action-btn:active,
+.nav-item:active {
+  transform: scale(0.95);
+}
+
+.post-action-btn {
+  min-height: 32px;
+  padding: 4px 6px;
+  border-radius: 999px;
+}
+
+.post-action-btn:hover {
+  background: var(--bg-hover);
+}
+
+.input:focus,
+.textarea:focus,
+.chat-textarea:focus {
+  border-color: var(--safe-emerald);
+  box-shadow: 0 0 0 2px var(--safe-emerald-bg);
+}
+
+.post-card {
+  transition: background-color 140ms ease;
+}
+
+.post-card:hover {
+  background: var(--bg-subtle);
+}
+
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fadeBackdrop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.modal-backdrop {
+  animation: fadeBackdrop 160ms ease-out;
+}
+
+.modal-sheet {
+  animation: sheetSlideUp 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.toast-float {
+  animation: sheetSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
