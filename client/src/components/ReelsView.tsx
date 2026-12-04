@@ -287,7 +287,7 @@ export function ReelsView({
                   style={{
                     background: 'none',
                     border: 'none',
-                    color: post.viewer_liked ? '#ff2d55' : '#fff',
+                    color: post.liked_by_me ? '#ff2d55' : '#fff',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
@@ -295,7 +295,7 @@ export function ReelsView({
                     cursor: 'pointer',
                   }}
                 >
-                  <Heart size={28} fill={post.viewer_liked ? '#ff2d55' : 'none'} />
+                  <Heart size={28} fill={post.liked_by_me ? '#ff2d55' : 'none'} />
                   <span style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>{post.likes_count || 0}</span>
                 </button>
 
@@ -341,7 +341,7 @@ export function ReelsView({
                   style={{
                     background: 'none',
                     border: 'none',
-                    color: post.viewer_bookmarked ? '#facc15' : '#fff',
+                    color: post.bookmarked_by_me ? '#facc15' : '#fff',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
@@ -349,7 +349,7 @@ export function ReelsView({
                     cursor: 'pointer',
                   }}
                 >
-                  <Bookmark size={26} fill={post.viewer_bookmarked ? '#facc15' : 'none'} />
+                  <Bookmark size={26} fill={post.bookmarked_by_me ? '#facc15' : 'none'} />
                 </button>
               </div>
 
