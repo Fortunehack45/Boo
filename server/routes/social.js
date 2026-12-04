@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { decryptMessage, encryptMessage, generateId, hashSecret } from '../utils/crypto.js';
 import { inspectAudioPayload, inspectImagePayload, inspectVideoPayload } from '../utils/mediaGuard.js';
+import {
+  rankForYouFeed,
+  rankSuggestedCreators,
+  getTrendingTopics,
+  rankSearchCreators,
+} from '../services/algorithm.js';
 
 const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
 
@@ -180,7 +186,28 @@ export function registerSocialRoutes(app, db, requireAuth) {
             LIMIT 40
           `).all();
 
-    res.json({ tab, posts: hydratePosts(db, rows, req.user.id) });
+    const orderedRows = tab === 'for_you' ? rankForYouFeed(db, rows, req.user) : rows;
+
+    res.json({ tab, posts: hydratePosts(db, orderedRows, req.user.id) });
+  });
+
+  app.get('/api/discover/suggestions', requireAuth, (req, res) => {
+    const limit = Math.min(25, Math.max(1, Number(req.query.limit) || 10));
+    const creators = rankSuggestedCreators(db, req.user, limit);
+    res.json({ creators });
+  });
+
+  app.get('/api/discover/trending', requireAuth, (req, res) => {
+    const limit = Math.min(25, Math.max(1, Number(req.query.limit) || 10));
+    const topics = getTrendingTopics(db, limit);
+    res.json({ topics });
+  });
+
+  app.get('/api/discover/search', requireAuth, (req, res) => {
+    const q = String(req.query.q || '');
+    const limit = Math.min(25, Math.max(1, Number(req.query.limit) || 15));
+    const creators = rankSearchCreators(db, q, req.user, limit);
+    res.json({ query: q, creators });
   });
 
   const mediaItemSchema = z.object({

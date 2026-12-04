@@ -41,8 +41,33 @@ export function createApp(db, options = {}) {
   };
   const requireAuth = createAuthMiddleware(db);
 
+  const allowedOrigins = new Set([
+    'http://localhost:5173',
+    'http://localhost:4173',
+    'http://localhost',
+    'https://localhost',
+    'capacitor://localhost',
+    ...(process.env.CLIENT_URL ? [process.env.CLIENT_URL] : []),
+    ...(vercelUrl ? [`https://${vercelUrl}`] : []),
+    ...(process.env.CORS_ORIGINS
+      ? process.env.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
+      : []),
+  ]);
+
   app.use(helmet({ contentSecurityPolicy: false }));
-  app.use(cors());
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (!origin || allowedOrigins.has(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error(`CORS blocked for origin: ${origin}`));
+      },
+      credentials: true,
+      allowedHeaders: ['Content-Type', 'Authorization'],
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    })
+  );
   app.use(express.json({ limit: '20mb' }));
 
   // Healthcheck

@@ -183,6 +183,7 @@ export function seedDemoData(db) {
     'PENDING',
     hashSecret('2468'),
     hashSecret('9110'),
+    minsAgo(120),
     daysAgo(19)
   );
 
