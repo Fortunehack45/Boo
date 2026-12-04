@@ -346,7 +346,23 @@ export class GeoPositionError extends Error {
   }
 }
 
-export function getRealDevicePosition(): Promise<{ lat: number; lng: number; accuracy: number; source: 'GPS' }> {
+export async function getRealDevicePosition(): Promise<{ lat: number; lng: number; accuracy: number; source: 'GPS' }> {
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  if (cap?.isNativePlatform?.()) {
+    const { Geolocation } = await import('@capacitor/geolocation');
+    const perm = await Geolocation.requestPermissions();
+    if (perm.location === 'denied' && perm.coarseLocation === 'denied') {
+      throw new GeoPositionError('DENIED', 'Location permission was denied. Enable Location for Boo in Android Settings.');
+    }
+    const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 12000 });
+    return {
+      lat: Number(pos.coords.latitude.toFixed(6)),
+      lng: Number(pos.coords.longitude.toFixed(6)),
+      accuracy: Math.round(pos.coords.accuracy || 15),
+      source: 'GPS',
+    };
+  }
+
   return new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) {
       reject(new GeoPositionError('UNSUPPORTED', 'Device GPS geolocation is not supported by this browser.'));
