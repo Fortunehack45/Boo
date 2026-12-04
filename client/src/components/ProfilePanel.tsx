@@ -89,7 +89,16 @@ export function ProfilePanel({
 }: ProfilePanelProps) {
   const [data, setData] = useState<FullProfileResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [subTab, setSubTab] = useState<'posts' | 'replies' | 'reposts' | 'collabs' | 'likes'>('posts');
+  const [subTab, setSubTab] = useState<'posts' | 'replies' | 'reposts' | 'collabs' | 'likes'>(() => {
+    const saved = sessionStorage.getItem(`aegis_profile_subtab_${profileIdentifier}`);
+    if (saved === 'posts' || saved === 'replies' || saved === 'reposts' || saved === 'collabs' || saved === 'likes') {
+      return saved;
+    }
+    return 'posts';
+  });
+  useEffect(() => {
+    sessionStorage.setItem(`aegis_profile_subtab_${profileIdentifier}`, subTab);
+  }, [profileIdentifier, subTab]);
   const [showHistory, setShowHistory] = useState(false);
   const [showKycInfo, setShowKycInfo] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);

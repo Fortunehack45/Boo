@@ -67,6 +67,19 @@ import { WalletPanel } from './components/WalletPanel';
 type MainTab = 'home' | 'search' | 'notifications' | 'messages' | 'profile' | 'bookmarks' | 'safety' | 'wallet' | 'settings';
 type SafetySubTab = 'hub' | 'appointments' | 'contacts' | 'kyc';
 
+const VALID_TABS = new Set<MainTab>([
+  'home',
+  'search',
+  'notifications',
+  'messages',
+  'profile',
+  'bookmarks',
+  'safety',
+  'wallet',
+  'settings',
+]);
+const VALID_SAFETY_TABS = new Set<SafetySubTab>(['hub', 'appointments', 'contacts', 'kyc']);
+
 export default function App() {
   const [trackToken, setTrackToken] = useState<string | null>(() => {
     const match = window.location.pathname.match(/^\/track\/([A-Za-z0-9_-]+)/);
@@ -86,17 +99,28 @@ export default function App() {
   const [unreadNotifs, setUnreadNotifs] = useState(0);
 
   const [booting, setBooting] = useState(true);
-  const [tab, setTab] = useState<MainTab>('home');
-  const [safetySubTab, setSafetySubTab] = useState<SafetySubTab>('hub');
-  const [viewingProfileId, setViewingProfileId] = useState<string | null>(null);
-  const [activePostId, setActivePostId] = useState<string | null>(() => {
+  const [tab, setTab] = useState<MainTab>(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('post');
+    const raw = params.get('tab') as MainTab | null;
+    if (raw && VALID_TABS.has(raw)) return raw;
+    if (params.get('profile')) return 'profile';
+    if (params.get('chat')) return 'messages';
+    if (params.get('q')) return 'search';
+    return 'home';
   });
-  const [activeReplyId, setActiveReplyId] = useState<string | null>(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('reply');
+  const [safetySubTab, setSafetySubTab] = useState<SafetySubTab>(() => {
+    const raw = new URLSearchParams(window.location.search).get('section') as SafetySubTab | null;
+    return raw && VALID_SAFETY_TABS.has(raw) ? raw : 'hub';
   });
+  const [viewingProfileId, setViewingProfileId] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get('profile')
+  );
+  const [activePostId, setActivePostId] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get('post')
+  );
+  const [activeReplyId, setActiveReplyId] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get('reply')
+  );
   const openPost = (postId: string, replyId?: string) => {
     setActiveReplyId(replyId || null);
     setActivePostId(postId);
@@ -106,14 +130,38 @@ export default function App() {
   const [subscribeTarget, setSubscribeTarget] = useState<SubscribeTarget | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [subRefreshKey, setSubRefreshKey] = useState(0);
-  const [searchInitialQuery, setSearchInitialQuery] = useState('');
-  const [chatPeerId, setChatPeerId] = useState<string | null>(null);
+  const [searchInitialQuery, setSearchInitialQuery] = useState<string>(() =>
+    new URLSearchParams(window.location.search).get('q') || ''
+  );
+  const [chatPeerId, setChatPeerId] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get('chat')
+  );
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
     localStorage.getItem('aegis_theme') === 'dark' ? 'dark' : 'light'
   );
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
+
+  // Sync navigation state to URL query params so reloading stays on the exact page/section
+  useEffect(() => {
+    if (trackToken) return;
+    const params = new URLSearchParams();
+    if (tab !== 'home') params.set('tab', tab);
+    if (tab === 'safety' && safetySubTab !== 'hub') params.set('section', safetySubTab);
+    if (tab === 'profile' && viewingProfileId) params.set('profile', viewingProfileId);
+    if (tab === 'messages' && chatPeerId) params.set('chat', chatPeerId);
+    if (tab === 'search' && searchInitialQuery) params.set('q', searchInitialQuery);
+    if (activePostId) {
+      params.set('post', activePostId);
+      if (activeReplyId) params.set('reply', activeReplyId);
+    }
+    const qs = params.toString();
+    const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+      window.history.replaceState(null, '', nextUrl);
+    }
+  }, [trackToken, tab, safetySubTab, viewingProfileId, activePostId, activeReplyId, chatPeerId, searchInitialQuery]);
 
   useEffect(() => {
     const vv = window.visualViewport;
@@ -882,7 +930,7 @@ export default function App() {
                 user={user}
                 profiles={profiles}
                 initialPeerId={chatPeerId}
-                onClearInitialPeer={() => setChatPeerId(null)}
+                onActivePeerChange={setChatPeerId}
                 onOpenProfile={openProfile}
                 onOpenPost={(id) => openPost(id)}
                 onBookWithUser={openBookingWith}

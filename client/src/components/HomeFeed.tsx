@@ -32,10 +32,16 @@ export function HomeFeed({
   onReportUser,
   onToast,
 }: HomeFeedProps) {
-  const [feedTab, setFeedTab] = useState<'for_you' | 'subscribers'>('for_you');
+  const [feedTab, setFeedTab] = useState<'for_you' | 'subscribers'>(() =>
+    sessionStorage.getItem('aegis_home_tab') === 'subscribers' ? 'subscribers' : 'for_you'
+  );
   const [posts, setPosts] = useState<FeedPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [composeOpen, setComposeOpen] = useState(false);
+
+  useEffect(() => {
+    sessionStorage.setItem('aegis_home_tab', feedTab);
+  }, [feedTab]);
 
   const loadFeed = async (tab = feedTab, silent = false) => {
     if (!silent) setLoading(true);

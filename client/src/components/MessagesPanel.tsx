@@ -43,7 +43,8 @@ interface MessagesPanelProps {
   user: User;
   profiles: ProfileSummary[];
   initialPeerId?: string | null;
-  onClearInitialPeer: () => void;
+  onClearInitialPeer?: () => void;
+  onActivePeerChange?: (peerId: string | null) => void;
   onOpenProfile: (usernameOrId: string) => void;
   onOpenPost: (postId: string) => void;
   onBookWithUser: (userId: string) => void;
@@ -71,7 +72,7 @@ export function MessagesPanel({
   user,
   profiles,
   initialPeerId,
-  onClearInitialPeer,
+  onActivePeerChange,
   onOpenProfile,
   onOpenPost,
   onBookWithUser,
@@ -174,12 +175,15 @@ export function MessagesPanel({
   }, []);
 
   useEffect(() => {
-    if (initialPeerId) {
+    if (initialPeerId && initialPeerId !== activePeerId) {
       setActivePeerId(initialPeerId);
       setShowDetails(false);
-      onClearInitialPeer();
     }
-  }, [initialPeerId, onClearInitialPeer]);
+  }, [initialPeerId]);
+
+  useEffect(() => {
+    onActivePeerChange?.(activePeerId);
+  }, [activePeerId, onActivePeerChange]);
 
   useEffect(() => {
     if (!activePeerId) return;
