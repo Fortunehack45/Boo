@@ -537,7 +537,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      {!(tab === 'profile' && !activePostId) && (
+      {!activePostId && tab !== 'profile' && (
       <header className="top-bar">
         <div className="header-left">
           <button

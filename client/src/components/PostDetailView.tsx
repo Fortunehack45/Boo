@@ -510,18 +510,16 @@ export function PostDetailView({
     : '';
 
   return (
-    <div>
+    <div style={{ paddingBottom: 110 }}>
       {/* Sticky X-style Post / Reply Header */}
       <div
         className="row"
         style={{
           padding: '10px 12px',
           borderBottom: '1px solid var(--border-hairline)',
-          background: 'var(--chat-bar-bg)',
-          backdropFilter: 'blur(24px) saturate(160%)',
-          WebkitBackdropFilter: 'blur(24px) saturate(160%)',
+          background: 'var(--bg-canvas)',
           position: 'sticky',
-          top: 54,
+          top: 0,
           zIndex: 20,
           gap: 12,
         }}
@@ -599,7 +597,7 @@ export function PostDetailView({
             style={{
               padding: '14px 16px 12px',
               borderBottom: '1px solid var(--border-hairline)',
-              scrollMarginTop: 108,
+              scrollMarginTop: 58,
             }}
           >
             <div className="row" style={{ gap: 11 }}>
@@ -676,84 +674,6 @@ export function PostDetailView({
               </button>
             </div>
           </article>
-
-          {/* Reply Composer targeting this expanded Reply */}
-          <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
-            <div className="muted" style={{ fontSize: 12.5, marginLeft: 48, marginBottom: 5 }}>
-              Replying to <span style={{ color: 'var(--safe-emerald)' }}>@{focusedNode.author_username}</span>
-            </div>
-            <div className="row" style={{ alignItems: 'center', gap: 10 }}>
-              <Avatar name={currentUser.display_alias} avatarUrl={currentUser.avatar_url} size={38} />
-              <textarea
-                ref={replyInputRef}
-                id="input-x-reply"
-                className="chat-textarea"
-                rows={1}
-                style={{ minHeight: 40, padding: '9px 14px', fontSize: 16 }}
-                placeholder="Post your reply"
-                autoComplete="off"
-                enterKeyHint="send"
-                value={replyDraft}
-                onChange={(e) => {
-                  const nextVal = e.target.value;
-                  setReplyDraft(nextVal);
-                  setReplyTrigger(detectTriggerToken(nextVal, e.target.selectionStart ?? nextVal.length));
-                }}
-                onClick={(e) => {
-                  const el = e.currentTarget;
-                  setReplyTrigger(detectTriggerToken(el.value, el.selectionStart ?? el.value.length));
-                }}
-                onKeyUp={(e) => {
-                  if (e.key === 'Escape') {
-                    setReplyTrigger(null);
-                    return;
-                  }
-                  const el = e.currentTarget;
-                  setReplyTrigger(detectTriggerToken(el.value, el.selectionStart ?? el.value.length));
-                }}
-                onBlur={() => {
-                  window.setTimeout(() => setReplyTrigger(null), 120);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    setReplyTrigger(null);
-                    handleReplyFocal();
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                style={{ borderRadius: 999, flexShrink: 0 }}
-                disabled={submitting || !replyDraft.trim()}
-                onClick={() => {
-                  setReplyTrigger(null);
-                  handleReplyFocal();
-                }}
-              >
-                {submitting ? '…' : 'Reply'}
-              </button>
-            </div>
-            <div style={{ marginLeft: 48 }}>
-              <MentionHashtagSuggest
-                trigger={replyTrigger}
-                onSelect={(replacement, start, end) => {
-                  const nextVal = replyDraft.slice(0, start) + replacement + replyDraft.slice(end);
-                  const nextCaret = start + replacement.length;
-                  setReplyDraft(nextVal);
-                  setReplyTrigger(null);
-                  window.requestAnimationFrame(() => {
-                    const el = replyInputRef.current;
-                    if (el) {
-                      el.focus();
-                      el.setSelectionRange(nextCaret, nextCaret);
-                    }
-                  });
-                }}
-              />
-            </div>
-          </div>
 
           {/* Child Replies of this Expanded Reply */}
           {focusedNode.children.length === 0 ? (
@@ -1212,84 +1132,6 @@ export function PostDetailView({
             </div>
           </article>
 
-          {/* X-style Inline "Post your reply" Composer */}
-          <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
-            <div className="muted" style={{ fontSize: 12.5, marginLeft: 48, marginBottom: 5 }}>
-              Replying to <span style={{ color: 'var(--safe-emerald)' }}>@{post.author_username}</span>
-            </div>
-            <div className="row" style={{ alignItems: 'center', gap: 10 }}>
-              <Avatar name={currentUser.display_alias} avatarUrl={currentUser.avatar_url} size={38} />
-              <textarea
-                ref={replyInputRef}
-                id="input-x-reply"
-                className="chat-textarea"
-                rows={1}
-                style={{ minHeight: 40, padding: '9px 14px', fontSize: 16 }}
-                placeholder="Post your reply"
-                autoComplete="off"
-                enterKeyHint="send"
-                value={replyDraft}
-                onChange={(e) => {
-                  const nextVal = e.target.value;
-                  setReplyDraft(nextVal);
-                  setReplyTrigger(detectTriggerToken(nextVal, e.target.selectionStart ?? nextVal.length));
-                }}
-                onClick={(e) => {
-                  const el = e.currentTarget;
-                  setReplyTrigger(detectTriggerToken(el.value, el.selectionStart ?? el.value.length));
-                }}
-                onKeyUp={(e) => {
-                  if (e.key === 'Escape') {
-                    setReplyTrigger(null);
-                    return;
-                  }
-                  const el = e.currentTarget;
-                  setReplyTrigger(detectTriggerToken(el.value, el.selectionStart ?? el.value.length));
-                }}
-                onBlur={() => {
-                  window.setTimeout(() => setReplyTrigger(null), 120);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    setReplyTrigger(null);
-                    handleReplyFocal();
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                style={{ borderRadius: 999, flexShrink: 0 }}
-                disabled={submitting || !replyDraft.trim()}
-                onClick={() => {
-                  setReplyTrigger(null);
-                  handleReplyFocal();
-                }}
-              >
-                {submitting ? '…' : 'Reply'}
-              </button>
-            </div>
-            <div style={{ marginLeft: 48 }}>
-              <MentionHashtagSuggest
-                trigger={replyTrigger}
-                onSelect={(replacement, start, end) => {
-                  const nextVal = replyDraft.slice(0, start) + replacement + replyDraft.slice(end);
-                  const nextCaret = start + replacement.length;
-                  setReplyDraft(nextVal);
-                  setReplyTrigger(null);
-                  window.requestAnimationFrame(() => {
-                    const el = replyInputRef.current;
-                    if (el) {
-                      el.focus();
-                      el.setSelectionRange(nextCaret, nextCaret);
-                    }
-                  });
-                }}
-              />
-            </div>
-          </div>
-
           {/* Threaded Replies Stream */}
           {tree.length === 0 ? (
             <div className="section-pad muted" style={{ textAlign: 'center', padding: 36, fontSize: 13.5 }}>
@@ -1315,6 +1157,143 @@ export function PostDetailView({
             ))
           )}
         </>
+      )}
+
+      {/* Docked Bottom Reply Bar (X/Twitter Mobile Style) */}
+      {!loading && post && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            margin: '0 auto',
+            maxWidth: 580,
+            zIndex: 40,
+            background: 'var(--bg-canvas)',
+            borderTop: '1px solid var(--border-hairline)',
+            padding: '8px 14px calc(10px + env(safe-area-inset-bottom))',
+            boxShadow: '0 -4px 18px rgba(0, 0, 0, 0.06)',
+          }}
+        >
+          {replyTrigger && (
+            <div style={{ marginBottom: 8 }}>
+              <MentionHashtagSuggest
+                trigger={replyTrigger}
+                onSelect={(replacement, start, end) => {
+                  const nextVal = replyDraft.slice(0, start) + replacement + replyDraft.slice(end);
+                  const nextCaret = start + replacement.length;
+                  setReplyDraft(nextVal);
+                  setReplyTrigger(null);
+                  window.requestAnimationFrame(() => {
+                    const el = replyInputRef.current;
+                    if (el) {
+                      el.focus();
+                      el.setSelectionRange(nextCaret, nextCaret);
+                    }
+                  });
+                }}
+              />
+            </div>
+          )}
+
+          <div
+            className="muted"
+            style={{
+              fontSize: 12,
+              marginBottom: 6,
+              paddingLeft: 44,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 4,
+            }}
+          >
+            <span>Replying to</span>
+            <span style={{ color: 'var(--safe-emerald)', fontWeight: 600 }}>
+              @{focusedNode ? focusedNode.author_username : post.author_username}
+            </span>
+          </div>
+
+          <div className="row" style={{ alignItems: 'flex-end', gap: 10 }}>
+            <div style={{ flexShrink: 0, paddingBottom: 2 }}>
+              <Avatar name={currentUser.display_alias} avatarUrl={currentUser.avatar_url} size={34} />
+            </div>
+            <textarea
+              ref={(el) => {
+                replyInputRef.current = el;
+                if (el) {
+                  el.style.height = 'auto';
+                  el.style.height = `${Math.min(el.scrollHeight, 108)}px`;
+                }
+              }}
+              id="input-x-reply"
+              className="chat-textarea"
+              rows={1}
+              style={{
+                minHeight: 38,
+                maxHeight: 108,
+                padding: '8px 14px',
+                fontSize: 15.5,
+                lineHeight: 1.4,
+                borderRadius: 20,
+                resize: 'none',
+                overflowY: 'auto',
+              }}
+              placeholder="Post your reply"
+              autoComplete="off"
+              enterKeyHint="send"
+              value={replyDraft}
+              onChange={(e) => {
+                const el = e.currentTarget;
+                el.style.height = 'auto';
+                el.style.height = `${Math.min(el.scrollHeight, 108)}px`;
+                const nextVal = el.value;
+                setReplyDraft(nextVal);
+                setReplyTrigger(detectTriggerToken(nextVal, el.selectionStart ?? nextVal.length));
+              }}
+              onClick={(e) => {
+                const el = e.currentTarget;
+                setReplyTrigger(detectTriggerToken(el.value, el.selectionStart ?? el.value.length));
+              }}
+              onKeyUp={(e) => {
+                if (e.key === 'Escape') {
+                  setReplyTrigger(null);
+                  return;
+                }
+                const el = e.currentTarget;
+                setReplyTrigger(detectTriggerToken(el.value, el.selectionStart ?? el.value.length));
+              }}
+              onBlur={() => {
+                window.setTimeout(() => setReplyTrigger(null), 120);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  setReplyTrigger(null);
+                  handleReplyFocal();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-safe btn-sm"
+              style={{
+                borderRadius: 999,
+                flexShrink: 0,
+                height: 36,
+                padding: '0 16px',
+                fontWeight: 600,
+              }}
+              disabled={submitting || !replyDraft.trim()}
+              onClick={() => {
+                setReplyTrigger(null);
+                handleReplyFocal();
+              }}
+            >
+              {submitting ? '…' : 'Reply'}
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );
