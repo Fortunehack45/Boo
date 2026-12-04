@@ -2,6 +2,49 @@ import pg from 'pg';
 
 const { Pool } = pg;
 
+const BOO_TABLES = [
+  'accredited_labs',
+  'appointments',
+  'comment_bookmarks',
+  'comment_likes',
+  'escrow_payments',
+  'health_passes',
+  'kyc_submissions',
+  'location_pings',
+  'messages',
+  'notification_logs',
+  'notifications',
+  'post_bookmarks',
+  'post_comments',
+  'post_hashtags',
+  'post_likes',
+  'post_tags',
+  'posts',
+  'sos_alerts',
+  'subscriptions',
+  'trusted_contacts',
+  'user_blocks',
+  'user_reports',
+  'username_history',
+  'users',
+  'wallet_transactions',
+  'wallets',
+];
+
+const BOO_TABLE_REGEX = new RegExp(
+  `\\b(FROM|JOIN|INTO|UPDATE|TABLE)\\s+(?!boo\\.)(${BOO_TABLES.join('|')})\\b`,
+  'gi'
+);
+
+/**
+ * Explicitly qualify all Boo tables with `boo.` so queries work reliably
+ * even on PgBouncer transaction pooling (port 6543) where `SET search_path`
+ * is not persisted across pooled server connections.
+ */
+export function qualifyBooSchema(sql) {
+  return sql.replace(BOO_TABLE_REGEX, '$1 boo.$2');
+}
+
 /**
  * Convert SQLite `?` placeholders to Postgres `$1, $2, ...`
  */
@@ -19,19 +62,9 @@ export function createPostgresAdapter(connectionString) {
     max: 10,
   });
 
-  const initializedClients = new WeakSet();
-
   async function runQuery(sql, params = []) {
-    const client = await pool.connect();
-    try {
-      if (!initializedClients.has(client)) {
-        await client.query('SET search_path TO boo, public');
-        initializedClients.add(client);
-      }
-      return await client.query(toPgPlaceholders(sql), params);
-    } finally {
-      client.release();
-    }
+    const pgSql = toPgPlaceholders(qualifyBooSchema(sql));
+    return await pool.query(pgSql, params);
   }
 
   return {
@@ -50,16 +83,7 @@ export function createPostgresAdapter(connectionString) {
       return { changes: res.rowCount ?? 0 };
     },
     async exec(sql) {
-      const client = await pool.connect();
-      try {
-        if (!initializedClients.has(client)) {
-          await client.query('SET search_path TO boo, public');
-          initializedClients.add(client);
-        }
-        await client.query(sql);
-      } finally {
-        client.release();
-      }
+      await pool.query(qualifyBooSchema(sql));
     },
     async close() {
       await pool.end();

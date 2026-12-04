@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { BooLogo } from './BooLogo';
 
 interface PullToRefreshProps {
   onRefresh: () => Promise<void> | void;
@@ -81,31 +81,19 @@ export function PullToRefresh({ onRefresh, children }: PullToRefreshProps) {
           aria-hidden="true"
           style={{
             position: 'fixed',
-            top: `calc(env(safe-area-inset-top) + ${Math.max(8, pullDistance - 24)}px)`,
+            top: `calc(var(--safe-top, 0px) + ${Math.max(12, pullDistance - 16)}px)`,
             left: '50%',
-            transform: `translateX(-50%) scale(${refreshing ? 1 : 0.7 + progress * 0.3})`,
-            width: 36,
-            height: 36,
-            borderRadius: '999px',
-            background: 'var(--bg-canvas)',
-            border: '1px solid var(--border-hairline)',
-            boxShadow: 'var(--shadow-popover)',
+            transform: `translate3d(-50%, 0, 0) scale(${refreshing ? 1 : 0.72 + progress * 0.28})`,
+            opacity: refreshing ? 1 : Math.min(1, progress * 1.15),
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: progress >= 1 || refreshing ? 'var(--safe-emerald)' : 'var(--ink-secondary)',
             zIndex: 46,
             pointerEvents: 'none',
             transition: pullingRef.current ? 'none' : 'top 0.2s ease, transform 0.2s ease, opacity 0.2s ease',
           }}
         >
-          <RefreshCw
-            size={18}
-            style={{
-              transform: refreshing ? undefined : `rotate(${progress * 270}deg)`,
-              animation: refreshing ? 'spin 0.8s linear infinite' : undefined,
-            }}
-          />
+          <BooLogo height={22} loop={refreshing} />
         </div>
       )}
       <div

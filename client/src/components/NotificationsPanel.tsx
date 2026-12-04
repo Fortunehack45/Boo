@@ -42,7 +42,12 @@ export function NotificationsPanel({
       <div className="row-between" style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
         <h1 className="page-title">Notifications</h1>
         {items.some((i) => i.is_read === 0) && (
-          <button id="btn-read-all" className="btn btn-secondary btn-sm" onClick={handleReadAll}>
+          <button
+            id="btn-read-all"
+            className="btn btn-ghost btn-sm"
+            style={{ color: 'var(--safe-emerald)', fontWeight: 600 }}
+            onClick={handleReadAll}
+          >
             <CheckCheck size={14} /> Mark read
           </button>
         )}

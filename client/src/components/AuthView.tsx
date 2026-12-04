@@ -277,39 +277,49 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
         }
       `}</style>
 
-      {onBackToWelcome && (
+      <div className="auth-inner boo-auth-enter" style={{ maxWidth: 420, margin: '0 auto', paddingTop: 'var(--safe-top, 0px)' }}>
+        {/* Aligned Top Bar: Back Button + Centered BooLogo */}
         <div
           style={{
-            position: 'relative',
-            zIndex: 1,
-            width: '100%',
-            maxWidth: 420,
-            margin: '0 auto 14px',
-            paddingTop: 'var(--safe-top, 0px)',
-            display: 'flex',
+            display: 'grid',
+            gridTemplateColumns: '40px 1fr 40px',
             alignItems: 'center',
-            justifyContent: 'flex-start',
+            marginBottom: 18,
           }}
         >
-          <button
-            id="btn-back-to-welcome"
-            type="button"
-            className="boo-auth-back"
-            onClick={onBackToWelcome}
-          >
-            <ArrowLeft size={15} strokeWidth={2.2} />
-            <span>Welcome</span>
-          </button>
-        </div>
-      )}
-
-      <div className="auth-inner boo-auth-enter" style={{ maxWidth: 420, margin: onBackToWelcome ? 'auto' : '0 auto' }}>
-        {/* Centered Brand Mark & Crisp Heading */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', marginBottom: 22 }}>
-          <div className="welcome-splash-logo-wrap">
-            <BooLogo height={38} animated />
+          {onBackToWelcome ? (
+            <button
+              id="btn-back-to-welcome"
+              type="button"
+              aria-label="Back to Welcome"
+              onClick={onBackToWelcome}
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 999,
+                border: '1px solid var(--border-hairline)',
+                background: 'var(--bg-subtle)',
+                color: 'var(--ink-primary)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <ArrowLeft size={18} strokeWidth={2.2} />
+            </button>
+          ) : (
+            <div />
+          )}
+          <div className="welcome-splash-logo-wrap" style={{ display: 'flex', justifyContent: 'center' }}>
+            <BooLogo height={34} animated />
           </div>
-          <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em', margin: '16px 0 4px' }}>
+          <div />
+        </div>
+
+        {/* Crisp Heading */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', marginBottom: 20 }}>
+          <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em', margin: '0 0 4px' }}>
             {mode === 'login' ? 'Sign in to Boo' : 'Create your account'}
           </h1>
           <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
@@ -569,6 +579,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                   </label>
                   <Dropdown
                     id="dd-reg-role"
+                    title="Account type"
                     value={regRole}
                     options={ROLE_OPTIONS}
                     onChange={(v) => setRegRole(v as 'provider' | 'client')}
@@ -582,6 +593,8 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                     </label>
                     <Dropdown
                       id="dd-reg-state"
+                      title="Select State"
+                      searchable
                       value={regState}
                       options={STATE_OPTIONS}
                       onChange={handleStateChange}
@@ -593,6 +606,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                     </label>
                     <Dropdown
                       id="dd-reg-city"
+                      title="Select City"
                       value={regCity}
                       options={cityOptions}
                       onChange={setRegCity}
@@ -602,19 +616,19 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                 </div>
 
                 <div className="field" style={{ gap: 6 }}>
-                  <label htmlFor="reg-sex" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
                     Gender
                   </label>
-                  <select
-                    id="reg-sex"
-                    className="input"
-                    style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
+                  <Dropdown
+                    id="dd-reg-sex"
+                    title="Select Gender"
                     value={regSex}
-                    onChange={(e) => setRegSex(e.target.value as 'female' | 'male')}
-                  >
-                    <option value="female">Female</option>
-                    <option value="male">Male</option>
-                  </select>
+                    onChange={(v) => setRegSex(v as 'female' | 'male')}
+                    options={[
+                      { value: 'female', label: 'Female' },
+                      { value: 'male', label: 'Male' },
+                    ]}
+                  />
                 </div>
 
                 <div className="field" style={{ gap: 6 }}>
