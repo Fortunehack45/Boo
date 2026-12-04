@@ -377,7 +377,7 @@ export function PostMediaGrid({
             renderTile(item, idx, {
               flex: '0 0 88%',
               aspectRatio: swipeAspectRatio,
-              maxHeight: 480,
+              maxHeight: 380,
               borderRadius: 'var(--radius-md)',
               overflow: 'hidden',
               scrollSnapAlign: 'start',
