@@ -621,7 +621,13 @@ export function ProfilePanel({
               <ShieldCheck size={12} /> Verified 18+
             </span>
           ) : (
-            <span className="badge badge-warn">{profile.kyc_status}</span>
+            <span className="badge badge-warn">
+              {profile.kyc_status === 'PENDING'
+                ? 'Verification Pending'
+                : profile.kyc_status === 'REJECTED'
+                  ? 'Verification Declined'
+                  : 'Unverified'}
+            </span>
           )}
           {profile.health_pass?.status === 'VALID' && (
             <span className="badge badge-safe">

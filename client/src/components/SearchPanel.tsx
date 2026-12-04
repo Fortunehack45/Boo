@@ -15,15 +15,18 @@ import { apiRequest, type FeedPost, type ProfileSummary } from '../api';
 import { Avatar } from './Avatar';
 import { Dropdown } from './Dropdown';
 import { PostCard } from './PostCard';
+import type { ReportTarget } from './ReportUserModal';
 import type { SubscribeTarget } from './SubscribeModal';
 
 interface SearchPanelProps {
   initialQuery?: string;
+  currentUserId?: string;
   refreshKey?: number;
   onOpenProfile: (usernameOrId: string) => void;
   onOpenPost: (postId: string) => void;
   onSharePost: (post: FeedPost) => void;
   onRequestSubscribe?: (target: SubscribeTarget) => void;
+  onReportUser?: (target: ReportTarget) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -115,11 +118,13 @@ function formatCompactCount(n: number): string {
 
 export function SearchPanel({
   initialQuery = '',
+  currentUserId,
   refreshKey = 0,
   onOpenProfile,
   onOpenPost,
   onSharePost,
   onRequestSubscribe,
+  onReportUser,
   onToast,
 }: SearchPanelProps) {
   const [query, setQuery] = useState(initialQuery);
@@ -1128,6 +1133,17 @@ export function SearchPanel({
                   onLike={handleLike}
                   onRepost={handleRepost}
                   onBookmark={handleBookmark}
+                  currentUserId={currentUserId}
+                  onDelete={async (postId) => {
+                    try {
+                      await apiRequest(`/api/posts/${postId}`, { method: 'DELETE' });
+                      await runSearch();
+                      onToast('Post deleted.');
+                    } catch (err) {
+                      onToast(err instanceof Error ? err.message : 'Unable to delete post.', true);
+                    }
+                  }}
+                  onReportUser={onReportUser}
                   onRequestSubscribe={onRequestSubscribe}
                 />
               ))}

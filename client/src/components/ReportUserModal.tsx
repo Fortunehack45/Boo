@@ -7,6 +7,7 @@ export interface ReportTarget {
   display_alias: string;
   username: string;
   postId?: string;
+  kind?: 'user' | 'post';
 }
 
 interface ReportUserModalProps {
@@ -15,7 +16,7 @@ interface ReportUserModalProps {
   onToast: (msg: string, isError?: boolean) => void;
 }
 
-const REPORT_REASONS = [
+const USER_REPORT_REASONS = [
   'Scam or fraudulent payment request',
   'Harassment, threats, or abuse',
   'Fake, catfish, or AI-generated profile',
@@ -24,16 +25,29 @@ const REPORT_REASONS = [
   'Spam or impersonation',
 ];
 
+const POST_REPORT_REASONS = [
+  'Non-consensual or leaked private media',
+  'Scam or misleading post',
+  'Harassment, threats, or abuse',
+  'Fake or AI-generated media',
+  'Underage or safety concern',
+  'Spam or unwanted content',
+];
+
 export function ReportUserModal({ target, onClose, onToast }: ReportUserModalProps) {
-  const [reason, setReason] = useState(REPORT_REASONS[0]);
+  const isPostReport = Boolean(target?.kind === 'post' || target?.postId);
+  const reasons = isPostReport ? POST_REPORT_REASONS : USER_REPORT_REASONS;
+  const [reason, setReason] = useState(reasons[0]);
   const [details, setDetails] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   if (!target) return null;
 
+  const activeReason = reasons.includes(reason) ? reason : reasons[0];
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reason.trim()) return;
+    if (!activeReason.trim()) return;
     setSubmitting(true);
     try {
       const fullDetails = target.postId
@@ -41,9 +55,13 @@ export function ReportUserModal({ target, onClose, onToast }: ReportUserModalPro
         : details.trim();
       await apiRequest(`/api/users/${encodeURIComponent(target.id)}/report`, {
         method: 'POST',
-        body: { reason, details: fullDetails },
+        body: { reason: activeReason, details: fullDetails },
       });
-      onToast(`Report submitted for @${target.username}. Our safety team will review it.`);
+      onToast(
+        isPostReport
+          ? `Post by @${target.username} reported. Our safety team will review it.`
+          : `Report submitted for @${target.username}. Our safety team will review it.`
+      );
       setDetails('');
       onClose();
     } catch (err) {
@@ -57,7 +75,7 @@ export function ReportUserModal({ target, onClose, onToast }: ReportUserModalPro
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`Report @${target.username}`}
+      aria-label={isPostReport ? `Report post by @${target.username}` : `Report @${target.username}`}
       onClick={onClose}
       style={{
         position: 'fixed',
@@ -91,7 +109,7 @@ export function ReportUserModal({ target, onClose, onToast }: ReportUserModalPro
         >
           <div className="row" style={{ gap: 7, fontWeight: 700, fontSize: 15, color: 'var(--sos-crimson)' }}>
             <Flag size={15} />
-            <span>Report @{target.username}</span>
+            <span>{isPostReport ? 'Report Post' : `Report @${target.username}`}</span>
           </div>
           <button
             type="button"
@@ -105,11 +123,19 @@ export function ReportUserModal({ target, onClose, onToast }: ReportUserModalPro
 
         <form onSubmit={handleSubmit} style={{ padding: 16 }}>
           <div className="muted" style={{ fontSize: 12.5, marginBottom: 10 }}>
-            Why are you reporting <strong>{target.display_alias}</strong>? Reports are confidential.
+            {isPostReport ? (
+              <>
+                Why are you reporting this post by <strong>@{target.username}</strong>? Reports are confidential.
+              </>
+            ) : (
+              <>
+                Why are you reporting <strong>{target.display_alias}</strong>? Reports are confidential.
+              </>
+            )}
           </div>
 
           <div className="stack" style={{ gap: 6, marginBottom: 12 }}>
-            {REPORT_REASONS.map((opt) => (
+            {reasons.map((opt) => (
               <button
                 key={opt}
                 type="button"
@@ -119,11 +145,11 @@ export function ReportUserModal({ target, onClose, onToast }: ReportUserModalPro
                   textAlign: 'left',
                   padding: '9px 12px',
                   borderRadius: 'var(--radius-sm)',
-                  border: `1px solid ${reason === opt ? 'var(--sos-crimson)' : 'var(--border-hairline)'}`,
-                  background: reason === opt ? 'var(--sos-crimson-bg)' : 'var(--bg-subtle)',
-                  color: reason === opt ? 'var(--sos-crimson)' : 'var(--ink-primary)',
+                  border: `1px solid ${activeReason === opt ? 'var(--sos-crimson)' : 'var(--border-hairline)'}`,
+                  background: activeReason === opt ? 'var(--sos-crimson-bg)' : 'var(--bg-subtle)',
+                  color: activeReason === opt ? 'var(--sos-crimson)' : 'var(--ink-primary)',
                   fontSize: 13.5,
-                  fontWeight: reason === opt ? 600 : 500,
+                  fontWeight: activeReason === opt ? 600 : 500,
                   cursor: 'pointer',
                 }}
               >

@@ -839,11 +839,13 @@ export default function App() {
             {tab === 'search' && (
               <SearchPanel
                 initialQuery={searchInitialQuery}
+                currentUserId={user.id}
                 refreshKey={subRefreshKey}
                 onOpenProfile={openProfile}
                 onOpenPost={openPost}
                 onSharePost={setSharingPost}
                 onRequestSubscribe={setSubscribeTarget}
+                onReportUser={setReportTarget}
                 onToast={showToast}
               />
             )}

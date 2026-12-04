@@ -214,36 +214,70 @@ export function PostCard({
                         </button>
                       )}
                       {canReport && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setMenuOpen(false);
-                            onReportUser?.({
-                              id: display.author_id,
-                              display_alias: display.author_alias,
-                              username: display.author_username,
-                              postId: targetId,
-                            });
-                          }}
-                          style={{
-                            width: '100%',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            padding: '10px 12px',
-                            border: 'none',
-                            background: 'transparent',
-                            color: 'var(--sos-crimson)',
-                            fontSize: 13,
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            textAlign: 'left',
-                          }}
-                        >
-                          <Flag size={14} />
-                          <span>Report @{display.author_username}</span>
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onReportUser?.({
+                                id: display.author_id,
+                                display_alias: display.author_alias,
+                                username: display.author_username,
+                                postId: targetId,
+                                kind: 'post',
+                              });
+                            }}
+                            style={{
+                              width: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '10px 12px',
+                              border: 'none',
+                              borderBottom: '1px solid var(--border-hairline)',
+                              background: 'transparent',
+                              color: 'var(--sos-crimson)',
+                              fontSize: 13,
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                            }}
+                          >
+                            <Flag size={14} />
+                            <span>Report post</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onReportUser?.({
+                                id: display.author_id,
+                                display_alias: display.author_alias,
+                                username: display.author_username,
+                                kind: 'user',
+                              });
+                            }}
+                            style={{
+                              width: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '10px 12px',
+                              border: 'none',
+                              background: 'transparent',
+                              color: 'var(--ink-primary)',
+                              fontSize: 13,
+                              fontWeight: 500,
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                            }}
+                          >
+                            <Flag size={14} />
+                            <span>Report @{display.author_username}</span>
+                          </button>
+                        </>
                       )}
                     </div>
                   )}
