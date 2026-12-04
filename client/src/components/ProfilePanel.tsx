@@ -16,7 +16,6 @@ import {
   FlaskConical,
   Heart,
   History,
-  Image as ImageIcon,
   Loader2,
   Lock,
   MapPin,
@@ -1190,46 +1189,199 @@ export function ProfilePanel({
         ))
       )}
 
-      {/* Edit Profile Modal (Real Face PFP + Banner Upload + SynthID/AI Check) */}
+      {/* Full-Screen X-Style Edit Profile Page */}
       {editing && (
-        <div className="modal-backdrop" onClick={() => setEditing(false)}>
-          <div className="modal-sheet" onClick={(e) => e.stopPropagation()} style={{ maxHeight: '90dvh', overflowY: 'auto' }}>
-            <h2 style={{ fontSize: 18, marginBottom: 14 }}>Edit Profile</h2>
-            <form className="form-stack" onSubmit={handleSaveProfile} autoComplete="off">
-              {/* Banner Preview + Upload */}
-              <div className="field">
-                <label>Profile Banner</label>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit profile"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 60,
+            background: 'var(--bg-canvas)',
+            display: 'flex',
+            flexDirection: 'column',
+          }}
+        >
+          <form
+            onSubmit={handleSaveProfile}
+            autoComplete="off"
+            style={{
+              width: '100%',
+              maxWidth: 580,
+              margin: '0 auto',
+              height: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              background: 'var(--bg-canvas)',
+            }}
+          >
+            {/* Top Sticky Header: ← Edit profile | Save */}
+            <div
+              className="row-between"
+              style={{
+                flexShrink: 0,
+                height: 56,
+                padding: '0 14px',
+                borderBottom: '1px solid var(--border-hairline)',
+                background: 'var(--bg-canvas)',
+              }}
+            >
+              <div className="row" style={{ gap: 14 }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  aria-label="Close edit profile"
+                  onClick={() => setEditing(false)}
+                >
+                  <ArrowLeft size={20} />
+                </button>
+                <span style={{ fontSize: 17, fontWeight: 700, letterSpacing: '-0.015em' }}>Edit profile</span>
+              </div>
+              <button
+                id="btn-save-profile"
+                type="submit"
+                className="btn btn-primary btn-sm"
+                style={{
+                  borderRadius: 999,
+                  height: 34,
+                  padding: '0 18px',
+                  fontSize: 13.5,
+                  fontWeight: 700,
+                }}
+                disabled={saving || avatarCheck.state === 'scanning' || bannerCheck.state === 'scanning'}
+              >
+                {saving ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+
+            {/* Scrollable Full-Screen Body */}
+            <div style={{ flex: 1, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+              {/* Full-Bleed X-Style Banner with Centered Camera Overlay */}
+              <div
+                style={{
+                  ...getBannerStyle(editBanner),
+                  height: 150,
+                  position: 'relative',
+                  width: '100%',
+                  overflow: 'hidden',
+                }}
+              >
                 <div
                   style={{
-                    ...getBannerStyle(editBanner),
-                    height: 92,
-                    borderRadius: 10,
-                    position: 'relative',
-                    border: '1px solid var(--border-hairline)',
-                    overflow: 'hidden',
+                    position: 'absolute',
+                    inset: 0,
+                    background: 'rgba(0, 0, 0, 0.28)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 14,
                   }}
                 >
-                  <div style={{ position: 'absolute', bottom: 8, right: 10, display: 'flex', gap: 6 }}>
-                    {(editBanner.startsWith('data:image/') || editBanner.startsWith('http')) && (
-                      <button
-                        type="button"
-                        className="profile-camera-chip"
-                        style={{ position: 'static' }}
-                        onClick={() => setCropTarget({ mode: 'banner', src: editBanner })}
-                      >
-                        <SlidersHorizontal size={12} /> Adjust
-                      </button>
-                    )}
+                  <button
+                    type="button"
+                    aria-label="Upload banner photo"
+                    onClick={() => bannerInputRef.current?.click()}
+                    style={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: '50%',
+                      border: 'none',
+                      background: 'rgba(14, 17, 22, 0.65)',
+                      color: '#FFFFFF',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Camera size={20} />
+                  </button>
+                  {(editBanner.startsWith('data:image/') || editBanner.startsWith('http')) && (
                     <button
                       type="button"
-                      className="profile-camera-chip"
-                      style={{ position: 'static' }}
-                      onClick={() => bannerInputRef.current?.click()}
+                      aria-label="Adjust banner crop"
+                      onClick={() => setCropTarget({ mode: 'banner', src: editBanner })}
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: '50%',
+                        border: 'none',
+                        background: 'rgba(14, 17, 22, 0.65)',
+                        color: '#FFFFFF',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                      }}
                     >
-                      <ImageIcon size={13} /> Upload photo
+                      <SlidersHorizontal size={18} />
                     </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Overlapping Circular Avatar + Quick Photo Actions */}
+              <div style={{ padding: '0 18px' }}>
+                <div className="row-between" style={{ alignItems: 'flex-end', marginTop: -42, marginBottom: 14 }}>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    aria-label="Change profile photo"
+                    onClick={() => avatarInputRef.current?.click()}
+                    style={{
+                      position: 'relative',
+                      width: 84,
+                      height: 84,
+                      borderRadius: '50%',
+                      border: '4px solid var(--bg-canvas)',
+                      overflow: 'hidden',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                      background: 'var(--bg-canvas)',
+                    }}
+                  >
+                    <Avatar name={editAlias || profile.display_alias} avatarUrl={editAvatar} size={76} />
+                    <div
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        background: 'rgba(0, 0, 0, 0.34)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#FFFFFF',
+                      }}
+                    >
+                      <Camera size={22} />
+                    </div>
+                  </div>
+
+                  <div className="row" style={{ gap: 8, paddingBottom: 4 }}>
+                    <button
+                      id="btn-selfie-avatar"
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ borderRadius: 999, height: 32, padding: '0 12px', fontSize: 12.5 }}
+                      onClick={() => selfieInputRef.current?.click()}
+                    >
+                      <Camera size={13} /> Selfie
+                    </button>
+                    {(editAvatar.startsWith('data:image/') || editAvatar.startsWith('http')) && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ borderRadius: 999, height: 32, padding: '0 12px', fontSize: 12.5 }}
+                        onClick={() => setCropTarget({ mode: 'avatar', src: editAvatar })}
+                      >
+                        <SlidersHorizontal size={13} /> Adjust
+                      </button>
+                    )}
                   </div>
                 </div>
+
+                {/* Hidden File Inputs */}
                 <input
                   ref={bannerInputRef}
                   type="file"
@@ -1237,133 +1389,146 @@ export function ProfilePanel({
                   style={{ display: 'none' }}
                   onChange={handleSelectBannerFile}
                 />
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={handleSelectAvatarFile}
+                />
+                <input
+                  ref={selfieInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="user"
+                  style={{ display: 'none' }}
+                  onChange={handleSelectAvatarFile}
+                />
+
+                {/* Authenticity Feedback (only shown when active) */}
                 {bannerCheck.state !== 'idle' && (
-                  <div className={`authenticity-status ${bannerCheck.state}`}>
+                  <div className={`authenticity-status ${bannerCheck.state}`} style={{ marginBottom: 12 }}>
                     {bannerCheck.state === 'scanning' && <Loader2 size={14} />}
                     {bannerCheck.state === 'ok' && <CheckCircle2 size={14} />}
                     {bannerCheck.state === 'error' && <AlertTriangle size={14} />}
                     <span>{bannerCheck.text}</span>
                   </div>
                 )}
-                <Dropdown
-                  id="dd-edit-banner"
-                  value={editBanner.startsWith('banner:') ? editBanner : ''}
-                  options={BANNER_DROPDOWN_OPTIONS}
-                  onChange={(v) => {
-                    setEditBanner(v);
-                    setBannerAudit(null);
-                    setBannerCheck({ state: 'idle', text: '' });
-                  }}
-                  placeholder="Or choose a preset gradient…"
-                />
-              </div>
+                {avatarCheck.state !== 'idle' && (
+                  <div className={`authenticity-status ${avatarCheck.state}`} style={{ marginBottom: 12 }}>
+                    {avatarCheck.state === 'scanning' && <Loader2 size={14} />}
+                    {avatarCheck.state === 'ok' && <CheckCircle2 size={14} />}
+                    {avatarCheck.state === 'error' && <AlertTriangle size={14} />}
+                    <span>{avatarCheck.text}</span>
+                  </div>
+                )}
 
-              {/* Profile Picture (Mandatory Real Face Photo + AI Check) */}
-              <div className="field">
-                <label>Profile Picture (Must show your real face)</label>
-                <div className="card-subtle" style={{ padding: 12 }}>
-                  <div className="row" style={{ gap: 12 }}>
-                    <Avatar name={editAlias || profile.display_alias} avatarUrl={editAvatar} size={58} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                        <button
-                          id="btn-upload-avatar"
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => avatarInputRef.current?.click()}
-                        >
-                          <ImageIcon size={13} /> Upload photo
-                        </button>
-                        <button
-                          id="btn-selfie-avatar"
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => selfieInputRef.current?.click()}
-                        >
-                          <Camera size={13} /> Take selfie
-                        </button>
-                        {(editAvatar.startsWith('data:image/') || editAvatar.startsWith('http')) && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => setCropTarget({ mode: 'avatar', src: editAvatar })}
-                          >
-                            <SlidersHorizontal size={13} /> Adjust
-                          </button>
-                        )}
-                      </div>
-                      <p className="muted" style={{ margin: '6px 0 0', fontSize: 12, lineHeight: 1.4 }}>
-                        Must be a real photo showing your face (makeup &amp; glasses are fine). AI-generated images are blocked.
-                      </p>
-                    </div>
+                {/* Airy X-Style Form Fields */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 20, paddingBottom: 44 }}>
+                  <div className="field" style={{ gap: 6 }}>
+                    <label htmlFor="edit-alias" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                      Name
+                    </label>
+                    <input
+                      id="edit-alias"
+                      className="input"
+                      style={{ height: 46, fontSize: 15.5, padding: '0 14px', borderRadius: 10 }}
+                      value={editAlias}
+                      onChange={(e) => setEditAlias(e.target.value)}
+                      required
+                    />
                   </div>
 
-                  <input
-                    ref={avatarInputRef}
-                    type="file"
-                    accept="image/*"
-                    style={{ display: 'none' }}
-                    onChange={handleSelectAvatarFile}
-                  />
-                  <input
-                    ref={selfieInputRef}
-                    type="file"
-                    accept="image/*"
-                    capture="user"
-                    style={{ display: 'none' }}
-                    onChange={handleSelectAvatarFile}
-                  />
+                  <div className="field" style={{ gap: 6 }}>
+                    <label htmlFor="edit-username" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                      Username
+                    </label>
+                    <input
+                      id="edit-username"
+                      className="input mono"
+                      style={{ height: 46, fontSize: 15, padding: '0 14px', borderRadius: 10 }}
+                      value={editUsername}
+                      onChange={(e) => setEditUsername(e.target.value.replace(/^@/, ''))}
+                      required
+                    />
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      Username changes are recorded on your public transparency counter.
+                    </span>
+                  </div>
 
-                  {avatarCheck.state !== 'idle' && (
-                    <div className={`authenticity-status ${avatarCheck.state}`} style={{ marginTop: 10 }}>
-                      {avatarCheck.state === 'scanning' && <Loader2 size={14} />}
-                      {avatarCheck.state === 'ok' && <CheckCircle2 size={14} />}
-                      {avatarCheck.state === 'error' && <AlertTriangle size={14} />}
-                      <span>{avatarCheck.text}</span>
+                  <div className="field" style={{ gap: 6 }}>
+                    <div className="row-between">
+                      <label htmlFor="edit-bio" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                        Bio
+                      </label>
+                      <span className="muted tabular" style={{ fontSize: 12 }}>
+                        {editBio.length}/300
+                      </span>
                     </div>
-                  )}
-                </div>
-              </div>
+                    <textarea
+                      id="edit-bio"
+                      className="textarea"
+                      rows={4}
+                      maxLength={300}
+                      placeholder="Add a bio to your profile"
+                      style={{ fontSize: 15, lineHeight: 1.5, padding: '12px 14px', borderRadius: 10 }}
+                      value={editBio}
+                      onChange={(e) => setEditBio(e.target.value)}
+                    />
+                  </div>
 
-              <div className="field">
-                <label htmlFor="edit-alias">Display Name</label>
-                <input id="edit-alias" className="input" value={editAlias} onChange={(e) => setEditAlias(e.target.value)} required />
-              </div>
-              <div className="field">
-                <label htmlFor="edit-username">
-                  @username (changes increment your public transparency counter)
-                </label>
-                <input
-                  id="edit-username"
-                  className="input mono"
-                  value={editUsername}
-                  onChange={(e) => setEditUsername(e.target.value.replace(/^@/, ''))}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label>Detected Location (auto-verified in Settings)</label>
-                <div className="card-subtle" style={{ padding: '9px 12px', fontSize: 13.5, color: 'var(--ink-secondary)' }}>
-                  {profile.precise_location || profile.city}
+                  <div className="field" style={{ gap: 6 }}>
+                    <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                      Location
+                    </label>
+                    <div
+                      className="row"
+                      style={{
+                        gap: 8,
+                        height: 46,
+                        padding: '0 14px',
+                        borderRadius: 10,
+                        background: 'var(--bg-subtle)',
+                        border: '1px solid var(--border-hairline)',
+                        fontSize: 14.5,
+                        color: 'var(--ink-secondary)',
+                      }}
+                    >
+                      <MapPin size={15} color="var(--safe-emerald)" style={{ flexShrink: 0 }} />
+                      <span>{profile.precise_location || profile.city}</span>
+                    </div>
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      Auto-verified from your device location in Settings.
+                    </span>
+                  </div>
+
+                  <div
+                    className="field"
+                    style={{
+                      gap: 6,
+                      paddingTop: 14,
+                      borderTop: '1px solid var(--border-hairline)',
+                    }}
+                  >
+                    <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                      Banner theme
+                    </label>
+                    <Dropdown
+                      id="dd-edit-banner"
+                      value={editBanner.startsWith('banner:') ? editBanner : ''}
+                      options={BANNER_DROPDOWN_OPTIONS}
+                      onChange={(v) => {
+                        setEditBanner(v);
+                        setBannerAudit(null);
+                        setBannerCheck({ state: 'idle', text: '' });
+                      }}
+                      placeholder="Choose a preset gradient…"
+                    />
+                  </div>
                 </div>
               </div>
-              <div className="field">
-                <label htmlFor="edit-bio">Bio</label>
-                <textarea id="edit-bio" className="textarea" rows={3} maxLength={300} value={editBio} onChange={(e) => setEditBio(e.target.value)} />
-              </div>
-              <div className="grid-2" style={{ marginTop: 6 }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setEditing(false)}>Cancel</button>
-                <button
-                  id="btn-save-profile"
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={saving || avatarCheck.state === 'scanning' || bannerCheck.state === 'scanning'}
-                >
-                  {saving ? 'Saving…' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
+            </div>
+          </form>
         </div>
       )}
 
