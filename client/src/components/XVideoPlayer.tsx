@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Maximize2,
   Pause,
   Play,
-  RotateCcw,
-  RotateCw,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -15,6 +12,7 @@ interface XVideoPlayerProps {
   protectedMedia?: boolean;
   blackedOut?: boolean;
   chromeVisible?: boolean;
+  hasPostMeta?: boolean;
   onToggleChrome?: () => void;
   onOpenFullscreen?: () => void;
   onLoadedMetadata?: (width: number, height: number) => void;
@@ -37,6 +35,7 @@ export function XVideoPlayer({
   protectedMedia = false,
   blackedOut = false,
   chromeVisible = true,
+  hasPostMeta = false,
   onToggleChrome,
   onOpenFullscreen,
   onLoadedMetadata,
@@ -82,14 +81,13 @@ export function XVideoPlayer({
     return () => observer.disconnect();
   }, [mode, blackedOut]);
 
-  // Auto-play with sound in fullscreen when opened
+  // Auto-play in fullscreen when opened
   useEffect(() => {
     if (mode !== 'fullscreen') return;
     const video = internalRef.current;
     if (!video || blackedOut) return;
     video.muted = muted;
     video.play().catch(() => {
-      // Fallback to muted autoplay if browser blocks unmuted play
       video.muted = true;
       setMuted(true);
       video.play().catch(() => {});
@@ -121,14 +119,6 @@ export function XVideoPlayer({
     const next = !v.muted;
     v.muted = next;
     setMuted(next);
-  };
-
-  const skipBy = (delta: number, e: React.MouseEvent) => {
-    e.stopPropagation();
-    const v = internalRef.current;
-    if (!v || !Number.isFinite(v.duration)) return;
-    v.currentTime = Math.max(0, Math.min(v.duration, v.currentTime + delta));
-    setCurrentTime(v.currentTime);
   };
 
   const cycleSpeed = (e: React.MouseEvent) => {
@@ -225,7 +215,6 @@ export function XVideoPlayer({
       {/* INLINE MODE: Minimal X-style Feed Video HUD */}
       {mode === 'inline' && (
         <>
-          {/* Center play button when paused */}
           {!playing && (
             <div
               style={{
@@ -235,160 +224,82 @@ export function XVideoPlayer({
                 alignItems: 'center',
                 justifyContent: 'center',
                 pointerEvents: 'none',
-                zIndex: 5,
+                zIndex: 4,
               }}
             >
               <button
                 type="button"
                 aria-label="Play video"
                 onClick={togglePlay}
-                className="x-vid-center-btn"
-                style={{ width: 48, height: 48, pointerEvents: 'auto' }}
+                className="x-vid-inline-play"
               >
                 <Play size={22} fill="#FFFFFF" style={{ marginLeft: 2 }} />
               </button>
             </div>
           )}
 
-          {/* Bottom-left remaining time badge */}
           {duration > 0 && (
             <div className="x-vid-time-pill tabular">
               {formatMediaTime(remaining)}
             </div>
           )}
 
-          {/* Bottom-right Mute / Unmute + Expand */}
-          <div
-            style={{
-              position: 'absolute',
-              right: 8,
-              bottom: 8,
-              zIndex: 4,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-            }}
+          <button
+            type="button"
+            aria-label={muted ? 'Unmute video' : 'Mute video'}
+            onClick={toggleMute}
+            className="x-vid-inline-mute"
           >
-            <button
-              type="button"
-              aria-label={muted ? 'Unmute video' : 'Mute video'}
-              onClick={toggleMute}
-              className="x-vid-pill-btn"
-            >
-              {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-            </button>
-            {onOpenFullscreen && (
-              <button
-                type="button"
-                aria-label="Open full-screen video"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenFullscreen();
-                }}
-                className="x-vid-pill-btn"
-              >
-                <Maximize2 size={13} />
-              </button>
-            )}
-          </div>
-
-          {/* Ultra-thin inline progress hairline along bottom edge */}
-          {duration > 0 && (
-            <div
-              style={{
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: 2.5,
-                background: 'rgba(255,255,255,0.22)',
-                zIndex: 3,
-              }}
-            >
-              <div
-                style={{
-                  width: `${progressPct}%`,
-                  height: '100%',
-                  background: '#10B981',
-                  transition: 'width 120ms linear',
-                }}
-              />
-            </div>
-          )}
+            {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+          </button>
         </>
       )}
 
-      {/* FULLSCREEN MODE: Native X-style Interactive Video Controls */}
+      {/* FULLSCREEN MODE: Clean, Borderless X-style Video Controls */}
       {mode === 'fullscreen' && (
         <>
-          {/* Center Transport Controls (-10s · Play/Pause · +10s) */}
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 28,
-              pointerEvents: 'none',
-              opacity: chromeVisible || !playing ? 1 : 0,
-              transition: 'opacity 180ms ease',
-              zIndex: 6,
-            }}
-          >
-            <button
-              type="button"
-              aria-label="Rewind 10 seconds"
-              onClick={(e) => skipBy(-10, e)}
-              className="x-vid-skip-btn"
-              style={{ pointerEvents: chromeVisible || !playing ? 'auto' : 'none' }}
-            >
-              <RotateCcw size={20} />
-              <span>10</span>
-            </button>
-            <button
-              type="button"
-              aria-label={playing ? 'Pause video' : 'Play video'}
-              onClick={togglePlay}
-              className="x-vid-center-btn"
+          {/* Single clean center Play icon ONLY when paused */}
+          {!playing && (
+            <div
               style={{
-                width: 60,
-                height: 60,
-                pointerEvents: chromeVisible || !playing ? 'auto' : 'none',
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                pointerEvents: 'none',
+                zIndex: 6,
               }}
             >
-              {playing ? <Pause size={26} fill="#FFFFFF" /> : <Play size={26} fill="#FFFFFF" style={{ marginLeft: 3 }} />}
-            </button>
-            <button
-              type="button"
-              aria-label="Forward 10 seconds"
-              onClick={(e) => skipBy(10, e)}
-              className="x-vid-skip-btn"
-              style={{ pointerEvents: chromeVisible || !playing ? 'auto' : 'none' }}
-            >
-              <RotateCw size={20} />
-              <span>10</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                aria-label="Play video"
+                onClick={togglePlay}
+                className="x-vid-ghost-center-play"
+              >
+                <Play size={42} fill="#FFFFFF" style={{ marginLeft: 4 }} />
+              </button>
+            </div>
+          )}
 
-          {/* Bottom Scrubber & Controls Strip (sits cleanly above post metadata HUD) */}
+          {/* Bottom Scrubber & Clean Borderless Controls Strip */}
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
               position: 'absolute',
               left: 0,
               right: 0,
-              bottom: 124,
+              bottom: hasPostMeta ? 'calc(154px + env(safe-area-inset-bottom))' : 'calc(20px + env(safe-area-inset-bottom))',
               zIndex: 11,
               padding: '0 16px',
               maxWidth: 560,
               margin: '0 auto',
               opacity: chromeVisible ? 1 : 0,
               pointerEvents: chromeVisible ? 'auto' : 'none',
-              transition: 'opacity 180ms ease',
+              transition: 'opacity 160ms ease',
             }}
           >
-            {/* Scrubbable Progress Bar */}
+            {/* Thin Scrubbable Timeline */}
             <div
               ref={scrubRef}
               role="slider"
@@ -417,7 +328,7 @@ export function XVideoPlayer({
                 }
               }}
               style={{
-                padding: '10px 0',
+                padding: '10px 0 8px',
                 cursor: 'pointer',
                 touchAction: 'none',
               }}
@@ -425,9 +336,9 @@ export function XVideoPlayer({
               <div
                 style={{
                   position: 'relative',
-                  height: scrubbing ? 6 : 4,
+                  height: scrubbing ? 5 : 3,
                   borderRadius: 999,
-                  background: 'rgba(255,255,255,0.24)',
+                  background: 'rgba(255,255,255,0.28)',
                   transition: 'height 120ms ease',
                 }}
               >
@@ -439,7 +350,7 @@ export function XVideoPlayer({
                     bottom: 0,
                     width: `${bufferedPct}%`,
                     borderRadius: 999,
-                    background: 'rgba(255,255,255,0.38)',
+                    background: 'rgba(255,255,255,0.42)',
                   }}
                 />
                 <div
@@ -450,7 +361,7 @@ export function XVideoPlayer({
                     bottom: 0,
                     width: `${progressPct}%`,
                     borderRadius: 999,
-                    background: '#10B981',
+                    background: '#FFFFFF',
                   }}
                 />
                 <div
@@ -459,48 +370,48 @@ export function XVideoPlayer({
                     top: '50%',
                     left: `${progressPct}%`,
                     transform: 'translate(-50%, -50%)',
-                    width: scrubbing ? 16 : 12,
-                    height: scrubbing ? 16 : 12,
+                    width: scrubbing ? 14 : 10,
+                    height: scrubbing ? 14 : 10,
                     borderRadius: '50%',
                     background: '#FFFFFF',
-                    boxShadow: '0 1px 6px rgba(0,0,0,0.45)',
+                    boxShadow: '0 1px 4px rgba(0,0,0,0.55)',
                     transition: 'width 120ms ease, height 120ms ease',
                   }}
                 />
               </div>
             </div>
 
-            {/* Bottom Control Row: Play · Time · Speed · Mute */}
-            <div className="row-between" style={{ gap: 10, paddingBottom: 4 }}>
-              <div className="row" style={{ gap: 10 }}>
+            {/* Clean Borderless Icon Row: Play/Pause · Time  |  Speed · Mute */}
+            <div className="row-between" style={{ gap: 12 }}>
+              <div className="row" style={{ gap: 12 }}>
                 <button
                   type="button"
                   aria-label={playing ? 'Pause' : 'Play'}
                   onClick={togglePlay}
-                  className="x-vid-pill-btn"
-                  style={{ width: 32, height: 32 }}
+                  className="x-vid-clean-btn"
                 >
-                  {playing ? <Pause size={15} fill="#FFFFFF" /> : <Play size={15} fill="#FFFFFF" style={{ marginLeft: 1 }} />}
+                  {playing ? <Pause size={18} fill="#FFFFFF" /> : <Play size={18} fill="#FFFFFF" />}
                 </button>
                 <span
                   className="tabular"
                   style={{
                     fontSize: 12.5,
-                    fontWeight: 600,
-                    color: '#FFFFFF',
-                    textShadow: '0 1px 3px rgba(0,0,0,0.6)',
+                    fontWeight: 500,
+                    color: 'rgba(255,255,255,0.88)',
+                    textShadow: '0 1px 3px rgba(0,0,0,0.65)',
                   }}
                 >
                   {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
                 </span>
               </div>
 
-              <div className="row" style={{ gap: 8 }}>
+              <div className="row" style={{ gap: 14 }}>
                 <button
                   type="button"
                   aria-label="Change playback speed"
                   onClick={cycleSpeed}
-                  className="x-vid-speed-pill tabular"
+                  className="x-vid-clean-btn tabular"
+                  style={{ fontSize: 12.5, fontWeight: 600 }}
                 >
                   {SPEEDS[speedIdx]}x
                 </button>
@@ -508,10 +419,9 @@ export function XVideoPlayer({
                   type="button"
                   aria-label={muted ? 'Unmute' : 'Mute'}
                   onClick={toggleMute}
-                  className="x-vid-pill-btn"
-                  style={{ width: 32, height: 32 }}
+                  className="x-vid-clean-btn"
                 >
-                  {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                  {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
                 </button>
               </div>
             </div>

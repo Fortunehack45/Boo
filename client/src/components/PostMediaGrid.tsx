@@ -427,39 +427,30 @@ export function PostMediaGrid({
               type="button"
               aria-label="Close media viewer"
               onClick={() => setViewerIndex(null)}
+              className="x-vid-clean-btn"
               style={{
-                width: 38,
-                height: 38,
-                borderRadius: '50%',
-                border: '1px solid rgba(255,255,255,0.2)',
-                background: 'rgba(14,17,22,0.72)',
-                color: '#FFFFFF',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
+                width: 36,
+                height: 36,
               }}
             >
-              <X size={20} />
+              <X size={24} strokeWidth={2} />
             </button>
 
             {mediaList.length > 1 && (
               <span
                 className="tabular"
                 style={{
-                  padding: '4px 12px',
-                  borderRadius: 999,
-                  background: 'rgba(14,17,22,0.72)',
-                  color: '#FFFFFF',
-                  fontSize: 13,
+                  color: 'rgba(255,255,255,0.9)',
+                  fontSize: 13.5,
                   fontWeight: 600,
+                  textShadow: '0 1px 4px rgba(0,0,0,0.65)',
                 }}
               >
                 {activeSlide + 1} / {mediaList.length}
               </span>
             )}
 
-            <div style={{ width: 38 }} />
+            <div style={{ width: 36 }} />
           </div>
 
           {/* Horizontal Swipe Track */}
@@ -506,6 +497,7 @@ export function PostMediaGrid({
                     protectedMedia={protectedMedia}
                     blackedOut={blackedOut}
                     chromeVisible={chromeVisible}
+                    hasPostMeta={Boolean(postMeta)}
                     onToggleChrome={() => setChromeVisible((v) => !v)}
                   />
                 ) : (
