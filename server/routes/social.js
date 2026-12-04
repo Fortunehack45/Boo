@@ -2240,7 +2240,3 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.json({ escrow: updated });
   });
 }
-'SELECT * FROM escrow_payments WHERE id = ?').get(escrow.id);
-    res.json({ escrow: updated });
-  });
-}

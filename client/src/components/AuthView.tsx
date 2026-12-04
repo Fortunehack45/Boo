@@ -70,7 +70,6 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
   const [password, setPassword] = useState('SafetyFirst2026!');
 
   const [regRole, setRegRole] = useState<'provider' | 'client'>('provider');
-  const [regSex, setRegSex] = useState<'male' | 'female'>('female');
   const [regAlias, setRegAlias] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPhone, setRegPhone] = useState('+23480');
