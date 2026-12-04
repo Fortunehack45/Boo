@@ -198,14 +198,17 @@ export function ProfileComposeModal({
           display: 'flex',
           flexDirection: 'column',
           background: 'var(--bg-canvas)',
+          paddingBottom: 'var(--safe-bottom, 0px)',
         }}
       >
         {/* Top Compose Bar */}
         <div
           className="row-between"
           style={{
-            height: 54,
-            padding: '0 14px',
+            minHeight: 'calc(54px + var(--safe-top, 0px))',
+            paddingTop: 'var(--safe-top, 0px)',
+            paddingLeft: 14,
+            paddingRight: 14,
             borderBottom: '1px solid var(--border-hairline)',
             flexShrink: 0,
           }}

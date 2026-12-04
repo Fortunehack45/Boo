@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ApiError,
   apiRequest,
   GeoPositionError,
   getRealDevicePosition,
@@ -67,6 +68,7 @@ import { SettingsPanel } from './components/SettingsPanel';
 import { SharePostModal } from './components/SharePostModal';
 import { SubscribeModal, type SubscribeTarget } from './components/SubscribeModal';
 import { WalletPanel } from './components/WalletPanel';
+import { WelcomeSplash } from './components/WelcomeSplash';
 
 type MainTab = 'home' | 'reels' | 'search' | 'notifications' | 'messages' | 'profile' | 'bookmarks' | 'safety' | 'wallet' | 'settings' | 'admin';
 type SafetySubTab = 'hub' | 'appointments' | 'contacts' | 'kyc';
@@ -94,6 +96,8 @@ export default function App() {
 
   const [discreetCover, setDiscreetCover] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [authScreen, setAuthScreen] = useState<'welcome' | 'login' | 'register'>('welcome');
+  const [minSplashDone, setMinSplashDone] = useState(() => !getStoredToken());
   const [kyc, setKyc] = useState<KycSubmission | null>(null);
   const [healthPass, setHealthPass] = useState<HealthPass | null>(null);
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
@@ -258,14 +262,21 @@ export default function App() {
   useEffect(() => {
     if (!getStoredToken()) {
       setBooting(false);
+      setMinSplashDone(true);
       return;
     }
+    const timer = window.setTimeout(() => setMinSplashDone(true), 950);
     refreshAll()
-      .catch(() => {
-        setStoredToken(null);
-        setUser(null);
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 401) {
+          setStoredToken(null);
+          setUser(null);
+        } else {
+          showToast(err instanceof Error ? err.message : 'Unable to reach server. Please retry.', true);
+        }
       })
       .finally(() => setBooting(false));
+    return () => window.clearTimeout(timer);
   }, [refreshAll]);
 
   const activeAppt = appointments.find((a) => ['CHECKED_IN', 'OVERDUE', 'SOS_ACTIVE'].includes(a.status)) || null;
@@ -377,19 +388,39 @@ export default function App() {
     );
   }
 
-  if (booting) {
+  if (booting || (user && !minSplashDone)) {
     return (
       <div className="app-shell">
-        <main className="main-content" style={{ justifyContent: 'center', alignItems: 'center', minHeight: '80dvh', gap: 12 }}>
-          <BooLogo height={34} />
+        <main
+          className="main-content"
+          style={{
+            justifyContent: 'center',
+            alignItems: 'center',
+            minHeight: '100dvh',
+            paddingTop: 'var(--safe-top, 0px)',
+            paddingBottom: 'var(--safe-bottom, 0px)',
+            gap: 12,
+          }}
+        >
+          <BooLogo height={56} animated />
         </main>
       </div>
     );
   }
 
   if (!user) {
+    if (authScreen === 'welcome') {
+      return (
+        <WelcomeSplash
+          onGetStarted={() => setAuthScreen('register')}
+          onSignIn={() => setAuthScreen('login')}
+        />
+      );
+    }
     return (
       <AuthView
+        initialMode={authScreen === 'register' ? 'register' : 'login'}
+        onBackToWelcome={() => setAuthScreen('welcome')}
         onAuthenticated={async (loggedInUser) => {
           setUser(loggedInUser);
           await refreshAll();
@@ -544,6 +575,7 @@ export default function App() {
   const handleLogout = () => {
     setStoredToken(null);
     setUser(null);
+    setAuthScreen('welcome');
     setSimulatingGps(false);
   };
 

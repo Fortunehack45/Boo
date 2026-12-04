@@ -8,6 +8,7 @@ import {
   Send,
   Share2,
   ShieldCheck,
+  Trash2,
   Volume2,
   VolumeX,
   X,
@@ -59,7 +60,9 @@ export function ReelsView({
   const [commentText, setCommentText] = useState('');
   const [replyTo, setReplyTo] = useState<PostComment | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [expandedReplies, setExpandedReplies] = useState<Record<string, boolean>>({});
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+  const commentInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -190,7 +193,11 @@ export function ReelsView({
         },
       });
       setCommentText('');
+      const parentId = replyTo?.id || null;
       setReplyTo(null);
+      if (parentId) {
+        setExpandedReplies((prev) => ({ ...prev, [parentId]: true }));
+      }
       const res = await apiRequest<{ comments: PostComment[] }>(`/api/posts/${activeCommentPost.id}/comments`);
       setComments(res.comments || []);
       setPosts((prev) =>
@@ -203,6 +210,69 @@ export function ReelsView({
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleLikeComment(commentId: string) {
+    try {
+      const res = await apiRequest<{ liked: boolean }>(`/api/comments/${commentId}/like`, { method: 'POST' });
+      setComments((prev) =>
+        prev.map((c) =>
+          c.id === commentId
+            ? {
+                ...c,
+                liked_by_me: res.liked,
+                likes_count: Math.max(0, (c.likes_count || 0) + (res.liked ? 1 : -1)),
+              }
+            : c
+        )
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to like comment', true);
+    }
+  }
+
+  async function handleBookmarkComment(commentId: string) {
+    try {
+      const res = await apiRequest<{ bookmarked: boolean }>(`/api/comments/${commentId}/bookmark`, { method: 'POST' });
+      setComments((prev) =>
+        prev.map((c) =>
+          c.id === commentId
+            ? {
+                ...c,
+                bookmarked_by_me: res.bookmarked,
+                bookmarks_count: Math.max(0, (c.bookmarks_count || 0) + (res.bookmarked ? 1 : -1)),
+              }
+            : c
+        )
+      );
+      onToast(res.bookmarked ? 'Comment bookmarked' : 'Bookmark removed');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to bookmark comment', true);
+    }
+  }
+
+  async function handleDeleteComment(commentId: string) {
+    if (!activeCommentPost) return;
+    try {
+      await apiRequest(`/api/comments/${commentId}`, { method: 'DELETE' });
+      const res = await apiRequest<{ comments: PostComment[] }>(`/api/posts/${activeCommentPost.id}/comments`);
+      setComments(res.comments || []);
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === activeCommentPost.id
+            ? { ...p, comments_count: (res.comments || []).length }
+            : p
+        )
+      );
+      onToast('Comment deleted');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to delete comment', true);
+    }
+  }
+
+  function startReplyTo(comment: PostComment) {
+    setReplyTo(comment);
+    setTimeout(() => commentInputRef.current?.focus(), 30);
   }
 
   function togglePlay(postId: string) {
@@ -716,47 +786,203 @@ export function ReelsView({
                 <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.6)', textAlign: 'center', marginTop: 24 }}>
                   No comments yet. Be the first to comment!
                 </p>
-              ) : (
-                comments.map((c) => (
-                  <div
-                    key={c.id}
-                    style={{
-                      paddingLeft: c.parent_comment_id ? 20 : 0,
-                      borderLeft: c.parent_comment_id ? '2px solid rgba(16, 185, 129, 0.35)' : 'none',
-                    }}
-                  >
+              ) : (() => {
+                const byParent = new Map<string | null, PostComment[]>();
+                for (const c of comments) {
+                  const key = c.parent_comment_id || null;
+                  const arr = byParent.get(key) || [];
+                  arr.push(c);
+                  byParent.set(key, arr);
+                }
+
+                const renderNode = (c: PostComment, depth: number) => {
+                  const children = byParent.get(c.id) || [];
+                  const isExpanded = !!expandedReplies[c.id];
+                  const isMine = c.author_id === currentUser.id;
+                  const indent = Math.min(depth, 3) * 18;
+
+                  return (
                     <div
+                      key={c.id}
                       style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        marginBottom: 3,
+                        marginLeft: indent,
+                        paddingLeft: depth > 0 ? 10 : 0,
+                        borderLeft: depth > 0 ? '2px solid rgba(16, 185, 129, 0.3)' : 'none',
                       }}
                     >
-                      <span style={{ fontSize: 12, fontWeight: 700, color: 'rgba(255,255,255,0.85)' }}>
-                        @{c.author_username}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setReplyTo(c)}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: '#10b981',
-                          fontSize: 11,
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Reply
-                      </button>
+                      <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveCommentPost(null);
+                            onOpenProfile(c.author_id);
+                          }}
+                          style={{
+                            width: depth > 0 ? 24 : 30,
+                            height: depth > 0 ? 24 : 30,
+                            borderRadius: '50%',
+                            border: '1px solid rgba(16, 185, 129, 0.45)',
+                            background: '#0f291e',
+                            color: '#fff',
+                            fontSize: depth > 0 ? 10 : 11,
+                            fontWeight: 700,
+                            flexShrink: 0,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          {(c.author_alias || c.author_username || 'BO').slice(0, 2).toUpperCase()}
+                        </button>
+
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 2 }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveCommentPost(null);
+                                onOpenProfile(c.author_id);
+                              }}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                padding: 0,
+                                color: 'rgba(255,255,255,0.85)',
+                                fontSize: 12,
+                                fontWeight: 700,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              @{c.author_username}
+                              {c.author_kyc === 'VERIFIED' && <ShieldCheck size={12} color="#10b981" />}
+                            </button>
+                            <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.45)' }}>
+                              · {new Date(c.created_at).toLocaleDateString()}
+                            </span>
+                          </div>
+
+                          <p style={{ fontSize: 13.5, margin: 0, color: 'rgba(255,255,255,0.95)', lineHeight: 1.38 }}>
+                            {c.content}
+                          </p>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 6 }}>
+                            <button
+                              type="button"
+                              onClick={() => startReplyTo(c)}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                padding: 0,
+                                color: '#10b981',
+                                fontSize: 11.5,
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Reply
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleBookmarkComment(c.id)}
+                              aria-label="Bookmark comment"
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                padding: 0,
+                                color: c.bookmarked_by_me ? '#facc15' : 'rgba(255,255,255,0.5)',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <Bookmark size={13} fill={c.bookmarked_by_me ? '#facc15' : 'none'} />
+                            </button>
+
+                            {isMine && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteComment(c.id)}
+                                aria-label="Delete comment"
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  padding: 0,
+                                  color: 'rgba(248, 113, 113, 0.85)',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Right-side TikTok/YouTube-style Like heart + count */}
+                        <button
+                          type="button"
+                          onClick={() => handleLikeComment(c.id)}
+                          aria-label="Like comment"
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            padding: '2px 4px',
+                            color: c.liked_by_me ? '#ff2d55' : 'rgba(255,255,255,0.6)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: 2,
+                            cursor: 'pointer',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <Heart size={15} fill={c.liked_by_me ? '#ff2d55' : 'none'} />
+                          <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.65)' }}>
+                            {formatCompactCount(c.likes_count || 0)}
+                          </span>
+                        </button>
+                      </div>
+
+                      {children.length > 0 && (
+                        <div style={{ marginTop: 8 }}>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedReplies((prev) => ({ ...prev, [c.id]: !prev[c.id] }))
+                            }
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              padding: '2px 0 6px 40px',
+                              color: 'rgba(255,255,255,0.58)',
+                              fontSize: 11.5,
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {isExpanded
+                              ? '— Hide replies'
+                              : `— View ${children.length} ${children.length === 1 ? 'reply' : 'replies'}`}
+                          </button>
+                          {isExpanded && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                              {children.map((child) => renderNode(child, depth + 1))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <p style={{ fontSize: 13.5, margin: 0, color: 'rgba(255,255,255,0.95)', lineHeight: 1.35 }}>
-                      {c.content}
-                    </p>
-                  </div>
-                ))
-              )}
+                  );
+                };
+
+                return (byParent.get(null) || []).map((root) => renderNode(root, 0));
+              })()}
             </div>
 
             <form
@@ -784,10 +1010,11 @@ export function ReelsView({
               )}
               <div style={{ display: 'flex', gap: 8 }}>
                 <input
+                  ref={commentInputRef}
                   type="text"
                   value={commentText}
                   onChange={(e) => setCommentText(e.target.value)}
-                  placeholder={`Comment as @${currentUser.username}...`}
+                  placeholder={replyTo ? `Reply to @${replyTo.author_username}...` : `Comment as @${currentUser.username}...`}
                   style={{
                     flex: 1,
                     height: 38,

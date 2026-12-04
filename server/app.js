@@ -123,12 +123,13 @@ export function createApp(db, options = {}) {
     }
 
     const baseHandle = (data.username || data.displayAlias.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'member').slice(0, 18);
-    let finalUsername = baseHandle.length >= 3 ? baseHandle : `${baseHandle}_ng`;
-    if (await db.get('SELECT id FROM users WHERE lower(username) = ?', finalUsername)) {
-      if (data.username) {
-        return res.status(409).json({ error: 'That @username is already taken.' });
-      }
-      finalUsername = `${finalUsername}_${Math.floor(100 + Math.random() * 900)}`;
+    let finalUsername = (baseHandle.length >= 3 ? baseHandle : `${baseHandle}_ng`).toLowerCase();
+    if (data.username && (await db.get('SELECT id FROM users WHERE lower(username) = ?', finalUsername))) {
+      return res.status(409).json({ error: 'That @username is already taken.' });
+    }
+    while (await db.get('SELECT id FROM users WHERE lower(username) = ?', finalUsername)) {
+      const candidate = `${baseHandle.slice(0, 14)}_${Math.floor(1000 + Math.random() * 9000)}`.toLowerCase();
+      finalUsername = candidate;
     }
 
     const exists = await db.get('SELECT id FROM users WHERE email = ? OR phone = ?', data.email.toLowerCase(), data.phone);
@@ -725,6 +726,13 @@ export function createApp(db, options = {}) {
 
   // Mount Admin API
   registerAdminRoutes(app, db, requireAuth);
+
+  // Global JSON error handler
+  app.use((err, _req, res, _next) => {
+    console.error('[Boo API Error]', err?.message || err);
+    if (res.headersSent) return;
+    res.status(err?.status || 500).json({ error: err?.message || 'Internal server error' });
+  });
 
   return app;
 }

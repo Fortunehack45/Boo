@@ -1,11 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { apiRequest, setStoredToken, type User } from '../api';
 import { BooLogo } from './BooLogo';
 import { Dropdown } from './Dropdown';
 
-interface AuthViewProps {
+export interface AuthViewProps {
   onAuthenticated: (user: User) => void;
+  initialMode?: 'login' | 'register';
+  onBackToWelcome?: () => void;
 }
 
 const ROLE_OPTIONS = [
@@ -59,12 +61,20 @@ const STATE_OPTIONS = Object.keys(NIGERIA_STATE_CITIES).map((state) => ({
   label: state,
 }));
 
-export function AuthView({ onAuthenticated }: AuthViewProps) {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: AuthViewProps) {
+  const [mode, setMode] = useState<'login' | 'register'>(initialMode ?? 'login');
   const [regStep, setRegStep] = useState<1 | 2>(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    if (initialMode) {
+      setMode(initialMode);
+      setRegStep(1);
+      setError(null);
+    }
+  }, [initialMode]);
 
   const [email, setEmail] = useState('amara@aegisng.demo');
   const [password, setPassword] = useState('SafetyFirst2026!');
@@ -161,171 +171,336 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
   };
 
   return (
-    <div className="auth-page">
-      <div className="auth-inner">
+    <div
+      className="auth-page boo-auth-page"
+      style={{
+        position: 'relative',
+        justifyContent: onBackToWelcome ? 'flex-start' : 'center',
+        paddingTop: 'calc(var(--safe-top, 0px) + 20px)',
+        paddingBottom: 'calc(var(--safe-bottom, 0px) + 32px)',
+      }}
+    >
+      <style>{`
+        @keyframes booAuthEnter {
+          0% {
+            opacity: 0;
+            transform: translate3d(0, 14px, 0) scale(0.985);
+          }
+          100% {
+            opacity: 1;
+            transform: translate3d(0, 0, 0) scale(1);
+          }
+        }
+        @keyframes booAuthStepIn {
+          0% {
+            opacity: 0;
+            transform: translate3d(0, 8px, 0);
+          }
+          100% {
+            opacity: 1;
+            transform: translate3d(0, 0, 0);
+          }
+        }
+        .boo-auth-page::before {
+          content: '';
+          position: absolute;
+          inset: 0 0 auto 0;
+          height: 280px;
+          background: radial-gradient(520px 220px at 50% 0%, rgba(16, 185, 129, 0.10), transparent 72%);
+          pointer-events: none;
+          z-index: 0;
+        }
+        .boo-auth-enter {
+          position: relative;
+          z-index: 1;
+          animation: booAuthEnter 420ms cubic-bezier(0.22, 1.12, 0.36, 1) both;
+          will-change: transform, opacity;
+        }
+        .boo-auth-step {
+          animation: booAuthStepIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+          will-change: transform, opacity;
+        }
+        .boo-auth-back {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          height: 34px;
+          padding: 0 13px 0 10px;
+          border-radius: 999px;
+          border: 1px solid var(--border-hairline);
+          background: var(--bg-subtle);
+          color: var(--ink-secondary);
+          font-size: 13px;
+          font-weight: 600;
+          cursor: pointer;
+          transition: transform 160ms ease, border-color 160ms ease, color 160ms ease, background 160ms ease;
+        }
+        .boo-auth-back:hover {
+          color: var(--ink-primary);
+          border-color: var(--border-strong);
+          background: var(--bg-hover);
+          transform: translate3d(-2px, 0, 0);
+        }
+        .boo-auth-card {
+          background: var(--bg-canvas);
+          border: 1px solid var(--border-hairline);
+          border-radius: 20px;
+          padding: 22px 20px;
+          box-shadow: 0 10px 32px rgba(17, 19, 23, 0.06);
+        }
+        [data-theme='dark'] .boo-auth-card {
+          box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+        }
+        .boo-auth-cta {
+          background: linear-gradient(135deg, #10B981 0%, #0E7C5F 100%);
+          color: #FFFFFF;
+          box-shadow: 0 6px 18px rgba(16, 185, 129, 0.24);
+          transition: transform 140ms ease, filter 140ms ease, box-shadow 140ms ease;
+        }
+        .boo-auth-cta:hover:not(:disabled) {
+          filter: brightness(1.03);
+          box-shadow: 0 8px 22px rgba(16, 185, 129, 0.32);
+          transform: translate3d(0, -1px, 0);
+        }
+        .boo-auth-cta:active:not(:disabled) {
+          transform: translate3d(0, 0, 0) scale(0.99);
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .boo-auth-enter,
+          .boo-auth-step {
+            animation: none !important;
+          }
+          .boo-auth-back,
+          .boo-auth-cta {
+            transition: none !important;
+          }
+        }
+      `}</style>
+
+      {onBackToWelcome && (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 1,
+            width: '100%',
+            maxWidth: 420,
+            margin: '0 auto 14px',
+            paddingTop: 'var(--safe-top, 0px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'flex-start',
+          }}
+        >
+          <button
+            id="btn-back-to-welcome"
+            type="button"
+            className="boo-auth-back"
+            onClick={onBackToWelcome}
+          >
+            <ArrowLeft size={15} strokeWidth={2.2} />
+            <span>Welcome</span>
+          </button>
+        </div>
+      )}
+
+      <div className="auth-inner boo-auth-enter" style={{ maxWidth: 420, margin: onBackToWelcome ? 'auto' : '0 auto' }}>
         {/* Centered Brand Mark & Crisp Heading */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', marginBottom: 28 }}>
-          <BooLogo height={36} />
-          <h1 style={{ fontSize: 23, fontWeight: 700, letterSpacing: '-0.025em', margin: '18px 0 4px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', marginBottom: 22 }}>
+          <div className="welcome-splash-logo-wrap">
+            <BooLogo height={38} animated />
+          </div>
+          <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em', margin: '16px 0 4px' }}>
             {mode === 'login' ? 'Sign in to Boo' : 'Create your account'}
           </h1>
           <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
             {mode === 'login'
-              ? 'Enter your credentials to continue.'
+              ? 'Verified 18+ community & personal safety'
               : regStep === 1
                 ? 'Step 1 of 2 · Tell us about yourself'
                 : 'Step 2 of 2 · Login & safety PINs'}
           </p>
-        </div>
 
-        {/* Clean Segmented Mode Switcher */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: 4,
-            padding: 4,
-            borderRadius: 12,
-            background: 'var(--bg-subtle)',
-            border: '1px solid var(--border-hairline)',
-            marginBottom: 22,
-          }}
-        >
-          <button
-            id="tab-login"
-            type="button"
-            onClick={() => {
-              setMode('login');
-              setError(null);
-            }}
-            style={{
-              height: 36,
-              borderRadius: 9,
-              border: 'none',
-              background: mode === 'login' ? 'var(--bg-canvas)' : 'transparent',
-              color: mode === 'login' ? 'var(--ink-primary)' : 'var(--ink-muted)',
-              fontWeight: mode === 'login' ? 600 : 500,
-              fontSize: 13.5,
-              boxShadow: mode === 'login' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-              cursor: 'pointer',
-              transition: 'background 140ms ease, color 140ms ease',
-            }}
-          >
-            Sign in
-          </button>
-          <button
-            id="tab-register"
-            type="button"
-            onClick={() => {
-              setMode('register');
-              setRegStep(1);
-              setError(null);
-            }}
-            style={{
-              height: 36,
-              borderRadius: 9,
-              border: 'none',
-              background: mode === 'register' ? 'var(--bg-canvas)' : 'transparent',
-              color: mode === 'register' ? 'var(--ink-primary)' : 'var(--ink-muted)',
-              fontWeight: mode === 'register' ? 600 : 500,
-              fontSize: 13.5,
-              boxShadow: mode === 'register' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-              cursor: 'pointer',
-              transition: 'background 140ms ease, color 140ms ease',
-            }}
-          >
-            Create account
-          </button>
-        </div>
-
-        {error && (
-          <div
-            style={{
-              padding: '10px 12px',
-              borderRadius: 10,
-              background: 'var(--sos-crimson-bg)',
-              color: 'var(--sos-crimson)',
-              fontSize: 13,
-              fontWeight: 500,
-              marginBottom: 16,
-              lineHeight: 1.4,
-            }}
-          >
-            {error}
-          </div>
-        )}
-
-        {mode === 'login' ? (
-          <form
-            className="form-stack"
-            style={{ gap: 16 }}
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleLogin();
-            }}
-          >
-            <div className="field" style={{ gap: 6 }}>
-              <label htmlFor="login-email" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                Email
-              </label>
-              <input
-                id="login-email"
-                className="input"
-                type="email"
-                placeholder="you@example.com"
-                style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
+          {mode === 'register' && (
+            <div
+              aria-hidden="true"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: 6,
+                width: 112,
+                marginTop: 12,
+              }}
+            >
+              <div
+                style={{
+                  height: 4,
+                  borderRadius: 999,
+                  background: '#10B981',
+                  transition: 'background 200ms ease',
+                }}
+              />
+              <div
+                style={{
+                  height: 4,
+                  borderRadius: 999,
+                  background: regStep === 2 ? '#0E7C5F' : 'var(--border-hairline)',
+                  transition: 'background 200ms ease',
+                }}
               />
             </div>
+          )}
+        </div>
 
-            <div className="field" style={{ gap: 6 }}>
-              <label htmlFor="login-password" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                Password
-              </label>
-              <div style={{ position: 'relative' }}>
+        <div className="boo-auth-card">
+          {/* Clean Segmented Mode Switcher */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: 4,
+              padding: 4,
+              borderRadius: 12,
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border-hairline)',
+              marginBottom: 20,
+            }}
+          >
+            <button
+              id="tab-login"
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setError(null);
+              }}
+              style={{
+                height: 36,
+                borderRadius: 9,
+                border: 'none',
+                background: mode === 'login' ? 'var(--bg-canvas)' : 'transparent',
+                color: mode === 'login' ? 'var(--ink-primary)' : 'var(--ink-muted)',
+                fontWeight: mode === 'login' ? 600 : 500,
+                fontSize: 13.5,
+                boxShadow: mode === 'login' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                cursor: 'pointer',
+                transition: 'background 140ms ease, color 140ms ease',
+              }}
+            >
+              Sign in
+            </button>
+            <button
+              id="tab-register"
+              type="button"
+              onClick={() => {
+                setMode('register');
+                setRegStep(1);
+                setError(null);
+              }}
+              style={{
+                height: 36,
+                borderRadius: 9,
+                border: 'none',
+                background: mode === 'register' ? 'var(--bg-canvas)' : 'transparent',
+                color: mode === 'register' ? 'var(--ink-primary)' : 'var(--ink-muted)',
+                fontWeight: mode === 'register' ? 600 : 500,
+                fontSize: 13.5,
+                boxShadow: mode === 'register' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                cursor: 'pointer',
+                transition: 'background 140ms ease, color 140ms ease',
+              }}
+            >
+              Create account
+            </button>
+          </div>
+
+          {error && (
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: 10,
+                background: 'var(--sos-crimson-bg)',
+                color: 'var(--sos-crimson)',
+                fontSize: 13,
+                fontWeight: 500,
+                marginBottom: 16,
+                lineHeight: 1.4,
+              }}
+            >
+              {error}
+            </div>
+          )}
+
+          {mode === 'login' ? (
+            <form
+              key="login"
+              className="form-stack boo-auth-step"
+              style={{ gap: 16 }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleLogin();
+              }}
+            >
+              <div className="field" style={{ gap: 6 }}>
+                <label htmlFor="login-email" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                  Email
+                </label>
                 <input
-                  id="login-password"
+                  id="login-email"
                   className="input"
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="Enter your password"
-                  style={{ height: 46, borderRadius: 11, padding: '0 42px 0 14px', fontSize: 15, width: '100%' }}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  type="email"
+                  placeholder="you@example.com"
+                  style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
                   required
                 />
-                <button
-                  type="button"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  onClick={() => setShowPassword((v) => !v)}
-                  style={{
-                    position: 'absolute',
-                    right: 10,
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    border: 'none',
-                    background: 'transparent',
-                    color: 'var(--ink-muted)',
-                    padding: 4,
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                  }}
-                >
-                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                </button>
               </div>
-            </div>
 
-            <button
-              id="btn-login-submit"
-              className="btn btn-safe btn-block"
-              style={{ height: 46, borderRadius: 999, fontSize: 15, fontWeight: 600, marginTop: 4 }}
-              type="submit"
-              disabled={loading}
-            >
-              {loading ? 'Signing in…' : 'Sign in'}
-            </button>
+              <div className="field" style={{ gap: 6 }}>
+                <label htmlFor="login-password" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                  Password
+                </label>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    id="login-password"
+                    className="input"
+                    type={showPassword ? 'text' : 'password'}
+                    placeholder="Enter your password"
+                    style={{ height: 46, borderRadius: 11, padding: '0 42px 0 14px', fontSize: 15, width: '100%' }}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowPassword((v) => !v)}
+                    style={{
+                      position: 'absolute',
+                      right: 10,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--ink-muted)',
+                      padding: 4,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                    }}
+                  >
+                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                id="btn-login-submit"
+                className="btn btn-safe btn-block boo-auth-cta"
+                style={{ height: 46, borderRadius: 999, fontSize: 15, fontWeight: 600, marginTop: 4 }}
+                type="submit"
+                disabled={loading}
+              >
+                {loading ? 'Signing in…' : 'Sign in'}
+              </button>
 
             <div
               style={{
@@ -364,7 +539,13 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
             </div>
           </form>
         ) : (
-          <form className="form-stack" style={{ gap: 15 }} onSubmit={handleRegister} autoComplete="off">
+          <form
+            key={`register-${regStep}`}
+            className="form-stack boo-auth-step"
+            style={{ gap: 15 }}
+            onSubmit={handleRegister}
+            autoComplete="off"
+          >
             {regStep === 1 ? (
               <>
                 <div className="field" style={{ gap: 6 }}>
@@ -453,7 +634,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
 
                 <button
                   type="button"
-                  className="btn btn-safe btn-block"
+                  className="btn btn-safe btn-block boo-auth-cta"
                   style={{ height: 46, borderRadius: 999, fontSize: 15, fontWeight: 600, marginTop: 4 }}
                   onClick={handleNextStep}
                 >
@@ -581,7 +762,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                   </button>
                   <button
                     id="btn-register-submit"
-                    className="btn btn-safe"
+                    className="btn btn-safe boo-auth-cta"
                     style={{ height: 46, borderRadius: 999, fontSize: 15, fontWeight: 600, flex: 1 }}
                     type="submit"
                     disabled={loading}
@@ -593,6 +774,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
             )}
           </form>
         )}
+        </div>
       </div>
     </div>
   );

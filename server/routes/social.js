@@ -150,20 +150,44 @@ async function hydratePosts(db, rawPosts, viewerId) {
 
   return Promise.all(rawPosts.map(async (p) => {
     const targetId = p.post_type === 'REPOST' && p.original_post_id ? p.original_post_id : p.id;
-    const rawOriginal = p.post_type === 'REPOST' && p.original_post_id ? await getPostById.get(p.original_post_id) : null;
-    const tagged = await getTaggedUsers.all(targetId);
-    const hashtags = (await getHashtags.all(targetId)).map((r) => r.tag);
+    const [
+      rawOriginal,
+      tagged,
+      hashtagRows,
+      hydratedSelf,
+      likesRow,
+      repostsRow,
+      quotesRow,
+      commentsRow,
+      bookmarksRow,
+      likedRow,
+      repostedRow,
+      bookmarkedRow,
+    ] = await Promise.all([
+      p.post_type === 'REPOST' && p.original_post_id ? getPostById.get(p.original_post_id) : Promise.resolve(null),
+      getTaggedUsers.all(targetId),
+      getHashtags.all(targetId),
+      applyPaywall(p, parseMediaItems(p.media_items, p.media_url)),
+      countLikes.get(targetId),
+      countReposts.get(targetId),
+      countQuotes.get(targetId),
+      countComments.get(targetId),
+      countBookmarks.get(targetId),
+      hasLiked.get(viewerId, targetId),
+      hasReposted.get(viewerId, targetId),
+      hasBookmarked.get(viewerId, targetId),
+    ]);
+    const hashtags = hashtagRows.map((r) => r.tag);
 
     const originalPost = rawOriginal
       ? {
-          ...await applyPaywall(rawOriginal, parseMediaItems(rawOriginal.media_items, rawOriginal.media_url)),
+          ...(await applyPaywall(rawOriginal, parseMediaItems(rawOriginal.media_items, rawOriginal.media_url))),
           quoted_post: await hydrateQuoted(rawOriginal.quoted_post_id),
           tagged_users: tagged,
           hashtags,
         }
       : null;
 
-    const hydratedSelf = await applyPaywall(p, parseMediaItems(p.media_items, p.media_url));
     const quotedPost = originalPost ? originalPost.quoted_post : await hydrateQuoted(p.quoted_post_id);
 
     return {
@@ -172,14 +196,14 @@ async function hydratePosts(db, rawPosts, viewerId) {
       tagged_users: tagged,
       hashtags,
       views_count: originalPost ? originalPost.views_count : p.views_count ?? 0,
-      likes_count: Number((await countLikes.get(targetId))?.c || 0),
-      reposts_count: Number((await countReposts.get(targetId))?.c || 0),
-      quotes_count: Number((await countQuotes.get(targetId))?.c || 0),
-      comments_count: Number((await countComments.get(targetId))?.c || 0),
-      bookmarks_count: Number((await countBookmarks.get(targetId))?.c || 0),
-      liked_by_me: Boolean(await hasLiked.get(viewerId, targetId)),
-      reposted_by_me: Boolean(await hasReposted.get(viewerId, targetId)),
-      bookmarked_by_me: Boolean(await hasBookmarked.get(viewerId, targetId)),
+      likes_count: Number(likesRow?.c || 0),
+      reposts_count: Number(repostsRow?.c || 0),
+      quotes_count: Number(quotesRow?.c || 0),
+      comments_count: Number(commentsRow?.c || 0),
+      bookmarks_count: Number(bookmarksRow?.c || 0),
+      liked_by_me: Boolean(likedRow),
+      reposted_by_me: Boolean(repostedRow),
+      bookmarked_by_me: Boolean(bookmarkedRow),
       original_post: originalPost || null,
     };
   }));

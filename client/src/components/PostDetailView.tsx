@@ -748,7 +748,10 @@ export function PostDetailView({
       <div
         className="row"
         style={{
-          padding: '10px 12px',
+          paddingTop: 'calc(var(--safe-top, 0px) + 10px)',
+          paddingBottom: 10,
+          paddingLeft: 12,
+          paddingRight: 12,
           borderBottom: '1px solid var(--border-hairline)',
           background: 'var(--bg-canvas)',
           position: 'sticky',
