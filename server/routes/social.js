@@ -105,7 +105,7 @@ async function hydratePosts(db, rawPosts, viewerId) {
     const authorPrice =
       typeof row.author_subscription_price_ngn === 'number'
         ? row.author_subscription_price_ngn
-        : await getUserPrice.get(row.author_id)?.subscription_price_ngn ?? 5000;
+        : (await getUserPrice.get(row.author_id))?.subscription_price_ngn ?? 5000;
     const canView =
       !isSubsOnly ||
       row.author_id === viewerId ||
@@ -172,11 +172,11 @@ async function hydratePosts(db, rawPosts, viewerId) {
       tagged_users: tagged,
       hashtags,
       views_count: originalPost ? originalPost.views_count : p.views_count ?? 0,
-      likes_count: await countLikes.get(targetId).c,
-      reposts_count: await countReposts.get(targetId).c,
-      quotes_count: await countQuotes.get(targetId).c,
-      comments_count: await countComments.get(targetId).c,
-      bookmarks_count: await countBookmarks.get(targetId).c,
+      likes_count: Number((await countLikes.get(targetId))?.c || 0),
+      reposts_count: Number((await countReposts.get(targetId))?.c || 0),
+      quotes_count: Number((await countQuotes.get(targetId))?.c || 0),
+      comments_count: Number((await countComments.get(targetId))?.c || 0),
+      bookmarks_count: Number((await countBookmarks.get(targetId))?.c || 0),
       liked_by_me: Boolean(await hasLiked.get(viewerId, targetId)),
       reposted_by_me: Boolean(await hasReposted.get(viewerId, targetId)),
       bookmarked_by_me: Boolean(await hasBookmarked.get(viewerId, targetId)),
@@ -222,6 +222,45 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const orderedRows = tab === 'for_you' ? await rankForYouFeed(db, rows, req.user) : rows;
 
+    res.json({ tab, posts: await hydratePosts(db, orderedRows, req.user.id) });
+  });
+
+  app.get('/api/reels', requireAuth, async (req, res) => {
+    const tab = req.query.tab === 'subscribers' ? 'subscribers' : 'for_you';
+    const baseSelect = `
+      SELECT
+        p.*,
+        u.display_alias as author_alias, u.username as author_username,
+        u.avatar_url as author_avatar, u.kyc_status as author_kyc, u.precise_location as author_location,
+        cu.display_alias as collab_alias, cu.username as collab_username,
+        cu.avatar_url as collab_avatar, cu.kyc_status as collab_kyc
+      FROM posts p
+      JOIN users u ON u.id = p.author_id
+      LEFT JOIN users cu ON cu.id = p.collab_user_id
+    `;
+    const videoFilter = `(p.media_items LIKE '%"type":"video"%' OR p.media_url LIKE '%.mp4%' OR p.media_url LIKE '%.webm%' OR p.media_url LIKE '%.mov%')`;
+
+    const rows =
+      tab === 'subscribers'
+        ? await db.all(`
+            ${baseSelect}
+            WHERE ${videoFilter}
+              AND (
+                p.author_id IN (SELECT target_user_id FROM subscriptions WHERE subscriber_id = ?)
+                OR p.collab_user_id IN (SELECT target_user_id FROM subscriptions WHERE subscriber_id = ?)
+                OR p.author_id = ?
+              )
+            ORDER BY p.created_at DESC
+            LIMIT 40
+          `, req.user.id, req.user.id, req.user.id)
+        : await db.all(`
+            ${baseSelect}
+            WHERE ${videoFilter}
+            ORDER BY p.created_at DESC
+            LIMIT 40
+          `);
+
+    const orderedRows = tab === 'for_you' ? await rankForYouFeed(db, rows, req.user) : rows;
     res.json({ tab, posts: await hydratePosts(db, orderedRows, req.user.id) });
   });
 
@@ -378,7 +417,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       if (u && u.id !== req.user.id) taggedSet.add(u.id);
     }
 
-    const insertTag = { get: (...a) => db.get('INSERT OR IGNORE INTO post_tags (post_id, tagged_user_id, created_at) VALUES (?, ?, ?)', ...a), all: (...a) => db.all('INSERT OR IGNORE INTO post_tags (post_id, tagged_user_id, created_at) VALUES (?, ?, ?)', ...a), run: (...a) => db.run('INSERT OR IGNORE INTO post_tags (post_id, tagged_user_id, created_at) VALUES (?, ?, ?)', ...a) };
+    const insertTag = { get: (...a) => db.get('INSERT INTO post_tags (post_id, tagged_user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', ...a), all: (...a) => db.all('INSERT INTO post_tags (post_id, tagged_user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', ...a), run: (...a) => db.run('INSERT INTO post_tags (post_id, tagged_user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', ...a) };
     for (const taggedId of taggedSet) {
       await insertTag.run(id, taggedId, now);
       if (!isCollab || taggedId !== collabUserId) {
@@ -399,7 +438,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     for (const m of hashMatches) {
       hashtagSet.add(m[1].toLowerCase());
     }
-    const insertHashtag = { get: (...a) => db.get('INSERT OR IGNORE INTO post_hashtags (post_id, tag, created_at) VALUES (?, ?, ?)', ...a), all: (...a) => db.all('INSERT OR IGNORE INTO post_hashtags (post_id, tag, created_at) VALUES (?, ?, ?)', ...a), run: (...a) => db.run('INSERT OR IGNORE INTO post_hashtags (post_id, tag, created_at) VALUES (?, ?, ?)', ...a) };
+    const insertHashtag = { get: (...a) => db.get('INSERT INTO post_hashtags (post_id, tag, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', ...a), all: (...a) => db.all('INSERT INTO post_hashtags (post_id, tag, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', ...a), run: (...a) => db.run('INSERT INTO post_hashtags (post_id, tag, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', ...a) };
     for (const tag of hashtagSet) {
       await insertHashtag.run(id, tag, now);
     }
@@ -621,7 +660,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       const tag = m[1].toLowerCase();
       if (!seenTags.has(tag)) {
         seenTags.add(tag);
-        await db.run('INSERT OR IGNORE INTO post_hashtags (post_id, tag, created_at) VALUES (?, ?, ?)', 
+        await db.run('INSERT INTO post_hashtags (post_id, tag, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', 
           post.id,
           tag,
           now
@@ -1003,8 +1042,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     if (!profile) return res.status(404).json({ error: 'Profile not found.' });
 
-    const subscribersCount = await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', profile.id).c;
-    const subscribingCount = await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE subscriber_id = ?', profile.id).c;
+    const subscribersCount = Number((await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', profile.id))?.c || 0);
+    const subscribingCount = Number((await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE subscriber_id = ?', profile.id))?.c || 0);
     const isSubscribed = Boolean(
       await db.get('SELECT 1 FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', req.user.id, profile.id)
     );
@@ -1196,7 +1235,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const existing = await db.get('SELECT 1 FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', req.user.id, targetId);
     if (existing) {
       await db.run('DELETE FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', req.user.id, targetId);
-      const count = await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', targetId).c;
+      const count = Number((await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', targetId))?.c || 0);
       return res.json({ subscribed: false, subscribers_count: count });
     }
 
@@ -1266,7 +1305,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       targetId: req.user.id,
     });
 
-    const count = await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', targetId).c;
+    const count = Number((await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', targetId))?.c || 0);
     res.json({
       subscribed: true,
       subscribers_count: count,

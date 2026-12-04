@@ -78,7 +78,7 @@ export async function seedDemoData(db) {
     { id: 'lab-abuja-1', name: 'Clina-Lancet Laboratories — Wuse II', city: 'Abuja', code: 'MLSCN-ABJ-014' },
     { id: 'lab-ph-1', name: 'Afriglobal Medicare — GRA Phase 2', city: 'Port Harcourt', code: 'MLSCN-PHC-008' },
   ];
-  const insertLab = { run: (...args) => db.run('INSERT OR IGNORE INTO accredited_labs (id, name, city, accreditation_code, is_active) VALUES (?, ?, ?, ?, 1)', ...args) };
+  const insertLab = { run: (...args) => db.run('INSERT INTO accredited_labs (id, name, city, accreditation_code, is_active) VALUES (?, ?, ?, ?, 1) ON CONFLICT DO NOTHING', ...args) };
   for (const lab of labs) {
     await await insertLab.run(lab.id, lab.name, lab.city, lab.code);
   }

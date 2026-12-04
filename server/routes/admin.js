@@ -16,15 +16,15 @@ export function registerAdminRoutes(app, db, requireAuth) {
   app.get('/api/admin/stats', requireAdmin, async (_req, res) => {
     const activeCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
-    const totalUsers = await db.get("SELECT COUNT(*) as c FROM users WHERE role != 'admin'").c;
-    const activeUsers = await db.get("SELECT COUNT(*) as c FROM users WHERE role != 'admin' AND last_active_at >= ?", activeCutoff).c;
-    const maleUsers = await db.get("SELECT COUNT(*) as c FROM users WHERE role != 'admin' AND sex = 'male'").c;
-    const femaleUsers = await db.get("SELECT COUNT(*) as c FROM users WHERE role != 'admin' AND sex = 'female'").c;
-    const verifiedUsers = await db.get("SELECT COUNT(*) as c FROM users WHERE role != 'admin' AND kyc_status = 'VERIFIED'").c;
-    const totalPosts = await db.get('SELECT COUNT(*) as c FROM posts').c;
-    const totalMessages = await db.get('SELECT COUNT(*) as c FROM messages').c;
-    const activeSos = await db.get("SELECT COUNT(*) as c FROM sos_alerts WHERE status = 'ACTIVE'").c;
-    const totalReports = await db.get('SELECT COUNT(*) as c FROM user_reports').c;
+    const totalUsers = Number((await db.get("SELECT COUNT(*) as c FROM users WHERE role != 'admin'"))?.c || 0);
+    const activeUsers = Number((await db.get("SELECT COUNT(*) as c FROM users WHERE role != 'admin' AND last_active_at >= ?", activeCutoff))?.c || 0);
+    const maleUsers = Number((await db.get("SELECT COUNT(*) as c FROM users WHERE role != 'admin' AND sex = 'male'"))?.c || 0);
+    const femaleUsers = Number((await db.get("SELECT COUNT(*) as c FROM users WHERE role != 'admin' AND sex = 'female'"))?.c || 0);
+    const verifiedUsers = Number((await db.get("SELECT COUNT(*) as c FROM users WHERE role != 'admin' AND kyc_status = 'VERIFIED'"))?.c || 0);
+    const totalPosts = Number((await db.get('SELECT COUNT(*) as c FROM posts'))?.c || 0);
+    const totalMessages = Number((await db.get('SELECT COUNT(*) as c FROM messages'))?.c || 0);
+    const activeSos = Number((await db.get("SELECT COUNT(*) as c FROM sos_alerts WHERE status = 'ACTIVE'"))?.c || 0);
+    const totalReports = Number((await db.get('SELECT COUNT(*) as c FROM user_reports'))?.c || 0);
 
     res.json({
       stats: {

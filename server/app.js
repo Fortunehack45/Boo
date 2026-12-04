@@ -72,7 +72,12 @@ export function createApp(db, options = {}) {
 
   // Healthcheck
   app.get('/api/health', async (_req, res) => {
-    res.json({ status: 'ok', service: 'aegis-ng-api', timestamp: new Date().toISOString() });
+    res.json({
+      status: 'ok',
+      service: 'aegis-ng-api',
+      dbDialect: db.dialect || 'sqlite',
+      timestamp: new Date().toISOString(),
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -283,7 +288,7 @@ export function createApp(db, options = {}) {
   });
 
   app.post('/api/contacts', requireAuth, async (req, res) => {
-    const count = await db.get('SELECT COUNT(*) as c FROM trusted_contacts WHERE user_id = ?', req.user.id).c;
+    const count = Number((await db.get('SELECT COUNT(*) as c FROM trusted_contacts WHERE user_id = ?', req.user.id))?.c || 0);
     if (count >= 5) {
       return res.status(400).json({ error: 'Maximum of 5 trusted emergency contacts allowed.' });
     }

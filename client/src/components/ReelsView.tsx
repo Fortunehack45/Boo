@@ -64,7 +64,7 @@ export function ReelsView({
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    apiRequest<{ posts: FeedPost[] }>(`/api/feed?tab=${feedMode}`)
+    apiRequest<{ posts: FeedPost[] }>(`/api/reels?tab=${feedMode}`)
       .then((res) => {
         if (!cancelled) {
           setPosts((res.posts || []).filter((p) => extractVideoUrl(p) !== null));
