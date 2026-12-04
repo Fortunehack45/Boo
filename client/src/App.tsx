@@ -487,6 +487,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {!(tab === 'profile' && !activePostId) && (
       <header className="top-bar">
         <div className="header-left">
           <button
@@ -547,6 +548,7 @@ export default function App() {
           )}
         </div>
       </header>
+      )}
 
       {/* Slide-out Left Sidebar Drawer */}
       {sidebarOpen && (

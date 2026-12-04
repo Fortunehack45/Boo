@@ -22,6 +22,7 @@ import {
   MapPin,
   MessageCircle,
   MoreVertical,
+  Plus,
   Search,
   Share2,
   ShieldCheck,
@@ -36,6 +37,7 @@ import { Avatar, BANNER_PRESETS, getBannerStyle } from './Avatar';
 import { Dropdown } from './Dropdown';
 import { ImageEditorModal } from './ImageEditorModal';
 import { PostCard } from './PostCard';
+import { ProfileComposeModal } from './ProfileComposeModal';
 import type { ReportTarget } from './ReportUserModal';
 import { RichPostText } from './RichPostText';
 import type { SubscribeTarget } from './SubscribeModal';
@@ -89,6 +91,7 @@ export function ProfilePanel({
   const [showHistory, setShowHistory] = useState(false);
   const [showKycInfo, setShowKycInfo] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [composeOpen, setComposeOpen] = useState(false);
 
   const [editing, setEditing] = useState(false);
   const [editAlias, setEditAlias] = useState('');
@@ -1333,6 +1336,47 @@ export function ProfilePanel({
             }
             setCropTarget(null);
           }}
+        />
+      )}
+      {/* Floating + New Post button on own profile */}
+      {isMe && !editing && !subsModal && (
+        <button
+          id="btn-profile-new-post"
+          type="button"
+          aria-label="Create new post"
+          onClick={() => setComposeOpen(true)}
+          style={{
+            position: 'fixed',
+            bottom: 'calc(74px + env(safe-area-inset-bottom))',
+            right: 'max(16px, calc((100vw - 580px) / 2 + 16px))',
+            zIndex: 35,
+            width: 52,
+            height: 52,
+            borderRadius: '50%',
+            border: 'none',
+            background: 'var(--safe-emerald)',
+            color: '#FFFFFF',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 6px 20px rgba(14, 124, 95, 0.36)',
+            cursor: 'pointer',
+          }}
+        >
+          <Plus size={24} strokeWidth={2.4} />
+        </button>
+      )}
+
+      {isMe && (
+        <ProfileComposeModal
+          user={currentUser}
+          open={composeOpen}
+          onClose={() => setComposeOpen(false)}
+          onPublished={async () => {
+            setSubTab('posts');
+            await loadProfile(true);
+          }}
+          onToast={onToast}
         />
       )}
     </div>
