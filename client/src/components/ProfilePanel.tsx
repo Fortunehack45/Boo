@@ -163,6 +163,7 @@ export function ProfilePanel({
     if (!data) return;
     setSubsModal(initialTab);
     setSubsLoading(true);
+    window.scrollTo({ top: 0, behavior: 'auto' });
     try {
       const res = await apiRequest<{
         hidden: boolean;
@@ -383,12 +384,10 @@ export function ProfilePanel({
           style={{
             padding: '10px 12px',
             borderBottom: '1px solid var(--border-hairline)',
-            background: 'var(--chat-bar-bg)',
-            backdropFilter: 'blur(24px) saturate(160%)',
-            WebkitBackdropFilter: 'blur(24px) saturate(160%)',
+            background: 'var(--bg-canvas)',
             position: 'sticky',
-            top: 54,
-            zIndex: 20,
+            top: 0,
+            zIndex: 25,
             gap: 12,
           }}
         >
@@ -397,12 +396,13 @@ export function ProfilePanel({
             type="button"
             className="btn btn-ghost btn-icon"
             aria-label="Back to profile"
+            style={{ color: 'var(--ink-primary)' }}
             onClick={() => {
               setSubsModal(null);
               setSubsSearch('');
             }}
           >
-            <ArrowLeft size={18} />
+            <ArrowLeft size={20} />
           </button>
           <div style={{ minWidth: 0 }}>
             <div className="row" style={{ gap: 5 }}>
