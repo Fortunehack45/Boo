@@ -76,7 +76,7 @@ export interface FeedPost {
   content: string;
   media_url: string;
   media_items?: PostMediaItem[];
-  media_layout?: 'grid' | 'side-by-side' | 'carousel';
+  media_layout?: 'grid' | 'carousel';
   post_type: 'POST' | 'REPOST' | 'COLLAB';
   original_post_id: string | null;
   quoted_post_id?: string | null;

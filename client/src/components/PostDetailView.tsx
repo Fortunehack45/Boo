@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, AtSign, BarChart2, Bookmark, Flag, Heart, Lock, MapPin, MessageCircle, Repeat2, Share2, ShieldCheck, Trash2, Users } from 'lucide-react';
+import { ArrowLeft, AtSign, BarChart2, Bookmark, Flag, Heart, Lock, MapPin, MessageCircle, MoreVertical, Repeat2, Share2, ShieldCheck, Trash2, Users } from 'lucide-react';
 import {
   apiRequest,
   formatCompactNumber,
@@ -330,6 +330,8 @@ export function PostDetailView({
   const [comments, setComments] = useState<PostComment[]>([]);
   const [loading, setLoading] = useState(true);
   const [confirmDeletePost, setConfirmDeletePost] = useState(false);
+  const [postMenuOpen, setPostMenuOpen] = useState(false);
+  const postMenuRef = useRef<HTMLDivElement | null>(null);
   const [repostMenuOpen, setRepostMenuOpen] = useState(false);
   const [replyDraft, setReplyDraft] = useState('');
   const [replyTrigger, setReplyTrigger] = useState<ActiveTrigger | null>(null);
@@ -342,6 +344,18 @@ export function PostDetailView({
     return params.get('reply');
   });
   const focusedReplyRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!postMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (postMenuRef.current && !postMenuRef.current.contains(e.target as Node)) {
+        setPostMenuOpen(false);
+        setConfirmDeletePost(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [postMenuOpen]);
 
   const loadAll = async () => {
     try {
@@ -783,52 +797,164 @@ export function PostDetailView({
                   <div className="muted" style={{ fontSize: 13.5 }}>@{post.author_username}</div>
                 </div>
               </div>
-              {post.author_id === currentUser.id ? (
+              <div ref={postMenuRef} style={{ position: 'relative', flexShrink: 0 }}>
                 <button
                   type="button"
-                  className="btn btn-sm"
-                  style={{
-                    color: 'var(--sos-crimson)',
-                    background: confirmDeletePost ? 'var(--sos-crimson-bg)' : 'transparent',
-                    border: '1px solid var(--border-hairline)',
-                    flexShrink: 0,
-                  }}
-                  onClick={async () => {
-                    if (!confirmDeletePost) {
-                      setConfirmDeletePost(true);
-                      return;
-                    }
-                    try {
-                      await apiRequest(`/api/posts/${post.id}`, { method: 'DELETE' });
-                      onToast('Post deleted.');
-                      onBack();
-                    } catch (err) {
-                      onToast(err instanceof Error ? err.message : 'Unable to delete post.', true);
-                    }
+                  className="btn btn-ghost btn-icon"
+                  aria-label="Post options"
+                  aria-expanded={postMenuOpen}
+                  onClick={() => {
+                    setPostMenuOpen((v) => !v);
+                    setConfirmDeletePost(false);
                   }}
                 >
-                  <Trash2 size={13} /> {confirmDeletePost ? 'Confirm' : 'Delete'}
+                  <MoreVertical size={18} />
                 </button>
-              ) : (
-                onReportUser && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-icon"
-                    title={`Report @${post.author_username}`}
-                    aria-label={`Report @${post.author_username}`}
-                    onClick={() =>
-                      onReportUser({
-                        id: post.author_id,
-                        display_alias: post.author_alias,
-                        username: post.author_username,
-                        postId: post.id,
-                      })
-                    }
+                {postMenuOpen && (
+                  <div
+                    role="menu"
+                    style={{
+                      position: 'absolute',
+                      top: 38,
+                      right: 0,
+                      zIndex: 30,
+                      minWidth: 196,
+                      background: 'var(--bg-canvas)',
+                      border: '1px solid var(--border-strong)',
+                      borderRadius: 'var(--radius-md)',
+                      boxShadow: 'var(--shadow-popover)',
+                      overflow: 'hidden',
+                    }}
                   >
-                    <Flag size={14} color="var(--sos-crimson)" />
-                  </button>
-                )
-              )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setPostMenuOpen(false);
+                        onSharePost(post);
+                      }}
+                      style={{
+                        width: '100%',
+                        border: 'none',
+                        background: 'transparent',
+                        padding: '11px 14px',
+                        textAlign: 'left',
+                        fontSize: 13.5,
+                        fontWeight: 500,
+                        color: 'var(--ink-primary)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Share2 size={14} /> Share post
+                    </button>
+
+                    {post.author_id === currentUser.id ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={async () => {
+                          if (!confirmDeletePost) {
+                            setConfirmDeletePost(true);
+                            return;
+                          }
+                          try {
+                            await apiRequest(`/api/posts/${post.id}`, { method: 'DELETE' });
+                            setPostMenuOpen(false);
+                            onToast('Post deleted.');
+                            onBack();
+                          } catch (err) {
+                            onToast(err instanceof Error ? err.message : 'Unable to delete post.', true);
+                          }
+                        }}
+                        style={{
+                          width: '100%',
+                          border: 'none',
+                          borderTop: '1px solid var(--border-hairline)',
+                          background: confirmDeletePost ? 'var(--sos-crimson-bg)' : 'transparent',
+                          padding: '11px 14px',
+                          textAlign: 'left',
+                          fontSize: 13.5,
+                          fontWeight: 600,
+                          color: 'var(--sos-crimson)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <Trash2 size={14} /> {confirmDeletePost ? 'Confirm delete?' : 'Delete post'}
+                      </button>
+                    ) : (
+                      onReportUser && (
+                        <>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setPostMenuOpen(false);
+                              onReportUser({
+                                id: post.author_id,
+                                display_alias: post.author_alias,
+                                username: post.author_username,
+                                postId: post.id,
+                              });
+                            }}
+                            style={{
+                              width: '100%',
+                              border: 'none',
+                              borderTop: '1px solid var(--border-hairline)',
+                              background: 'transparent',
+                              padding: '11px 14px',
+                              textAlign: 'left',
+                              fontSize: 13.5,
+                              fontWeight: 500,
+                              color: 'var(--sos-crimson)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 10,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <Flag size={14} /> Report post
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setPostMenuOpen(false);
+                              onReportUser({
+                                id: post.author_id,
+                                display_alias: post.author_alias,
+                                username: post.author_username,
+                              });
+                            }}
+                            style={{
+                              width: '100%',
+                              border: 'none',
+                              borderTop: '1px solid var(--border-hairline)',
+                              background: 'transparent',
+                              padding: '11px 14px',
+                              textAlign: 'left',
+                              fontSize: 13.5,
+                              fontWeight: 500,
+                              color: 'var(--sos-crimson)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 10,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <Flag size={14} /> Report @{post.author_username}
+                          </button>
+                        </>
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             {post.post_type === 'COLLAB' && post.collab_alias && (

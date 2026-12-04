@@ -34,9 +34,32 @@ export interface MediaViewerPostMeta {
 interface PostMediaGridProps {
   items?: PostMediaItem[];
   fallbackUrl?: string;
-  layout?: 'grid' | 'side-by-side' | 'carousel';
+  layout?: 'grid' | 'carousel';
   protectedMedia?: boolean;
   postMeta?: MediaViewerPostMeta;
+}
+
+const SWIPE_RATIO_BUCKETS: Array<{ ratio: number; css: string }> = [
+  { ratio: 3 / 4, css: '3 / 4' },
+  { ratio: 4 / 5, css: '4 / 5' },
+  { ratio: 1, css: '1 / 1' },
+  { ratio: 4 / 3, css: '4 / 3' },
+  { ratio: 16 / 9, css: '16 / 9' },
+];
+
+function pickClosestAspectRatio(width: number, height: number): string {
+  if (!width || !height) return '4 / 5';
+  const actual = width / height;
+  let best = SWIPE_RATIO_BUCKETS[0];
+  let bestDist = Math.abs(Math.log(actual / best.ratio));
+  for (let i = 1; i < SWIPE_RATIO_BUCKETS.length; i++) {
+    const dist = Math.abs(Math.log(actual / SWIPE_RATIO_BUCKETS[i].ratio));
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = SWIPE_RATIO_BUCKETS[i];
+    }
+  }
+  return best.css;
 }
 
 export function PostMediaGrid({
@@ -50,6 +73,7 @@ export function PostMediaGrid({
   const [activeSlide, setActiveSlide] = useState(0);
   const [chromeVisible, setChromeVisible] = useState(true);
   const [blackedOut, setBlackedOut] = useState(false);
+  const [swipeAspectRatio, setSwipeAspectRatio] = useState<string>('4 / 5');
 
   const blackoutTimerRef = useRef<number | null>(null);
   const videoRefs = useRef<Array<HTMLVideoElement | null>>([]);
@@ -218,6 +242,14 @@ export function PostMediaGrid({
             disablePictureInPicture={protectedMedia}
             disableRemotePlayback={protectedMedia}
             onContextMenu={blockContext}
+            onLoadedMetadata={(e) => {
+              if (layout === 'carousel' && idx === 0) {
+                const v = e.currentTarget;
+                if (v.videoWidth && v.videoHeight) {
+                  setSwipeAspectRatio(pickClosestAspectRatio(v.videoWidth, v.videoHeight));
+                }
+              }
+            }}
             className="post-video"
             style={{
               width: '100%',
@@ -284,6 +316,14 @@ export function PostMediaGrid({
           draggable={!protectedMedia}
           onContextMenu={blockContext}
           onDragStart={blockContext}
+          onLoad={(e) => {
+            if (layout === 'carousel' && idx === 0) {
+              const img = e.currentTarget;
+              if (img.naturalWidth && img.naturalHeight) {
+                setSwipeAspectRatio(pickClosestAspectRatio(img.naturalWidth, img.naturalHeight));
+              }
+            }
+          }}
           style={{
             cursor: 'zoom-in',
             width: '100%',
@@ -335,28 +375,13 @@ export function PostMediaGrid({
         >
           {mediaList.map((item, idx) =>
             renderTile(item, idx, {
-              flex: '0 0 84%',
-              height: 240,
+              flex: '0 0 88%',
+              aspectRatio: swipeAspectRatio,
+              maxHeight: 480,
               borderRadius: 'var(--radius-md)',
               overflow: 'hidden',
               scrollSnapAlign: 'start',
               border: '1px solid var(--border-hairline)',
-            })
-          )}
-        </div>
-      ) : layout === 'side-by-side' && mediaList.length > 1 ? (
-        <div
-          className={`post-media-grid ${protectedMedia ? 'protected-media-wrap' : ''}`}
-          onClick={(e) => e.stopPropagation()}
-          onContextMenu={blockContext}
-          style={{
-            gridTemplateColumns: `repeat(${Math.min(mediaList.length, 4)}, 1fr)`,
-            gridTemplateRows: 'none',
-          }}
-        >
-          {mediaList.map((item, idx) =>
-            renderTile(item, idx, {
-              height: mediaList.length === 2 ? 220 : mediaList.length === 3 ? 175 : 145,
             })
           )}
         </div>

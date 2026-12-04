@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { AtSign, BarChart2, Bookmark, Edit3, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreHorizontal, Repeat2, Share2, ShieldCheck, Trash2, Users, Video, X } from 'lucide-react';
+import { AtSign, BarChart2, Bookmark, Edit3, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Repeat2, Share2, ShieldCheck, Trash2, Users, Video, X } from 'lucide-react';
 import { formatCompactNumber, formatRelativeTime, type FeedPost, type PostMediaItem } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
@@ -13,7 +13,7 @@ import type { SubscribeTarget } from './SubscribeModal';
 export interface PostEditPayload {
   content: string;
   mediaItems?: Array<{ type: 'image' | 'video'; url: string; audit?: MediaAudit }>;
-  mediaLayout?: 'grid' | 'side-by-side' | 'carousel';
+  mediaLayout?: 'grid' | 'carousel';
 }
 
 interface PostCardProps {
@@ -55,7 +55,7 @@ export function PostCard({
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState('');
   const [editMedia, setEditMedia] = useState<Array<PostMediaItem & { audit?: MediaAudit }>>([]);
-  const [editLayout, setEditLayout] = useState<'grid' | 'side-by-side' | 'carousel'>('grid');
+  const [editLayout, setEditLayout] = useState<'grid' | 'carousel'>('grid');
   const [scanningEditMedia, setScanningEditMedia] = useState(false);
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
@@ -193,7 +193,7 @@ export function PostCard({
                       justifyContent: 'center',
                     }}
                   >
-                    <MoreHorizontal size={15} />
+                    <MoreVertical size={15} />
                   </button>
                   {menuOpen && (
                     <div
@@ -225,7 +225,7 @@ export function PostCard({
                                   ? [{ type: 'image', url: display.media_url }]
                                   : [];
                             setEditMedia(initialMedia);
-                            setEditLayout(display.media_layout || 'grid');
+                            setEditLayout(display.media_layout === 'carousel' ? 'carousel' : 'grid');
                             setEditError('');
                             setEditing(true);
                           }}
@@ -485,7 +485,6 @@ export function PostCard({
                       <span className="muted" style={{ fontSize: 11.5, fontWeight: 600 }}>Layout:</span>
                       {([
                         { id: 'grid', label: 'Grid' },
-                        { id: 'side-by-side', label: 'Side-by-side' },
                         { id: 'carousel', label: 'Swipe' },
                       ] as const).map((opt) => (
                         <button

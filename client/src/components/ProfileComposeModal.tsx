@@ -40,7 +40,7 @@ export function ProfileComposeModal({
 }: ProfileComposeModalProps) {
   const [content, setContent] = useState('');
   const [pendingMedia, setPendingMedia] = useState<PendingMediaItem[]>([]);
-  const [mediaLayout, setMediaLayout] = useState<'grid' | 'side-by-side' | 'carousel'>('grid');
+  const [mediaLayout, setMediaLayout] = useState<'grid' | 'carousel'>('grid');
   const [scanningMedia, setScanningMedia] = useState(false);
   const [subscribersOnly, setSubscribersOnly] = useState(false);
   const [hideLocation, setHideLocation] = useState(user.show_location_on_posts === 0);
@@ -272,25 +272,37 @@ export function ProfileComposeModal({
               </div>
 
               <textarea
-                ref={textareaRef}
+                ref={(el) => {
+                  textareaRef.current = el;
+                  if (el) {
+                    el.style.height = 'auto';
+                    el.style.height = `${el.scrollHeight}px`;
+                  }
+                }}
                 id="input-profile-post-content"
                 className="composer-textarea"
-                rows={5}
+                rows={1}
                 maxLength={500}
                 autoFocus
                 placeholder="What's happening?"
                 value={content}
                 style={{
                   fontSize: 17,
-                  lineHeight: 1.5,
-                  minHeight: 120,
+                  lineHeight: 1.45,
+                  minHeight: 30,
+                  height: 'auto',
+                  overflow: 'hidden',
+                  resize: 'none',
                   width: '100%',
                   padding: 0,
                 }}
                 onChange={(e) => {
-                  const nextVal = e.target.value;
+                  const el = e.currentTarget;
+                  el.style.height = 'auto';
+                  el.style.height = `${el.scrollHeight}px`;
+                  const nextVal = el.value;
                   setContent(nextVal);
-                  setActiveTrigger(detectTriggerToken(nextVal, e.target.selectionStart ?? nextVal.length));
+                  setActiveTrigger(detectTriggerToken(nextVal, el.selectionStart ?? nextVal.length));
                 }}
                 onClick={(e) => {
                   const el = e.currentTarget;
@@ -338,7 +350,6 @@ export function ProfileComposeModal({
                   <span className="muted" style={{ fontSize: 11.5, fontWeight: 600 }}>Layout:</span>
                   {([
                     { id: 'grid', label: 'Grid' },
-                    { id: 'side-by-side', label: 'Side-by-side' },
                     { id: 'carousel', label: 'Swipe' },
                   ] as const).map((opt) => (
                     <button

@@ -196,7 +196,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     content: z.string().max(500).optional().default(''),
     mediaUrl: z.string().max(400).optional().default(''),
     mediaItems: z.array(mediaItemSchema).max(6, 'You can attach up to 6 media items per post.').optional().default([]),
-    mediaLayout: z.enum(['grid', 'side-by-side', 'carousel']).optional().default('grid'),
+    mediaLayout: z.enum(['grid', 'carousel']).optional().default('grid'),
     collabUserId: z.string().nullable().optional(),
     quotedPostId: z.string().nullable().optional(),
     taggedUserIds: z.array(z.string()).max(10).optional().default([]),
@@ -534,10 +534,12 @@ export function registerSocialRoutes(app, db, requireAuth) {
       return res.status(400).json({ error: 'Add text or at least one photo/video.' });
     }
 
-    const allowedLayouts = new Set(['grid', 'side-by-side', 'carousel']);
+    const allowedLayouts = new Set(['grid', 'carousel']);
     const nextLayout = allowedLayouts.has(req.body?.mediaLayout)
       ? req.body.mediaLayout
-      : post.media_layout || 'grid';
+      : post.media_layout === 'carousel'
+        ? 'carousel'
+        : 'grid';
     const firstImage = finalMedia.find((m) => m.type === 'image')?.url || '';
     const nextMediaUrl = firstImage.startsWith('http') ? firstImage : '';
 
