@@ -467,6 +467,20 @@ export function PostDetailView({
   const focusedReplyRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (focusedReplyId) {
+      params.set('reply', focusedReplyId);
+    } else {
+      params.delete('reply');
+    }
+    const qs = params.toString();
+    const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+      window.history.replaceState(null, '', nextUrl);
+    }
+  }, [focusedReplyId]);
+
+  useEffect(() => {
     if (!postMenuOpen) return;
     const onDocClick = (e: MouseEvent) => {
       if (postMenuRef.current && !postMenuRef.current.contains(e.target as Node)) {
@@ -688,7 +702,7 @@ export function PostDetailView({
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `Reply by @${node.author_username} on Aegis`,
+          title: `Reply by @${node.author_username} on Boo`,
           text: node.content.slice(0, 140),
           url,
         });

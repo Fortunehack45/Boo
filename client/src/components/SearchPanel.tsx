@@ -132,7 +132,14 @@ export function SearchPanel({
   const [query, setQuery] = useState(initialQuery);
   const [location, setLocation] = useState('');
   const [verifiedOnly, setVerifiedOnly] = useState(false);
-  const [exploreTab, setExploreTab] = useState<'for-you' | 'trending' | 'nigeria' | 'people'>('for-you');
+  const [exploreTab, setExploreTab] = useState<'for-you' | 'trending' | 'nigeria' | 'people'>(() => {
+    const saved = sessionStorage.getItem('boo_explore_tab');
+    if (saved === 'for-you' || saved === 'trending' || saved === 'nigeria' || saved === 'people') return saved;
+    return 'for-you';
+  });
+  useEffect(() => {
+    sessionStorage.setItem('boo_explore_tab', exploreTab);
+  }, [exploreTab]);
   const [users, setUsers] = useState<ProfileSummary[]>([]);
   const [posts, setPosts] = useState<FeedPost[]>([]);
   const [trendingHashtags, setTrendingHashtags] = useState<TrendingHashtagItem[]>([]);

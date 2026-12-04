@@ -56,7 +56,7 @@ export function SharePostModal({ post, profiles, onClose, onToast }: SharePostMo
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `${target.author_alias} (@${target.author_username}) on Aegis`,
+          title: `${target.author_alias} (@${target.author_username}) on Boo`,
           text: target.content.slice(0, 120),
           url: postUrl,
         });

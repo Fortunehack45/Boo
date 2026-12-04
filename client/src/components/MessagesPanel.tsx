@@ -107,7 +107,18 @@ export function MessagesPanel({
   const [lightboxImg, setLightboxImg] = useState<string | null>(null);
 
   // Conversation Info Drawer (Shared Media, Report, Block, View Profile, Pay)
-  const [showDetails, setShowDetails] = useState(false);
+  const [showDetails, setShowDetails] = useState<boolean>(() => {
+    const peer = initialPeerId || '';
+    return peer ? sessionStorage.getItem(`boo_chat_details_${peer}`) === '1' : false;
+  });
+  useEffect(() => {
+    if (!activePeerId) return;
+    if (showDetails) {
+      sessionStorage.setItem(`boo_chat_details_${activePeerId}`, '1');
+    } else {
+      sessionStorage.removeItem(`boo_chat_details_${activePeerId}`);
+    }
+  }, [activePeerId, showDetails]);
   const [detailsMediaTab, setDetailsMediaTab] = useState<'media' | 'voice'>('media');
 
   // Modals: Pay directly from chat & Report user
@@ -733,7 +744,7 @@ export function MessagesPanel({
               }}
             >
               <span>Ref {meta.reference}</span>
-              <span>AegisNG Pay</span>
+              <span>Boo Pay</span>
             </div>
           )}
         </div>

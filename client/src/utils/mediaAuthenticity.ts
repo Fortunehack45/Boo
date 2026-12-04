@@ -510,7 +510,7 @@ export async function analyzeAndPrepareImage(
         faceMethod: 'blocked-ai',
         reason,
       },
-      error: `AI-generated image detected (${reason}). AegisNG requires authentic real-world photos.`,
+      error: `AI-generated image detected (${reason}). Boo requires authentic real-world photos.`,
     };
   }
 

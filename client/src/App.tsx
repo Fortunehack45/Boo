@@ -45,6 +45,7 @@ import {
 import { AuthView } from './components/AuthView';
 import { Avatar } from './components/Avatar';
 import { BookmarksPanel } from './components/BookmarksPanel';
+import { BooLogo } from './components/BooLogo';
 import { ContactsPanel } from './components/ContactsPanel';
 import { DiscreetCover } from './components/DiscreetCover';
 import { Dropdown } from './components/Dropdown';
@@ -362,8 +363,8 @@ export default function App() {
   if (booting) {
     return (
       <div className="app-shell">
-        <main className="main-content" style={{ justifyContent: 'center', alignItems: 'center', minHeight: '80dvh' }}>
-          <div className="muted">Loading AegisNG…</div>
+        <main className="main-content" style={{ justifyContent: 'center', alignItems: 'center', minHeight: '80dvh', gap: 12 }}>
+          <BooLogo height={34} />
         </main>
       </div>
     );
@@ -556,28 +557,14 @@ export default function App() {
             id="btn-header-logo"
             type="button"
             className="header-logo-btn"
-            aria-label="Aegis Home"
+            aria-label="Boo Home"
             onClick={() => {
               setViewingProfileId(null);
               setTab('home');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
           >
-            <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-              <path
-                d="M16 3L27 7.5V16C27 22.8 22.2 27.9 16 30C9.8 27.9 5 22.8 5 16V7.5L16 3Z"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M11.5 16.5L14.5 19.5L21 12.5"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <BooLogo height={22} />
           </button>
         </div>
 

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { apiRequest, setStoredToken, type User } from '../api';
+import { BooLogo } from './BooLogo';
 import { Dropdown } from './Dropdown';
 
 interface AuthViewProps {
@@ -87,7 +88,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
     <div className="auth-page">
       <div className="auth-inner">
         <div style={{ marginBottom: 28 }}>
-          <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: '-0.03em' }}>Aegis</div>
+          <BooLogo height={34} />
           <h1 style={{ fontSize: 22, fontWeight: 600, marginTop: 18 }}>
             {mode === 'login' ? 'Sign in to your account' : 'Create an account'}
           </h1>

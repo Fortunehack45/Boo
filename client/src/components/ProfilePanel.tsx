@@ -146,13 +146,54 @@ export function ProfilePanel({
     }
   };
 
+  const prevProfileRef = useRef<string>(profileIdentifier);
+
   useEffect(() => {
     loadProfile(false);
-    setSubTab('posts');
-    setShowHistory(false);
-    setShowKycInfo(false);
-    setSubsModal(null);
+    if (prevProfileRef.current !== profileIdentifier) {
+      prevProfileRef.current = profileIdentifier;
+      setSubTab('posts');
+      setShowHistory(false);
+      setShowKycInfo(false);
+      setSubsModal(null);
+      setEditing(false);
+    }
   }, [profileIdentifier]);
+
+  // Persist Subscribers/Subscribing view & Edit Profile page across browser reloads
+  useEffect(() => {
+    if (subsModal) {
+      sessionStorage.setItem(`boo_profile_subs_${profileIdentifier}`, subsModal);
+    } else {
+      sessionStorage.removeItem(`boo_profile_subs_${profileIdentifier}`);
+    }
+  }, [profileIdentifier, subsModal]);
+
+  useEffect(() => {
+    if (editing) {
+      sessionStorage.setItem(`boo_profile_editing_${profileIdentifier}`, '1');
+    } else {
+      sessionStorage.removeItem(`boo_profile_editing_${profileIdentifier}`);
+    }
+  }, [profileIdentifier, editing]);
+
+  useEffect(() => {
+    if (!data) return;
+    const savedSubs = sessionStorage.getItem(`boo_profile_subs_${profileIdentifier}`);
+    if ((savedSubs === 'subscribers' || savedSubs === 'subscribing') && !subsModal) {
+      openSubsModal(savedSubs);
+      return;
+    }
+    const savedEdit = sessionStorage.getItem(`boo_profile_editing_${profileIdentifier}`);
+    if (savedEdit === '1' && data.profile.id === currentUser.id && !editing) {
+      setEditAlias(data.profile.display_alias);
+      setEditUsername(data.profile.username);
+      setEditBio(data.profile.bio || '');
+      setEditAvatar(data.profile.avatar_url || 'preset:emerald');
+      setEditBanner(data.profile.banner_url || 'banner:lagos-dusk');
+      setEditing(true);
+    }
+  }, [data?.profile.id]);
 
   useEffect(() => {
     if (refreshKey > 0) loadProfile(true);
@@ -321,7 +362,7 @@ export function ProfilePanel({
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `Reply on Aegis`,
+          title: `Reply on Boo`,
           text: rep.content.slice(0, 140),
           url,
         });
@@ -626,7 +667,7 @@ export function ProfilePanel({
                   try {
                     if (navigator.share) {
                       await navigator.share({
-                        title: `${profile.display_alias} (@${profile.username}) on AegisNG`,
+                        title: `${profile.display_alias} (@${profile.username}) on Boo`,
                         url,
                       });
                       return;
@@ -882,7 +923,7 @@ export function ProfilePanel({
             </div>
             <div className="muted">
               {profile.kyc_status === 'VERIFIED'
-                ? `@${profile.username} has completed privacy-minimized 18+ NIN verification on AegisNG.`
+                ? `@${profile.username} has completed privacy-minimized 18+ NIN verification on Boo.`
                 : profile.kyc_status === 'PENDING'
                   ? `@${profile.username} has submitted their 18+ NIN verification and it is currently under review. Use escrow protection and safety check-ins until verified.`
                   : profile.kyc_status === 'REJECTED'
