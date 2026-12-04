@@ -9,6 +9,7 @@ import {
   Copy,
   EyeOff,
   Home,
+  Film,
   LogOut,
   MapPin,
   MessageCircle,
@@ -52,6 +53,7 @@ import { DiscreetCover } from './components/DiscreetCover';
 import { Dropdown } from './components/Dropdown';
 import { HoldSosButton } from './components/HoldSosButton';
 import { HomeFeed } from './components/HomeFeed';
+import { ReelsView } from './components/ReelsView';
 import { KycPanel } from './components/KycPanel';
 import { LiveTrackView } from './components/LiveTrackView';
 import { MessagesPanel } from './components/MessagesPanel';
@@ -66,11 +68,12 @@ import { SharePostModal } from './components/SharePostModal';
 import { SubscribeModal, type SubscribeTarget } from './components/SubscribeModal';
 import { WalletPanel } from './components/WalletPanel';
 
-type MainTab = 'home' | 'search' | 'notifications' | 'messages' | 'profile' | 'bookmarks' | 'safety' | 'wallet' | 'settings' | 'admin';
+type MainTab = 'home' | 'reels' | 'search' | 'notifications' | 'messages' | 'profile' | 'bookmarks' | 'safety' | 'wallet' | 'settings' | 'admin';
 type SafetySubTab = 'hub' | 'appointments' | 'contacts' | 'kyc';
 
 const VALID_TABS = new Set<MainTab>([
   'home',
+  'reels',
   'search',
   'notifications',
   'messages',
@@ -693,6 +696,18 @@ export default function App() {
                 className="drawer-item"
                 onClick={() => {
                   setSidebarOpen(false);
+                  setSafetySubTab('appointments');
+                  setTab('safety');
+                }}
+              >
+                <span className="drawer-item-left"><CalendarCheck size={18} /> Check-Ins</span>
+              </button>
+
+              <button
+                type="button"
+                className="drawer-item"
+                onClick={() => {
+                  setSidebarOpen(false);
                   setSafetySubTab('contacts');
                   setTab('safety');
                 }}
@@ -869,6 +884,18 @@ export default function App() {
           />
         ) : (
           <>
+            {tab === 'reels' && (
+              <ReelsView
+                posts={[]}
+                currentUser={user}
+                onLike={() => {}}
+                onBookmark={() => {}}
+                onRepost={() => {}}
+                onOpenProfile={openProfile}
+                onToast={showToast}
+              />
+            )}
+
             {tab === 'home' && (
               <PullToRefresh
                 onRefresh={async () => {
@@ -1157,32 +1184,54 @@ export default function App() {
         </div>
       )}
 
-      {/* Bottom Navigation: Home, Search, Alerts, Appointments, Messages (hidden in post thread or while keyboard is open) */}
+      {/* Bottom Navigation: Home, Reels, Search, Notifications, Messages (icon-only) */}
       {!activePostId && !keyboardOpen && (
         <nav className="bottom-nav" aria-label="Primary navigation">
-          <button id="nav-home" className={`nav-item ${tab === 'home' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('home'); }}>
-            <Home size={20} strokeWidth={tab === 'home' ? 2.4 : 1.9} /> Home
+          <button
+            id="nav-home"
+            aria-label="Home"
+            title="Home"
+            className={`nav-item ${tab === 'home' ? 'active' : ''}`}
+            onClick={() => { setActivePostId(null); setTab('home'); }}
+          >
+            <Home size={22} strokeWidth={tab === 'home' ? 2.4 : 1.9} />
           </button>
-          <button id="nav-search" className={`nav-item ${tab === 'search' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('search'); }}>
-            <Search size={20} strokeWidth={tab === 'search' ? 2.4 : 1.9} /> Search
+          <button
+            id="nav-reels"
+            aria-label="Reels"
+            title="Reels"
+            className={`nav-item ${tab === 'reels' ? 'active' : ''}`}
+            onClick={() => { setActivePostId(null); setTab('reels'); }}
+          >
+            <Film size={22} strokeWidth={tab === 'reels' ? 2.4 : 1.9} />
           </button>
-          <button id="nav-notifications" className={`nav-item ${tab === 'notifications' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('notifications'); }}>
-            <Bell size={20} strokeWidth={tab === 'notifications' ? 2.4 : 1.9} /> Alerts
+          <button
+            id="nav-search"
+            aria-label="Search"
+            title="Search"
+            className={`nav-item ${tab === 'search' ? 'active' : ''}`}
+            onClick={() => { setActivePostId(null); setTab('search'); }}
+          >
+            <Search size={22} strokeWidth={tab === 'search' ? 2.4 : 1.9} />
+          </button>
+          <button
+            id="nav-notifications"
+            aria-label="Notifications"
+            title="Notifications"
+            className={`nav-item ${tab === 'notifications' ? 'active' : ''}`}
+            onClick={() => { setActivePostId(null); setTab('notifications'); }}
+          >
+            <Bell size={22} strokeWidth={tab === 'notifications' ? 2.4 : 1.9} />
             {unreadNotifs > 0 && <span className="nav-dot">{unreadNotifs}</span>}
           </button>
           <button
-            id="nav-appointments"
-            className={`nav-item ${tab === 'safety' && safetySubTab === 'appointments' ? 'active' : ''}`}
-            onClick={() => {
-              setActivePostId(null);
-              setSafetySubTab('appointments');
-              setTab('safety');
-            }}
+            id="nav-messages"
+            aria-label="Messages"
+            title="Messages"
+            className={`nav-item ${tab === 'messages' ? 'active' : ''}`}
+            onClick={() => { setActivePostId(null); setTab('messages'); }}
           >
-            <CalendarCheck size={20} strokeWidth={tab === 'safety' && safetySubTab === 'appointments' ? 2.4 : 1.9} /> Check-Ins
-          </button>
-          <button id="nav-messages" className={`nav-item ${tab === 'messages' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('messages'); }}>
-            <MessageCircle size={20} strokeWidth={tab === 'messages' ? 2.4 : 1.9} /> Messages
+            <MessageCircle size={22} strokeWidth={tab === 'messages' ? 2.4 : 1.9} />
           </button>
         </nav>
       )}
