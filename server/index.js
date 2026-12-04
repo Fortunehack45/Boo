@@ -9,7 +9,7 @@ const CLIENT_URL =
   (vercelUrl ? `https://${vercelUrl}` : 'http://localhost:5173');
 
 const db = createDatabase();
-seedDemoData(db);
+await seedDemoData(db);
 
 const app = createApp(db, { clientBaseUrl: CLIENT_URL });
 
@@ -17,7 +17,7 @@ const app = createApp(db, { clientBaseUrl: CLIENT_URL });
 if (!process.env.VERCEL) {
   const interval = setInterval(() => {
     try {
-      const escalated = runOverdueCheck(db, CLIENT_URL);
+      const escalated = await runOverdueCheck(db, CLIENT_URL);
       if (escalated.length > 0) {
         console.log(`[AegisNG Escalation] Escalated ${escalated.length} overdue appointment(s).`);
       }

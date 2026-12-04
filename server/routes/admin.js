@@ -13,18 +13,18 @@ export function registerAdminRoutes(app, db, requireAuth) {
     });
   }
 
-  app.get('/api/admin/stats', requireAdmin, (_req, res) => {
+  app.get('/api/admin/stats', requireAdmin, async (_req, res) => {
     const activeCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
-    const totalUsers = db.prepare("SELECT COUNT(*) as c FROM users WHERE role != 'admin'").get().c;
-    const activeUsers = db.prepare("SELECT COUNT(*) as c FROM users WHERE role != 'admin' AND last_active_at >= ?").get(activeCutoff).c;
-    const maleUsers = db.prepare("SELECT COUNT(*) as c FROM users WHERE role != 'admin' AND sex = 'male'").get().c;
-    const femaleUsers = db.prepare("SELECT COUNT(*) as c FROM users WHERE role != 'admin' AND sex = 'female'").get().c;
-    const verifiedUsers = db.prepare("SELECT COUNT(*) as c FROM users WHERE role != 'admin' AND kyc_status = 'VERIFIED'").get().c;
-    const totalPosts = db.prepare('SELECT COUNT(*) as c FROM posts').get().c;
-    const totalMessages = db.prepare('SELECT COUNT(*) as c FROM messages').get().c;
-    const activeSos = db.prepare("SELECT COUNT(*) as c FROM sos_alerts WHERE status = 'ACTIVE'").get().c;
-    const totalReports = db.prepare('SELECT COUNT(*) as c FROM user_reports').get().c;
+    const totalUsers = await db.get("SELECT COUNT(*) as c FROM users WHERE role != 'admin'").c;
+    const activeUsers = await db.get("SELECT COUNT(*) as c FROM users WHERE role != 'admin' AND last_active_at >= ?", activeCutoff).c;
+    const maleUsers = await db.get("SELECT COUNT(*) as c FROM users WHERE role != 'admin' AND sex = 'male'").c;
+    const femaleUsers = await db.get("SELECT COUNT(*) as c FROM users WHERE role != 'admin' AND sex = 'female'").c;
+    const verifiedUsers = await db.get("SELECT COUNT(*) as c FROM users WHERE role != 'admin' AND kyc_status = 'VERIFIED'").c;
+    const totalPosts = await db.get('SELECT COUNT(*) as c FROM posts').c;
+    const totalMessages = await db.get('SELECT COUNT(*) as c FROM messages').c;
+    const activeSos = await db.get("SELECT COUNT(*) as c FROM sos_alerts WHERE status = 'ACTIVE'").c;
+    const totalReports = await db.get('SELECT COUNT(*) as c FROM user_reports').c;
 
     res.json({
       stats: {
@@ -41,8 +41,8 @@ export function registerAdminRoutes(app, db, requireAuth) {
     });
   });
 
-  app.get('/api/admin/users', requireAdmin, (_req, res) => {
-    const users = db.prepare(`
+  app.get('/api/admin/users', requireAdmin, async (_req, res) => {
+    const users = await db.all(`
       SELECT
         u.id, u.email, u.phone, u.role, u.sex, u.display_alias, u.username,
         u.city, u.precise_location, u.kyc_status, u.last_active_at, u.created_at,
@@ -52,12 +52,12 @@ export function registerAdminRoutes(app, db, requireAuth) {
       FROM users u
       LEFT JOIN wallets w ON w.user_id = u.id
       ORDER BY u.created_at DESC
-    `).all();
+    `);
     res.json({ users });
   });
 
-  app.get('/api/admin/posts', requireAdmin, (_req, res) => {
-    const posts = db.prepare(`
+  app.get('/api/admin/posts', requireAdmin, async (_req, res) => {
+    const posts = await db.all(`
       SELECT
         p.id, p.author_id, p.content, p.post_type, p.subscribers_only,
         p.location_tag, p.views_count, p.created_at,
@@ -68,13 +68,13 @@ export function registerAdminRoutes(app, db, requireAuth) {
       JOIN users u ON u.id = p.author_id
       ORDER BY p.created_at DESC
       LIMIT 200
-    `).all();
+    `);
     res.json({ posts });
   });
 
-  app.get('/api/admin/messages', requireAdmin, (req, res) => {
+  app.get('/api/admin/messages', requireAdmin, async (req, res) => {
     const decryptKey = String(req.query.decryptKey || '').trim();
-    const rows = db.prepare(`
+    const rows = await db.all(`
       SELECT
         m.id, m.sender_id, m.recipient_id, m.body, m.media_type, m.created_at, m.edited_at,
         s.display_alias as sender_alias, s.username as sender_username,
@@ -84,7 +84,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
       JOIN users r ON r.id = m.recipient_id
       ORDER BY m.created_at DESC
       LIMIT 200
-    `).all();
+    `);
 
     const messages = rows.map((m) => ({
       ...m,
@@ -95,8 +95,8 @@ export function registerAdminRoutes(app, db, requireAuth) {
     res.json({ messages, decrypted: Boolean(decryptKey) });
   });
 
-  app.get('/api/admin/reports', requireAdmin, (_req, res) => {
-    const reports = db.prepare(`
+  app.get('/api/admin/reports', requireAdmin, async (_req, res) => {
+    const reports = await db.all(`
       SELECT
         ur.*,
         rep.username as reporter_username, rep.display_alias as reporter_alias,
@@ -106,18 +106,18 @@ export function registerAdminRoutes(app, db, requireAuth) {
       JOIN users tgt ON tgt.id = ur.reported_id
       ORDER BY ur.created_at DESC
       LIMIT 100
-    `).all();
+    `);
     res.json({ reports });
   });
 
-  app.get('/api/admin/sos', requireAdmin, (_req, res) => {
-    const alerts = db.prepare(`
+  app.get('/api/admin/sos', requireAdmin, async (_req, res) => {
+    const alerts = await db.all(`
       SELECT s.*, u.display_alias, u.username, u.phone
       FROM sos_alerts s
       JOIN users u ON u.id = s.user_id
       ORDER BY s.triggered_at DESC
       LIMIT 100
-    `).all();
+    `);
     res.json({ alerts });
   });
 }

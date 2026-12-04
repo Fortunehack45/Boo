@@ -62,16 +62,14 @@ export function scorePost(post, context) {
   return (recencyScore * 2.0) + (engagementScore * (0.4 + 0.6 * recencyScore)) + trustBoost + affinityBoost + cityBoost + mediaBoost;
 }
 
-export function rankForYouFeed(db, rows, viewer) {
+export async function rankForYouFeed(db, rows, viewer) {
   if (!rows || rows.length === 0) return [];
 
   const viewerId = viewer.id;
   const viewerCity = String(viewer.city || '').trim().toLowerCase();
 
   // Blocked users (bidirectional)
-  const blockedRows = db
-    .prepare('SELECT blocker_id, blocked_id FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?')
-    .all(viewerId, viewerId);
+  const blockedRows = await db.all('SELECT blocker_id, blocked_id FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?', viewerId, viewerId);
   const blockedIds = new Set();
   for (const b of blockedRows) {
     if (b.blocker_id !== viewerId) blockedIds.add(b.blocker_id);
@@ -79,21 +77,17 @@ export function rankForYouFeed(db, rows, viewer) {
   }
 
   // Subscriptions
-  const subRows = db
-    .prepare('SELECT target_user_id FROM subscriptions WHERE subscriber_id = ?')
-    .all(viewerId);
+  const subRows = await db.all('SELECT target_user_id FROM subscriptions WHERE subscriber_id = ?', viewerId);
   const subscribedIds = new Set(subRows.map((s) => s.target_user_id));
 
   // Authors the viewer recently liked
-  const likedAuthorRows = db
-    .prepare(`
+  const likedAuthorRows = await db.all(`
       SELECT DISTINCT p.author_id
       FROM post_likes pl
       JOIN posts p ON p.id = pl.post_id
       WHERE pl.user_id = ?
       LIMIT 50
-    `)
-    .all(viewerId);
+    `, viewerId);
   const likedAuthorIds = new Set(likedAuthorRows.map((r) => r.author_id));
 
   // Pre-compute engagement counts in batch for candidate posts
@@ -104,13 +98,13 @@ export function rankForYouFeed(db, rows, viewer) {
   const commentCounts = new Map();
   const repostCounts = new Map();
 
-  for (const r of db.prepare(`SELECT post_id, COUNT(*) as c FROM post_likes WHERE post_id IN (${placeholders}) GROUP BY post_id`).all(...postIds)) {
+  for (const r of await db.all(`SELECT post_id, COUNT(*) as c FROM post_likes WHERE post_id IN (${placeholders}) GROUP BY post_id`, ...postIds)) {
     likeCounts.set(r.post_id, r.c);
   }
-  for (const r of db.prepare(`SELECT post_id, COUNT(*) as c FROM post_comments WHERE post_id IN (${placeholders}) GROUP BY post_id`).all(...postIds)) {
+  for (const r of await db.all(`SELECT post_id, COUNT(*) as c FROM post_comments WHERE post_id IN (${placeholders}) GROUP BY post_id`, ...postIds)) {
     commentCounts.set(r.post_id, r.c);
   }
-  for (const r of db.prepare(`SELECT original_post_id, COUNT(*) as c FROM posts WHERE post_type = 'REPOST' AND original_post_id IN (${placeholders}) GROUP BY original_post_id`).all(...postIds)) {
+  for (const r of await db.all(`SELECT original_post_id, COUNT(*) as c FROM posts WHERE post_type = 'REPOST' AND original_post_id IN (${placeholders}) GROUP BY original_post_id`, ...postIds)) {
     repostCounts.set(r.original_post_id, r.c);
   }
 
@@ -153,26 +147,21 @@ export function rankForYouFeed(db, rows, viewer) {
 /**
  * "Who to Subscribe To" creator recommendation algorithm
  */
-export function rankSuggestedCreators(db, viewer, limit = 10) {
+export async function rankSuggestedCreators(db, viewer, limit = 10) {
   const viewerId = viewer.id;
   const viewerCity = String(viewer.city || '').trim().toLowerCase();
 
-  const blockedRows = db
-    .prepare('SELECT blocker_id, blocked_id FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?')
-    .all(viewerId, viewerId);
+  const blockedRows = await db.all('SELECT blocker_id, blocked_id FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?', viewerId, viewerId);
   const excludedIds = new Set([viewerId]);
   for (const b of blockedRows) {
     excludedIds.add(b.blocker_id);
     excludedIds.add(b.blocked_id);
   }
 
-  const subRows = db
-    .prepare('SELECT target_user_id FROM subscriptions WHERE subscriber_id = ?')
-    .all(viewerId);
+  const subRows = await db.all('SELECT target_user_id FROM subscriptions WHERE subscriber_id = ?', viewerId);
   for (const s of subRows) excludedIds.add(s.target_user_id);
 
-  const candidates = db
-    .prepare(`
+  const candidates = await db.all(`
       SELECT
         u.id, u.display_alias, u.username, u.avatar_url, u.bio, u.city,
         u.precise_location, u.kyc_status, u.subscription_price_ngn, u.last_active_at,
@@ -181,7 +170,6 @@ export function rankSuggestedCreators(db, viewer, limit = 10) {
       FROM users u
       WHERE u.role != 'admin'
     `)
-    .all()
     .filter((u) => !excludedIds.has(u.id));
 
   const nowMs = Date.now();
@@ -207,9 +195,8 @@ export function rankSuggestedCreators(db, viewer, limit = 10) {
 /**
  * Trending hashtags & topics algorithm
  */
-export function getTrendingTopics(db, limit = 10) {
-  const rows = db
-    .prepare(`
+export async function getTrendingTopics(db, limit = 10) {
+  const rows = await db.all(`
       SELECT
         ph.tag,
         COUNT(DISTINCT ph.post_id) as posts_count,
@@ -218,8 +205,7 @@ export function getTrendingTopics(db, limit = 10) {
       GROUP BY ph.tag
       ORDER BY posts_count DESC, latest_at DESC
       LIMIT ?
-    `)
-    .all(limit);
+    `, limit);
 
   return rows.map((r) => ({
     tag: r.tag,
@@ -231,13 +217,12 @@ export function getTrendingTopics(db, limit = 10) {
 /**
  * Search suggestion ranking for creators/users
  */
-export function rankSearchCreators(db, query, viewer, limit = 15) {
+export async function rankSearchCreators(db, query, viewer, limit = 15) {
   const q = String(query || '').trim().toLowerCase().replace(/^@/, '');
   if (!q) return [];
   const viewerCity = String(viewer?.city || '').trim().toLowerCase();
 
-  const rows = db
-    .prepare(`
+  const rows = await db.all(`
       SELECT
         u.id, u.display_alias, u.username, u.avatar_url, u.bio, u.city,
         u.kyc_status, u.subscription_price_ngn,
@@ -246,8 +231,7 @@ export function rankSearchCreators(db, query, viewer, limit = 15) {
       WHERE u.role != 'admin'
         AND (LOWER(u.username) LIKE ? OR LOWER(u.display_alias) LIKE ? OR LOWER(u.city) LIKE ?)
       LIMIT 50
-    `)
-    .all(`%${q}%`, `%${q}%`, `%${q}%`);
+    `, `%${q}%`, `%${q}%`, `%${q}%`);
 
   const scored = rows.map((u) => {
     const uname = String(u.username || '').toLowerCase();

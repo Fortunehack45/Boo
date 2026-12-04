@@ -71,7 +71,7 @@ export function createApp(db, options = {}) {
   app.use(express.json({ limit: '20mb' }));
 
   // Healthcheck
-  app.get('/api/health', (_req, res) => {
+  app.get('/api/health', async (_req, res) => {
     res.json({ status: 'ok', service: 'aegis-ng-api', timestamp: new Date().toISOString() });
   });
 
@@ -94,7 +94,7 @@ export function createApp(db, options = {}) {
     duressPin: z.string().regex(/^\d{4,6}$/, 'Duress PIN must be 4-6 digits').optional().default('9110'),
   });
 
-  app.post('/api/auth/register', (req, res) => {
+  app.post('/api/auth/register', async (req, res) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid registration data' });
@@ -109,14 +109,14 @@ export function createApp(db, options = {}) {
 
     const baseHandle = (data.username || data.displayAlias.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'member').slice(0, 18);
     let finalUsername = baseHandle.length >= 3 ? baseHandle : `${baseHandle}_ng`;
-    if (db.prepare('SELECT id FROM users WHERE lower(username) = ?').get(finalUsername)) {
+    if (await db.get('SELECT id FROM users WHERE lower(username) = ?', finalUsername)) {
       if (data.username) {
         return res.status(409).json({ error: 'That @username is already taken.' });
       }
       finalUsername = `${finalUsername}_${Math.floor(100 + Math.random() * 900)}`;
     }
 
-    const exists = db.prepare('SELECT id FROM users WHERE email = ? OR phone = ?').get(data.email.toLowerCase(), data.phone);
+    const exists = await db.get('SELECT id FROM users WHERE email = ? OR phone = ?', data.email.toLowerCase(), data.phone);
     if (exists) {
       return res.status(409).json({ error: 'An account with this email or phone number already exists.' });
     }
@@ -124,34 +124,34 @@ export function createApp(db, options = {}) {
     const id = generateId();
     const now = new Date().toISOString();
     const preciseLoc = (data.preciseLocation || `${data.city.trim()}, Nigeria`).trim();
-    db.prepare(`
+    await db.run(`
       INSERT INTO users (
         id, email, phone, password_hash, role, sex, display_alias, username, username_change_count,
         city, precise_location, bio, avatar_url, banner_url, dob,
         kyc_status, safe_pin_hash, duress_pin_hash, last_active_at, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'preset:emerald', 'banner:lagos-dusk', ?, 'UNVERIFIED', ?, ?, ?, ?)
-    `).run(
+    `, 
       id, data.email.toLowerCase(), data.phone, hashSecret(data.password), data.role, data.sex,
       data.displayAlias.trim(), finalUsername, data.city.trim(), preciseLoc, data.bio.trim(), data.dob,
       hashSecret(data.safePin), hashSecret(data.duressPin), now, now
     );
 
     const token = signToken({ sub: id, role: data.role });
-    const user = db.prepare(`
+    const user = await db.get(`
       SELECT id, email, phone, role, sex, display_alias, username, username_change_count,
              city, precise_location, bio, avatar_url, banner_url, dob, kyc_status, created_at
       FROM users WHERE id = ?
-    `).get(id);
+    `, id);
 
     return res.status(201).json({ token, user });
   });
 
-  app.post('/api/auth/login', (req, res) => {
+  app.post('/api/auth/login', async (req, res) => {
     const { email, password } = req.body || {};
     if (!email || !password) {
       return res.status(400).json({ error: 'Email and password are required.' });
     }
-    const row = db.prepare('SELECT * FROM users WHERE email = ?').get(String(email).toLowerCase());
+    const row = await db.get('SELECT * FROM users WHERE email = ?', String(email).toLowerCase());
     if (!row || !verifySecret(String(password), row.password_hash)) {
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
@@ -161,26 +161,26 @@ export function createApp(db, options = {}) {
     return res.json({ token, user });
   });
 
-  app.get('/api/auth/me', requireAuth, (req, res) => {
-    const kyc = db.prepare(`
+  app.get('/api/auth/me', requireAuth, async (req, res) => {
+    const kyc = await db.get(`
       SELECT id, document_type, document_last4, provider_ref, status, submitted_at, reviewed_at
       FROM kyc_submissions WHERE user_id = ? ORDER BY submitted_at DESC LIMIT 1
-    `).get(req.user.id);
+    `, req.user.id);
 
-    const healthPass = db.prepare(`
+    const healthPass = await db.get(`
       SELECT hp.pass_token, hp.status, hp.screened_at, hp.expires_at, l.name as lab_name, l.city as lab_city
       FROM health_passes hp
       JOIN accredited_labs l ON l.id = hp.lab_id
       WHERE hp.user_id = ?
       ORDER BY hp.screened_at DESC LIMIT 1
-    `).get(req.user.id);
+    `, req.user.id);
 
     res.json({ user: req.user, kyc: kyc || null, healthPass: healthPass || null });
   });
 
   // Verified Profiles Directory (Pseudonymous aliases + safety badges only)
-  app.get('/api/profiles', requireAuth, (req, res) => {
-    const rows = db.prepare(`
+  app.get('/api/profiles', requireAuth, async (req, res) => {
+    const rows = await db.all(`
       SELECT
         u.id, u.role, u.display_alias, u.username, u.username_change_count,
         u.city, u.precise_location, u.bio, u.avatar_url, u.kyc_status, u.created_at,
@@ -190,7 +190,7 @@ export function createApp(db, options = {}) {
       LEFT JOIN accredited_labs l ON l.id = hp.lab_id
       WHERE u.id != ?
       ORDER BY CASE WHEN u.kyc_status = 'VERIFIED' THEN 0 ELSE 1 END, u.created_at DESC
-    `).all(req.user.id);
+    `, req.user.id);
 
     res.json({ profiles: rows });
   });
@@ -206,7 +206,7 @@ export function createApp(db, options = {}) {
     sandboxAutoApprove: z.boolean().optional().default(false),
   });
 
-  app.post('/api/kyc/submit', requireAuth, (req, res) => {
+  app.post('/api/kyc/submit', requireAuth, async (req, res) => {
     const parsed = kycSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid KYC payload' });
@@ -224,23 +224,23 @@ export function createApp(db, options = {}) {
     const providerRef = `prembly_sandbox_${kycId.slice(0, 8)}`;
     const nextStatus = sandboxAutoApprove ? 'VERIFIED' : 'PENDING';
 
-    db.prepare(`
+    await db.run(`
       INSERT INTO kyc_submissions (
         id, user_id, document_type, document_hash, document_last4,
         selfie_liveness_token, consent_ndpa_at, provider_ref, status, submitted_at, reviewed_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
+    `, 
       kycId, req.user.id, documentType, docHash, last4,
       `liveness_${kycId.slice(0, 8)}`, now, providerRef, nextStatus, now,
       sandboxAutoApprove ? now : null
     );
 
-    db.prepare('UPDATE users SET kyc_status = ? WHERE id = ?').run(nextStatus, req.user.id);
+    await db.run('UPDATE users SET kyc_status = ? WHERE id = ?', nextStatus, req.user.id);
 
-    const kyc = db.prepare(`
+    const kyc = await db.get(`
       SELECT id, document_type, document_last4, provider_ref, status, submitted_at, reviewed_at
       FROM kyc_submissions WHERE id = ?
-    `).get(kycId);
+    `, kycId);
 
     return res.status(201).json({
       kyc,
@@ -252,14 +252,14 @@ export function createApp(db, options = {}) {
   });
 
   // Sandbox helper to approve pending KYC
-  app.post('/api/kyc/sandbox-approve', requireAuth, (req, res) => {
+  app.post('/api/kyc/sandbox-approve', requireAuth, async (req, res) => {
     const now = new Date().toISOString();
-    const latest = db.prepare('SELECT id FROM kyc_submissions WHERE user_id = ? ORDER BY submitted_at DESC LIMIT 1').get(req.user.id);
+    const latest = await db.get('SELECT id FROM kyc_submissions WHERE user_id = ? ORDER BY submitted_at DESC LIMIT 1', req.user.id);
     if (!latest) {
       return res.status(404).json({ error: 'No KYC submission found to approve.' });
     }
-    db.prepare(`UPDATE kyc_submissions SET status = 'VERIFIED', reviewed_at = ? WHERE id = ?`).run(now, latest.id);
-    db.prepare(`UPDATE users SET kyc_status = 'VERIFIED' WHERE id = ?`).run(req.user.id);
+    await db.run(`UPDATE kyc_submissions SET status = 'VERIFIED', reviewed_at = ? WHERE id = ?`, now, latest.id);
+    await db.run(`UPDATE users SET kyc_status = 'VERIFIED' WHERE id = ?`, req.user.id);
     return res.json({ kyc_status: 'VERIFIED', reviewed_at: now });
   });
 
@@ -275,15 +275,15 @@ export function createApp(db, options = {}) {
     isPrimary: z.boolean().default(false),
   });
 
-  app.get('/api/contacts', requireAuth, (req, res) => {
-    const contacts = db.prepare(`
+  app.get('/api/contacts', requireAuth, async (req, res) => {
+    const contacts = await db.all(`
       SELECT * FROM trusted_contacts WHERE user_id = ? ORDER BY is_primary DESC, created_at ASC
-    `).all(req.user.id);
+    `, req.user.id);
     res.json({ contacts });
   });
 
-  app.post('/api/contacts', requireAuth, (req, res) => {
-    const count = db.prepare('SELECT COUNT(*) as c FROM trusted_contacts WHERE user_id = ?').get(req.user.id).c;
+  app.post('/api/contacts', requireAuth, async (req, res) => {
+    const count = await db.get('SELECT COUNT(*) as c FROM trusted_contacts WHERE user_id = ?', req.user.id).c;
     if (count >= 5) {
       return res.status(400).json({ error: 'Maximum of 5 trusted emergency contacts allowed.' });
     }
@@ -298,27 +298,27 @@ export function createApp(db, options = {}) {
     const id = generateId();
     const now = new Date().toISOString();
     if (d.isPrimary) {
-      db.prepare('UPDATE trusted_contacts SET is_primary = 0 WHERE user_id = ?').run(req.user.id);
+      await db.run('UPDATE trusted_contacts SET is_primary = 0 WHERE user_id = ?', req.user.id);
     }
-    db.prepare(`
+    await db.run(`
       INSERT INTO trusted_contacts (id, user_id, name, relationship, phone, channel_sms, channel_whatsapp, is_primary, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, req.user.id, d.name.trim(), d.relationship.trim(), d.phone, d.channelSms ? 1 : 0, d.channelWhatsapp ? 1 : 0, d.isPrimary ? 1 : 0, now);
+    `, id, req.user.id, d.name.trim(), d.relationship.trim(), d.phone, d.channelSms ? 1 : 0, d.channelWhatsapp ? 1 : 0, d.isPrimary ? 1 : 0, now);
 
-    const contact = db.prepare('SELECT * FROM trusted_contacts WHERE id = ?').get(id);
+    const contact = await db.get('SELECT * FROM trusted_contacts WHERE id = ?', id);
     res.status(201).json({ contact });
   });
 
-  app.delete('/api/contacts/:id', requireAuth, (req, res) => {
-    const result = db.prepare('DELETE FROM trusted_contacts WHERE id = ? AND user_id = ?').run(req.params.id, req.user.id);
+  app.delete('/api/contacts/:id', requireAuth, async (req, res) => {
+    const result = await db.run('DELETE FROM trusted_contacts WHERE id = ? AND user_id = ?', req.params.id, req.user.id);
     if (result.changes === 0) {
       return res.status(404).json({ error: 'Contact not found.' });
     }
     res.json({ deleted: true });
   });
 
-  app.post('/api/contacts/test-alert', requireAuth, (req, res) => {
-    const dispatched = dispatchToTrustedContacts(db, {
+  app.post('/api/contacts/test-alert', requireAuth, async (req, res) => {
+    const dispatched = await dispatchToTrustedContacts(db, {
       userId: req.user.id,
       message: `[AEGIS-NG TEST] ${req.user.display_alias} added you as a Trusted Safety Contact on AegisNG. You will only receive alerts during active safety check-ins or emergencies.`,
     });
@@ -340,11 +340,11 @@ export function createApp(db, options = {}) {
     checkinIntervalMinutes: z.number().int().min(5).max(120).default(30),
   });
 
-  app.get('/api/appointments', requireAuth, (req, res) => {
+  app.get('/api/appointments', requireAuth, async (req, res) => {
     // Run lightweight overdue check on fetch so UI stays synchronized
-    runOverdueCheck(db, getBaseUrl(req));
+    await runOverdueCheck(db, getBaseUrl(req));
 
-    const rows = db.prepare(`
+    const rows = await db.all(`
       SELECT
         a.*,
         p.display_alias as provider_alias, p.kyc_status as provider_kyc,
@@ -357,18 +357,18 @@ export function createApp(db, options = {}) {
       JOIN users c ON c.id = a.client_id
       WHERE a.provider_id = ? OR a.client_id = ?
       ORDER BY a.created_at DESC
-    `).all(req.user.id, req.user.id);
+    `, req.user.id, req.user.id);
 
     res.json({ appointments: rows });
   });
 
-  app.post('/api/appointments', requireAuth, (req, res) => {
+  app.post('/api/appointments', requireAuth, async (req, res) => {
     const parsed = appointmentSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid appointment details' });
     }
     const d = parsed.data;
-    const other = db.prepare('SELECT id, role, kyc_status FROM users WHERE id = ?').get(d.counterpartyId);
+    const other = await db.get('SELECT id, role, kyc_status FROM users WHERE id = ?', d.counterpartyId);
     if (!other || other.id === req.user.id) {
       return res.status(404).json({ error: 'Selected member not found.' });
     }
@@ -379,44 +379,44 @@ export function createApp(db, options = {}) {
     const shareToken = generateShareToken();
     const now = new Date().toISOString();
 
-    db.prepare(`
+    await db.run(`
       INSERT INTO appointments (
         id, provider_id, client_id, scheduled_start, duration_minutes, area, venue_note,
         checkin_interval_minutes, status, share_token, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'REQUESTED', ?, ?)
-    `).run(id, providerId, clientId, d.scheduledStart, d.durationMinutes, d.area.trim(), d.venueNote.trim(), d.checkinIntervalMinutes, shareToken, now);
+    `, id, providerId, clientId, d.scheduledStart, d.durationMinutes, d.area.trim(), d.venueNote.trim(), d.checkinIntervalMinutes, shareToken, now);
 
-    const appointment = db.prepare('SELECT * FROM appointments WHERE id = ?').get(id);
+    const appointment = await db.get('SELECT * FROM appointments WHERE id = ?', id);
     res.status(201).json({ appointment });
   });
 
-  app.post('/api/appointments/:id/confirm', requireAuth, (req, res) => {
-    const appt = db.prepare('SELECT * FROM appointments WHERE id = ?').get(req.params.id);
+  app.post('/api/appointments/:id/confirm', requireAuth, async (req, res) => {
+    const appt = await db.get('SELECT * FROM appointments WHERE id = ?', req.params.id);
     if (!appt || (appt.provider_id !== req.user.id && appt.client_id !== req.user.id)) {
       return res.status(404).json({ error: 'Appointment not found.' });
     }
     if (appt.status !== 'REQUESTED') {
       return res.status(400).json({ error: `Cannot confirm appointment in ${appt.status} state.` });
     }
-    db.prepare(`UPDATE appointments SET status = 'CONFIRMED' WHERE id = ?`).run(appt.id);
+    await db.run(`UPDATE appointments SET status = 'CONFIRMED' WHERE id = ?`, appt.id);
     res.json({ status: 'CONFIRMED' });
   });
 
-  app.post('/api/appointments/:id/cancel', requireAuth, (req, res) => {
-    const appt = db.prepare('SELECT * FROM appointments WHERE id = ?').get(req.params.id);
+  app.post('/api/appointments/:id/cancel', requireAuth, async (req, res) => {
+    const appt = await db.get('SELECT * FROM appointments WHERE id = ?', req.params.id);
     if (!appt || (appt.provider_id !== req.user.id && appt.client_id !== req.user.id)) {
       return res.status(404).json({ error: 'Appointment not found.' });
     }
     if (['COMPLETED', 'CANCELLED'].includes(appt.status)) {
       return res.status(400).json({ error: 'Appointment is already closed.' });
     }
-    db.prepare(`UPDATE appointments SET status = 'CANCELLED' WHERE id = ?`).run(appt.id);
+    await db.run(`UPDATE appointments SET status = 'CANCELLED' WHERE id = ?`, appt.id);
     res.json({ status: 'CANCELLED' });
   });
 
   // Check-In: Starts active safety monitoring, records initial GPS, shares live link with trusted contacts
-  app.post('/api/appointments/:id/checkin', requireAuth, (req, res) => {
-    const appt = db.prepare('SELECT * FROM appointments WHERE id = ?').get(req.params.id);
+  app.post('/api/appointments/:id/checkin', requireAuth, async (req, res) => {
+    const appt = await db.get('SELECT * FROM appointments WHERE id = ?', req.params.id);
     if (!appt || (appt.provider_id !== req.user.id && appt.client_id !== req.user.id)) {
       return res.status(404).json({ error: 'Appointment not found.' });
     }
@@ -429,22 +429,22 @@ export function createApp(db, options = {}) {
     const nextDueIso = new Date(now.getTime() + appt.checkin_interval_minutes * 60 * 1000).toISOString();
     const shareToken = appt.share_token || generateShareToken();
 
-    db.prepare(`
+    await db.run(`
       UPDATE appointments
       SET status = 'CHECKED_IN', share_token = ?, checked_in_at = ?, last_safe_ping_at = ?, next_checkin_due_at = ?
       WHERE id = ?
-    `).run(shareToken, nowIso, nowIso, nextDueIso, appt.id);
+    `, shareToken, nowIso, nowIso, nextDueIso, appt.id);
 
     const { lat, lng, accuracy, batteryPct, source } = req.body || {};
     if (typeof lat === 'number' && typeof lng === 'number') {
-      db.prepare(`
+      await db.run(`
         INSERT INTO location_pings (id, appointment_id, user_id, lat, lng, accuracy_m, battery_pct, source, recorded_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(generateId(), appt.id, req.user.id, lat, lng, accuracy ?? 15, batteryPct ?? 88, source || 'GPS', nowIso);
+      `, generateId(), appt.id, req.user.id, lat, lng, accuracy ?? 15, batteryPct ?? 88, source || 'GPS', nowIso);
     }
 
     const trackingUrl = `${getBaseUrl(req)}/track/${shareToken}`;
-    const dispatched = dispatchToTrustedContacts(db, {
+    const dispatched = await dispatchToTrustedContacts(db, {
       userId: req.user.id,
       appointmentId: appt.id,
       message: `[AEGIS-NG CHECK-IN] ${req.user.display_alias} checked in for a verified appointment in ${appt.area} (${appt.duration_minutes} mins). Next safety ping due in ${appt.checkin_interval_minutes}m. Live Safety Link: ${trackingUrl}`,
@@ -460,8 +460,8 @@ export function createApp(db, options = {}) {
   });
 
   // Periodic "I'm Safe" ping extends the next check-in deadline
-  app.post('/api/appointments/:id/safe-ping', requireAuth, (req, res) => {
-    const appt = db.prepare('SELECT * FROM appointments WHERE id = ?').get(req.params.id);
+  app.post('/api/appointments/:id/safe-ping', requireAuth, async (req, res) => {
+    const appt = await db.get('SELECT * FROM appointments WHERE id = ?', req.params.id);
     if (!appt || (appt.provider_id !== req.user.id && appt.client_id !== req.user.id)) {
       return res.status(404).json({ error: 'Appointment not found.' });
     }
@@ -472,26 +472,26 @@ export function createApp(db, options = {}) {
     const nowIso = now.toISOString();
     const nextDueIso = new Date(now.getTime() + appt.checkin_interval_minutes * 60 * 1000).toISOString();
 
-    db.prepare(`
+    await db.run(`
       UPDATE appointments
       SET status = 'CHECKED_IN', last_safe_ping_at = ?, next_checkin_due_at = ?
       WHERE id = ?
-    `).run(nowIso, nextDueIso, appt.id);
+    `, nowIso, nextDueIso, appt.id);
 
     const { lat, lng, accuracy, batteryPct, source } = req.body || {};
     if (typeof lat === 'number' && typeof lng === 'number') {
-      db.prepare(`
+      await db.run(`
         INSERT INTO location_pings (id, appointment_id, user_id, lat, lng, accuracy_m, battery_pct, source, recorded_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(generateId(), appt.id, req.user.id, lat, lng, accuracy ?? 15, batteryPct ?? 85, source || 'GPS', nowIso);
+      `, generateId(), appt.id, req.user.id, lat, lng, accuracy ?? 15, batteryPct ?? 85, source || 'GPS', nowIso);
     }
 
     res.json({ status: 'CHECKED_IN', last_safe_ping_at: nowIso, next_checkin_due_at: nextDueIso });
   });
 
   // Record a live GPS location ping
-  app.post('/api/appointments/:id/location', requireAuth, (req, res) => {
-    const appt = db.prepare('SELECT * FROM appointments WHERE id = ?').get(req.params.id);
+  app.post('/api/appointments/:id/location', requireAuth, async (req, res) => {
+    const appt = await db.get('SELECT * FROM appointments WHERE id = ?', req.params.id);
     if (!appt || (appt.provider_id !== req.user.id && appt.client_id !== req.user.id)) {
       return res.status(404).json({ error: 'Appointment not found.' });
     }
@@ -501,17 +501,17 @@ export function createApp(db, options = {}) {
     }
     const id = generateId();
     const now = new Date().toISOString();
-    db.prepare(`
+    await db.run(`
       INSERT INTO location_pings (id, appointment_id, user_id, lat, lng, accuracy_m, battery_pct, source, recorded_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, appt.id, req.user.id, lat, lng, accuracy ?? 12, batteryPct ?? 84, source || 'GPS', now);
+    `, id, appt.id, req.user.id, lat, lng, accuracy ?? 12, batteryPct ?? 84, source || 'GPS', now);
 
     res.status(201).json({ id, lat, lng, recorded_at: now });
   });
 
   // Check-Out: Supports Safe PIN (normal completion) AND Silent Duress PIN (appears completed on screen while silently firing SOS!)
-  app.post('/api/appointments/:id/checkout', requireAuth, (req, res) => {
-    const appt = db.prepare('SELECT * FROM appointments WHERE id = ?').get(req.params.id);
+  app.post('/api/appointments/:id/checkout', requireAuth, async (req, res) => {
+    const appt = await db.get('SELECT * FROM appointments WHERE id = ?', req.params.id);
     if (!appt || (appt.provider_id !== req.user.id && appt.client_id !== req.user.id)) {
       return res.status(404).json({ error: 'Appointment not found.' });
     }
@@ -520,26 +520,26 @@ export function createApp(db, options = {}) {
     }
 
     const { pin, lat, lng } = req.body || {};
-    const userRow = db.prepare('SELECT safe_pin_hash, duress_pin_hash, display_alias FROM users WHERE id = ?').get(req.user.id);
+    const userRow = await db.get('SELECT safe_pin_hash, duress_pin_hash, display_alias FROM users WHERE id = ?', req.user.id);
     const nowIso = new Date().toISOString();
 
     // Check Silent Duress PIN first!
     if (pin && userRow.duress_pin_hash && verifySecret(String(pin), userRow.duress_pin_hash)) {
       const sosId = generateId();
-      const latestPing = db.prepare('SELECT lat, lng FROM location_pings WHERE appointment_id = ? ORDER BY recorded_at DESC LIMIT 1').get(appt.id);
+      const latestPing = await db.get('SELECT lat, lng FROM location_pings WHERE appointment_id = ? ORDER BY recorded_at DESC LIMIT 1', appt.id);
       const useLat = typeof lat === 'number' ? lat : latestPing?.lat ?? null;
       const useLng = typeof lng === 'number' ? lng : latestPing?.lng ?? null;
       const coords = useLat !== null ? `${useLat.toFixed(5)}, ${useLng.toFixed(5)}` : 'Location unavailable';
       const trackingUrl = `${getBaseUrl(req)}/track/${appt.share_token}`;
       const message = `[URGENT SILENT DURESS SOS] ${userRow.display_alias} entered their DURESS PIN during checkout in ${appt.area} (${appt.venue_note || 'private venue'}). GPS: ${coords}. Do NOT call directly if unsafe—monitor live location & contact help: ${trackingUrl}`;
 
-      db.prepare(`UPDATE appointments SET status = 'SOS_ACTIVE' WHERE id = ?`).run(appt.id);
-      db.prepare(`
+      await db.run(`UPDATE appointments SET status = 'SOS_ACTIVE' WHERE id = ?`, appt.id);
+      await db.run(`
         INSERT INTO sos_alerts (id, user_id, appointment_id, trigger_type, status, lat, lng, message, triggered_at)
         VALUES (?, ?, ?, 'SILENT_DURESS', 'ACTIVE', ?, ?, ?, ?)
-      `).run(sosId, req.user.id, appt.id, useLat, useLng, message, nowIso);
+      `, sosId, req.user.id, appt.id, useLat, useLng, message, nowIso);
 
-      dispatchToTrustedContacts(db, {
+      await dispatchToTrustedContacts(db, {
         userId: req.user.id,
         sosAlertId: sosId,
         appointmentId: appt.id,
@@ -555,9 +555,9 @@ export function createApp(db, options = {}) {
       return res.status(403).json({ error: 'Incorrect safety PIN.' });
     }
 
-    db.prepare(`UPDATE appointments SET status = 'COMPLETED', checked_out_at = ? WHERE id = ?`).run(nowIso, appt.id);
+    await db.run(`UPDATE appointments SET status = 'COMPLETED', checked_out_at = ? WHERE id = ?`, nowIso, appt.id);
 
-    dispatchToTrustedContacts(db, {
+    await dispatchToTrustedContacts(db, {
       userId: req.user.id,
       appointmentId: appt.id,
       message: `[AEGIS-NG SAFE CHECK-OUT] ${userRow.display_alias} has safely checked out from their appointment in ${appt.area}. Live tracking is now closed.`,
@@ -567,10 +567,10 @@ export function createApp(db, options = {}) {
   });
 
   // Public Trusted Contact Live Tracking Endpoint (No login required; secured by unguessable shareToken)
-  app.get('/api/track/:shareToken', (req, res) => {
-    runOverdueCheck(db, getBaseUrl(req));
+  app.get('/api/track/:shareToken', async (req, res) => {
+    await runOverdueCheck(db, getBaseUrl(req));
 
-    const appt = db.prepare(`
+    const appt = await db.get(`
       SELECT
         a.id, a.area, a.venue_note, a.scheduled_start, a.duration_minutes,
         a.checkin_interval_minutes, a.status, a.checked_in_at, a.last_safe_ping_at,
@@ -581,25 +581,25 @@ export function createApp(db, options = {}) {
       JOIN users p ON p.id = a.provider_id
       JOIN users c ON c.id = a.client_id
       WHERE a.share_token = ?
-    `).get(req.params.shareToken);
+    `, req.params.shareToken);
 
     if (!appt) {
       return res.status(404).json({ error: 'Live safety link not found or expired.' });
     }
 
-    const pings = db.prepare(`
+    const pings = await db.all(`
       SELECT lat, lng, accuracy_m, battery_pct, source, recorded_at
       FROM location_pings
       WHERE appointment_id = ?
       ORDER BY recorded_at DESC LIMIT 30
-    `).all(appt.id);
+    `, appt.id);
 
-    const activeSos = db.prepare(`
+    const activeSos = await db.get(`
       SELECT id, trigger_type, status, lat, lng, message, triggered_at
       FROM sos_alerts
       WHERE appointment_id = ? AND status = 'ACTIVE'
       ORDER BY triggered_at DESC LIMIT 1
-    `).get(appt.id);
+    `, appt.id);
 
     res.json({ appointment: appt, pings, activeSos: activeSos || null });
   });
@@ -607,17 +607,17 @@ export function createApp(db, options = {}) {
   // ---------------------------------------------------------------------------
   // 5. EMERGENCY SOS PANIC TRIGGER & NOTIFICATION AUDIT LOG
   // ---------------------------------------------------------------------------
-  app.get('/api/sos', requireAuth, (req, res) => {
-    const alerts = db.prepare(`
+  app.get('/api/sos', requireAuth, async (req, res) => {
+    const alerts = await db.all(`
       SELECT * FROM sos_alerts WHERE user_id = ? ORDER BY triggered_at DESC LIMIT 20
-    `).all(req.user.id);
-    const logs = db.prepare(`
+    `, req.user.id);
+    const logs = await db.all(`
       SELECT * FROM notification_logs WHERE user_id = ? ORDER BY sent_at DESC LIMIT 40
-    `).all(req.user.id);
+    `, req.user.id);
     res.json({ alerts, notificationLogs: logs });
   });
 
-  app.post('/api/sos/trigger', requireAuth, (req, res) => {
+  app.post('/api/sos/trigger', requireAuth, async (req, res) => {
     const { appointmentId = null, lat = null, lng = null, note = '', triggerType = 'MANUAL_PANIC' } = req.body || {};
     const validType = ['MANUAL_PANIC', 'SILENT_DURESS', 'MISSED_CHECKIN'].includes(triggerType)
       ? triggerType
@@ -628,22 +628,22 @@ export function createApp(db, options = {}) {
 
     let apptContext = '';
     if (appointmentId) {
-      const appt = db.prepare(`
+      const appt = await db.get(`
         SELECT a.*, p.display_alias as provider_alias, c.display_alias as client_alias
         FROM appointments a
         JOIN users p ON p.id = a.provider_id
         JOIN users c ON c.id = a.client_id
         WHERE a.id = ? AND (a.provider_id = ? OR a.client_id = ?)
-      `).get(appointmentId, req.user.id, req.user.id);
+      `, appointmentId, req.user.id, req.user.id);
 
       if (appt) {
-        db.prepare(`UPDATE appointments SET status = 'SOS_ACTIVE' WHERE id = ?`).run(appt.id);
+        await db.run(`UPDATE appointments SET status = 'SOS_ACTIVE' WHERE id = ?`, appt.id);
         apptContext = ` Active appointment in ${appt.area} (${appt.venue_note || 'no venue note'}). Live Safety Link: ${getBaseUrl(req)}/track/${appt.share_token}`;
         if (typeof lat === 'number' && typeof lng === 'number') {
-          db.prepare(`
+          await db.run(`
             INSERT INTO location_pings (id, appointment_id, user_id, lat, lng, accuracy_m, battery_pct, source, recorded_at)
             VALUES (?, ?, ?, ?, ?, 10, NULL, 'SOS', ?)
-          `).run(generateId(), appt.id, req.user.id, lat, lng, nowIso);
+          `, generateId(), appt.id, req.user.id, lat, lng, nowIso);
         }
       }
     }
@@ -654,42 +654,42 @@ export function createApp(db, options = {}) {
 
     const message = `[EMERGENCY SOS - AEGIS-NG] ${req.user.display_alias} (${req.user.phone}) triggered an emergency alert! ${coordsText}.${apptContext}${note ? ` Note: ${note}` : ''}`;
 
-    db.prepare(`
+    await db.run(`
       INSERT INTO sos_alerts (id, user_id, appointment_id, trigger_type, status, lat, lng, message, triggered_at)
       VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)
-    `).run(sosId, req.user.id, appointmentId, validType, lat, lng, message, nowIso);
+    `, sosId, req.user.id, appointmentId, validType, lat, lng, message, nowIso);
 
-    const dispatched = dispatchToTrustedContacts(db, {
+    const dispatched = await dispatchToTrustedContacts(db, {
       userId: req.user.id,
       sosAlertId: sosId,
       appointmentId,
       message,
     });
 
-    const alert = db.prepare('SELECT * FROM sos_alerts WHERE id = ?').get(sosId);
+    const alert = await db.get('SELECT * FROM sos_alerts WHERE id = ?', sosId);
     res.status(201).json({ alert, dispatched });
   });
 
-  app.post('/api/sos/:id/resolve', requireAuth, (req, res) => {
-    const alert = db.prepare('SELECT * FROM sos_alerts WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  app.post('/api/sos/:id/resolve', requireAuth, async (req, res) => {
+    const alert = await db.get('SELECT * FROM sos_alerts WHERE id = ? AND user_id = ?', req.params.id, req.user.id);
     if (!alert) {
       return res.status(404).json({ error: 'SOS alert not found.' });
     }
     const { pin, resolution = 'RESOLVED' } = req.body || {};
-    const userRow = db.prepare('SELECT safe_pin_hash, display_alias FROM users WHERE id = ?').get(req.user.id);
+    const userRow = await db.get('SELECT safe_pin_hash, display_alias FROM users WHERE id = ?', req.user.id);
     if (userRow.safe_pin_hash && (!pin || !verifySecret(String(pin), userRow.safe_pin_hash))) {
       return res.status(403).json({ error: 'Enter your Safe PIN to confirm you are safe and stand down this SOS alert.' });
     }
 
     const status = resolution === 'FALSE_ALARM' ? 'FALSE_ALARM' : 'RESOLVED';
     const nowIso = new Date().toISOString();
-    db.prepare('UPDATE sos_alerts SET status = ?, resolved_at = ? WHERE id = ?').run(status, nowIso, alert.id);
+    await db.run('UPDATE sos_alerts SET status = ?, resolved_at = ? WHERE id = ?', status, nowIso, alert.id);
 
     if (alert.appointment_id) {
-      db.prepare(`UPDATE appointments SET status = 'COMPLETED', checked_out_at = ? WHERE id = ? AND status = 'SOS_ACTIVE'`).run(nowIso, alert.appointment_id);
+      await db.run(`UPDATE appointments SET status = 'COMPLETED', checked_out_at = ? WHERE id = ? AND status = 'SOS_ACTIVE'`, nowIso, alert.appointment_id);
     }
 
-    dispatchToTrustedContacts(db, {
+    await dispatchToTrustedContacts(db, {
       userId: req.user.id,
       sosAlertId: alert.id,
       appointmentId: alert.appointment_id,
@@ -700,8 +700,8 @@ export function createApp(db, options = {}) {
   });
 
   // Trigger overdue escalation check manually (also runs on background timer)
-  app.post('/api/system/check-overdue', requireAuth, (req, res) => {
-    const escalated = runOverdueCheck(db, getBaseUrl(req));
+  app.post('/api/system/check-overdue', requireAuth, async (req, res) => {
+    const escalated = await runOverdueCheck(db, getBaseUrl(req));
     res.json({ escalated });
   });
 

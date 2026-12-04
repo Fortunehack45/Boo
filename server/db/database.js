@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hashSecret, hashDocumentNumber, generateId } from '../utils/crypto.js';
+import { createPostgresAdapter, wrapSqlite } from './adapter.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
@@ -12,6 +13,9 @@ const DEFAULT_DB_PATH =
   (process.env.VERCEL ? '/tmp/aegis.sqlite' : path.join(__dirname, 'aegis.sqlite'));
 
 export function createDatabase(dbPath = DEFAULT_DB_PATH) {
+  if (process.env.DATABASE_URL && dbPath === DEFAULT_DB_PATH) {
+    return createPostgresAdapter(process.env.DATABASE_URL);
+  }
   const db = new DatabaseSync(dbPath);
   const schema = fs.readFileSync(SCHEMA_PATH, 'utf8');
   db.exec(schema);
@@ -57,11 +61,11 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!commentCols.includes('media_items')) {
     db.exec("ALTER TABLE post_comments ADD COLUMN media_items TEXT NOT NULL DEFAULT '[]'");
   }
-  return db;
+  return wrapSqlite(db);
 }
 
-export function seedDemoData(db) {
-  const existing = db.prepare('SELECT COUNT(*) as count FROM users').get();
+export async function seedDemoData(db) {
+  const existing = await db.get('SELECT COUNT(*) as count FROM users');
   if (existing.count > 0) return;
 
   const now = new Date().toISOString();
@@ -74,11 +78,9 @@ export function seedDemoData(db) {
     { id: 'lab-abuja-1', name: 'Clina-Lancet Laboratories — Wuse II', city: 'Abuja', code: 'MLSCN-ABJ-014' },
     { id: 'lab-ph-1', name: 'Afriglobal Medicare — GRA Phase 2', city: 'Port Harcourt', code: 'MLSCN-PHC-008' },
   ];
-  const insertLab = db.prepare(
-    'INSERT OR IGNORE INTO accredited_labs (id, name, city, accreditation_code, is_active) VALUES (?, ?, ?, ?, 1)'
-  );
+  const insertLab = { run: (...args) => db.run('INSERT OR IGNORE INTO accredited_labs (id, name, city, accreditation_code, is_active) VALUES (?, ?, ?, ?, 1)', ...args) };
   for (const lab of labs) {
-    insertLab.run(lab.id, lab.name, lab.city, lab.code);
+    await await insertLab.run(lab.id, lab.name, lab.city, lab.code);
   }
 
   // Seed demo users
@@ -87,15 +89,15 @@ export function seedDemoData(db) {
   const zuriId = 'user-zuri-003';
   const tolaId = 'user-tola-004';
 
-  const insertUser = db.prepare(`
+  const insertUser = { run: (...args) => db.run(`
     INSERT INTO users (
       id, email, phone, password_hash, role, sex, display_alias, username, username_change_count,
       city, precise_location, bio, avatar_url, banner_url, dob,
       kyc_status, safe_pin_hash, duress_pin_hash, last_active_at, created_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+  `, ...args) };
 
-  insertUser.run(
+  await await insertUser.run(
     amaraId,
     'amara@aegisng.demo',
     '+2348031112233',
@@ -118,7 +120,7 @@ export function seedDemoData(db) {
     daysAgo(142)
   );
 
-  insertUser.run(
+  await await insertUser.run(
     tundeId,
     'tunde@aegisng.demo',
     '+2348094445566',
@@ -141,7 +143,7 @@ export function seedDemoData(db) {
     daysAgo(88)
   );
 
-  insertUser.run(
+  await await insertUser.run(
     zuriId,
     'zuri@aegisng.demo',
     '+2348057778899',
@@ -164,7 +166,7 @@ export function seedDemoData(db) {
     daysAgo(215)
   );
 
-  insertUser.run(
+  await await insertUser.run(
     tolaId,
     'tola@aegisng.demo',
     '+2348071239876',
@@ -188,27 +190,27 @@ export function seedDemoData(db) {
   );
 
   // Username history records
-  db.prepare(`
+  await db.run(`
     INSERT INTO username_history (id, user_id, old_username, new_username, changed_at)
     VALUES (?, ?, ?, ?, ?)
-  `).run(generateId(), amaraId, 'amara_lagos', 'amara_vi', daysAgo(60));
-  db.prepare(`
+  `, generateId(), amaraId, 'amara_lagos', 'amara_vi', daysAgo(60));
+  await db.run(`
     INSERT INTO username_history (id, user_id, old_username, new_username, changed_at)
     VALUES (?, ?, ?, ?, ?)
-  `).run(generateId(), zuriId, 'zuri_abj', 'zuri_maitama', daysAgo(120));
-  db.prepare(`
+  `, generateId(), zuriId, 'zuri_abj', 'zuri_maitama', daysAgo(120));
+  await db.run(`
     INSERT INTO username_history (id, user_id, old_username, new_username, changed_at)
     VALUES (?, ?, ?, ?, ?)
-  `).run(generateId(), zuriId, 'zuri_maitama', 'zuri_wuse2', daysAgo(35));
+  `, generateId(), zuriId, 'zuri_maitama', 'zuri_wuse2', daysAgo(35));
 
   // Subscriptions (Followers)
-  const insertSub = db.prepare('INSERT INTO subscriptions (subscriber_id, target_user_id, created_at) VALUES (?, ?, ?)');
-  insertSub.run(tundeId, amaraId, daysAgo(40));
-  insertSub.run(zuriId, amaraId, daysAgo(30));
-  insertSub.run(tolaId, amaraId, daysAgo(10));
-  insertSub.run(amaraId, zuriId, daysAgo(28));
-  insertSub.run(tundeId, zuriId, daysAgo(14));
-  insertSub.run(amaraId, tolaId, daysAgo(5));
+  const insertSub = { run: (...args) => db.run('INSERT INTO subscriptions (subscriber_id, target_user_id, created_at) VALUES (?, ?, ?)', ...args) };
+  await await insertSub.run(tundeId, amaraId, daysAgo(40));
+  await await insertSub.run(zuriId, amaraId, daysAgo(30));
+  await await insertSub.run(tolaId, amaraId, daysAgo(10));
+  await await insertSub.run(amaraId, zuriId, daysAgo(28));
+  await await insertSub.run(tundeId, zuriId, daysAgo(14));
+  await await insertSub.run(amaraId, tolaId, daysAgo(5));
 
   // Posts, Collabs & Reposts
   const post1 = 'post-amara-001';
@@ -217,12 +219,12 @@ export function seedDemoData(db) {
   const post4 = 'post-tola-004';
   const post5 = 'post-repost-005';
 
-  const insertPost = db.prepare(`
+  const insertPost = { run: (...args) => db.run(`
     INSERT INTO posts (id, author_id, content, media_url, post_type, original_post_id, collab_user_id, location_tag, views_count, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+  `, ...args) };
 
-  insertPost.run(
+  await await insertPost.run(
     post1,
     amaraId,
     'Weekend availability open in Victoria Island & Lekki Phase 1. Reminder: all bookings must go through AegisNG verified check-in with live safety link active. Stay safe everyone.',
@@ -235,7 +237,7 @@ export function seedDemoData(db) {
     minsAgo(180)
   );
 
-  insertPost.run(
+  await await insertPost.run(
     post2,
     zuriId,
     'Just completed my quarterly screening at Clina-Lancet Wuse II. Love that we can verify health pass validity without exposing private medical files.',
@@ -248,7 +250,7 @@ export function seedDemoData(db) {
     minsAgo(110)
   );
 
-  insertPost.run(
+  await await insertPost.run(
     post3,
     amaraId,
     'Hosting a private safety & consent workshop + Lagos-to-Abuja verified community mixer next Friday with @zuri_wuse2. Verified 18+ members only.',
@@ -261,7 +263,7 @@ export function seedDemoData(db) {
     minsAgo(65)
   );
 
-  insertPost.run(
+  await await insertPost.run(
     post4,
     tolaId,
     'New on AegisNG from Port Harcourt GRA! Waiting on my NIN verification badge to clear. Already set up my 2 trusted emergency contacts and Silent Duress PIN.',
@@ -274,7 +276,7 @@ export function seedDemoData(db) {
     minsAgo(35)
   );
 
-  insertPost.run(
+  await await insertPost.run(
     post5,
     amaraId,
     '',
@@ -288,84 +290,84 @@ export function seedDemoData(db) {
   );
 
   // Likes
-  const insertLike = db.prepare('INSERT INTO post_likes (user_id, post_id, created_at) VALUES (?, ?, ?)');
-  insertLike.run(tundeId, post1, minsAgo(140));
-  insertLike.run(zuriId, post1, minsAgo(120));
-  insertLike.run(amaraId, post2, minsAgo(90));
-  insertLike.run(tundeId, post3, minsAgo(50));
+  const insertLike = { run: (...args) => db.run('INSERT INTO post_likes (user_id, post_id, created_at) VALUES (?, ?, ?)', ...args) };
+  await await insertLike.run(tundeId, post1, minsAgo(140));
+  await await insertLike.run(zuriId, post1, minsAgo(120));
+  await await insertLike.run(amaraId, post2, minsAgo(90));
+  await await insertLike.run(tundeId, post3, minsAgo(50));
 
   // Nested Comments & Infinite-Depth Replies demo thread
-  const insertComment = db.prepare(`
+  const insertComment = { run: (...args) => db.run(`
     INSERT INTO post_comments (id, post_id, parent_comment_id, author_id, content, created_at)
     VALUES (?, ?, ?, ?, ?, ?)
-  `);
-  insertComment.run('cmt-1', post1, null, zuriId, 'Love that you insist on live check-ins for every single booking. Sets the right standard for Lagos.', minsAgo(150));
-  insertComment.run('cmt-2', post1, 'cmt-1', amaraId, '100%! Once people see how fast the live safety link works, verified clients actually prefer it.', minsAgo(135));
-  insertComment.run('cmt-3', post1, 'cmt-2', tundeId, 'Can confirm from the client side — clear expectations and verified profiles make everyone feel respected.', minsAgo(125));
-  insertComment.run('cmt-4', post3, null, tolaId, 'Count me in if you stream a Q&A for Port Harcourt members too!', minsAgo(45));
-  db.prepare('INSERT INTO comment_likes (user_id, comment_id, created_at) VALUES (?, ?, ?)').run(amaraId, 'cmt-1', minsAgo(140));
-  db.prepare('INSERT INTO comment_likes (user_id, comment_id, created_at) VALUES (?, ?, ?)').run(zuriId, 'cmt-2', minsAgo(130));
+  `, ...args) };
+  await await insertComment.run('cmt-1', post1, null, zuriId, 'Love that you insist on live check-ins for every single booking. Sets the right standard for Lagos.', minsAgo(150));
+  await await insertComment.run('cmt-2', post1, 'cmt-1', amaraId, '100%! Once people see how fast the live safety link works, verified clients actually prefer it.', minsAgo(135));
+  await await insertComment.run('cmt-3', post1, 'cmt-2', tundeId, 'Can confirm from the client side — clear expectations and verified profiles make everyone feel respected.', minsAgo(125));
+  await await insertComment.run('cmt-4', post3, null, tolaId, 'Count me in if you stream a Q&A for Port Harcourt members too!', minsAgo(45));
+  await db.run('INSERT INTO comment_likes (user_id, comment_id, created_at) VALUES (?, ?, ?)', amaraId, 'cmt-1', minsAgo(140));
+  await db.run('INSERT INTO comment_likes (user_id, comment_id, created_at) VALUES (?, ?, ?)', zuriId, 'cmt-2', minsAgo(130));
 
   // Direct Messages
-  const insertMsg = db.prepare(`
+  const insertMsg = { run: (...args) => db.run(`
     INSERT INTO messages (id, sender_id, recipient_id, body, is_read, created_at)
     VALUES (?, ?, ?, ?, ?, ?)
-  `);
-  insertMsg.run(generateId(), tundeId, amaraId, 'Hi Amara, saw your verified availability for VI this evening. I already completed my passport KYC.', 1, minsAgo(95));
-  insertMsg.run(generateId(), amaraId, tundeId, 'Hi Tunde! Thanks for being verified. I confirmed our Eko Hotel lounge booking — I will activate my live safety check-in on arrival.', 1, minsAgo(80));
-  insertMsg.run(generateId(), zuriId, amaraId, 'Loved collaborating on the Lagos-Abuja safety post! Let us sync on the guest list.', 0, minsAgo(25));
+  `, ...args) };
+  await await insertMsg.run(generateId(), tundeId, amaraId, 'Hi Amara, saw your verified availability for VI this evening. I already completed my passport KYC.', 1, minsAgo(95));
+  await await insertMsg.run(generateId(), amaraId, tundeId, 'Hi Tunde! Thanks for being verified. I confirmed our Eko Hotel lounge booking — I will activate my live safety check-in on arrival.', 1, minsAgo(80));
+  await await insertMsg.run(generateId(), zuriId, amaraId, 'Loved collaborating on the Lagos-Abuja safety post! Let us sync on the guest list.', 0, minsAgo(25));
 
   // Notifications for Amara
-  const insertNotif = db.prepare(`
+  const insertNotif = { run: (...args) => db.run(`
     INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  insertNotif.run(generateId(), amaraId, tolaId, 'SUBSCRIBE', 'New Subscriber', 'Tola B. (@tola_gra) subscribed to your profile.', tolaId, 0, minsAgo(120));
-  insertNotif.run(generateId(), amaraId, tundeId, 'LIKE', 'Post Liked', 'Tunde K. (@tunde_ikoyi) liked your collab post.', post3, 0, minsAgo(50));
-  insertNotif.run(generateId(), amaraId, zuriId, 'MESSAGE', 'New Message', 'Zuri A. (@zuri_wuse2) sent you a direct message.', zuriId, 0, minsAgo(25));
-  insertNotif.run(generateId(), amaraId, tundeId, 'APPOINTMENT', 'Appointment Confirmed', 'Verified booking in Victoria Island, Lagos is ready for Check-In.', 'appt-demo-001', 1, minsAgo(15));
+  `, ...args) };
+  await await insertNotif.run(generateId(), amaraId, tolaId, 'SUBSCRIBE', 'New Subscriber', 'Tola B. (@tola_gra) subscribed to your profile.', tolaId, 0, minsAgo(120));
+  await await insertNotif.run(generateId(), amaraId, tundeId, 'LIKE', 'Post Liked', 'Tunde K. (@tunde_ikoyi) liked your collab post.', post3, 0, minsAgo(50));
+  await await insertNotif.run(generateId(), amaraId, zuriId, 'MESSAGE', 'New Message', 'Zuri A. (@zuri_wuse2) sent you a direct message.', zuriId, 0, minsAgo(25));
+  await await insertNotif.run(generateId(), amaraId, tundeId, 'APPOINTMENT', 'Appointment Confirmed', 'Verified booking in Victoria Island, Lagos is ready for Check-In.', 'appt-demo-001', 1, minsAgo(15));
 
   // KYC records
-  const insertKyc = db.prepare(`
+  const insertKyc = { run: (...args) => db.run(`
     INSERT INTO kyc_submissions (
       id, user_id, document_type, document_hash, document_last4,
       selfie_liveness_token, consent_ndpa_at, provider_ref, status, submitted_at, reviewed_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  insertKyc.run(generateId(), amaraId, 'NIN', hashDocumentNumber('NIN', '12345678901'), '8901', 'liveness_pass_001', now, 'prembly_sandbox_amara', 'VERIFIED', now, now);
-  insertKyc.run(generateId(), tundeId, 'INTL_PASSPORT', hashDocumentNumber('INTL_PASSPORT', 'A09876543'), '6543', 'liveness_pass_002', now, 'prembly_sandbox_tunde', 'VERIFIED', now, now);
-  insertKyc.run(generateId(), zuriId, 'NIN', hashDocumentNumber('NIN', '99887766554'), '6554', 'liveness_pass_003', now, 'prembly_sandbox_zuri', 'VERIFIED', now, now);
+  `, ...args) };
+  await await insertKyc.run(generateId(), amaraId, 'NIN', hashDocumentNumber('NIN', '12345678901'), '8901', 'liveness_pass_001', now, 'prembly_sandbox_amara', 'VERIFIED', now, now);
+  await await insertKyc.run(generateId(), tundeId, 'INTL_PASSPORT', hashDocumentNumber('INTL_PASSPORT', 'A09876543'), '6543', 'liveness_pass_002', now, 'prembly_sandbox_tunde', 'VERIFIED', now, now);
+  await await insertKyc.run(generateId(), zuriId, 'NIN', hashDocumentNumber('NIN', '99887766554'), '6554', 'liveness_pass_003', now, 'prembly_sandbox_zuri', 'VERIFIED', now, now);
 
   // Trusted Contacts
-  const insertContact = db.prepare(`
+  const insertContact = { run: (...args) => db.run(`
     INSERT INTO trusted_contacts (
       id, user_id, name, relationship, phone, channel_sms, channel_whatsapp, is_primary, created_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  insertContact.run(generateId(), amaraId, 'Chidinma Okafor', 'Sister', '+2348023334455', 1, 1, 1, now);
-  insertContact.run(generateId(), amaraId, 'Kemi Adeyemi', 'Trusted Friend', '+2348189990011', 1, 1, 0, now);
-  insertContact.run(generateId(), tundeId, 'Femi Balogun', 'Brother', '+2348062223344', 1, 1, 1, now);
+  `, ...args) };
+  await await insertContact.run(generateId(), amaraId, 'Chidinma Okafor', 'Sister', '+2348023334455', 1, 1, 1, now);
+  await await insertContact.run(generateId(), amaraId, 'Kemi Adeyemi', 'Trusted Friend', '+2348189990011', 1, 1, 0, now);
+  await await insertContact.run(generateId(), tundeId, 'Femi Balogun', 'Brother', '+2348062223344', 1, 1, 1, now);
 
   // Phase 2 Ready Health Passes
   const screenedAt = daysAgo(10);
   const expiresAt = new Date(Date.now() + 80 * 24 * 60 * 60 * 1000).toISOString();
-  db.prepare(`
+  await db.run(`
     INSERT INTO health_passes (id, user_id, lab_id, pass_token, status, screened_at, expires_at)
     VALUES (?, ?, ?, ?, 'VALID', ?, ?)
-  `).run(generateId(), amaraId, 'lab-lagos-1', 'HP-NG-84920A', screenedAt, expiresAt);
-  db.prepare(`
+  `, generateId(), amaraId, 'lab-lagos-1', 'HP-NG-84920A', screenedAt, expiresAt);
+  await db.run(`
     INSERT INTO health_passes (id, user_id, lab_id, pass_token, status, screened_at, expires_at)
     VALUES (?, ?, ?, ?, 'VALID', ?, ?)
-  `).run(generateId(), zuriId, 'lab-abuja-1', 'HP-NG-55210Z', daysAgo(4), expiresAt);
+  `, generateId(), zuriId, 'lab-abuja-1', 'HP-NG-55210Z', daysAgo(4), expiresAt);
 
   // Upcoming confirmed appointment
   const start = new Date(Date.now() + 20 * 60 * 1000).toISOString();
-  db.prepare(`
+  await db.run(`
     INSERT INTO appointments (
       id, provider_id, client_id, scheduled_start, duration_minutes, area, venue_note,
       checkin_interval_minutes, status, share_token, created_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?, ?)
-  `).run(
+  `, 
     'appt-demo-001',
     amaraId,
     tundeId,
@@ -379,21 +381,21 @@ export function seedDemoData(db) {
   );
 
   // Seed NGN Wallets & Transactions
-  const insertWallet = db.prepare(`
+  const insertWallet = { run: (...args) => db.run(`
     INSERT INTO wallets (user_id, available_balance_ngn, pending_balance_ngn, bank_name, account_last4, account_name, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
-  `);
-  insertWallet.run(amaraId, 245000, 65000, 'GTBank', '4821', 'Amara V.', now);
-  insertWallet.run(tundeId, 180000, 0, 'Zenith Bank', '9014', 'Tunde K.', now);
-  insertWallet.run(zuriId, 310000, 40000, 'Kuda Bank', '3302', 'Zuri A.', now);
+  `, ...args) };
+  await await insertWallet.run(amaraId, 245000, 65000, 'GTBank', '4821', 'Amara V.', now);
+  await await insertWallet.run(tundeId, 180000, 0, 'Zenith Bank', '9014', 'Tunde K.', now);
+  await await insertWallet.run(zuriId, 310000, 40000, 'Kuda Bank', '3302', 'Zuri A.', now);
 
-  const insertTx = db.prepare(`
+  const insertTx = { run: (...args) => db.run(`
     INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  insertTx.run(generateId(), amaraId, 'ESCROW_HOLD', 65000, 'PENDING', 'AEG-ESC-9012', 'Collab & meetup escrow — Victoria Island', 'Safety Escrow', minsAgo(40));
-  insertTx.run(generateId(), amaraId, 'ESCROW_RELEASE', 120000, 'COMPLETED', 'AEG-REL-8841', 'Completed creator collab — Lekki Phase 1', 'Safety Escrow', daysAgo(2));
-  insertTx.run(generateId(), amaraId, 'WITHDRAWAL', 80000, 'COMPLETED', 'AEG-WDR-8720', 'Payout to GTBank •••• 4821', 'NIP Bank Transfer', daysAgo(5));
-  insertTx.run(generateId(), amaraId, 'DEPOSIT', 50000, 'COMPLETED', 'AEG-DEP-8615', 'Wallet top-up via Virtual Account', 'Bank Transfer', daysAgo(9));
-  insertTx.run(generateId(), tundeId, 'DEPOSIT', 200000, 'COMPLETED', 'AEG-DEP-9001', 'Wallet top-up via Zenith NIP', 'Bank Transfer', daysAgo(3));
+  `, ...args) };
+  await await insertTx.run(generateId(), amaraId, 'ESCROW_HOLD', 65000, 'PENDING', 'AEG-ESC-9012', 'Collab & meetup escrow — Victoria Island', 'Safety Escrow', minsAgo(40));
+  await await insertTx.run(generateId(), amaraId, 'ESCROW_RELEASE', 120000, 'COMPLETED', 'AEG-REL-8841', 'Completed creator collab — Lekki Phase 1', 'Safety Escrow', daysAgo(2));
+  await await insertTx.run(generateId(), amaraId, 'WITHDRAWAL', 80000, 'COMPLETED', 'AEG-WDR-8720', 'Payout to GTBank •••• 4821', 'NIP Bank Transfer', daysAgo(5));
+  await await insertTx.run(generateId(), amaraId, 'DEPOSIT', 50000, 'COMPLETED', 'AEG-DEP-8615', 'Wallet top-up via Virtual Account', 'Bank Transfer', daysAgo(9));
+  await await insertTx.run(generateId(), tundeId, 'DEPOSIT', 200000, 'COMPLETED', 'AEG-DEP-9001', 'Wallet top-up via Zenith NIP', 'Bank Transfer', daysAgo(3));
 }

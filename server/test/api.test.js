@@ -9,7 +9,7 @@ let db;
 
 test.before(async () => {
   db = createDatabase(':memory:');
-  seedDemoData(db);
+  await seedDemoData(db);
   const app = createApp(db, { clientBaseUrl: 'http://localhost:5173' });
   await new Promise((resolve) => {
     server = app.listen(0, '127.0.0.1', () => {
@@ -91,7 +91,7 @@ test('registers adult user and performs privacy-minimized NIN KYC without storin
   assert.equal(kyc.data.kyc.document_last4, '2119');
 
   // Verify raw NIN is nowhere in kyc_submissions
-  const row = db.prepare('SELECT * FROM kyc_submissions WHERE id = ?').get(kyc.data.kyc.id);
+  const row = await db.get('SELECT * FROM kyc_submissions WHERE id = ?', kyc.data.kyc.id);
   assert.ok(row.document_hash && row.document_hash !== rawNin);
   assert.equal(JSON.stringify(row).includes(rawNin), false);
 });

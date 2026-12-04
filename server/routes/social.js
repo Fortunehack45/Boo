@@ -25,16 +25,16 @@ function parseMediaItems(raw, fallbackUrl = '') {
   return [];
 }
 
-function createNotification(db, { userId, actorId, type, title, body, targetId = null }) {
+async function createNotification(db, { userId, actorId, type, title, body, targetId = null }) {
   if (userId === actorId) return;
-  db.prepare(`
+  await db.run(`
     INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
-  `).run(generateId(), userId, actorId, type, title, body, targetId, new Date().toISOString());
+  `, generateId(), userId, actorId, type, title, body, targetId, new Date().toISOString());
 }
 
-function hydratePosts(db, rawPosts, viewerId) {
-  const getPostById = db.prepare(`
+async function hydratePosts(db, rawPosts, viewerId) {
+  const getPostById = { get: (...a) => db.get(`
     SELECT
       p.*,
       u.display_alias as author_alias, u.username as author_username,
@@ -46,37 +46,71 @@ function hydratePosts(db, rawPosts, viewerId) {
     JOIN users u ON u.id = p.author_id
     LEFT JOIN users cu ON cu.id = p.collab_user_id
     WHERE p.id = ?
-  `);
+  `, ...a), all: (...a) => db.all(`
+    SELECT
+      p.*,
+      u.display_alias as author_alias, u.username as author_username,
+      u.avatar_url as author_avatar, u.kyc_status as author_kyc, u.precise_location as author_location,
+      u.subscription_price_ngn as author_subscription_price_ngn,
+      cu.display_alias as collab_alias, cu.username as collab_username,
+      cu.avatar_url as collab_avatar, cu.kyc_status as collab_kyc
+    FROM posts p
+    JOIN users u ON u.id = p.author_id
+    LEFT JOIN users cu ON cu.id = p.collab_user_id
+    WHERE p.id = ?
+  `, ...a), run: (...a) => db.run(`
+    SELECT
+      p.*,
+      u.display_alias as author_alias, u.username as author_username,
+      u.avatar_url as author_avatar, u.kyc_status as author_kyc, u.precise_location as author_location,
+      u.subscription_price_ngn as author_subscription_price_ngn,
+      cu.display_alias as collab_alias, cu.username as collab_username,
+      cu.avatar_url as collab_avatar, cu.kyc_status as collab_kyc
+    FROM posts p
+    JOIN users u ON u.id = p.author_id
+    LEFT JOIN users cu ON cu.id = p.collab_user_id
+    WHERE p.id = ?
+  `, ...a) };
 
-  const countLikes = db.prepare('SELECT COUNT(*) as c FROM post_likes WHERE post_id = ?');
-  const countReposts = db.prepare(`SELECT COUNT(*) as c FROM posts WHERE post_type = 'REPOST' AND original_post_id = ?`);
-  const countQuotes = db.prepare(`SELECT COUNT(*) as c FROM posts WHERE quoted_post_id = ?`);
-  const countComments = db.prepare('SELECT COUNT(*) as c FROM post_comments WHERE post_id = ?');
-  const countBookmarks = db.prepare('SELECT COUNT(*) as c FROM post_bookmarks WHERE post_id = ?');
-  const hasLiked = db.prepare('SELECT 1 as ok FROM post_likes WHERE user_id = ? AND post_id = ?');
-  const hasReposted = db.prepare(`SELECT 1 as ok FROM posts WHERE author_id = ? AND post_type = 'REPOST' AND original_post_id = ?`);
-  const hasBookmarked = db.prepare('SELECT 1 as ok FROM post_bookmarks WHERE user_id = ? AND post_id = ?');
-  const hasSubscribed = db.prepare('SELECT 1 as ok FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?');
-  const getUserPrice = db.prepare('SELECT subscription_price_ngn FROM users WHERE id = ?');
-  const getTaggedUsers = db.prepare(`
+  const countLikes = { get: (...a) => db.get('SELECT COUNT(*) as c FROM post_likes WHERE post_id = ?', ...a), all: (...a) => db.all('SELECT COUNT(*) as c FROM post_likes WHERE post_id = ?', ...a), run: (...a) => db.run('SELECT COUNT(*) as c FROM post_likes WHERE post_id = ?', ...a) };
+  const countReposts = { get: (...a) => db.get(`SELECT COUNT(*) as c FROM posts WHERE post_type = 'REPOST' AND original_post_id = ?`, ...a), all: (...a) => db.all(`SELECT COUNT(*) as c FROM posts WHERE post_type = 'REPOST' AND original_post_id = ?`, ...a), run: (...a) => db.run(`SELECT COUNT(*) as c FROM posts WHERE post_type = 'REPOST' AND original_post_id = ?`, ...a) };
+  const countQuotes = { get: (...a) => db.get(`SELECT COUNT(*) as c FROM posts WHERE quoted_post_id = ?`, ...a), all: (...a) => db.all(`SELECT COUNT(*) as c FROM posts WHERE quoted_post_id = ?`, ...a), run: (...a) => db.run(`SELECT COUNT(*) as c FROM posts WHERE quoted_post_id = ?`, ...a) };
+  const countComments = { get: (...a) => db.get('SELECT COUNT(*) as c FROM post_comments WHERE post_id = ?', ...a), all: (...a) => db.all('SELECT COUNT(*) as c FROM post_comments WHERE post_id = ?', ...a), run: (...a) => db.run('SELECT COUNT(*) as c FROM post_comments WHERE post_id = ?', ...a) };
+  const countBookmarks = { get: (...a) => db.get('SELECT COUNT(*) as c FROM post_bookmarks WHERE post_id = ?', ...a), all: (...a) => db.all('SELECT COUNT(*) as c FROM post_bookmarks WHERE post_id = ?', ...a), run: (...a) => db.run('SELECT COUNT(*) as c FROM post_bookmarks WHERE post_id = ?', ...a) };
+  const hasLiked = { get: (...a) => db.get('SELECT 1 as ok FROM post_likes WHERE user_id = ? AND post_id = ?', ...a), all: (...a) => db.all('SELECT 1 as ok FROM post_likes WHERE user_id = ? AND post_id = ?', ...a), run: (...a) => db.run('SELECT 1 as ok FROM post_likes WHERE user_id = ? AND post_id = ?', ...a) };
+  const hasReposted = { get: (...a) => db.get(`SELECT 1 as ok FROM posts WHERE author_id = ? AND post_type = 'REPOST' AND original_post_id = ?`, ...a), all: (...a) => db.all(`SELECT 1 as ok FROM posts WHERE author_id = ? AND post_type = 'REPOST' AND original_post_id = ?`, ...a), run: (...a) => db.run(`SELECT 1 as ok FROM posts WHERE author_id = ? AND post_type = 'REPOST' AND original_post_id = ?`, ...a) };
+  const hasBookmarked = { get: (...a) => db.get('SELECT 1 as ok FROM post_bookmarks WHERE user_id = ? AND post_id = ?', ...a), all: (...a) => db.all('SELECT 1 as ok FROM post_bookmarks WHERE user_id = ? AND post_id = ?', ...a), run: (...a) => db.run('SELECT 1 as ok FROM post_bookmarks WHERE user_id = ? AND post_id = ?', ...a) };
+  const hasSubscribed = { get: (...a) => db.get('SELECT 1 as ok FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', ...a), all: (...a) => db.all('SELECT 1 as ok FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', ...a), run: (...a) => db.run('SELECT 1 as ok FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', ...a) };
+  const getUserPrice = { get: (...a) => db.get('SELECT subscription_price_ngn FROM users WHERE id = ?', ...a), all: (...a) => db.all('SELECT subscription_price_ngn FROM users WHERE id = ?', ...a), run: (...a) => db.run('SELECT subscription_price_ngn FROM users WHERE id = ?', ...a) };
+  const getTaggedUsers = { get: (...a) => db.get(`
     SELECT u.id, u.display_alias, u.username
     FROM post_tags pt
     JOIN users u ON u.id = pt.tagged_user_id
     WHERE pt.post_id = ?
-  `);
-  const getHashtags = db.prepare('SELECT tag FROM post_hashtags WHERE post_id = ?');
+  `, ...a), all: (...a) => db.all(`
+    SELECT u.id, u.display_alias, u.username
+    FROM post_tags pt
+    JOIN users u ON u.id = pt.tagged_user_id
+    WHERE pt.post_id = ?
+  `, ...a), run: (...a) => db.run(`
+    SELECT u.id, u.display_alias, u.username
+    FROM post_tags pt
+    JOIN users u ON u.id = pt.tagged_user_id
+    WHERE pt.post_id = ?
+  `, ...a) };
+  const getHashtags = { get: (...a) => db.get('SELECT tag FROM post_hashtags WHERE post_id = ?', ...a), all: (...a) => db.all('SELECT tag FROM post_hashtags WHERE post_id = ?', ...a), run: (...a) => db.run('SELECT tag FROM post_hashtags WHERE post_id = ?', ...a) };
 
-  const applyPaywall = (row, mediaList) => {
+  const applyPaywall = async (row, mediaList) => {
     const isSubsOnly = Boolean(row.subscribers_only);
     const authorPrice =
       typeof row.author_subscription_price_ngn === 'number'
         ? row.author_subscription_price_ngn
-        : getUserPrice.get(row.author_id)?.subscription_price_ngn ?? 5000;
+        : await getUserPrice.get(row.author_id)?.subscription_price_ngn ?? 5000;
     const canView =
       !isSubsOnly ||
       row.author_id === viewerId ||
       row.collab_user_id === viewerId ||
-      Boolean(hasSubscribed.get(viewerId, row.author_id));
+      Boolean(await hasSubscribed.get(viewerId, row.author_id));
 
     if (canView) {
       return {
@@ -103,34 +137,34 @@ function hydratePosts(db, rawPosts, viewerId) {
     };
   };
 
-  const hydrateQuoted = (quotedId) => {
+  const hydrateQuoted = async (quotedId) => {
     if (!quotedId) return null;
-    const rawQuoted = getPostById.get(quotedId);
+    const rawQuoted = await getPostById.get(quotedId);
     if (!rawQuoted) return null;
     const resolved =
       rawQuoted.post_type === 'REPOST' && rawQuoted.original_post_id
-        ? getPostById.get(rawQuoted.original_post_id) || rawQuoted
+        ? await getPostById.get(rawQuoted.original_post_id) || rawQuoted
         : rawQuoted;
-    return applyPaywall(resolved, parseMediaItems(resolved.media_items, resolved.media_url));
+    return await applyPaywall(resolved, parseMediaItems(resolved.media_items, resolved.media_url));
   };
 
-  return rawPosts.map((p) => {
+  return Promise.all(rawPosts.map(async (p) => {
     const targetId = p.post_type === 'REPOST' && p.original_post_id ? p.original_post_id : p.id;
-    const rawOriginal = p.post_type === 'REPOST' && p.original_post_id ? getPostById.get(p.original_post_id) : null;
-    const tagged = getTaggedUsers.all(targetId);
-    const hashtags = getHashtags.all(targetId).map((r) => r.tag);
+    const rawOriginal = p.post_type === 'REPOST' && p.original_post_id ? await getPostById.get(p.original_post_id) : null;
+    const tagged = await getTaggedUsers.all(targetId);
+    const hashtags = (await getHashtags.all(targetId)).map((r) => r.tag);
 
     const originalPost = rawOriginal
       ? {
-          ...applyPaywall(rawOriginal, parseMediaItems(rawOriginal.media_items, rawOriginal.media_url)),
-          quoted_post: hydrateQuoted(rawOriginal.quoted_post_id),
+          ...await applyPaywall(rawOriginal, parseMediaItems(rawOriginal.media_items, rawOriginal.media_url)),
+          quoted_post: await hydrateQuoted(rawOriginal.quoted_post_id),
           tagged_users: tagged,
           hashtags,
         }
       : null;
 
-    const hydratedSelf = applyPaywall(p, parseMediaItems(p.media_items, p.media_url));
-    const quotedPost = originalPost ? originalPost.quoted_post : hydrateQuoted(p.quoted_post_id);
+    const hydratedSelf = await applyPaywall(p, parseMediaItems(p.media_items, p.media_url));
+    const quotedPost = originalPost ? originalPost.quoted_post : await hydrateQuoted(p.quoted_post_id);
 
     return {
       ...hydratedSelf,
@@ -138,24 +172,24 @@ function hydratePosts(db, rawPosts, viewerId) {
       tagged_users: tagged,
       hashtags,
       views_count: originalPost ? originalPost.views_count : p.views_count ?? 0,
-      likes_count: countLikes.get(targetId).c,
-      reposts_count: countReposts.get(targetId).c,
-      quotes_count: countQuotes.get(targetId).c,
-      comments_count: countComments.get(targetId).c,
-      bookmarks_count: countBookmarks.get(targetId).c,
-      liked_by_me: Boolean(hasLiked.get(viewerId, targetId)),
-      reposted_by_me: Boolean(hasReposted.get(viewerId, targetId)),
-      bookmarked_by_me: Boolean(hasBookmarked.get(viewerId, targetId)),
+      likes_count: await countLikes.get(targetId).c,
+      reposts_count: await countReposts.get(targetId).c,
+      quotes_count: await countQuotes.get(targetId).c,
+      comments_count: await countComments.get(targetId).c,
+      bookmarks_count: await countBookmarks.get(targetId).c,
+      liked_by_me: Boolean(await hasLiked.get(viewerId, targetId)),
+      reposted_by_me: Boolean(await hasReposted.get(viewerId, targetId)),
+      bookmarked_by_me: Boolean(await hasBookmarked.get(viewerId, targetId)),
       original_post: originalPost || null,
     };
-  });
+  }));
 }
 
 export function registerSocialRoutes(app, db, requireAuth) {
   // ---------------------------------------------------------------------------
   // 1. HOME FEED (For You & Subscribers) + POSTS / REPOSTS / COLLABS
   // ---------------------------------------------------------------------------
-  app.get('/api/feed', requireAuth, (req, res) => {
+  app.get('/api/feed', requireAuth, async (req, res) => {
     const tab = req.query.tab === 'subscribers' ? 'subscribers' : 'for_you';
 
     const baseSelect = `
@@ -172,41 +206,41 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const rows =
       tab === 'subscribers'
-        ? db.prepare(`
+        ? await db.all(`
             ${baseSelect}
             WHERE p.author_id IN (SELECT target_user_id FROM subscriptions WHERE subscriber_id = ?)
                OR p.collab_user_id IN (SELECT target_user_id FROM subscriptions WHERE subscriber_id = ?)
                OR p.author_id = ?
             ORDER BY p.created_at DESC
             LIMIT 40
-          `).all(req.user.id, req.user.id, req.user.id)
-        : db.prepare(`
+          `, req.user.id, req.user.id, req.user.id)
+        : await db.all(`
             ${baseSelect}
             ORDER BY p.created_at DESC
             LIMIT 40
-          `).all();
+          `);
 
-    const orderedRows = tab === 'for_you' ? rankForYouFeed(db, rows, req.user) : rows;
+    const orderedRows = tab === 'for_you' ? await rankForYouFeed(db, rows, req.user) : rows;
 
-    res.json({ tab, posts: hydratePosts(db, orderedRows, req.user.id) });
+    res.json({ tab, posts: await hydratePosts(db, orderedRows, req.user.id) });
   });
 
-  app.get('/api/discover/suggestions', requireAuth, (req, res) => {
+  app.get('/api/discover/suggestions', requireAuth, async (req, res) => {
     const limit = Math.min(25, Math.max(1, Number(req.query.limit) || 10));
-    const creators = rankSuggestedCreators(db, req.user, limit);
+    const creators = await rankSuggestedCreators(db, req.user, limit);
     res.json({ creators });
   });
 
-  app.get('/api/discover/trending', requireAuth, (req, res) => {
+  app.get('/api/discover/trending', requireAuth, async (req, res) => {
     const limit = Math.min(25, Math.max(1, Number(req.query.limit) || 10));
-    const topics = getTrendingTopics(db, limit);
+    const topics = await getTrendingTopics(db, limit);
     res.json({ topics });
   });
 
-  app.get('/api/discover/search', requireAuth, (req, res) => {
+  app.get('/api/discover/search', requireAuth, async (req, res) => {
     const q = String(req.query.q || '');
     const limit = Math.min(25, Math.max(1, Number(req.query.limit) || 15));
-    const creators = rankSearchCreators(db, q, req.user, limit);
+    const creators = await rankSearchCreators(db, q, req.user, limit);
     res.json({ query: q, creators });
   });
 
@@ -233,7 +267,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     subscribersOnly: z.boolean().optional().default(false),
   });
 
-  app.post('/api/posts', requireAuth, (req, res) => {
+  app.post('/api/posts', requireAuth, async (req, res) => {
     const parsed = createPostSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid post' });
@@ -247,10 +281,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
     let resolvedQuotedId = null;
     let quotedTarget = null;
     if (quotedPostId) {
-      const qPost = db.prepare('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?').get(quotedPostId);
+      const qPost = await db.get('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?', quotedPostId);
       if (!qPost) return res.status(404).json({ error: 'Quoted post not found.' });
       resolvedQuotedId = qPost.post_type === 'REPOST' && qPost.original_post_id ? qPost.original_post_id : qPost.id;
-      quotedTarget = db.prepare('SELECT id, author_id FROM posts WHERE id = ?').get(resolvedQuotedId);
+      quotedTarget = await db.get('SELECT id, author_id FROM posts WHERE id = ?', resolvedQuotedId);
     }
 
     // Validate & scan every attached image/video
@@ -287,7 +321,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const isCollab = Boolean(collabUserId && collabUserId !== req.user.id);
     if (isCollab) {
-      const partner = db.prepare('SELECT id FROM users WHERE id = ?').get(collabUserId);
+      const partner = await db.get('SELECT id FROM users WHERE id = ?', collabUserId);
       if (!partner) return res.status(404).json({ error: 'Selected collaborator not found.' });
     }
 
@@ -300,10 +334,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const id = generateId();
     const now = new Date().toISOString();
-    db.prepare(`
+    await db.run(`
       INSERT INTO posts (id, author_id, content, media_url, media_items, media_layout, post_type, original_post_id, quoted_post_id, collab_user_id, location_tag, subscribers_only, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
-    `).run(
+    `, 
       id,
       req.user.id,
       trimmedContent,
@@ -319,7 +353,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     );
 
     if (quotedTarget && quotedTarget.author_id !== req.user.id) {
-      createNotification(db, {
+      await createNotification(db, {
         userId: quotedTarget.author_id,
         actorId: req.user.id,
         type: 'REPOST',
@@ -333,22 +367,22 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const taggedSet = new Set();
     for (const uid of taggedUserIds) {
       if (uid && uid !== req.user.id) {
-        const u = db.prepare('SELECT id FROM users WHERE id = ?').get(uid);
+        const u = await db.get('SELECT id FROM users WHERE id = ?', uid);
         if (u) taggedSet.add(u.id);
       }
     }
     const mentionMatches = trimmedContent.matchAll(/(?:^|[\s(])@([a-z0-9_]{3,24})/gi);
     for (const m of mentionMatches) {
       const uname = m[1].toLowerCase();
-      const u = db.prepare('SELECT id FROM users WHERE lower(username) = ?').get(uname);
+      const u = await db.get('SELECT id FROM users WHERE lower(username) = ?', uname);
       if (u && u.id !== req.user.id) taggedSet.add(u.id);
     }
 
-    const insertTag = db.prepare('INSERT OR IGNORE INTO post_tags (post_id, tagged_user_id, created_at) VALUES (?, ?, ?)');
+    const insertTag = { get: (...a) => db.get('INSERT OR IGNORE INTO post_tags (post_id, tagged_user_id, created_at) VALUES (?, ?, ?)', ...a), all: (...a) => db.all('INSERT OR IGNORE INTO post_tags (post_id, tagged_user_id, created_at) VALUES (?, ?, ?)', ...a), run: (...a) => db.run('INSERT OR IGNORE INTO post_tags (post_id, tagged_user_id, created_at) VALUES (?, ?, ?)', ...a) };
     for (const taggedId of taggedSet) {
-      insertTag.run(id, taggedId, now);
+      await insertTag.run(id, taggedId, now);
       if (!isCollab || taggedId !== collabUserId) {
-        createNotification(db, {
+        await createNotification(db, {
           userId: taggedId,
           actorId: req.user.id,
           type: 'TAG',
@@ -365,13 +399,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
     for (const m of hashMatches) {
       hashtagSet.add(m[1].toLowerCase());
     }
-    const insertHashtag = db.prepare('INSERT OR IGNORE INTO post_hashtags (post_id, tag, created_at) VALUES (?, ?, ?)');
+    const insertHashtag = { get: (...a) => db.get('INSERT OR IGNORE INTO post_hashtags (post_id, tag, created_at) VALUES (?, ?, ?)', ...a), all: (...a) => db.all('INSERT OR IGNORE INTO post_hashtags (post_id, tag, created_at) VALUES (?, ?, ?)', ...a), run: (...a) => db.run('INSERT OR IGNORE INTO post_hashtags (post_id, tag, created_at) VALUES (?, ?, ?)', ...a) };
     for (const tag of hashtagSet) {
-      insertHashtag.run(id, tag, now);
+      await insertHashtag.run(id, tag, now);
     }
 
     if (isCollab) {
-      createNotification(db, {
+      await createNotification(db, {
         userId: collabUserId,
         actorId: req.user.id,
         type: 'COLLAB',
@@ -392,17 +426,17 @@ export function registerSocialRoutes(app, db, requireAuth) {
   });
 
   // Private Saved Posts / Bookmarks (only visible to the user who saved them)
-  app.post('/api/posts/:id/bookmark', requireAuth, (req, res) => {
-    const post = db.prepare('SELECT id, post_type, original_post_id FROM posts WHERE id = ?').get(req.params.id);
+  app.post('/api/posts/:id/bookmark', requireAuth, async (req, res) => {
+    const post = await db.get('SELECT id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
     if (!post) return res.status(404).json({ error: 'Post not found.' });
     const targetId = post.post_type === 'REPOST' && post.original_post_id ? post.original_post_id : post.id;
 
-    const existing = db.prepare('SELECT 1 FROM post_bookmarks WHERE user_id = ? AND post_id = ?').get(req.user.id, targetId);
+    const existing = await db.get('SELECT 1 FROM post_bookmarks WHERE user_id = ? AND post_id = ?', req.user.id, targetId);
     if (existing) {
-      db.prepare('DELETE FROM post_bookmarks WHERE user_id = ? AND post_id = ?').run(req.user.id, targetId);
+      await db.run('DELETE FROM post_bookmarks WHERE user_id = ? AND post_id = ?', req.user.id, targetId);
       return res.json({ bookmarked: false });
     }
-    db.prepare('INSERT INTO post_bookmarks (user_id, post_id, created_at) VALUES (?, ?, ?)').run(
+    await db.run('INSERT INTO post_bookmarks (user_id, post_id, created_at) VALUES (?, ?, ?)', 
       req.user.id,
       targetId,
       new Date().toISOString()
@@ -410,8 +444,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.json({ bookmarked: true });
   });
 
-  app.get('/api/bookmarks', requireAuth, (req, res) => {
-    const rows = db.prepare(`
+  app.get('/api/bookmarks', requireAuth, async (req, res) => {
+    const rows = await db.all(`
       SELECT
         p.*,
         u.display_alias as author_alias, u.username as author_username,
@@ -425,9 +459,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
       WHERE pb.user_id = ?
       ORDER BY pb.created_at DESC
       LIMIT 60
-    `).all(req.user.id);
+    `, req.user.id);
 
-    const savedComments = db.prepare(`
+    const savedComments = await db.all(`
       SELECT
         c.id, c.post_id, c.parent_comment_id, c.author_id, c.content, c.views_count, c.created_at,
         u.display_alias as author_alias, u.username as author_username,
@@ -444,28 +478,28 @@ export function registerSocialRoutes(app, db, requireAuth) {
       WHERE cb.user_id = ?
       ORDER BY cb.created_at DESC
       LIMIT 60
-    `).all(req.user.id, req.user.id);
+    `, req.user.id, req.user.id);
 
     res.json({
-      posts: hydratePosts(db, rows, req.user.id),
+      posts: await hydratePosts(db, rows, req.user.id),
       comments: savedComments.map((c) => ({ ...c, liked_by_me: Boolean(c.liked_by_me), bookmarked_by_me: true })),
     });
   });
 
-  app.post('/api/posts/:id/like', requireAuth, (req, res) => {
-    const post = db.prepare('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?').get(req.params.id);
+  app.post('/api/posts/:id/like', requireAuth, async (req, res) => {
+    const post = await db.get('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
     if (!post) return res.status(404).json({ error: 'Post not found.' });
     const targetId = post.post_type === 'REPOST' && post.original_post_id ? post.original_post_id : post.id;
-    const target = db.prepare('SELECT id, author_id FROM posts WHERE id = ?').get(targetId);
+    const target = await db.get('SELECT id, author_id FROM posts WHERE id = ?', targetId);
     if (!target) return res.status(404).json({ error: 'Original post not found.' });
 
-    const existing = db.prepare('SELECT 1 FROM post_likes WHERE user_id = ? AND post_id = ?').get(req.user.id, targetId);
+    const existing = await db.get('SELECT 1 FROM post_likes WHERE user_id = ? AND post_id = ?', req.user.id, targetId);
     if (existing) {
-      db.prepare('DELETE FROM post_likes WHERE user_id = ? AND post_id = ?').run(req.user.id, targetId);
+      await db.run('DELETE FROM post_likes WHERE user_id = ? AND post_id = ?', req.user.id, targetId);
       return res.json({ liked: false });
     }
-    db.prepare('INSERT INTO post_likes (user_id, post_id, created_at) VALUES (?, ?, ?)').run(req.user.id, targetId, new Date().toISOString());
-    createNotification(db, {
+    await db.run('INSERT INTO post_likes (user_id, post_id, created_at) VALUES (?, ?, ?)', req.user.id, targetId, new Date().toISOString());
+    await createNotification(db, {
       userId: target.author_id,
       actorId: req.user.id,
       type: 'LIKE',
@@ -476,26 +510,26 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.json({ liked: true });
   });
 
-  app.post('/api/posts/:id/repost', requireAuth, (req, res) => {
-    const post = db.prepare('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?').get(req.params.id);
+  app.post('/api/posts/:id/repost', requireAuth, async (req, res) => {
+    const post = await db.get('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
     if (!post) return res.status(404).json({ error: 'Post not found.' });
     const targetId = post.post_type === 'REPOST' && post.original_post_id ? post.original_post_id : post.id;
-    const target = db.prepare('SELECT id, author_id FROM posts WHERE id = ?').get(targetId);
+    const target = await db.get('SELECT id, author_id FROM posts WHERE id = ?', targetId);
     if (!target) return res.status(404).json({ error: 'Original post not found.' });
 
-    const existing = db.prepare(`SELECT id FROM posts WHERE author_id = ? AND post_type = 'REPOST' AND original_post_id = ?`).get(req.user.id, targetId);
+    const existing = await db.get(`SELECT id FROM posts WHERE author_id = ? AND post_type = 'REPOST' AND original_post_id = ?`, req.user.id, targetId);
     if (existing) {
-      db.prepare('DELETE FROM posts WHERE id = ?').run(existing.id);
+      await db.run('DELETE FROM posts WHERE id = ?', existing.id);
       return res.json({ reposted: false });
     }
 
     const id = generateId();
-    db.prepare(`
+    await db.run(`
       INSERT INTO posts (id, author_id, content, media_url, post_type, original_post_id, collab_user_id, location_tag, created_at)
       VALUES (?, ?, '', '', 'REPOST', ?, NULL, '', ?)
-    `).run(id, req.user.id, targetId, new Date().toISOString());
+    `, id, req.user.id, targetId, new Date().toISOString());
 
-    createNotification(db, {
+    await createNotification(db, {
       userId: target.author_id,
       actorId: req.user.id,
       type: 'REPOST',
@@ -507,8 +541,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
   });
 
   // Edit own post (strictly within 15 minutes of posting — supports text, media add/remove/replace, and layout)
-  app.patch('/api/posts/:id', requireAuth, (req, res) => {
-    const post = db.prepare('SELECT id, author_id, post_type, media_items, media_url, media_layout, quoted_post_id, created_at FROM posts WHERE id = ?').get(req.params.id);
+  app.patch('/api/posts/:id', requireAuth, async (req, res) => {
+    const post = await db.get('SELECT id, author_id, post_type, media_items, media_url, media_layout, quoted_post_id, created_at FROM posts WHERE id = ?', req.params.id);
     if (!post) return res.status(404).json({ error: 'Post not found.' });
     if (post.author_id !== req.user.id) {
       return res.status(403).json({ error: 'You can only edit your own posts.' });
@@ -573,21 +607,21 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const nextMediaUrl = firstImage.startsWith('http') ? firstImage : '';
 
     const now = new Date().toISOString();
-    db.prepare(`
+    await db.run(`
       UPDATE posts
       SET content = ?, media_url = ?, media_items = ?, media_layout = ?, edited_at = ?
       WHERE id = ?
-    `).run(nextContent, nextMediaUrl, JSON.stringify(finalMedia), nextLayout, now, post.id);
+    `, nextContent, nextMediaUrl, JSON.stringify(finalMedia), nextLayout, now, post.id);
 
     // Re-sync hashtags for the edited post
-    db.prepare('DELETE FROM post_hashtags WHERE post_id = ?').run(post.id);
+    await db.run('DELETE FROM post_hashtags WHERE post_id = ?', post.id);
     const hashtagMatches = nextContent.matchAll(/(?:^|[\s(])#([a-z0-9_]{2,32})/gi);
     const seenTags = new Set();
     for (const m of hashtagMatches) {
       const tag = m[1].toLowerCase();
       if (!seenTags.has(tag)) {
         seenTags.add(tag);
-        db.prepare('INSERT OR IGNORE INTO post_hashtags (post_id, tag, created_at) VALUES (?, ?, ?)').run(
+        await db.run('INSERT OR IGNORE INTO post_hashtags (post_id, tag, created_at) VALUES (?, ?, ?)', 
           post.id,
           tag,
           now
@@ -595,7 +629,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       }
     }
 
-    const row = db.prepare(`
+    const row = await db.get(`
       SELECT
         p.*,
         u.display_alias as author_alias, u.username as author_username,
@@ -606,30 +640,30 @@ export function registerSocialRoutes(app, db, requireAuth) {
       JOIN users u ON u.id = p.author_id
       LEFT JOIN users cu ON cu.id = p.collab_user_id
       WHERE p.id = ?
-    `).get(post.id);
-    res.json({ post: hydratePosts(db, [row], req.user.id)[0] });
+    `, post.id);
+    res.json({ post: await hydratePosts(db, [row], req.user.id)[0] });
   });
 
   // Delete own post (cascades likes, comments, bookmarks, tags, hashtags, reposts)
-  app.delete('/api/posts/:id', requireAuth, (req, res) => {
-    const post = db.prepare('SELECT id, author_id FROM posts WHERE id = ?').get(req.params.id);
+  app.delete('/api/posts/:id', requireAuth, async (req, res) => {
+    const post = await db.get('SELECT id, author_id FROM posts WHERE id = ?', req.params.id);
     if (!post) return res.status(404).json({ error: 'Post not found.' });
     if (post.author_id !== req.user.id) {
       return res.status(403).json({ error: 'You can only delete your own posts.' });
     }
-    db.prepare('DELETE FROM posts WHERE id = ?').run(post.id);
+    await db.run('DELETE FROM posts WHERE id = ?', post.id);
     res.json({ deleted: true, id: post.id });
   });
 
   // Single Post Detail (X-style thread view) + Impression/View Counter
-  app.get('/api/posts/:id', requireAuth, (req, res) => {
-    const raw = db.prepare('SELECT id, post_type, original_post_id FROM posts WHERE id = ?').get(req.params.id);
+  app.get('/api/posts/:id', requireAuth, async (req, res) => {
+    const raw = await db.get('SELECT id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
     if (!raw) return res.status(404).json({ error: 'Post not found.' });
     const targetId = raw.post_type === 'REPOST' && raw.original_post_id ? raw.original_post_id : raw.id;
 
-    db.prepare('UPDATE posts SET views_count = views_count + 1 WHERE id = ?').run(targetId);
+    await db.run('UPDATE posts SET views_count = views_count + 1 WHERE id = ?', targetId);
 
-    const row = db.prepare(`
+    const row = await db.get(`
       SELECT
         p.*,
         u.display_alias as author_alias, u.username as author_username,
@@ -640,49 +674,47 @@ export function registerSocialRoutes(app, db, requireAuth) {
       JOIN users u ON u.id = p.author_id
       LEFT JOIN users cu ON cu.id = p.collab_user_id
       WHERE p.id = ?
-    `).get(targetId);
+    `, targetId);
 
     if (!row) return res.status(404).json({ error: 'Post not found.' });
-    const [post] = hydratePosts(db, [row], req.user.id);
+    const [post] = await hydratePosts(db, [row], req.user.id);
     res.json({ post });
   });
 
-  app.post('/api/posts/:id/view', requireAuth, (req, res) => {
-    const raw = db.prepare('SELECT id, post_type, original_post_id FROM posts WHERE id = ?').get(req.params.id);
+  app.post('/api/posts/:id/view', requireAuth, async (req, res) => {
+    const raw = await db.get('SELECT id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
     if (!raw) return res.status(404).json({ error: 'Post not found.' });
     const targetId = raw.post_type === 'REPOST' && raw.original_post_id ? raw.original_post_id : raw.id;
-    db.prepare('UPDATE posts SET views_count = views_count + 1 WHERE id = ?').run(targetId);
-    const updated = db.prepare('SELECT views_count FROM posts WHERE id = ?').get(targetId);
+    await db.run('UPDATE posts SET views_count = views_count + 1 WHERE id = ?', targetId);
+    const updated = await db.get('SELECT views_count FROM posts WHERE id = ?', targetId);
     res.json({ views_count: updated.views_count });
   });
 
-  app.post('/api/posts/:id/share-dm', requireAuth, (req, res) => {
+  app.post('/api/posts/:id/share-dm', requireAuth, async (req, res) => {
     const recipientId = String(req.body?.recipientId || '').trim();
     const note = String(req.body?.note || '').trim().slice(0, 300);
     if (!recipientId || recipientId === req.user.id) {
       return res.status(400).json({ error: 'Valid recipient is required.' });
     }
-    const peer = db.prepare('SELECT id FROM users WHERE id = ?').get(recipientId);
+    const peer = await db.get('SELECT id FROM users WHERE id = ?', recipientId);
     if (!peer) return res.status(404).json({ error: 'Recipient not found.' });
 
-    const blocked = db.prepare(
-      'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)'
-    ).get(req.user.id, recipientId, recipientId, req.user.id);
+    const blocked = await { get: (...a) => db.get('SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)', ...a), all: (...a) => db.all('SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)', ...a), run: (...a) => db.run('SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)', ...a) }.get(req.user.id, recipientId, recipientId, req.user.id);
     if (blocked) {
       return res.status(403).json({ error: 'Cannot share posts with a blocked account.' });
     }
 
-    const raw = db.prepare('SELECT id, post_type, original_post_id FROM posts WHERE id = ?').get(req.params.id);
+    const raw = await db.get('SELECT id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
     if (!raw) return res.status(404).json({ error: 'Post not found.' });
     const targetId = raw.post_type === 'REPOST' && raw.original_post_id ? raw.original_post_id : raw.id;
 
-    const post = db.prepare(`
+    const post = await db.get(`
       SELECT p.id, p.content, p.location_tag, p.media_items, p.media_url, p.subscribers_only,
              u.display_alias, u.username, u.avatar_url, u.kyc_status
       FROM posts p
       JOIN users u ON u.id = p.author_id
       WHERE p.id = ?
-    `).get(targetId);
+    `, targetId);
     if (!post) return res.status(404).json({ error: 'Original post not found.' });
 
     const mediaList = post.subscribers_only ? [] : parseMediaItems(post.media_items, post.media_url);
@@ -703,12 +735,12 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const msgId = generateId();
     const now = new Date().toISOString();
-    db.prepare(`
+    await db.run(`
       INSERT INTO messages (id, sender_id, recipient_id, body, media_type, media_data, duration_sec, edited_at, is_read, created_at)
       VALUES (?, ?, ?, ?, 'shared_post', ?, NULL, NULL, 0, ?)
-    `).run(msgId, req.user.id, recipientId, encryptMessage(note), snapshot, now);
+    `, msgId, req.user.id, recipientId, encryptMessage(note), snapshot, now);
 
-    createNotification(db, {
+    await createNotification(db, {
       userId: recipientId,
       actorId: req.user.id,
       type: 'MESSAGE',
@@ -717,21 +749,21 @@ export function registerSocialRoutes(app, db, requireAuth) {
       targetId: req.user.id,
     });
 
-    const message = db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId);
+    const message = await db.get('SELECT * FROM messages WHERE id = ?', msgId);
     res.status(201).json({ message });
   });
 
   // ---------------------------------------------------------------------------
   // 1b. INFINITE-DEPTH COMMENTS & REPLIES (with views, likes, bookmarks & share)
   // ---------------------------------------------------------------------------
-  app.get('/api/posts/:id/comments', requireAuth, (req, res) => {
-    const post = db.prepare('SELECT id, post_type, original_post_id FROM posts WHERE id = ?').get(req.params.id);
+  app.get('/api/posts/:id/comments', requireAuth, async (req, res) => {
+    const post = await db.get('SELECT id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
     if (!post) return res.status(404).json({ error: 'Post not found.' });
     const targetId = post.post_type === 'REPOST' && post.original_post_id ? post.original_post_id : post.id;
 
-    db.prepare('UPDATE post_comments SET views_count = views_count + 1 WHERE post_id = ?').run(targetId);
+    await db.run('UPDATE post_comments SET views_count = views_count + 1 WHERE post_id = ?', targetId);
 
-    const rows = db.prepare(`
+    const rows = await db.all(`
       SELECT
         c.id, c.post_id, c.parent_comment_id, c.author_id, c.content, c.media_items, c.views_count, c.created_at,
         u.display_alias as author_alias, u.username as author_username,
@@ -744,7 +776,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       JOIN users u ON u.id = c.author_id
       WHERE c.post_id = ?
       ORDER BY c.created_at ASC
-    `).all(req.user.id, req.user.id, targetId);
+    `, req.user.id, req.user.id, targetId);
 
     const comments = rows.map((r) => ({
       ...r,
@@ -768,11 +800,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
     mediaItems: z.array(commentMediaItemSchema).max(4, 'You can attach up to 4 media items per reply.').optional().default([]),
   });
 
-  app.post('/api/posts/:id/comments', requireAuth, (req, res) => {
-    const post = db.prepare('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?').get(req.params.id);
+  app.post('/api/posts/:id/comments', requireAuth, async (req, res) => {
+    const post = await db.get('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
     if (!post) return res.status(404).json({ error: 'Post not found.' });
     const targetId = post.post_type === 'REPOST' && post.original_post_id ? post.original_post_id : post.id;
-    const targetPost = db.prepare('SELECT id, author_id FROM posts WHERE id = ?').get(targetId);
+    const targetPost = await db.get('SELECT id, author_id FROM posts WHERE id = ?', targetId);
     if (!targetPost) return res.status(404).json({ error: 'Original post not found.' });
 
     const parsed = createCommentSchema.safeParse(req.body);
@@ -789,7 +821,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const parentId = parsed.data.parentCommentId || null;
     let parentComment = null;
     if (parentId) {
-      parentComment = db.prepare('SELECT id, post_id, author_id FROM post_comments WHERE id = ?').get(parentId);
+      parentComment = await db.get('SELECT id, post_id, author_id FROM post_comments WHERE id = ?', parentId);
       if (!parentComment || parentComment.post_id !== targetId) {
         return res.status(404).json({ error: 'Parent comment not found on this post.' });
       }
@@ -797,14 +829,14 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const id = generateId();
     const now = new Date().toISOString();
-    db.prepare(`
+    await db.run(`
       INSERT INTO post_comments (id, post_id, parent_comment_id, author_id, content, media_items, views_count, created_at)
       VALUES (?, ?, ?, ?, ?, ?, 1, ?)
-    `).run(id, targetId, parentId, req.user.id, cleanContent, JSON.stringify(cleanMedia), now);
+    `, id, targetId, parentId, req.user.id, cleanContent, JSON.stringify(cleanMedia), now);
 
     const previewText = cleanContent ? cleanContent.slice(0, 70) : '[Media]';
     if (parentComment) {
-      createNotification(db, {
+      await createNotification(db, {
         userId: parentComment.author_id,
         actorId: req.user.id,
         type: 'REPLY',
@@ -813,7 +845,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         targetId: targetId,
       });
     } else {
-      createNotification(db, {
+      await createNotification(db, {
         userId: targetPost.author_id,
         actorId: req.user.id,
         type: 'COMMENT',
@@ -823,7 +855,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       });
     }
 
-    const created = db.prepare(`
+    const created = await db.get(`
       SELECT
         c.id, c.post_id, c.parent_comment_id, c.author_id, c.content, c.media_items, c.views_count, c.created_at,
         u.display_alias as author_alias, u.username as author_username,
@@ -831,7 +863,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       FROM post_comments c
       JOIN users u ON u.id = c.author_id
       WHERE c.id = ?
-    `).get(id);
+    `, id);
 
     res.status(201).json({
       comment: {
@@ -846,18 +878,18 @@ export function registerSocialRoutes(app, db, requireAuth) {
     });
   });
 
-  app.delete('/api/comments/:id', requireAuth, (req, res) => {
-    const comment = db.prepare('SELECT id, post_id, author_id FROM post_comments WHERE id = ?').get(req.params.id);
+  app.delete('/api/comments/:id', requireAuth, async (req, res) => {
+    const comment = await db.get('SELECT id, post_id, author_id FROM post_comments WHERE id = ?', req.params.id);
     if (!comment) return res.status(404).json({ error: 'Comment not found.' });
 
-    const parentPost = db.prepare('SELECT author_id FROM posts WHERE id = ?').get(comment.post_id);
+    const parentPost = await db.get('SELECT author_id FROM posts WHERE id = ?', comment.post_id);
     const canDelete = comment.author_id === req.user.id || (parentPost && parentPost.author_id === req.user.id);
     if (!canDelete) {
       return res.status(403).json({ error: 'You can only delete your own replies or comments on your posts.' });
     }
 
     // Collect this comment and all nested descendant reply IDs
-    const allPostComments = db.prepare('SELECT id, parent_comment_id FROM post_comments WHERE post_id = ?').all(comment.post_id);
+    const allPostComments = await db.all('SELECT id, parent_comment_id FROM post_comments WHERE post_id = ?', comment.post_id);
     const toDelete = new Set([comment.id]);
     let added = true;
     while (added) {
@@ -870,37 +902,37 @@ export function registerSocialRoutes(app, db, requireAuth) {
       }
     }
 
-    const delComment = db.prepare('DELETE FROM post_comments WHERE id = ?');
+    const delComment = { get: (...a) => db.get('DELETE FROM post_comments WHERE id = ?', ...a), all: (...a) => db.all('DELETE FROM post_comments WHERE id = ?', ...a), run: (...a) => db.run('DELETE FROM post_comments WHERE id = ?', ...a) };
     for (const cid of toDelete) {
-      delComment.run(cid);
+      await delComment.run(cid);
     }
 
     res.json({ deleted: true, id: comment.id, removedCount: toDelete.size });
   });
 
-  app.post('/api/comments/:id/like', requireAuth, (req, res) => {
-    const comment = db.prepare('SELECT id, post_id, author_id FROM post_comments WHERE id = ?').get(req.params.id);
+  app.post('/api/comments/:id/like', requireAuth, async (req, res) => {
+    const comment = await db.get('SELECT id, post_id, author_id FROM post_comments WHERE id = ?', req.params.id);
     if (!comment) return res.status(404).json({ error: 'Comment not found.' });
 
-    const existing = db.prepare('SELECT 1 FROM comment_likes WHERE user_id = ? AND comment_id = ?').get(req.user.id, comment.id);
+    const existing = await db.get('SELECT 1 FROM comment_likes WHERE user_id = ? AND comment_id = ?', req.user.id, comment.id);
     if (existing) {
-      db.prepare('DELETE FROM comment_likes WHERE user_id = ? AND comment_id = ?').run(req.user.id, comment.id);
+      await db.run('DELETE FROM comment_likes WHERE user_id = ? AND comment_id = ?', req.user.id, comment.id);
       return res.json({ liked: false });
     }
-    db.prepare('INSERT INTO comment_likes (user_id, comment_id, created_at) VALUES (?, ?, ?)').run(req.user.id, comment.id, new Date().toISOString());
+    await db.run('INSERT INTO comment_likes (user_id, comment_id, created_at) VALUES (?, ?, ?)', req.user.id, comment.id, new Date().toISOString());
     res.json({ liked: true });
   });
 
-  app.post('/api/comments/:id/bookmark', requireAuth, (req, res) => {
-    const comment = db.prepare('SELECT id FROM post_comments WHERE id = ?').get(req.params.id);
+  app.post('/api/comments/:id/bookmark', requireAuth, async (req, res) => {
+    const comment = await db.get('SELECT id FROM post_comments WHERE id = ?', req.params.id);
     if (!comment) return res.status(404).json({ error: 'Comment not found.' });
 
-    const existing = db.prepare('SELECT 1 FROM comment_bookmarks WHERE user_id = ? AND comment_id = ?').get(req.user.id, comment.id);
+    const existing = await db.get('SELECT 1 FROM comment_bookmarks WHERE user_id = ? AND comment_id = ?', req.user.id, comment.id);
     if (existing) {
-      db.prepare('DELETE FROM comment_bookmarks WHERE user_id = ? AND comment_id = ?').run(req.user.id, comment.id);
+      await db.run('DELETE FROM comment_bookmarks WHERE user_id = ? AND comment_id = ?', req.user.id, comment.id);
       return res.json({ bookmarked: false });
     }
-    db.prepare('INSERT INTO comment_bookmarks (user_id, comment_id, created_at) VALUES (?, ?, ?)').run(
+    await db.run('INSERT INTO comment_bookmarks (user_id, comment_id, created_at) VALUES (?, ?, ?)', 
       req.user.id,
       comment.id,
       new Date().toISOString()
@@ -913,11 +945,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
   //    Precise Nigeria Location, Account Created Date, Verified Status,
   //    Username Change Count, Posts / Reposts / Collabs)
   // ---------------------------------------------------------------------------
-  app.get('/api/users/:id/subscriptions', requireAuth, (req, res) => {
-    const target = db.prepare(`
+  app.get('/api/users/:id/subscriptions', requireAuth, async (req, res) => {
+    const target = await db.get(`
       SELECT id, display_alias, username, show_subscriptions_public, show_subscribers_public, show_subscribing_public
       FROM users WHERE id = ? OR lower(username) = lower(?)
-    `).get(req.params.id, req.params.id);
+    `, req.params.id, req.params.id);
     if (!target) return res.status(404).json({ error: 'User not found.' });
 
     const isMe = target.id === req.user.id;
@@ -926,7 +958,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const subscribers = subscribersHidden
       ? []
-      : db.prepare(`
+      : await db.all(`
           SELECT
             u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.precise_location, u.city, u.subscription_price_ngn,
             EXISTS(SELECT 1 FROM subscriptions s2 WHERE s2.subscriber_id = ? AND s2.target_user_id = u.id) as is_subscribed
@@ -934,11 +966,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
           JOIN users u ON u.id = s.subscriber_id
           WHERE s.target_user_id = ?
           ORDER BY s.created_at DESC
-        `).all(req.user.id, target.id);
+        `, req.user.id, target.id);
 
     const subscribing = subscribingHidden
       ? []
-      : db.prepare(`
+      : await db.all(`
           SELECT
             u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.precise_location, u.city, u.subscription_price_ngn,
             EXISTS(SELECT 1 FROM subscriptions s2 WHERE s2.subscriber_id = ? AND s2.target_user_id = u.id) as is_subscribed
@@ -946,7 +978,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
           JOIN users u ON u.id = s.target_user_id
           WHERE s.subscriber_id = ?
           ORDER BY s.created_at DESC
-        `).all(req.user.id, target.id);
+        `, req.user.id, target.id);
 
     res.json({
       hidden: subscribersHidden && subscribingHidden,
@@ -957,9 +989,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
     });
   });
 
-  app.get('/api/users/:identifier/profile', requireAuth, (req, res) => {
+  app.get('/api/users/:identifier/profile', requireAuth, async (req, res) => {
     const identifier = req.params.identifier;
-    const profile = db.prepare(`
+    const profile = await db.get(`
       SELECT
         id, role, display_alias, username, username_change_count,
         city, precise_location, bio, avatar_url, banner_url,
@@ -967,30 +999,30 @@ export function registerSocialRoutes(app, db, requireAuth) {
         subscription_price_ngn, kyc_status, created_at
       FROM users
       WHERE id = ? OR lower(username) = lower(?)
-    `).get(identifier, identifier);
+    `, identifier, identifier);
 
     if (!profile) return res.status(404).json({ error: 'Profile not found.' });
 
-    const subscribersCount = db.prepare('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?').get(profile.id).c;
-    const subscribingCount = db.prepare('SELECT COUNT(*) as c FROM subscriptions WHERE subscriber_id = ?').get(profile.id).c;
+    const subscribersCount = await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', profile.id).c;
+    const subscribingCount = await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE subscriber_id = ?', profile.id).c;
     const isSubscribed = Boolean(
-      db.prepare('SELECT 1 FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?').get(req.user.id, profile.id)
+      await db.get('SELECT 1 FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', req.user.id, profile.id)
     );
 
-    const healthPass = db.prepare(`
+    const healthPass = await db.get(`
       SELECT hp.pass_token, hp.status, hp.screened_at, hp.expires_at, l.name as lab_name
       FROM health_passes hp
       JOIN accredited_labs l ON l.id = hp.lab_id
       WHERE hp.user_id = ?
       ORDER BY hp.screened_at DESC LIMIT 1
-    `).get(profile.id);
+    `, profile.id);
 
-    const usernameHistory = db.prepare(`
+    const usernameHistory = await db.all(`
       SELECT old_username, new_username, changed_at
       FROM username_history
       WHERE user_id = ?
       ORDER BY changed_at DESC LIMIT 10
-    `).all(profile.id);
+    `, profile.id);
 
     const baseSelect = `
       SELECT
@@ -1004,11 +1036,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
       LEFT JOIN users cu ON cu.id = p.collab_user_id
     `;
 
-    const ownPosts = db.prepare(`${baseSelect} WHERE p.author_id = ? AND p.post_type = 'POST' ORDER BY p.created_at DESC`).all(profile.id);
-    const reposts = db.prepare(`${baseSelect} WHERE p.author_id = ? AND p.post_type = 'REPOST' ORDER BY p.created_at DESC`).all(profile.id);
-    const collabs = db.prepare(`${baseSelect} WHERE p.post_type = 'COLLAB' AND (p.author_id = ? OR p.collab_user_id = ?) ORDER BY p.created_at DESC`).all(profile.id, profile.id);
+    const ownPosts = await db.all(`${baseSelect} WHERE p.author_id = ? AND p.post_type = 'POST' ORDER BY p.created_at DESC`, profile.id);
+    const reposts = await db.all(`${baseSelect} WHERE p.author_id = ? AND p.post_type = 'REPOST' ORDER BY p.created_at DESC`, profile.id);
+    const collabs = await db.all(`${baseSelect} WHERE p.post_type = 'COLLAB' AND (p.author_id = ? OR p.collab_user_id = ?) ORDER BY p.created_at DESC`, profile.id, profile.id);
 
-    const replies = db.prepare(`
+    const replies = (await db.all(`
       SELECT
         c.id, c.post_id, c.parent_comment_id, c.content, c.views_count, c.created_at,
         p.content as post_content,
@@ -1024,7 +1056,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       WHERE c.author_id = ?
       ORDER BY c.created_at DESC
       LIMIT 40
-    `).all(req.user.id, req.user.id, profile.id).map((r) => ({
+    `, req.user.id, req.user.id, profile.id)).map((r) => ({
       ...r,
       views_count: r.views_count ?? 1,
       liked_by_me: Boolean(r.liked_by_me),
@@ -1034,13 +1066,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
     // Strictly private: Liked posts are ONLY returned when viewing your own profile
     const isMe = profile.id === req.user.id;
     const likedRows = isMe
-      ? db.prepare(`
+      ? await db.all(`
           ${baseSelect}
           JOIN post_likes pl ON pl.post_id = p.id
           WHERE pl.user_id = ?
           ORDER BY pl.created_at DESC
           LIMIT 50
-        `).all(profile.id)
+        `, profile.id)
       : [];
 
     res.json({
@@ -1052,11 +1084,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
         health_pass: healthPass || null,
         username_history: usernameHistory,
       },
-      posts: hydratePosts(db, ownPosts, req.user.id),
+      posts: await hydratePosts(db, ownPosts, req.user.id),
       replies,
-      reposts: hydratePosts(db, reposts, req.user.id),
-      collabs: hydratePosts(db, collabs, req.user.id),
-      likes: isMe ? hydratePosts(db, likedRows, req.user.id) : [],
+      reposts: await hydratePosts(db, reposts, req.user.id),
+      collabs: await hydratePosts(db, collabs, req.user.id),
+      likes: isMe ? await hydratePosts(db, likedRows, req.user.id) : [],
     });
   });
 
@@ -1079,13 +1111,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
     bannerAudit: mediaAuditSchema,
   });
 
-  app.patch('/api/profile', requireAuth, (req, res) => {
+  app.patch('/api/profile', requireAuth, async (req, res) => {
     const parsed = updateProfileSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid profile update' });
     }
     const d = parsed.data;
-    const current = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    const current = await db.get('SELECT * FROM users WHERE id = ?', req.user.id);
 
     // Inspect new profile picture for AI generation & mandatory real face
     if (d.avatarUrl !== undefined && d.avatarUrl.trim() !== current.avatar_url) {
@@ -1116,24 +1148,24 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     if (d.username && d.username.toLowerCase() !== current.username.toLowerCase()) {
       const normalized = d.username.toLowerCase();
-      const taken = db.prepare('SELECT id FROM users WHERE lower(username) = ? AND id != ?').get(normalized, req.user.id);
+      const taken = await db.get('SELECT id FROM users WHERE lower(username) = ? AND id != ?', normalized, req.user.id);
       if (taken) {
         return res.status(409).json({ error: 'That @username is already taken.' });
       }
       nextUsername = normalized;
       nextChangeCount = current.username_change_count + 1;
-      db.prepare(`
+      await db.run(`
         INSERT INTO username_history (id, user_id, old_username, new_username, changed_at)
         VALUES (?, ?, ?, ?, ?)
-      `).run(generateId(), req.user.id, current.username, nextUsername, new Date().toISOString());
+      `, generateId(), req.user.id, current.username, nextUsername, new Date().toISOString());
     }
 
-    db.prepare(`
+    await db.run(`
       UPDATE users
       SET display_alias = ?, username = ?, username_change_count = ?,
           bio = ?, avatar_url = ?, banner_url = ?
       WHERE id = ?
-    `).run(
+    `, 
       d.displayAlias !== undefined ? d.displayAlias.trim() : current.display_alias,
       nextUsername,
       nextChangeCount,
@@ -1143,34 +1175,34 @@ export function registerSocialRoutes(app, db, requireAuth) {
       req.user.id
     );
 
-    const updated = db.prepare(`
+    const updated = await db.get(`
       SELECT id, email, phone, role, display_alias, username, username_change_count,
              city, precise_location, bio, avatar_url, banner_url, show_location_on_posts, show_subscriptions_public, show_subscribers_public, show_subscribing_public, dob, kyc_status, created_at
       FROM users WHERE id = ?
-    `).get(req.user.id);
+    `, req.user.id);
 
     res.json({ user: updated });
   });
 
   // Paid Subscribe / Unsubscribe toggle (Wallet-backed monthly subscription)
-  app.post('/api/users/:id/subscribe', requireAuth, (req, res) => {
+  app.post('/api/users/:id/subscribe', requireAuth, async (req, res) => {
     const targetId = req.params.id;
     if (targetId === req.user.id) {
       return res.status(400).json({ error: 'You cannot subscribe to your own profile.' });
     }
-    const target = db.prepare('SELECT id, display_alias, username, subscription_price_ngn FROM users WHERE id = ?').get(targetId);
+    const target = await db.get('SELECT id, display_alias, username, subscription_price_ngn FROM users WHERE id = ?', targetId);
     if (!target) return res.status(404).json({ error: 'User not found.' });
 
-    const existing = db.prepare('SELECT 1 FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?').get(req.user.id, targetId);
+    const existing = await db.get('SELECT 1 FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', req.user.id, targetId);
     if (existing) {
-      db.prepare('DELETE FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?').run(req.user.id, targetId);
-      const count = db.prepare('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?').get(targetId).c;
+      await db.run('DELETE FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', req.user.id, targetId);
+      const count = await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', targetId).c;
       return res.json({ subscribed: false, subscribers_count: count });
     }
 
     const priceNgn = Math.max(500, Number(target.subscription_price_ngn || 5000));
-    const subscriberWallet = ensureWallet(req.user.id);
-    const creatorWallet = ensureWallet(targetId);
+    const subscriberWallet = await ensureWallet(req.user.id);
+    const creatorWallet = await ensureWallet(targetId);
 
     if (subscriberWallet.available_balance_ngn < priceNgn) {
       return res.status(402).json({
@@ -1187,20 +1219,20 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const newCreatorBalance = creatorWallet.available_balance_ngn + priceNgn;
     const refBase = `AEG-SUB-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    db.prepare('UPDATE wallets SET available_balance_ngn = ?, updated_at = ? WHERE user_id = ?').run(
+    await db.run('UPDATE wallets SET available_balance_ngn = ?, updated_at = ? WHERE user_id = ?', 
       newSubscriberBalance,
       now,
       req.user.id
     );
-    db.prepare('UPDATE wallets SET available_balance_ngn = ?, updated_at = ? WHERE user_id = ?').run(
+    await db.run('UPDATE wallets SET available_balance_ngn = ?, updated_at = ? WHERE user_id = ?', 
       newCreatorBalance,
       now,
       targetId
     );
-    db.prepare(`
+    await db.run(`
       INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
       VALUES (?, ?, 'TRANSFER_OUT', ?, 'COMPLETED', ?, ?, 'Subscription', ?)
-    `).run(
+    `, 
       generateId(),
       req.user.id,
       priceNgn,
@@ -1208,10 +1240,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
       `Monthly subscription to ${target.display_alias} (@${target.username})`,
       now
     );
-    db.prepare(`
+    await db.run(`
       INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
       VALUES (?, ?, 'TRANSFER_IN', ?, 'COMPLETED', ?, ?, 'Subscription', ?)
-    `).run(
+    `, 
       generateId(),
       targetId,
       priceNgn,
@@ -1220,12 +1252,12 @@ export function registerSocialRoutes(app, db, requireAuth) {
       now
     );
 
-    db.prepare(`
+    await db.run(`
       INSERT INTO subscriptions (subscriber_id, target_user_id, amount_paid_ngn, expires_at, created_at)
       VALUES (?, ?, ?, ?, ?)
-    `).run(req.user.id, targetId, priceNgn, expiresAt, now);
+    `, req.user.id, targetId, priceNgn, expiresAt, now);
 
-    createNotification(db, {
+    await createNotification(db, {
       userId: targetId,
       actorId: req.user.id,
       type: 'SUBSCRIBE',
@@ -1234,7 +1266,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       targetId: req.user.id,
     });
 
-    const count = db.prepare('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?').get(targetId).c;
+    const count = await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', targetId).c;
     res.json({
       subscribed: true,
       subscribers_count: count,
@@ -1247,7 +1279,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
   // ---------------------------------------------------------------------------
   // 3. SEARCH (Users by name, @username, Nigeria location + Posts)
   // ---------------------------------------------------------------------------
-  app.get('/api/search', requireAuth, (req, res) => {
+  app.get('/api/search', requireAuth, async (req, res) => {
     const rawQ = String(req.query.q || '').trim().toLowerCase();
     const q = rawQ.startsWith('@') ? rawQ.slice(1).trim() : rawQ;
     const location = String(req.query.location || '').trim().toLowerCase();
@@ -1279,7 +1311,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     }
     usersSql += ` ORDER BY CASE WHEN u.kyc_status = 'VERIFIED' THEN 0 ELSE 1 END, subscribers_count DESC LIMIT 30`;
 
-    const users = db.prepare(usersSql).all(...userParams);
+    const users = await db.all(usersSql, ...userParams);
 
     let postsSql = `
       SELECT
@@ -1315,8 +1347,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
     }
     postsSql += ` ORDER BY p.created_at DESC LIMIT 30`;
 
-    const posts = hydratePosts(db, db.prepare(postsSql).all(...postParams), req.user.id);
-    const trendingHashtags = db.prepare(`
+    const posts = await hydratePosts(db, await db.all(postsSql, ...postParams), req.user.id);
+    const trendingHashtags = await db.all(`
       SELECT
         ph.tag,
         COUNT(*) as count,
@@ -1327,8 +1359,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
       GROUP BY ph.tag
       ORDER BY count DESC, views DESC, MAX(ph.created_at) DESC
       LIMIT 12
-    `).all();
-    const trendingLocations = db.prepare(`
+    `);
+    const trendingLocations = await db.all(`
       SELECT
         p.location_tag as location,
         COUNT(*) as count,
@@ -1338,11 +1370,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
       GROUP BY p.location_tag
       ORDER BY count DESC, views DESC, MAX(p.created_at) DESC
       LIMIT 8
-    `).all();
+    `);
     res.json({ users, posts, trendingHashtags, trendingLocations });
   });
 
-  app.get('/api/search/suggestions', requireAuth, (req, res) => {
+  app.get('/api/search/suggestions', requireAuth, async (req, res) => {
     const rawQ = String(req.query.q || '').trim().toLowerCase();
     const isHashtag = rawQ.startsWith('#');
     const isMention = rawQ.startsWith('@');
@@ -1353,7 +1385,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       if (cleanQ) {
         const prefix = `${cleanQ}%`;
         const contains = `%${cleanQ}%`;
-        users = db.prepare(`
+        users = await db.all(`
           SELECT
             u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status,
             u.city, u.precise_location,
@@ -1369,9 +1401,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
             CASE WHEN u.kyc_status = 'VERIFIED' THEN 0 ELSE 1 END,
             subscribers_count DESC
           LIMIT 5
-        `).all(contains, contains, contains, prefix, prefix);
+        `, contains, contains, contains, prefix, prefix);
       } else {
-        users = db.prepare(`
+        users = await db.all(`
           SELECT
             u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status,
             u.city, u.precise_location,
@@ -1380,7 +1412,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
           WHERE u.id != ?
           ORDER BY CASE WHEN u.kyc_status = 'VERIFIED' THEN 0 ELSE 1 END, subscribers_count DESC
           LIMIT 5
-        `).all(req.user.id);
+        `, req.user.id);
       }
     }
 
@@ -1389,30 +1421,30 @@ export function registerSocialRoutes(app, db, requireAuth) {
       if (cleanQ) {
         const cleanTag = cleanQ.replace(/[^a-z0-9_]/g, '');
         if (cleanTag) {
-          hashtags = db.prepare(`
+          hashtags = await db.all(`
             SELECT tag, COUNT(*) as count
             FROM post_hashtags
             WHERE tag LIKE ?
             GROUP BY tag
             ORDER BY CASE WHEN tag LIKE ? THEN 0 ELSE 1 END, count DESC
             LIMIT 5
-          `).all(`%${cleanTag}%`, `${cleanTag}%`);
+          `, `%${cleanTag}%`, `${cleanTag}%`);
         }
       } else {
-        hashtags = db.prepare(`
+        hashtags = await db.all(`
           SELECT tag, COUNT(*) as count
           FROM post_hashtags
           GROUP BY tag
           ORDER BY count DESC, MAX(created_at) DESC
           LIMIT 6
-        `).all();
+        `);
       }
     }
 
     let locations = [];
     if (cleanQ && !isHashtag && !isMention) {
       const contains = `%${cleanQ}%`;
-      const rows = db.prepare(`
+      const rows = await db.all(`
         SELECT DISTINCT loc FROM (
           SELECT precise_location as loc FROM users WHERE precise_location IS NOT NULL AND trim(precise_location) != ''
           UNION
@@ -1422,7 +1454,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         )
         WHERE lower(loc) LIKE ?
         LIMIT 4
-      `).all(contains);
+      `, contains);
       locations = rows.map((r) => r.loc);
     }
 
@@ -1432,8 +1464,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
   // ---------------------------------------------------------------------------
   // 4. NOTIFICATIONS
   // ---------------------------------------------------------------------------
-  app.get('/api/notifications', requireAuth, (req, res) => {
-    const items = db.prepare(`
+  app.get('/api/notifications', requireAuth, async (req, res) => {
+    const items = await db.all(`
       SELECT
         n.*,
         a.display_alias as actor_alias, a.username as actor_username,
@@ -1443,41 +1475,41 @@ export function registerSocialRoutes(app, db, requireAuth) {
       WHERE n.user_id = ?
       ORDER BY n.created_at DESC
       LIMIT 40
-    `).all(req.user.id);
+    `, req.user.id);
 
     const unreadCount = items.filter((i) => i.is_read === 0).length;
     res.json({ notifications: items, unreadCount });
   });
 
-  app.post('/api/notifications/read-all', requireAuth, (req, res) => {
-    db.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?').run(req.user.id);
+  app.post('/api/notifications/read-all', requireAuth, async (req, res) => {
+    await db.run('UPDATE notifications SET is_read = 1 WHERE user_id = ?', req.user.id);
     res.json({ ok: true });
   });
 
   // ---------------------------------------------------------------------------
   // 5. DIRECT MESSAGES
   // ---------------------------------------------------------------------------
-  app.get('/api/messages/threads', requireAuth, (req, res) => {
-    const rows = db.prepare(`
+  app.get('/api/messages/threads', requireAuth, async (req, res) => {
+    const rows = await db.all(`
       SELECT
         m.*,
         CASE WHEN m.sender_id = ? THEN m.recipient_id ELSE m.sender_id END as peer_id
       FROM messages m
       WHERE m.sender_id = ? OR m.recipient_id = ?
       ORDER BY m.created_at DESC
-    `).all(req.user.id, req.user.id, req.user.id);
+    `, req.user.id, req.user.id, req.user.id);
 
     const threadMap = new Map();
     for (const r of rows) {
       if (!threadMap.has(r.peer_id)) {
-        const peer = db.prepare(`
+        const peer = await db.get(`
           SELECT id, display_alias, username, avatar_url, kyc_status, precise_location
           FROM users WHERE id = ?
-        `).get(r.peer_id);
+        `, r.peer_id);
         if (!peer) continue;
-        const unread = db.prepare(`
+        const unread = await db.get(`
           SELECT COUNT(*) as c FROM messages WHERE sender_id = ? AND recipient_id = ? AND is_read = 0
-        `).get(r.peer_id, req.user.id).c;
+        `, r.peer_id, req.user.id).c;
         const previewText =
           r.media_type === 'payment'
             ? `₦ Payment: ${r.body || 'Sent payment'}`
@@ -1503,42 +1535,42 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.json({ threads: Array.from(threadMap.values()) });
   });
 
-  app.get('/api/messages/:peerId', requireAuth, (req, res) => {
-    const peer = db.prepare(`
+  app.get('/api/messages/:peerId', requireAuth, async (req, res) => {
+    const peer = await db.get(`
       SELECT id, display_alias, username, avatar_url, kyc_status, precise_location, bio, created_at
       FROM users WHERE id = ?
-    `).get(req.params.peerId);
+    `, req.params.peerId);
     if (!peer) return res.status(404).json({ error: 'Member not found.' });
 
-    db.prepare('UPDATE messages SET is_read = 1 WHERE sender_id = ? AND recipient_id = ?').run(peer.id, req.user.id);
+    await db.run('UPDATE messages SET is_read = 1 WHERE sender_id = ? AND recipient_id = ?', peer.id, req.user.id);
 
-    const rawMessages = db.prepare(`
+    const rawMessages = await db.all(`
       SELECT * FROM messages
       WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
       ORDER BY created_at ASC
       LIMIT 100
-    `).all(req.user.id, peer.id, peer.id, req.user.id);
+    `, req.user.id, peer.id, peer.id, req.user.id);
 
-    const getEscrowByMsg = db.prepare('SELECT * FROM escrow_payments WHERE message_id = ?');
-    const messages = rawMessages.map((m) => {
+    const getEscrowByMsg = { get: (...a) => db.get('SELECT * FROM escrow_payments WHERE message_id = ?', ...a), all: (...a) => db.all('SELECT * FROM escrow_payments WHERE message_id = ?', ...a), run: (...a) => db.run('SELECT * FROM escrow_payments WHERE message_id = ?', ...a) };
+    const messages = await Promise.all(rawMessages.map(async (m) => {
       if (m.media_type === 'payment') {
-        const escrow = getEscrowByMsg.get(m.id) || null;
+        const escrow = await getEscrowByMsg.get(m.id) || null;
         return { ...m, escrow };
       }
       return m;
-    });
+    }));
 
     const isBlockedByMe = Boolean(
-      db.prepare('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').get(req.user.id, peer.id)
+      await db.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', req.user.id, peer.id)
     );
     const hasBlockedMe = Boolean(
-      db.prepare('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').get(peer.id, req.user.id)
+      await db.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', peer.id, req.user.id)
     );
 
     res.json({ peer, messages, isBlockedByMe, hasBlockedMe });
   });
 
-  app.post('/api/messages/:peerId', requireAuth, (req, res) => {
+  app.post('/api/messages/:peerId', requireAuth, async (req, res) => {
     const body = String(req.body?.body || '').trim();
     const mediaType = ['text', 'image', 'video', 'voice'].includes(req.body?.mediaType) ? req.body.mediaType : 'text';
     const mediaData = typeof req.body?.mediaData === 'string' ? req.body.mediaData : '';
@@ -1568,28 +1600,26 @@ export function registerSocialRoutes(app, db, requireAuth) {
       }
     }
 
-    const peer = db.prepare('SELECT id FROM users WHERE id = ?').get(req.params.peerId);
+    const peer = await db.get('SELECT id FROM users WHERE id = ?', req.params.peerId);
     if (!peer || peer.id === req.user.id) {
       return res.status(404).json({ error: 'Recipient not found.' });
     }
-    const blocked = db.prepare(
-      'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)'
-    ).get(req.user.id, peer.id, peer.id, req.user.id);
+    const blocked = await { get: (...a) => db.get('SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)', ...a), all: (...a) => db.all('SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)', ...a), run: (...a) => db.run('SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)', ...a) }.get(req.user.id, peer.id, peer.id, req.user.id);
     if (blocked) {
       return res.status(403).json({ error: 'You cannot send messages in a blocked conversation.' });
     }
     const id = generateId();
     const now = new Date().toISOString();
-    db.prepare(`
+    await db.run(`
       INSERT INTO messages (id, sender_id, recipient_id, body, media_type, media_data, duration_sec, edited_at, is_read, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)
-    `).run(id, req.user.id, peer.id, body, mediaType, mediaData, durationSec, now);
+    `, id, req.user.id, peer.id, body, mediaType, mediaData, durationSec, now);
 
     const notifPreview =
       body ||
       (mediaType === 'voice' ? 'Sent a voice note' : mediaType === 'image' ? 'Sent a photo' : 'Sent a video');
 
-    createNotification(db, {
+    await createNotification(db, {
       userId: peer.id,
       actorId: req.user.id,
       type: 'MESSAGE',
@@ -1598,12 +1628,12 @@ export function registerSocialRoutes(app, db, requireAuth) {
       targetId: req.user.id,
     });
 
-    const message = db.prepare('SELECT * FROM messages WHERE id = ?').get(id);
+    const message = await db.get('SELECT * FROM messages WHERE id = ?', id);
     res.status(201).json({ message });
   });
 
-  app.patch('/api/messages/:messageId', requireAuth, (req, res) => {
-    const msg = db.prepare('SELECT * FROM messages WHERE id = ?').get(req.params.messageId);
+  app.patch('/api/messages/:messageId', requireAuth, async (req, res) => {
+    const msg = await db.get('SELECT * FROM messages WHERE id = ?', req.params.messageId);
     if (!msg) return res.status(404).json({ error: 'Message not found.' });
     if (msg.sender_id !== req.user.id) {
       return res.status(403).json({ error: 'You can only edit your own messages.' });
@@ -1620,42 +1650,42 @@ export function registerSocialRoutes(app, db, requireAuth) {
       return res.status(400).json({ error: 'Edited message must be 1–1000 characters.' });
     }
     const now = new Date().toISOString();
-    db.prepare('UPDATE messages SET body = ?, edited_at = ? WHERE id = ?').run(body, now, msg.id);
-    const updated = db.prepare('SELECT * FROM messages WHERE id = ?').get(msg.id);
+    await db.run('UPDATE messages SET body = ?, edited_at = ? WHERE id = ?', body, now, msg.id);
+    const updated = await db.get('SELECT * FROM messages WHERE id = ?', msg.id);
     res.json({ message: updated });
   });
 
-  app.delete('/api/messages/:messageId', requireAuth, (req, res) => {
-    const msg = db.prepare('SELECT * FROM messages WHERE id = ?').get(req.params.messageId);
+  app.delete('/api/messages/:messageId', requireAuth, async (req, res) => {
+    const msg = await db.get('SELECT * FROM messages WHERE id = ?', req.params.messageId);
     if (!msg) return res.status(404).json({ error: 'Message not found.' });
     if (msg.sender_id !== req.user.id && msg.recipient_id !== req.user.id) {
       return res.status(403).json({ error: 'Not authorized to delete this message.' });
     }
-    db.prepare('DELETE FROM messages WHERE id = ?').run(msg.id);
+    await db.run('DELETE FROM messages WHERE id = ?', msg.id);
     res.json({ deleted: true, id: msg.id });
   });
 
   // ---------------------------------------------------------------------------
   // 6. WALLET (NGN Available Balance, Pending Escrow, Deposit & Withdrawal)
   // ---------------------------------------------------------------------------
-  function ensureWallet(userId) {
-    let w = db.prepare('SELECT * FROM wallets WHERE user_id = ?').get(userId);
+  async function ensureWallet(userId) {
+    let w = await db.get('SELECT * FROM wallets WHERE user_id = ?', userId);
     if (!w) {
       const now = new Date().toISOString();
-      db.prepare(`
+      await db.run(`
         INSERT INTO wallets (user_id, available_balance_ngn, pending_balance_ngn, bank_name, account_last4, account_name, updated_at)RT INTO wallets (user_id, available_balance_ngn, pending_balance_ngn, bank_name, account_last4, account_name, updated_at)
         VALUES (?, 0, 0, '', '', '', ?)
-      `).run(userId, now);
-      w = db.prepare('SELECT * FROM wallets WHERE user_id = ?').get(userId);
+      `, userId, now);
+      w = await db.get('SELECT * FROM wallets WHERE user_id = ?', userId);
     }
     return w;
   }
 
-  app.get('/api/wallet', requireAuth, (req, res) => {
-    const wallet = ensureWallet(req.user.id);
-    const transactions = db.prepare(`
+  app.get('/api/wallet', requireAuth, async (req, res) => {
+    const wallet = await ensureWallet(req.user.id);
+    const transactions = await db.all(`
       SELECT * FROM wallet_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 30
-    `).all(req.user.id);
+    `, req.user.id);
     res.json({ wallet, transactions });
   });
 
@@ -1664,26 +1694,26 @@ export function registerSocialRoutes(app, db, requireAuth) {
     channel: z.enum(['Bank Transfer (NIP)', 'Virtual Account', 'USSD (*737# / *901#)', 'Paystack Transfer']).default('Bank Transfer (NIP)'),
   });
 
-  app.post('/api/wallet/deposit', requireAuth, (req, res) => {
+  app.post('/api/wallet/deposit', requireAuth, async (req, res) => {
     const parsed = depositSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid deposit amount' });
     }
     const { amountNgn, channel } = parsed.data;
-    const wallet = ensureWallet(req.user.id);
+    const wallet = await ensureWallet(req.user.id);
     const now = new Date().toISOString();
     const ref = `AEG-DEP-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    db.prepare(`
+    await db.run(`
       UPDATE wallets SET available_balance_ngn = available_balance_ngn + ?, updated_at = ? WHERE user_id = ?
-    `).run(amountNgn, now, req.user.id);
+    `, amountNgn, now, req.user.id);
 
-    db.prepare(`
+    await db.run(`
       INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
       VALUES (?, ?, 'DEPOSIT', ?, 'COMPLETED', ?, ?, ?, ?)
-    `).run(generateId(), req.user.id, amountNgn, ref, `Wallet deposit via ${channel}`, channel, now);
+    `, generateId(), req.user.id, amountNgn, ref, `Wallet deposit via ${channel}`, channel, now);
 
-    const updated = db.prepare('SELECT * FROM wallets WHERE user_id = ?').get(req.user.id);
+    const updated = await db.get('SELECT * FROM wallets WHERE user_id = ?', req.user.id);
     res.status(201).json({ wallet: updated, reference: ref, previousBalance: wallet.available_balance_ngn });
   });
 
@@ -1694,13 +1724,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
     accountName: z.string().min(2).max(80),
   });
 
-  app.post('/api/wallet/withdraw', requireAuth, (req, res) => {
+  app.post('/api/wallet/withdraw', requireAuth, async (req, res) => {
     const parsed = withdrawSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid withdrawal details' });
     }
     const { amountNgn, bankName, accountNumber, accountName } = parsed.data;
-    const wallet = ensureWallet(req.user.id);
+    const wallet = await ensureWallet(req.user.id);
     if (amountNgn > wallet.available_balance_ngn) {
       return res.status(400).json({ error: 'Insufficient available balance for this withdrawal.' });
     }
@@ -1709,24 +1739,24 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const last4 = accountNumber.slice(-4);
     const ref = `AEG-WDR-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    db.prepare(`
+    await db.run(`
       UPDATE wallets
       SET available_balance_ngn = available_balance_ngn - ?,
           bank_name = ?, account_last4 = ?, account_name = ?, updated_at = ?
       WHERE user_id = ?
-    `).run(amountNgn, bankName.trim(), last4, accountName.trim(), now, req.user.id);
+    `, amountNgn, bankName.trim(), last4, accountName.trim(), now, req.user.id);
 
-    db.prepare(`
+    await db.run(`
       INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
       VALUES (?, ?, 'WITHDRAWAL', ?, 'COMPLETED', ?, ?, 'NIP Bank Transfer', ?)
-    `).run(generateId(), req.user.id, amountNgn, ref, `Payout to ${bankName.trim()} •••• ${last4} (${accountName.trim()})`, now);
+    `, generateId(), req.user.id, amountNgn, ref, `Payout to ${bankName.trim()} •••• ${last4} (${accountName.trim()})`, now);
 
-    const updated = db.prepare('SELECT * FROM wallets WHERE user_id = ?').get(req.user.id);
+    const updated = await db.get('SELECT * FROM wallets WHERE user_id = ?', req.user.id);
     res.status(201).json({ wallet: updated, reference: ref });
   });
 
-  app.post('/api/wallet/release-pending', requireAuth, (req, res) => {
-    const wallet = ensureWallet(req.user.id);
+  app.post('/api/wallet/release-pending', requireAuth, async (req, res) => {
+    const wallet = await ensureWallet(req.user.id);
     if (wallet.pending_balance_ngn <= 0) {
       return res.status(400).json({ error: 'No pending escrow balance to release.' });
     }
@@ -1734,22 +1764,22 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const now = new Date().toISOString();
     const ref = `AEG-REL-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    db.prepare(`
+    await db.run(`
       UPDATE wallets
       SET available_balance_ngn = available_balance_ngn + ?, pending_balance_ngn = 0, updated_at = ?
       WHERE user_id = ?
-    `).run(amount, now, req.user.id);
+    `, amount, now, req.user.id);
 
-    db.prepare(`
+    await db.run(`
       UPDATE wallet_transactions SET status = 'COMPLETED' WHERE user_id = ? AND type = 'ESCROW_HOLD' AND status = 'PENDING'
-    `).run(req.user.id);
+    `, req.user.id);
 
-    db.prepare(`
+    await db.run(`
       INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
       VALUES (?, ?, 'ESCROW_RELEASE', ?, 'COMPLETED', ?, 'Pending booking escrow released to available balance', 'Safety Escrow', ?)
-    `).run(generateId(), req.user.id, amount, ref, now);
+    `, generateId(), req.user.id, amount, ref, now);
 
-    const updated = db.prepare('SELECT * FROM wallets WHERE user_id = ?').get(req.user.id);
+    const updated = await db.get('SELECT * FROM wallets WHERE user_id = ?', req.user.id);
     res.json({ wallet: updated, released: amount });
   });
 
@@ -1831,21 +1861,21 @@ export function registerSocialRoutes(app, db, requireAuth) {
       return res.status(400).json({ error: 'Valid GPS coordinates are required to detect your location.' });
     }
     const matched = await reverseGeocodeRealLocation(lat, lng);
-    db.prepare('UPDATE users SET city = ?, precise_location = ? WHERE id = ?').run(
+    await db.run('UPDATE users SET city = ?, precise_location = ? WHERE id = ?', 
       matched.city,
       matched.name,
       req.user.id
     );
-    const updated = db.prepare(`
+    const updated = await db.get(`
       SELECT id, email, phone, role, display_alias, username, username_change_count,
              city, precise_location, bio, avatar_url, banner_url, show_location_on_posts,
              show_subscriptions_public, show_subscribers_public, show_subscribing_public, dob, kyc_status, created_at
       FROM users WHERE id = ?
-    `).get(req.user.id);
+    `, req.user.id);
     res.json({ user: updated, detected: matched });
   });
 
-  app.patch('/api/settings', requireAuth, (req, res) => {
+  app.patch('/api/settings', requireAuth, async (req, res) => {
     const {
       showLocationOnPosts,
       showSubscriptionsPublic,
@@ -1867,53 +1897,53 @@ export function registerSocialRoutes(app, db, requireAuth) {
       if (!Number.isFinite(price) || price < 500 || price > 500000) {
         return res.status(400).json({ error: 'Subscription price must be between ₦500 and ₦500,000 per month.' });
       }
-      db.prepare('UPDATE users SET subscription_price_ngn = ? WHERE id = ?').run(price, req.user.id);
+      await db.run('UPDATE users SET subscription_price_ngn = ? WHERE id = ?', price, req.user.id);
     }
     if (typeof showLocationOnPosts === 'boolean') {
-      db.prepare('UPDATE users SET show_location_on_posts = ? WHERE id = ?').run(
+      await db.run('UPDATE users SET show_location_on_posts = ? WHERE id = ?', 
         showLocationOnPosts ? 1 : 0,
         req.user.id
       );
     }
     if (typeof showSubscriptionsPublic === 'boolean') {
       const val = showSubscriptionsPublic ? 1 : 0;
-      db.prepare(
+      await db.run(
         'UPDATE users SET show_subscriptions_public = ?, show_subscribers_public = ?, show_subscribing_public = ? WHERE id = ?'
-      ).run(val, val, val, req.user.id);
+      , val, val, val, req.user.id);
     }
     if (typeof showSubscribersPublic === 'boolean') {
-      db.prepare('UPDATE users SET show_subscribers_public = ? WHERE id = ?').run(
+      await db.run('UPDATE users SET show_subscribers_public = ? WHERE id = ?', 
         showSubscribersPublic ? 1 : 0,
         req.user.id
       );
     }
     if (typeof showSubscribingPublic === 'boolean') {
-      db.prepare('UPDATE users SET show_subscribing_public = ? WHERE id = ?').run(
+      await db.run('UPDATE users SET show_subscribing_public = ? WHERE id = ?', 
         showSubscribingPublic ? 1 : 0,
         req.user.id
       );
     }
     if (typeof showSubscribersPublic === 'boolean' || typeof showSubscribingPublic === 'boolean') {
-      db.prepare(`
+      await db.run(`
         UPDATE users
         SET show_subscriptions_public = CASE
           WHEN show_subscribers_public = 1 OR show_subscribing_public = 1 THEN 1
           ELSE 0
         END
         WHERE id = ?
-      `).run(req.user.id);
+      `, req.user.id);
     }
-    const updated = db.prepare(`
+    const updated = await db.get(`
       SELECT id, email, phone, role, display_alias, username, username_change_count,
              city, precise_location, bio, avatar_url, banner_url, show_location_on_posts,
              show_subscriptions_public, show_subscribers_public, show_subscribing_public,
              subscription_price_ngn, dob, kyc_status, created_at
       FROM users WHERE id = ?
-    `).get(req.user.id);
+    `, req.user.id);
     res.json({ user: updated });
   });
 
-  app.post('/api/settings/pins', requireAuth, (req, res) => {
+  app.post('/api/settings/pins', requireAuth, async (req, res) => {
     const { safePin, duressPin } = req.body || {};
     if (!/^\d{4,6}$/.test(String(safePin || '')) || !/^\d{4,6}$/.test(String(duressPin || ''))) {
       return res.status(400).json({ error: 'Both Safe PIN and Duress PIN must be 4–6 digits.' });
@@ -1921,7 +1951,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (String(safePin) === String(duressPin)) {
       return res.status(400).json({ error: 'Safe PIN and Silent Duress PIN must be different.' });
     }
-    db.prepare('UPDATE users SET safe_pin_hash = ?, duress_pin_hash = ? WHERE id = ?').run(
+    await db.run('UPDATE users SET safe_pin_hash = ?, duress_pin_hash = ? WHERE id = ?', 
       hashSecret(String(safePin)),
       hashSecret(String(duressPin)),
       req.user.id
@@ -1932,17 +1962,17 @@ export function registerSocialRoutes(app, db, requireAuth) {
   // ---------------------------------------------------------------------------
   // 8. BLOCK, REPORT & DIRECT IN-CHAT WALLET PAYMENT (INSTANT OR ESCROW)
   // ---------------------------------------------------------------------------
-  app.post('/api/users/:id/block', requireAuth, (req, res) => {
+  app.post('/api/users/:id/block', requireAuth, async (req, res) => {
     const targetId = req.params.id;
     if (targetId === req.user.id) {
       return res.status(400).json({ error: 'You cannot block yourself.' });
     }
-    const existing = db.prepare('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').get(req.user.id, targetId);
+    const existing = await db.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', req.user.id, targetId);
     if (existing) {
-      db.prepare('DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').run(req.user.id, targetId);
+      await db.run('DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', req.user.id, targetId);
       return res.json({ blocked: false });
     }
-    db.prepare('INSERT INTO user_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)').run(
+    await db.run('INSERT INTO user_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)', 
       req.user.id,
       targetId,
       new Date().toISOString()
@@ -1950,12 +1980,12 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.json({ blocked: true });
   });
 
-  app.post('/api/users/:id/report', requireAuth, (req, res) => {
+  app.post('/api/users/:id/report', requireAuth, async (req, res) => {
     const targetId = req.params.id;
     if (targetId === req.user.id) {
       return res.status(400).json({ error: 'You cannot report your own account.' });
     }
-    const target = db.prepare('SELECT id FROM users WHERE id = ?').get(targetId);
+    const target = await db.get('SELECT id FROM users WHERE id = ?', targetId);
     if (!target) {
       return res.status(404).json({ error: 'User not found.' });
     }
@@ -1965,10 +1995,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
       return res.status(400).json({ error: 'Please select a reason for your report.' });
     }
     const id = generateId();
-    db.prepare(`
+    await db.run(`
       INSERT INTO user_reports (id, reporter_id, reported_id, reason, details, created_at)
       VALUES (?, ?, ?, ?, ?, ?)
-    `).run(id, req.user.id, targetId, reason, details, new Date().toISOString());
+    `, id, req.user.id, targetId, reason, details, new Date().toISOString());
     res.status(201).json({ id, submitted: true });
   });
 
@@ -1979,7 +2009,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     note: z.string().max(140).optional().default(''),
   });
 
-  app.post('/api/wallet/transfer', requireAuth, (req, res) => {
+  app.post('/api/wallet/transfer', requireAuth, async (req, res) => {
     const parsed = transferSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid payment details' });
@@ -1988,18 +2018,16 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (recipientId === req.user.id) {
       return res.status(400).json({ error: 'You cannot pay yourself.' });
     }
-    const recipient = db.prepare('SELECT id, display_alias, username FROM users WHERE id = ?').get(recipientId);
+    const recipient = await db.get('SELECT id, display_alias, username FROM users WHERE id = ?', recipientId);
     if (!recipient) return res.status(404).json({ error: 'Recipient not found.' });
 
-    const blocked = db.prepare(
-      'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)'
-    ).get(req.user.id, recipientId, recipientId, req.user.id);
+    const blocked = await { get: (...a) => db.get('SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)', ...a), all: (...a) => db.all('SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)', ...a), run: (...a) => db.run('SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)', ...a) }.get(req.user.id, recipientId, recipientId, req.user.id);
     if (blocked) {
       return res.status(403).json({ error: 'Payments are disabled for blocked conversations.' });
     }
 
-    const senderWallet = ensureWallet(req.user.id);
-    ensureWallet(recipientId);
+    const senderWallet = await ensureWallet(req.user.id);
+    await ensureWallet(recipientId);
     if (amountNgn > senderWallet.available_balance_ngn) {
       return res.status(400).json({ error: 'Insufficient wallet balance. Deposit funds in Wallet first.' });
     }
@@ -2009,15 +2037,15 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const cleanNote = note.trim();
 
     // Deduct from sender
-    db.prepare('UPDATE wallets SET available_balance_ngn = available_balance_ngn - ?, updated_at = ? WHERE user_id = ?').run(
+    await db.run('UPDATE wallets SET available_balance_ngn = available_balance_ngn - ?, updated_at = ? WHERE user_id = ?', 
       amountNgn,
       now,
       req.user.id
     );
-    db.prepare(`
+    await db.run(`
       INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
       VALUES (?, ?, 'TRANSFER_OUT', ?, 'COMPLETED', ?, ?, ?, ?)
-    `).run(
+    `, 
       generateId(),
       req.user.id,
       amountNgn,
@@ -2029,15 +2057,15 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     // Credit recipient (pending escrow or instant available)
     if (mode === 'ESCROW') {
-      db.prepare('UPDATE wallets SET pending_balance_ngn = pending_balance_ngn + ?, updated_at = ? WHERE user_id = ?').run(
+      await db.run('UPDATE wallets SET pending_balance_ngn = pending_balance_ngn + ?, updated_at = ? WHERE user_id = ?', 
         amountNgn,
         now,
         recipientId
       );
-      db.prepare(`
+      await db.run(`
         INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
         VALUES (?, ?, 'ESCROW_HOLD', ?, 'PENDING', ?, ?, 'Safety Escrow', ?)
-      `).run(
+      `, 
         generateId(),
         recipientId,
         amountNgn,
@@ -2046,15 +2074,15 @@ export function registerSocialRoutes(app, db, requireAuth) {
         now
       );
     } else {
-      db.prepare('UPDATE wallets SET available_balance_ngn = available_balance_ngn + ?, updated_at = ? WHERE user_id = ?').run(
+      await db.run('UPDATE wallets SET available_balance_ngn = available_balance_ngn + ?, updated_at = ? WHERE user_id = ?', 
         amountNgn,
         now,
         recipientId
       );
-      db.prepare(`
+      await db.run(`
         INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
         VALUES (?, ?, 'TRANSFER_IN', ?, 'COMPLETED', ?, ?, 'Instant Wallet', ?)
-      `).run(
+      `, 
         generateId(),
         recipientId,
         amountNgn,
@@ -2068,21 +2096,21 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const msgId = generateId();
     const escrowId = mode === 'ESCROW' ? generateId() : null;
     const receiptMeta = JSON.stringify({ amountNgn, mode, reference: ref, note: cleanNote, escrowId });
-    db.prepare(`
+    await db.run(`
       INSERT INTO messages (id, sender_id, recipient_id, body, media_type, media_data, duration_sec, edited_at, is_read, created_at)
       VALUES (?, ?, ?, ?, 'payment', ?, NULL, NULL, 0, ?)
-    `).run(msgId, req.user.id, recipientId, cleanNote || `₦${amountNgn.toLocaleString('en-NG')} payment`, receiptMeta, now);
+    `, msgId, req.user.id, recipientId, cleanNote || `₦${amountNgn.toLocaleString('en-NG')} payment`, receiptMeta, now);
 
     let escrowRecord = null;
     if (mode === 'ESCROW' && escrowId) {
-      db.prepare(`
+      await db.run(`
         INSERT INTO escrow_payments (id, reference, payer_id, recipient_id, amount_ngn, note, message_id, status, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, 'HELD', ?)
-      `).run(escrowId, ref, req.user.id, recipientId, amountNgn, cleanNote, msgId, now);
-      escrowRecord = db.prepare('SELECT * FROM escrow_payments WHERE id = ?').get(escrowId);
+      `, escrowId, ref, req.user.id, recipientId, amountNgn, cleanNote, msgId, now);
+      escrowRecord = await db.get('SELECT * FROM escrow_payments WHERE id = ?', escrowId);
     }
 
-    createNotification(db, {
+    await createNotification(db, {
       userId: recipientId,
       actorId: req.user.id,
       type: 'MESSAGE',
@@ -2094,14 +2122,14 @@ export function registerSocialRoutes(app, db, requireAuth) {
       targetId: req.user.id,
     });
 
-    const updatedSenderWallet = db.prepare('SELECT * FROM wallets WHERE user_id = ?').get(req.user.id);
-    const message = db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId);
+    const updatedSenderWallet = await db.get('SELECT * FROM wallets WHERE user_id = ?', req.user.id);
+    const message = await db.get('SELECT * FROM messages WHERE id = ?', msgId);
     res.status(201).json({ reference: ref, wallet: updatedSenderWallet, escrow: escrowRecord, message: { ...message, escrow: escrowRecord } });
   });
 
   // Recipient marks service as delivered/rendered (notifies payer to confirm & release)
-  app.post('/api/escrow/:id/deliver', requireAuth, (req, res) => {
-    const escrow = db.prepare('SELECT * FROM escrow_payments WHERE id = ?').get(req.params.id);
+  app.post('/api/escrow/:id/deliver', requireAuth, async (req, res) => {
+    const escrow = await db.get('SELECT * FROM escrow_payments WHERE id = ?', req.params.id);
     if (!escrow) return res.status(404).json({ error: 'Escrow payment not found.' });
     if (escrow.recipient_id !== req.user.id) {
       return res.status(403).json({ error: 'Only the service provider can mark service as delivered.' });
@@ -2110,9 +2138,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
       return res.status(400).json({ error: `Cannot mark delivered from status ${escrow.status}.` });
     }
     const now = new Date().toISOString();
-    db.prepare(`UPDATE escrow_payments SET status = 'DELIVERED', delivered_at = ? WHERE id = ?`).run(now, escrow.id);
+    await db.run(`UPDATE escrow_payments SET status = 'DELIVERED', delivered_at = ? WHERE id = ?`, now, escrow.id);
 
-    createNotification(db, {
+    await createNotification(db, {
       userId: escrow.payer_id,
       actorId: req.user.id,
       type: 'MESSAGE',
@@ -2121,13 +2149,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
       targetId: req.user.id,
     });
 
-    const updated = db.prepare('SELECT * FROM escrow_payments WHERE id = ?').get(escrow.id);
+    const updated = await db.get('SELECT * FROM escrow_payments WHERE id = ?', escrow.id);
     res.json({ escrow: updated });
   });
 
   // Payer confirms service was rendered and releases pending escrow funds to recipient's available wallet
-  app.post('/api/escrow/:id/release', requireAuth, (req, res) => {
-    const escrow = db.prepare('SELECT * FROM escrow_payments WHERE id = ?').get(req.params.id);
+  app.post('/api/escrow/:id/release', requireAuth, async (req, res) => {
+    const escrow = await db.get('SELECT * FROM escrow_payments WHERE id = ?', req.params.id);
     if (!escrow) return res.status(404).json({ error: 'Escrow payment not found.' });
     if (escrow.payer_id !== req.user.id) {
       return res.status(403).json({ error: 'Only the payer can confirm service and release escrow funds.' });
@@ -2137,25 +2165,25 @@ export function registerSocialRoutes(app, db, requireAuth) {
     }
 
     const now = new Date().toISOString();
-    ensureWallet(escrow.recipient_id);
-    db.prepare(`
+    await ensureWallet(escrow.recipient_id);
+    await db.run(`
       UPDATE wallets
       SET pending_balance_ngn = MAX(0, pending_balance_ngn - ?),
           available_balance_ngn = available_balance_ngn + ?,
           updated_at = ?
       WHERE user_id = ?
-    `).run(escrow.amount_ngn, escrow.amount_ngn, now, escrow.recipient_id);
+    `, escrow.amount_ngn, escrow.amount_ngn, now, escrow.recipient_id);
 
-    db.prepare(`UPDATE escrow_payments SET status = 'RELEASED', released_at = ?, resolved_at = ? WHERE id = ?`).run(
+    await db.run(`UPDATE escrow_payments SET status = 'RELEASED', released_at = ?, resolved_at = ? WHERE id = ?`, 
       now,
       now,
       escrow.id
     );
 
-    db.prepare(`
+    await db.run(`
       INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
       VALUES (?, ?, 'ESCROW_RELEASE', ?, 'COMPLETED', ?, ?, 'Safety Escrow', ?)
-    `).run(
+    `, 
       generateId(),
       escrow.recipient_id,
       escrow.amount_ngn,
@@ -2164,7 +2192,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       now
     );
 
-    createNotification(db, {
+    await createNotification(db, {
       userId: escrow.recipient_id,
       actorId: req.user.id,
       type: 'MESSAGE',
@@ -2173,13 +2201,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
       targetId: req.user.id,
     });
 
-    const updated = db.prepare('SELECT * FROM escrow_payments WHERE id = ?').get(escrow.id);
+    const updated = await db.get('SELECT * FROM escrow_payments WHERE id = ?', escrow.id);
     res.json({ escrow: updated });
   });
 
   // Either party can dispute an escrow payment to freeze funds and prevent scamming
-  app.post('/api/escrow/:id/dispute', requireAuth, (req, res) => {
-    const escrow = db.prepare('SELECT * FROM escrow_payments WHERE id = ?').get(req.params.id);
+  app.post('/api/escrow/:id/dispute', requireAuth, async (req, res) => {
+    const escrow = await db.get('SELECT * FROM escrow_payments WHERE id = ?', req.params.id);
     if (!escrow) return res.status(404).json({ error: 'Escrow payment not found.' });
     if (escrow.payer_id !== req.user.id && escrow.recipient_id !== req.user.id) {
       return res.status(403).json({ error: 'Not authorized for this escrow payment.' });
@@ -2189,19 +2217,19 @@ export function registerSocialRoutes(app, db, requireAuth) {
     }
     const reason = String(req.body?.reason || 'Service not rendered / dispute opened').trim().slice(0, 300);
     const now = new Date().toISOString();
-    db.prepare(`UPDATE escrow_payments SET status = 'DISPUTED', dispute_reason = ?, disputed_at = ? WHERE id = ?`).run(
+    await db.run(`UPDATE escrow_payments SET status = 'DISPUTED', dispute_reason = ?, disputed_at = ? WHERE id = ?`, 
       reason,
       now,
       escrow.id
     );
 
     const otherId = escrow.payer_id === req.user.id ? escrow.recipient_id : escrow.payer_id;
-    db.prepare(`
+    await db.run(`
       INSERT INTO user_reports (id, reporter_id, reported_id, reason, details, created_at)
       VALUES (?, ?, ?, 'Escrow payment dispute', ?, ?)
-    `).run(generateId(), req.user.id, otherId, `Ref ${escrow.reference} (₦${escrow.amount_ngn}): ${reason}`, now);
+    `, generateId(), req.user.id, otherId, `Ref ${escrow.reference} (₦${escrow.amount_ngn}): ${reason}`, now);
 
-    createNotification(db, {
+    await createNotification(db, {
       userId: otherId,
       actorId: req.user.id,
       type: 'SAFETY',
@@ -2210,13 +2238,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
       targetId: req.user.id,
     });
 
-    const updated = db.prepare('SELECT * FROM escrow_payments WHERE id = ?').get(escrow.id);
+    const updated = await db.get('SELECT * FROM escrow_payments WHERE id = ?', escrow.id);
     res.json({ escrow: updated });
   });
 
   // Recipient can refund a pending escrow payment back to the payer
-  app.post('/api/escrow/:id/refund', requireAuth, (req, res) => {
-    const escrow = db.prepare('SELECT * FROM escrow_payments WHERE id = ?').get(req.params.id);
+  app.post('/api/escrow/:id/refund', requireAuth, async (req, res) => {
+    const escrow = await db.get('SELECT * FROM escrow_payments WHERE id = ?', req.params.id);
     if (!escrow) return res.status(404).json({ error: 'Escrow payment not found.' });
     if (escrow.recipient_id !== req.user.id) {
       return res.status(403).json({ error: 'Only the recipient can issue a direct escrow refund.' });
@@ -2225,27 +2253,27 @@ export function registerSocialRoutes(app, db, requireAuth) {
       return res.status(400).json({ error: `Escrow cannot be refunded from status ${escrow.status}.` });
     }
     const now = new Date().toISOString();
-    ensureWallet(escrow.payer_id);
-    ensureWallet(escrow.recipient_id);
+    await ensureWallet(escrow.payer_id);
+    await ensureWallet(escrow.recipient_id);
 
-    db.prepare(`
+    await db.run(`
       UPDATE wallets
       SET pending_balance_ngn = MAX(0, pending_balance_ngn - ?), updated_at = ?
       WHERE user_id = ?
-    `).run(escrow.amount_ngn, now, escrow.recipient_id);
+    `, escrow.amount_ngn, now, escrow.recipient_id);
 
-    db.prepare(`
+    await db.run(`
       UPDATE wallets
       SET available_balance_ngn = available_balance_ngn + ?, updated_at = ?
       WHERE user_id = ?
-    `).run(escrow.amount_ngn, now, escrow.payer_id);
+    `, escrow.amount_ngn, now, escrow.payer_id);
 
-    db.prepare(`UPDATE escrow_payments SET status = 'REFUNDED', resolved_at = ? WHERE id = ?`).run(now, escrow.id);
+    await db.run(`UPDATE escrow_payments SET status = 'REFUNDED', resolved_at = ? WHERE id = ?`, now, escrow.id);
 
-    db.prepare(`
+    await db.run(`
       INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
       VALUES (?, ?, 'ESCROW_REFUND', ?, 'COMPLETED', ?, ?, 'Safety Escrow', ?)
-    `).run(
+    `, 
       generateId(),
       escrow.payer_id,
       escrow.amount_ngn,
@@ -2254,7 +2282,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       now
     );
 
-    createNotification(db, {
+    await createNotification(db, {
       userId: escrow.payer_id,
       actorId: req.user.id,
       type: 'MESSAGE',
@@ -2263,7 +2291,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       targetId: req.user.id,
     });
 
-    const updated = db.prepare('SELECT * FROM escrow_payments WHERE id = ?').get(escrow.id);
+    const updated = await db.get('SELECT * FROM escrow_payments WHERE id = ?', escrow.id);
     res.json({ escrow: updated });
   });
 }
