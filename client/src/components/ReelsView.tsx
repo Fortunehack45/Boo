@@ -12,7 +12,7 @@ import {
   X,
   Film,
 } from 'lucide-react';
-import { apiRequest, type Post, type PostComment, type User } from '../api';
+import { apiRequest, type SocialPost as Post, type PostComment, type User } from '../api';
 
 interface ReelsViewProps {
   posts: Post[];
@@ -26,7 +26,7 @@ interface ReelsViewProps {
 
 function extractVideoUrl(post: Post): string | null {
   if (Array.isArray(post.media_items)) {
-    const vid = post.media_items.find((m) => m.type === 'video' && m.url);
+    const vid = post.media_items.find((m: { type: string; url: string }) => m.type === 'video' && m.url);
     if (vid) return vid.url;
   }
   if (post.media_url && /\.(mp4|webm|mov)(\?|$)/i.test(post.media_url)) {

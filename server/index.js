@@ -15,7 +15,7 @@ const app = createApp(db, { clientBaseUrl: CLIENT_URL });
 
 // Run local TCP listener and background interval only outside Vercel serverless runtime
 if (!process.env.VERCEL) {
-  const interval = setInterval(() => {
+  const interval = setInterval(async () => {
     try {
       const escalated = await runOverdueCheck(db, CLIENT_URL);
       if (escalated.length > 0) {
