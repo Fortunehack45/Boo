@@ -71,3 +71,6 @@ This repository is configured for **Vercel Services** via `vercel.json`:
 - **Legal Counsel**: Consult Nigerian legal counsel regarding the Criminal Code Act / Penal Code, Cybercrimes Act, and platform positioning (personal safety & harm-reduction tooling vs. facilitating regulated services).
 - **NDPA 2023**: Complete a Data Protection Impact Assessment (DPIA) with the Nigeria Data Protection Commission (NDPC) before handling live biometric/NIN or Phase 2 health verification data.
 - **Production Secrets**: Set `AEGIS_TOKEN_SECRET`, `AEGIS_KYC_PEPPER`, `TERMII_API_KEY`, and `WHATSAPP_TOKEN` via environment variables and migrate SQLite to a persistent cloud database with encrypted-at-rest storage.
+
+
+
