@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Clock } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Clock } from 'lucide-react';
 import { apiRequest, formatNgn, formatRelativeTime, type WalletInfo, type WalletTransaction } from '../api';
 import { Dropdown } from './Dropdown';
 
 interface WalletPanelProps {
+  onBack?: () => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -27,7 +28,7 @@ const NIGERIAN_BANKS = [
 
 const QUICK_AMOUNTS = [10000, 25000, 50000, 100000];
 
-export function WalletPanel({ onToast }: WalletPanelProps) {
+export function WalletPanel({ onBack, onToast }: WalletPanelProps) {
   const [wallet, setWallet] = useState<WalletInfo | null>(null);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [loading, setLoading] = useState(true);
@@ -119,11 +120,58 @@ export function WalletPanel({ onToast }: WalletPanelProps) {
   };
 
   if (loading && !wallet) {
-    return <div className="section-pad muted">Loading wallet…</div>;
+    return (
+      <div aria-busy="true" aria-label="Loading wallet">
+        <div className="row" style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-hairline)', gap: 12 }}>
+          <div className="boo-skeleton" style={{ width: 32, height: 32, borderRadius: '50%' }} />
+          <div className="boo-skeleton" style={{ width: 72, height: 20, borderRadius: 6 }} />
+        </div>
+        <div className="wallet-hero">
+          <div className="boo-skeleton" style={{ width: 104, height: 13, borderRadius: 6, marginBottom: 10 }} />
+          <div className="boo-skeleton" style={{ width: 196, height: 36, borderRadius: 8, marginBottom: 12 }} />
+          <div className="boo-skeleton" style={{ width: 120, height: 14, borderRadius: 6, marginBottom: 18 }} />
+          <div style={{ display: 'flex', gap: 10 }}>
+            <div className="boo-skeleton" style={{ flex: 1, height: 42, borderRadius: 999 }} />
+            <div className="boo-skeleton" style={{ flex: 1, height: 42, borderRadius: 999 }} />
+          </div>
+        </div>
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="row-between" style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
+            <div>
+              <div className="boo-skeleton" style={{ width: 132, height: 14, borderRadius: 6, marginBottom: 6 }} />
+              <div className="boo-skeleton" style={{ width: 88, height: 12, borderRadius: 6 }} />
+            </div>
+            <div className="boo-skeleton" style={{ width: 74, height: 16, borderRadius: 6 }} />
+          </div>
+        ))}
+      </div>
+    );
   }
 
   return (
     <div>
+      <div
+        className="row"
+        style={{
+          padding: '12px 14px',
+          borderBottom: '1px solid var(--border-hairline)',
+          gap: 12,
+        }}
+      >
+        {onBack && (
+          <button
+            id="btn-wallet-back"
+            type="button"
+            className="btn btn-ghost btn-icon"
+            aria-label="Back"
+            onClick={onBack}
+          >
+            <ArrowLeft size={20} />
+          </button>
+        )}
+        <h1 className="page-title" style={{ margin: 0 }}>Wallet</h1>
+      </div>
+
       {/* Clean White Fintech Balance Display */}
       <div className="wallet-hero">
         <div className="muted" style={{ fontSize: 13 }}>Available balance</div>

@@ -15,13 +15,13 @@ import {
   MapPin,
   Mic,
   Send,
-  ShieldCheck,
   Square,
   Trash2,
   User as UserIcon,
   Wallet,
   X,
 } from 'lucide-react';
+import { VerifiedBadge } from './VerifiedBadge';
 import {
   apiRequest,
   formatNgn,
@@ -628,7 +628,7 @@ export function MessagesPanel({
         <div style={{ padding: '12px 14px' }}>
           <div className="row-between" style={{ gap: 8 }}>
             <span className="row" style={{ gap: 5, fontSize: 12, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-              <ShieldCheck size={14} color="var(--safe-emerald)" />
+              <VerifiedBadge size={14} />
               {isEscrow ? 'Safety Escrow' : 'Wallet Transfer'}
             </span>
             <span className="row" style={{ gap: 5, fontSize: 11.5, fontWeight: 600, color: 'var(--ink-secondary)' }}>
@@ -830,7 +830,7 @@ export function MessagesPanel({
               <strong style={{ fontSize: 13, color: 'var(--ink-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {snap.authorAlias || 'Post'}
               </strong>
-              {snap.authorKyc === 'VERIFIED' && <ShieldCheck size={12} color="var(--safe-emerald)" style={{ flexShrink: 0 }} />}
+              {snap.authorKyc === 'VERIFIED' && <VerifiedBadge size={12} />}
               {snap.authorUsername && (
                 <span className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   @{snap.authorUsername}
@@ -921,7 +921,7 @@ export function MessagesPanel({
                 </div>
                 <div className="row" style={{ justifyContent: 'center', gap: 5, marginTop: 10 }}>
                   <strong style={{ fontSize: 19 }}>{peerInfo.display_alias}</strong>
-                  {peerInfo.kyc_status === 'VERIFIED' && <ShieldCheck size={16} color="#0E7C5F" />}
+                  {peerInfo.kyc_status === 'VERIFIED' && <VerifiedBadge size={16} />}
                 </div>
                 <div className="muted" style={{ fontSize: 13.5, marginTop: 2 }}>@{peerInfo.username}</div>
                 {peerInfo.precise_location && (
@@ -1132,7 +1132,7 @@ export function MessagesPanel({
                         >
                           {peerInfo.display_alias}
                         </span>
-                        {peerInfo.kyc_status === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />}
+                        {peerInfo.kyc_status === 'VERIFIED' && <VerifiedBadge size={13} />}
                       </div>
                       <div className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         @{peerInfo.username}
@@ -1341,7 +1341,7 @@ export function MessagesPanel({
                   type="button"
                   aria-label="Close photo"
                   className="x-vid-clean-btn"
-                  style={{ position: 'absolute', top: 14, left: 14, width: 36, height: 36 }}
+                  style={{ position: 'absolute', top: 'calc(var(--safe-top, 0px) + 14px)', left: 14, width: 36, height: 36 }}
                   onClick={() => setLightboxImg(null)}
                 >
                   <X size={24} />
@@ -1739,7 +1739,7 @@ export function MessagesPanel({
                       <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {t.peer.display_alias}
                       </strong>
-                      {t.peer.kyc_status === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />}
+                      {t.peer.kyc_status === 'VERIFIED' && <VerifiedBadge size={13} />}
                       <span className="muted" style={{ fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         @{t.peer.username}
                       </span>
@@ -1782,7 +1782,7 @@ export function MessagesPanel({
               <div style={{ minWidth: 0, overflow: 'hidden' }}>
                 <div className="row" style={{ gap: 4, fontWeight: 600, fontSize: 14 }}>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.display_alias}</span>
-                  {p.kyc_status === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />}
+                  {p.kyc_status === 'VERIFIED' && <VerifiedBadge size={13} />}
                 </div>
                 <div className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   @{p.username} · {p.city}

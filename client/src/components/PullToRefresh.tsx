@@ -3,13 +3,14 @@ import { BooLogo } from './BooLogo';
 
 interface PullToRefreshProps {
   onRefresh: () => Promise<void> | void;
+  safeTop?: boolean;
   children: ReactNode;
 }
 
 const THRESHOLD = 68;
 const MAX_PULL = 112;
 
-export function PullToRefresh({ onRefresh, children }: PullToRefreshProps) {
+export function PullToRefresh({ onRefresh, safeTop = false, children }: PullToRefreshProps) {
   const [pullDistance, setPullDistance] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const startYRef = useRef<number | null>(null);
@@ -67,6 +68,7 @@ export function PullToRefresh({ onRefresh, children }: PullToRefreshProps) {
 
   const progress = Math.min(1, pullDistance / THRESHOLD);
   const visible = pullDistance > 4 || refreshing;
+  const rawHeight = refreshing ? 46 : Math.max(0, pullDistance * 0.72);
 
   return (
     <div
@@ -80,28 +82,21 @@ export function PullToRefresh({ onRefresh, children }: PullToRefreshProps) {
         <div
           aria-hidden="true"
           style={{
-            position: 'fixed',
-            top: `calc(var(--safe-top, 0px) + ${Math.max(12, pullDistance - 16)}px)`,
-            left: '50%',
-            transform: `translate3d(-50%, 0, 0) scale(${refreshing ? 1 : 0.72 + progress * 0.28})`,
-            opacity: refreshing ? 1 : Math.min(1, progress * 1.15),
+            height: safeTop ? `calc(${rawHeight}px + var(--safe-top, 0px))` : rawHeight,
+            paddingTop: safeTop ? 'var(--safe-top, 0px)' : 0,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            zIndex: 46,
-            pointerEvents: 'none',
-            transition: pullingRef.current ? 'none' : 'top 0.2s ease, transform 0.2s ease, opacity 0.2s ease',
+            overflow: 'hidden',
+            opacity: refreshing ? 1 : Math.min(1, progress * 1.15),
+            transform: `scale(${refreshing ? 1 : 0.76 + progress * 0.24})`,
+            transition: pullingRef.current ? 'none' : 'height 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease',
           }}
         >
           <BooLogo height={22} loop={refreshing} />
         </div>
       )}
-      <div
-        style={{
-          transform: pullDistance > 0 ? `translateY(${pullDistance}px)` : undefined,
-          transition: pullingRef.current ? 'none' : 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)',
-        }}
-      >
+      <div>
         {children}
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { BarChart2, Bookmark, CornerDownRight, Heart, Lock, ShieldCheck } from 'lucide-react';
+import { BarChart2, Bookmark, CornerDownRight, Heart, Lock } from 'lucide-react';
+import { VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatCompactNumber, formatRelativeTime, type FeedPost, type PostComment } from '../api';
 import { Avatar } from './Avatar';
 import { PostCard } from './PostCard';
@@ -149,7 +150,7 @@ export function BookmarksPanel({
                 <div className="row-between" style={{ gap: 8 }}>
                   <div className="row" style={{ gap: 5, minWidth: 0 }}>
                     <strong style={{ fontSize: 14 }}>{c.author_alias}</strong>
-                    {c.author_kyc === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" />}
+                    {c.author_kyc === 'VERIFIED' && <VerifiedBadge size={13} />}
                     <span className="muted" style={{ fontSize: 12.5 }}>@{c.author_username}</span>
                   </div>
                   <span className="muted" style={{ fontSize: 12 }}>{formatRelativeTime(c.created_at)}</span>

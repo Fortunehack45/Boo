@@ -7,9 +7,9 @@ import {
   MessageCircle,
   RefreshCw,
   ShieldAlert,
-  ShieldCheck,
   Unlock,
 } from 'lucide-react';
+import { VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatNgn, formatRelativeTime } from '../api';
 
 interface AdminStats {
@@ -221,7 +221,7 @@ export function AdminPanel({ onToast }: AdminPanelProps) {
                     <div style={{ minWidth: 0 }}>
                       <div className="row" style={{ gap: 5 }}>
                         <strong style={{ fontSize: 14.5 }}>{u.display_alias}</strong>
-                        {u.kyc_status === 'VERIFIED' && <ShieldCheck size={13} color="var(--safe-emerald)" />}
+                        {u.kyc_status === 'VERIFIED' && <VerifiedBadge size={13} />}
                         <span className="badge badge-neutral">{u.sex || '—'}</span>
                         <span className="badge badge-neutral">{u.role}</span>
                       </div>

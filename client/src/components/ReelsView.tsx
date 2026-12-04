@@ -7,13 +7,13 @@ import {
   Repeat2,
   Send,
   Share2,
-  ShieldCheck,
   Trash2,
   Volume2,
   VolumeX,
   X,
   Film,
 } from 'lucide-react';
+import { VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, type FeedPost, type PostComment, type User } from '../api';
 import type { SubscribeTarget } from './SubscribeModal';
 
@@ -669,7 +669,7 @@ export function ReelsView({
                       }}
                     >
                       @{post.author_username}
-                      {post.author_kyc === 'VERIFIED' && <ShieldCheck size={15} color="#10b981" />}
+                      {post.author_kyc === 'VERIFIED' && <VerifiedBadge size={15} />}
                     </button>
 
                     {!isSelf && (
@@ -858,7 +858,7 @@ export function ReelsView({
                               }}
                             >
                               @{c.author_username}
-                              {c.author_kyc === 'VERIFIED' && <ShieldCheck size={12} color="#10b981" />}
+                              {c.author_kyc === 'VERIFIED' && <VerifiedBadge size={12} />}
                             </button>
                             <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.45)' }}>
                               · {new Date(c.created_at).toLocaleDateString()}

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { AtSign, BarChart2, Bookmark, Edit3, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Repeat2, Share2, ShieldCheck, Trash2, Users, Video, X } from 'lucide-react';
+import { AtSign, BarChart2, Bookmark, Edit3, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Repeat2, Share2, Trash2, Users, Video, X } from 'lucide-react';
+import { VerifiedBadge } from './VerifiedBadge';
 import { formatCompactNumber, formatRelativeTime, type FeedPost, type PostMediaItem } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
@@ -159,7 +160,7 @@ export function PostCard({
                 {display.author_alias}
               </button>
               {display.author_kyc === 'VERIFIED' && (
-                <ShieldCheck size={14} color="#0E7C5F" style={{ flexShrink: 0 }} aria-label="Verified 18+" />
+                <VerifiedBadge size={14} />
               )}
               <button
                 type="button"

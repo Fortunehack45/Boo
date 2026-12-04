@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, AtSign, BarChart2, Bookmark, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Repeat2, Share2, ShieldCheck, Trash2, Users, Video, X } from 'lucide-react';
+import { ArrowLeft, AtSign, BarChart2, Bookmark, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Repeat2, Share2, Trash2, Users, Video, X } from 'lucide-react';
+import { VerifiedBadge } from './VerifiedBadge';
 import {
   apiRequest,
   formatCompactNumber,
@@ -155,7 +156,7 @@ function XReplyRow({
               >
                 {node.author_alias}
               </button>
-              {node.author_kyc === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />}
+              {node.author_kyc === 'VERIFIED' && <VerifiedBadge size={13} />}
               <button
                 type="button"
                 className="link-inline muted"
@@ -767,8 +768,24 @@ export function PostDetailView({
       </div>
 
       {loading || !post ? (
-        <div className="section-pad muted" style={{ textAlign: 'center', padding: 36 }}>
-          Loading post…
+        <div aria-busy="true" aria-label="Loading post" style={{ padding: '14px 16px' }}>
+          <div className="row" style={{ gap: 10, marginBottom: 14 }}>
+            <div className="boo-skeleton" style={{ width: 42, height: 42, borderRadius: '50%', flexShrink: 0 }} />
+            <div>
+              <div className="boo-skeleton" style={{ width: 112, height: 15, borderRadius: 6, marginBottom: 6 }} />
+              <div className="boo-skeleton" style={{ width: 78, height: 12, borderRadius: 6 }} />
+            </div>
+          </div>
+          <div className="boo-skeleton" style={{ width: '96%', height: 15, borderRadius: 6, marginBottom: 8 }} />
+          <div className="boo-skeleton" style={{ width: '82%', height: 15, borderRadius: 6, marginBottom: 14 }} />
+          <div className="boo-skeleton" style={{ width: '100%', height: 240, borderRadius: 14, marginBottom: 14 }} />
+          <div className="boo-skeleton" style={{ width: 156, height: 12, borderRadius: 6, marginBottom: 14 }} />
+          <div style={{ display: 'flex', justifyContent: 'space-around', padding: '12px 0', borderTop: '1px solid var(--border-hairline)', borderBottom: '1px solid var(--border-hairline)' }}>
+            <div className="boo-skeleton" style={{ width: 32, height: 16, borderRadius: 999 }} />
+            <div className="boo-skeleton" style={{ width: 32, height: 16, borderRadius: 999 }} />
+            <div className="boo-skeleton" style={{ width: 32, height: 16, borderRadius: 999 }} />
+            <div className="boo-skeleton" style={{ width: 32, height: 16, borderRadius: 999 }} />
+          </div>
         </div>
       ) : focusedNode ? (
         <>
@@ -786,7 +803,7 @@ export function PostDetailView({
             <div style={{ flex: 1, minWidth: 0, paddingBottom: 10 }}>
               <div className="row" style={{ gap: 5 }}>
                 <strong style={{ fontSize: 14.5 }}>{post.author_alias}</strong>
-                {post.author_kyc === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" />}
+                {post.author_kyc === 'VERIFIED' && <VerifiedBadge size={13} />}
                 <span className="muted" style={{ fontSize: 13 }}>
                   @{post.author_username} · {formatRelativeTime(post.created_at)}
                 </span>
@@ -815,7 +832,7 @@ export function PostDetailView({
               <div style={{ flex: 1, minWidth: 0, paddingBottom: 10 }}>
                 <div className="row" style={{ gap: 5 }}>
                   <strong style={{ fontSize: 14.5 }}>{anc.author_alias}</strong>
-                  {anc.author_kyc === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" />}
+                  {anc.author_kyc === 'VERIFIED' && <VerifiedBadge size={13} />}
                   <span className="muted" style={{ fontSize: 13 }}>
                     @{anc.author_username} · {formatRelativeTime(anc.created_at)}
                   </span>
@@ -849,7 +866,7 @@ export function PostDetailView({
                     <button type="button" className="author-name-btn" style={{ fontSize: 15 }} onClick={() => onOpenProfile(focusedNode.author_username)}>
                       {focusedNode.author_alias}
                     </button>
-                    {focusedNode.author_kyc === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" />}
+                    {focusedNode.author_kyc === 'VERIFIED' && <VerifiedBadge size={14} />}
                   </div>
                   <button
                     type="button"
@@ -1030,7 +1047,7 @@ export function PostDetailView({
                     <button type="button" className="author-name-btn" style={{ fontSize: 15 }} onClick={() => onOpenProfile(post.author_username)}>
                       {post.author_alias}
                     </button>
-                    {post.author_kyc === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" />}
+                    {post.author_kyc === 'VERIFIED' && <VerifiedBadge size={14} />}
                   </div>
                   <button
                     type="button"

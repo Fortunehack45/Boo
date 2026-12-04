@@ -76,8 +76,8 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
     }
   }, [initialMode]);
 
-  const [email, setEmail] = useState('amara@aegisng.demo');
-  const [password, setPassword] = useState('SafetyFirst2026!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
 
   const [regRole, setRegRole] = useState<'provider' | 'client'>('provider');
   const [regSex, setRegSex] = useState<'female' | 'male'>('female');
@@ -512,41 +512,6 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                 {loading ? 'Signing in…' : 'Sign in'}
               </button>
 
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                margin: '10px 0 2px',
-              }}
-            >
-              <div style={{ flex: 1, height: 1, background: 'var(--border-hairline)' }} />
-              <span className="muted" style={{ fontSize: 11.5 }}>Demo accounts</span>
-              <div style={{ flex: 1, height: 1, background: 'var(--border-hairline)' }} />
-            </div>
-
-            <div className="grid-2" style={{ gap: 8 }}>
-              <button
-                id="btn-demo-amara"
-                type="button"
-                className="btn btn-secondary"
-                style={{ height: 38, borderRadius: 10, fontSize: 13 }}
-                disabled={loading}
-                onClick={() => handleLogin('amara@aegisng.demo', 'SafetyFirst2026!')}
-              >
-                Amara
-              </button>
-              <button
-                id="btn-demo-tunde"
-                type="button"
-                className="btn btn-secondary"
-                style={{ height: 38, borderRadius: 10, fontSize: 13 }}
-                disabled={loading}
-                onClick={() => handleLogin('tunde@aegisng.demo', 'SafetyFirst2026!')}
-              >
-                Tunde
-              </button>
-            </div>
           </form>
         ) : (
           <form

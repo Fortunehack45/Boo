@@ -61,7 +61,9 @@ public class MainActivity extends BridgeActivity {
     }
 
     ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content), (v, windowInsets) -> {
-      Insets insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+      Insets insets = windowInsets.getInsets(
+        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+      );
       float density = getResources().getDisplayMetrics().density;
       lastTopPx = Math.round(insets.top / density);
       lastBottomPx = Math.round(insets.bottom / density);

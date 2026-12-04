@@ -64,6 +64,77 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   return wrapSqlite(db);
 }
 
+export async function seedReferenceData(db) {
+  const labs = [
+    { id: 'lab-lagos-1', name: 'Synlab Nigeria — Victoria Island', city: 'Lagos', code: 'MLSCN-LAG-001' },
+    { id: 'lab-abuja-1', name: 'Clina-Lancet Laboratories — Wuse II', city: 'Abuja', code: 'MLSCN-ABJ-014' },
+    { id: 'lab-ph-1', name: 'Afriglobal Medicare — GRA Phase 2', city: 'Port Harcourt', code: 'MLSCN-PHC-008' },
+  ];
+  for (const lab of labs) {
+    await db.run(
+      'INSERT INTO accredited_labs (id, name, city, accreditation_code, is_active) VALUES (?, ?, ?, ?, 1) ON CONFLICT DO NOTHING',
+      lab.id,
+      lab.name,
+      lab.city,
+      lab.code
+    );
+  }
+}
+
+export async function purgeDemoData(db) {
+  const demoUsers = await db.all(
+    "SELECT id FROM users WHERE email LIKE '%@aegisng.demo' OR id IN ('user-amara-001', 'user-tunde-002', 'user-zuri-003', 'user-tola-004')"
+  );
+  if (!demoUsers || demoUsers.length === 0) return;
+
+  const ids = demoUsers.map((u) => u.id);
+  const ph = ids.map(() => '?').join(', ');
+
+  // Collect demo post IDs & comment IDs for clean relational cleanup
+  const demoPosts = await db.all(`SELECT id FROM posts WHERE author_id IN (${ph})`, ...ids);
+  const postIds = demoPosts.map((p) => p.id);
+
+  if (postIds.length > 0) {
+    const pph = postIds.map(() => '?').join(', ');
+    const demoComments = await db.all(
+      `SELECT id FROM post_comments WHERE post_id IN (${pph}) OR author_id IN (${ph})`,
+      ...postIds,
+      ...ids
+    );
+    const commentIds = demoComments.map((c) => c.id);
+    if (commentIds.length > 0) {
+      const cph = commentIds.map(() => '?').join(', ');
+      await db.run(`DELETE FROM comment_likes WHERE comment_id IN (${cph})`, ...commentIds);
+      await db.run(`DELETE FROM comment_bookmarks WHERE comment_id IN (${cph})`, ...commentIds);
+    }
+    await db.run(`DELETE FROM post_comments WHERE post_id IN (${pph})`, ...postIds);
+    await db.run(`DELETE FROM post_likes WHERE post_id IN (${pph})`, ...postIds);
+    await db.run(`DELETE FROM post_bookmarks WHERE post_id IN (${pph})`, ...postIds);
+    await db.run(`DELETE FROM posts WHERE id IN (${pph})`, ...postIds);
+  }
+
+  await db.run(`DELETE FROM comment_likes WHERE user_id IN (${ph})`, ...ids);
+  await db.run(`DELETE FROM comment_bookmarks WHERE user_id IN (${ph})`, ...ids);
+  await db.run(`DELETE FROM post_comments WHERE author_id IN (${ph})`, ...ids);
+  await db.run(`DELETE FROM post_likes WHERE user_id IN (${ph})`, ...ids);
+  await db.run(`DELETE FROM post_bookmarks WHERE user_id IN (${ph})`, ...ids);
+  await db.run(`DELETE FROM subscriptions WHERE subscriber_id IN (${ph}) OR target_user_id IN (${ph})`, ...ids, ...ids);
+  await db.run(`DELETE FROM notifications WHERE user_id IN (${ph}) OR actor_id IN (${ph})`, ...ids, ...ids);
+  await db.run(`DELETE FROM direct_messages WHERE sender_id IN (${ph}) OR receiver_id IN (${ph})`, ...ids, ...ids);
+  await db.run(`DELETE FROM health_passes WHERE user_id IN (${ph})`, ...ids);
+  await db.run(`DELETE FROM username_history WHERE user_id IN (${ph})`, ...ids);
+  await db.run(`DELETE FROM trusted_contacts WHERE user_id IN (${ph})`, ...ids);
+  await db.run(`DELETE FROM sos_alerts WHERE user_id IN (${ph})`, ...ids);
+  await db.run(`DELETE FROM location_pings WHERE user_id IN (${ph})`, ...ids);
+  await db.run(`DELETE FROM appointments WHERE provider_id IN (${ph}) OR client_id IN (${ph})`, ...ids, ...ids);
+  await db.run(`DELETE FROM wallet_transactions WHERE user_id IN (${ph})`, ...ids);
+  await db.run(`DELETE FROM wallets WHERE user_id IN (${ph})`, ...ids);
+  await db.run(`DELETE FROM escrow_holds WHERE payer_id IN (${ph}) OR payee_id IN (${ph})`, ...ids, ...ids);
+  await db.run(`DELETE FROM user_blocks WHERE blocker_id IN (${ph}) OR blocked_id IN (${ph})`, ...ids, ...ids);
+  await db.run(`DELETE FROM user_reports WHERE reporter_id IN (${ph}) OR target_user_id IN (${ph})`, ...ids, ...ids);
+  await db.run(`DELETE FROM users WHERE id IN (${ph})`, ...ids);
+}
+
 export async function seedDemoData(db) {
   const existing = await db.get('SELECT COUNT(*) as count FROM users');
   if (existing.count > 0) return;
@@ -72,16 +143,7 @@ export async function seedDemoData(db) {
   const daysAgo = (d) => new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
   const minsAgo = (m) => new Date(Date.now() - m * 60 * 1000).toISOString();
 
-  // Accredited labs (Phase 2 ready)
-  const labs = [
-    { id: 'lab-lagos-1', name: 'Synlab Nigeria — Victoria Island', city: 'Lagos', code: 'MLSCN-LAG-001' },
-    { id: 'lab-abuja-1', name: 'Clina-Lancet Laboratories — Wuse II', city: 'Abuja', code: 'MLSCN-ABJ-014' },
-    { id: 'lab-ph-1', name: 'Afriglobal Medicare — GRA Phase 2', city: 'Port Harcourt', code: 'MLSCN-PHC-008' },
-  ];
-  const insertLab = { run: (...args) => db.run('INSERT INTO accredited_labs (id, name, city, accreditation_code, is_active) VALUES (?, ?, ?, ?, 1) ON CONFLICT DO NOTHING', ...args) };
-  for (const lab of labs) {
-    await await insertLab.run(lab.id, lab.name, lab.city, lab.code);
-  }
+  await seedReferenceData(db);
 
   // Seed demo users
   const amaraId = 'user-amara-001';

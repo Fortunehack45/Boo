@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeft, CheckCircle2, ExternalLink, MapPin, Radio, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, ExternalLink, MapPin, Radio } from 'lucide-react';
+import { VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, type LocationPing } from '../api';
 
 interface TrackResponse {
@@ -164,14 +165,14 @@ export function LiveTrackView({ shareToken, onBack }: { shareToken: string; onBa
                     <div className="muted" style={{ fontSize: 11.5 }}>Checked-in member</div>
                     <div className="row" style={{ gap: 5, marginTop: 4 }}>
                       <strong style={{ fontSize: 14 }}>{data.appointment.provider_alias}</strong>
-                      {data.appointment.provider_kyc === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" />}
+                      {data.appointment.provider_kyc === 'VERIFIED' && <VerifiedBadge size={13} />}
                     </div>
                   </div>
                   <div className="card-subtle" style={{ padding: 12 }}>
                     <div className="muted" style={{ fontSize: 11.5 }}>Counterparty</div>
                     <div className="row" style={{ gap: 5, marginTop: 4 }}>
                       <strong style={{ fontSize: 14 }}>{data.appointment.client_alias}</strong>
-                      {data.appointment.client_kyc === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" />}
+                      {data.appointment.client_kyc === 'VERIFIED' && <VerifiedBadge size={13} />}
                     </div>
                   </div>
                 </div>

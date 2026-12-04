@@ -9,6 +9,7 @@ import {
   CalendarCheck,
   Camera,
   CheckCircle2,
+  ChevronRight,
   Copy,
   CornerDownRight,
   Edit3,
@@ -30,6 +31,7 @@ import {
   UserPlus,
   Wallet,
 } from 'lucide-react';
+import { VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatCompactNumber, formatRelativeTime, type FeedPost, type FullProfileResponse, type ProfileReplyItem, type User } from '../api';
 import { analyzeAndPrepareImage, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar, BANNER_PRESETS, getBannerStyle } from './Avatar';
@@ -37,9 +39,11 @@ import { Dropdown } from './Dropdown';
 import { ImageEditorModal } from './ImageEditorModal';
 import { PostCard } from './PostCard';
 import { ProfileComposeModal } from './ProfileComposeModal';
+import { PullToRefresh } from './PullToRefresh';
 import type { ReportTarget } from './ReportUserModal';
 import { RichPostText } from './RichPostText';
 import type { SubscribeTarget } from './SubscribeModal';
+import { UsernameHistoryPage } from './UsernameHistoryPage';
 
 interface ProfilePanelProps {
   currentUser: User;
@@ -388,11 +392,158 @@ export function ProfilePanel({
   };
 
   if (loading && !data) {
-    return <div className="section-pad muted" style={{ textAlign: 'center', padding: 36 }}>Loading profile…</div>;
+    return (
+      <div aria-busy="true" aria-label="Loading profile">
+        {/* Exact Banner + Floating Back & More Button Shapes */}
+        <div className="profile-banner-wrap" style={{ position: 'relative' }}>
+          <div className="profile-banner boo-skeleton" style={{ borderRadius: 0 }} />
+          <div
+            className="boo-skeleton"
+            style={{
+              position: 'absolute',
+              top: 'calc(12px + var(--safe-top, 0px))',
+              left: 12,
+              width: 34,
+              height: 34,
+              borderRadius: '50%',
+              opacity: 0.7,
+            }}
+          />
+          <div
+            className="boo-skeleton"
+            style={{
+              position: 'absolute',
+              top: 'calc(12px + var(--safe-top, 0px))',
+              right: 12,
+              width: 34,
+              height: 34,
+              borderRadius: '50%',
+              opacity: 0.7,
+            }}
+          />
+        </div>
+
+        {/* Exact Profile Body */}
+        <div className="profile-body">
+          <div className="profile-avatar-row">
+            <div
+              className="boo-skeleton"
+              style={{
+                width: 76,
+                height: 76,
+                borderRadius: '50%',
+                border: '4px solid var(--bg-canvas)',
+                flexShrink: 0,
+              }}
+            />
+            <div className="row" style={{ gap: 8, paddingBottom: 2 }}>
+              <div className="boo-skeleton" style={{ width: 84, height: 34, borderRadius: 999 }} />
+              <div className="boo-skeleton" style={{ width: 112, height: 34, borderRadius: 999 }} />
+            </div>
+          </div>
+
+          {/* Display Name + Verification Pill */}
+          <div className="row" style={{ gap: 8, marginTop: 10 }}>
+            <div className="boo-skeleton" style={{ width: 118, height: 22, borderRadius: 6 }} />
+            <div className="boo-skeleton" style={{ width: 78, height: 20, borderRadius: 999 }} />
+          </div>
+          {/* @username */}
+          <div className="boo-skeleton" style={{ width: 84, height: 14, borderRadius: 6, marginTop: 6 }} />
+
+          {/* Exact 3 Meta Rows (Location, Joined, Username Changed) */}
+          <div className="profile-meta-list" style={{ marginTop: 12 }}>
+            <div className="profile-meta-item">
+              <div className="boo-skeleton" style={{ width: 14, height: 14, borderRadius: '50%', flexShrink: 0 }} />
+              <div className="boo-skeleton" style={{ width: 148, height: 13, borderRadius: 6 }} />
+            </div>
+            <div className="profile-meta-item">
+              <div className="boo-skeleton" style={{ width: 14, height: 14, borderRadius: 4, flexShrink: 0 }} />
+              <div className="boo-skeleton" style={{ width: 164, height: 13, borderRadius: 6 }} />
+            </div>
+            <div className="profile-meta-item">
+              <div className="boo-skeleton" style={{ width: 14, height: 14, borderRadius: '50%', flexShrink: 0 }} />
+              <div className="boo-skeleton" style={{ width: 176, height: 13, borderRadius: 6 }} />
+            </div>
+          </div>
+
+          {/* Exact Stats Row (Subscribers · Subscribing) */}
+          <div className="profile-stats">
+            <div className="boo-skeleton" style={{ width: 92, height: 14, borderRadius: 6 }} />
+            <div className="boo-skeleton" style={{ width: 96, height: 14, borderRadius: 6 }} />
+          </div>
+        </div>
+
+        {/* Exact 5 Underline Tabs (Posts | Replies | Reposts | Collabs | Likes) */}
+        <div
+          className="underline-tabs static-tabs"
+          style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', alignItems: 'center', height: 44 }}
+        >
+          {[42, 48, 52, 50, 42].map((w, i) => (
+            <div
+              key={i}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                height: '100%',
+                position: 'relative',
+              }}
+            >
+              <div className="boo-skeleton" style={{ width: w, height: 13, borderRadius: 6 }} />
+              {i === 0 && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    bottom: 0,
+                    width: 44,
+                    height: 2.5,
+                    borderRadius: 999,
+                    background: 'var(--safe-emerald)',
+                    opacity: 0.45,
+                  }}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Exact PostCard Skeletons */}
+        {[0, 1].map((idx) => (
+          <div key={idx} style={{ display: 'flex', gap: 12, padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
+            <div className="boo-skeleton" style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="row-between" style={{ marginBottom: 8 }}>
+                <div className="row" style={{ gap: 6 }}>
+                  <div className="boo-skeleton" style={{ width: 88, height: 14, borderRadius: 6 }} />
+                  <div className="boo-skeleton" style={{ width: 64, height: 13, borderRadius: 6 }} />
+                </div>
+                <div className="boo-skeleton" style={{ width: 28, height: 12, borderRadius: 6 }} />
+              </div>
+              <div className="boo-skeleton" style={{ width: '92%', height: 13, borderRadius: 6, marginBottom: 6 }} />
+              <div className="boo-skeleton" style={{ width: '68%', height: 13, borderRadius: 6, marginBottom: 10 }} />
+              {idx === 0 && (
+                <div className="boo-skeleton" style={{ width: '100%', height: 220, borderRadius: 14, marginBottom: 10 }} />
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', maxWidth: 260, paddingTop: 4 }}>
+                <div className="boo-skeleton" style={{ width: 32, height: 14, borderRadius: 999 }} />
+                <div className="boo-skeleton" style={{ width: 32, height: 14, borderRadius: 999 }} />
+                <div className="boo-skeleton" style={{ width: 32, height: 14, borderRadius: 999 }} />
+                <div className="boo-skeleton" style={{ width: 32, height: 14, borderRadius: 999 }} />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
   }
 
   if (!data) {
-    return <div className="section-pad muted">Profile not found.</div>;
+    return (
+      <div className="section-pad muted" style={{ paddingTop: 'calc(var(--safe-top, 0px) + 24px)' }}>
+        Profile not found.
+      </div>
+    );
   }
 
   const { profile } = data;
@@ -402,6 +553,21 @@ export function ProfilePanel({
     month: 'long',
     year: 'numeric',
   });
+
+  // Dedicated Username History Page (Boo Connected Thread Board)
+  if (showHistory) {
+    return (
+      <UsernameHistoryPage
+        displayAlias={profile.display_alias}
+        currentUsername={profile.username}
+        kycStatus={profile.kyc_status}
+        createdAt={profile.created_at}
+        changeCount={profile.username_change_count}
+        history={profile.username_history}
+        onBack={() => setShowHistory(false)}
+      />
+    );
+  }
 
   // Full-Page Subscribers / Subscribing View (Instagram / TikTok / X style)
   if (subsModal) {
@@ -422,7 +588,7 @@ export function ProfilePanel({
         <div
           className="row"
           style={{
-            padding: '10px 12px',
+            padding: 'calc(var(--safe-top, 0px) + 10px) 12px 10px',
             borderBottom: '1px solid var(--border-hairline)',
             background: 'var(--bg-canvas)',
             position: 'sticky',
@@ -449,7 +615,7 @@ export function ProfilePanel({
               <strong style={{ fontSize: 16, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {profile.display_alias}
               </strong>
-              {profile.kyc_status === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" />}
+              {profile.kyc_status === 'VERIFIED' && <VerifiedBadge size={14} />}
             </div>
             <div className="muted" style={{ fontSize: 12.5 }}>@{profile.username}</div>
           </div>
@@ -542,7 +708,7 @@ export function ProfilePanel({
                         <strong style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {u.display_alias}
                         </strong>
-                        {u.kyc_status === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" style={{ flexShrink: 0 }} />}
+                        {u.kyc_status === 'VERIFIED' && <VerifiedBadge size={14} />}
                       </div>
                       <div className="muted" style={{ fontSize: 12.5 }}>@{u.username}</div>
                       <div className="muted" style={{ fontSize: 12, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -585,6 +751,7 @@ export function ProfilePanel({
             : [];
 
   return (
+    <PullToRefresh safeTop onRefresh={() => loadProfile(true)}>
     <div>
       {/* Full-Bleed Profile Banner with Floating Circular Back & ⋮ Controls */}
       <div className="profile-banner-wrap" style={{ position: 'relative' }}>
@@ -949,37 +1116,23 @@ export function ProfilePanel({
             <span>Joined {joinedFormatted}</span>
           </div>
           <div className="profile-meta-item">
-            <History size={14} color={profile.username_change_count > 0 ? '#B54708' : '#868C98'} style={{ flexShrink: 0 }} />
-            <span>
-              Username changed{' '}
-              <strong>
-                {profile.username_change_count} {profile.username_change_count === 1 ? 'time' : 'times'}
-              </strong>
-            </span>
-            {profile.username_history.length > 0 && (
-              <button
-                type="button"
-                className="link-inline"
-                style={{ fontSize: 12, color: 'var(--safe-emerald)', marginLeft: 4 }}
-                onClick={() => setShowHistory((v) => !v)}
-              >
-                {showHistory ? 'Hide history' : 'View history'}
-              </button>
-            )}
+            <button
+              id="btn-open-username-history"
+              type="button"
+              className="uh-meta-btn"
+              onClick={() => setShowHistory(true)}
+            >
+              <History size={14} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
+              <span>
+                Username changed{' '}
+                <strong>
+                  {profile.username_change_count} {profile.username_change_count === 1 ? 'time' : 'times'}
+                </strong>
+              </span>
+              <ChevronRight size={14} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
+            </button>
           </div>
         </div>
-
-        {showHistory && profile.username_history.length > 0 && (
-          <div className="card-subtle" style={{ marginTop: 10, padding: 10, fontSize: 12 }}>
-            <div style={{ fontWeight: 700, marginBottom: 4 }}>Username Change Log</div>
-            {profile.username_history.map((h, i) => (
-              <div key={i} className="row-between mono" style={{ marginTop: 3 }}>
-                <span>@{h.old_username} → @{h.new_username}</span>
-                <span className="muted">{new Date(h.changed_at).toLocaleDateString('en-NG')}</span>
-              </div>
-            ))}
-          </div>
-        )}
 
         <div className="profile-stats">
           <button
@@ -1096,7 +1249,7 @@ export function ProfilePanel({
                       <strong style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {profile.display_alias}
                       </strong>
-                      {profile.kyc_status === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />}
+                      {profile.kyc_status === 'VERIFIED' && <VerifiedBadge size={13} />}
                       <span className="muted" style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         @{profile.username}
                       </span>
@@ -1633,5 +1786,6 @@ export function ProfilePanel({
         />
       )}
     </div>
+    </PullToRefresh>
   );
 }

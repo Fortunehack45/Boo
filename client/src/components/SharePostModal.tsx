@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Check, Link2, Search, Send, Share2, ShieldCheck, X } from 'lucide-react';
+import { Check, Link2, Search, Send, Share2, X } from 'lucide-react';
+import { VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, type FeedPost, type ProfileSummary } from '../api';
 import { Avatar } from './Avatar';
 
@@ -82,7 +83,7 @@ export function SharePostModal({ post, profiles, onClose, onToast }: SharePostMo
         <div className="card-subtle" style={{ padding: '10px 12px', marginBottom: 12 }}>
           <div className="row" style={{ gap: 5, fontSize: 13 }}>
             <strong>{target.author_alias}</strong>
-            {target.author_kyc === 'VERIFIED' && <ShieldCheck size={12} color="#0E7C5F" />}
+            {target.author_kyc === 'VERIFIED' && <VerifiedBadge size={12} />}
             <span className="muted">@{target.author_username}</span>
           </div>
           <div
@@ -148,7 +149,7 @@ export function SharePostModal({ post, profiles, onClose, onToast }: SharePostMo
                     <div style={{ minWidth: 0, overflow: 'hidden' }}>
                       <div className="row" style={{ gap: 4, fontSize: 13.5, fontWeight: 600 }}>
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.display_alias}</span>
-                        {p.kyc_status === 'VERIFIED' && <ShieldCheck size={12} color="#0E7C5F" style={{ flexShrink: 0 }} />}
+                        {p.kyc_status === 'VERIFIED' && <VerifiedBadge size={12} />}
                       </div>
                       <div className="muted" style={{ fontSize: 12 }}>@{p.username}</div>
                     </div>

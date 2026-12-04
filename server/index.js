@@ -1,4 +1,4 @@
-import { createDatabase, seedDemoData } from './db/database.js';
+import { createDatabase, purgeDemoData, seedReferenceData } from './db/database.js';
 import { createApp } from './app.js';
 import { runOverdueCheck } from './services/escalation.js';
 
@@ -10,7 +10,8 @@ const CLIENT_URL =
 
 const db = createDatabase();
 try {
-  await seedDemoData(db);
+  await seedReferenceData(db);
+  await purgeDemoData(db);
 } catch (err) {
   console.error('[Boo DB Init Error]', err?.message || err);
 }

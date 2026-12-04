@@ -752,17 +752,16 @@ h1, h2, h3 {
   position: fixed;
   inset: 0;
   z-index: 200;
-  background: rgba(8, 10, 14, 0.56);
-  backdrop-filter: blur(4px);
+  background: rgba(8, 10, 14, 0.64);
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  animation: fadeBackdrop 150ms ease-out;
+  animation: fadeBackdrop 140ms ease-out;
 }
 
 .dd-sheet {
   width: 100%;
-  max-width: 520px;
+  max-width: 580px;
   max-height: 70dvh;
   background: var(--bg-canvas);
   border-top-left-radius: 22px;
@@ -1171,7 +1170,7 @@ h1, h2, h3 {
 
 /* Profile Header */
 .profile-banner {
-  height: 124px;
+  height: calc(124px + var(--safe-top, 0px));
   width: 100%;
   position: relative;
 }
@@ -1628,7 +1627,7 @@ body::before {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 12px;
+  padding: calc(12px + var(--safe-top, 0px)) 12px calc(12px + var(--safe-bottom, 0px));
 }
 
 @media (min-width: 600px) {
@@ -1640,7 +1639,7 @@ body::before {
 .modal-sheet {
   width: 100%;
   max-width: 440px;
-  max-height: 90dvh;
+  max-height: calc(90dvh - var(--safe-top, 0px));
   overflow-y: auto;
   background: var(--bg-canvas);
   border-radius: var(--radius-lg);
@@ -1669,7 +1668,7 @@ body::before {
   min-height: 100dvh;
   background: #F4F7FA;
   color: #1D2939;
-  padding: 24px 20px;
+  padding: calc(24px + var(--safe-top, 0px)) 20px calc(24px + var(--safe-bottom, 0px));
   max-width: 580px;
   margin: 0 auto;
 }
@@ -1848,7 +1847,7 @@ body::before {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 18px;
+  padding: calc(var(--safe-top, 0px) + 18px) 18px calc(var(--safe-bottom, 0px) + 18px);
 }
 
 .lightbox-img {
@@ -2441,4 +2440,98 @@ body::before {
   }
 }
 
+/* ============================================================================
+   Skeleton Loading & X-Style Video Loading Placeholder
+   ============================================================================ */
+@keyframes boo-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
 
+.boo-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--bg-subtle) 25%,
+    var(--bg-hover) 50%,
+    var(--bg-subtle) 75%
+  );
+  background-size: 200% 100%;
+  animation: boo-shimmer 1.35s ease-in-out infinite;
+  border-radius: 8px;
+}
+
+.boo-skeleton-dark {
+  background: linear-gradient(
+    90deg,
+    #0E1116 20%,
+    #191E26 50%,
+    #0E1116 80%
+  );
+  background-size: 200% 100%;
+  animation: boo-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes boo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.x-vid-loading-spinner {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, 0.16);
+  border-top-color: #10B981;
+  animation: boo-spin 0.75s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boo-skeleton,
+  .boo-skeleton-dark {
+    animation: none;
+  }
+}
+
+/* ============================================================================
+   Username History Page (Clean Minimal List)
+   ============================================================================ */
+.uh-section-label {
+  padding: 16px 16px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.uh-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.uh-meta-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: opacity 120ms ease;
+}
+
+.uh-meta-btn:active {
+  opacity: 0.7;
+}

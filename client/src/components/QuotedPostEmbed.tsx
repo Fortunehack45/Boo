@@ -1,4 +1,5 @@
-import { Lock, ShieldCheck } from 'lucide-react';
+import { Lock } from 'lucide-react';
+import { VerifiedBadge } from './VerifiedBadge';
 import { formatRelativeTime, type FeedPost } from '../api';
 import { Avatar } from './Avatar';
 import { PostMediaGrid } from './PostMediaGrid';
@@ -74,7 +75,7 @@ export function QuotedPostEmbed({
             {quoted.author_alias}
           </strong>
           {quoted.author_kyc === 'VERIFIED' && (
-            <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />
+            <VerifiedBadge size={13} />
           )}
           <span
             className="muted"

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Hash, ShieldCheck } from 'lucide-react';
+import { Hash } from 'lucide-react';
+import { VerifiedBadge } from './VerifiedBadge';
 import { apiRequest } from '../api';
 import { Avatar } from './Avatar';
 
@@ -179,7 +180,7 @@ export function MentionHashtagSuggest({
                     {u.display_alias}
                   </strong>
                   {u.kyc_status === 'VERIFIED' && (
-                    <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />
+                    <VerifiedBadge size={13} />
                   )}
                 </div>
                 <div className="muted" style={{ fontSize: 12 }}>

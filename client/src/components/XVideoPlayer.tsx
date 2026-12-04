@@ -52,6 +52,11 @@ export function XVideoPlayer({
   const [bufferedPct, setBufferedPct] = useState(0);
   const [speedIdx, setSpeedIdx] = useState(0);
   const [scrubbing, setScrubbing] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
+
+  useEffect(() => {
+    setVideoReady(false);
+  }, [src]);
 
   const bindRef = (el: HTMLVideoElement | null) => {
     internalRef.current = el;
@@ -177,6 +182,7 @@ export function XVideoPlayer({
       <video
         ref={bindRef}
         src={src}
+        poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
         playsInline
         loop={mode === 'inline'}
         muted={muted}
@@ -188,6 +194,8 @@ export function XVideoPlayer({
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
+        onLoadedData={() => setVideoReady(true)}
+        onCanPlay={() => setVideoReady(true)}
         onLoadedMetadata={(e) => {
           const v = e.currentTarget;
           if (Number.isFinite(v.duration)) setDuration(v.duration);
@@ -212,10 +220,28 @@ export function XVideoPlayer({
         }}
       />
 
+      {/* X-style dark loading shimmer + subtle spinner until first frame is ready */}
+      {!videoReady && !(protectedMedia && blackedOut) && (
+        <div
+          className="boo-skeleton-dark"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 2,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            pointerEvents: 'none',
+          }}
+        >
+          <div className="x-vid-loading-spinner" />
+        </div>
+      )}
+
       {/* INLINE MODE: Minimal X-style Feed Video HUD */}
       {mode === 'inline' && (
         <>
-          {!playing && (
+          {!playing && videoReady && (
             <div
               style={{
                 position: 'absolute',

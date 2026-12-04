@@ -1066,27 +1066,6 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     if (!profile) return res.status(404).json({ error: 'Profile not found.' });
 
-    const subscribersCount = Number((await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', profile.id))?.c || 0);
-    const subscribingCount = Number((await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE subscriber_id = ?', profile.id))?.c || 0);
-    const isSubscribed = Boolean(
-      await db.get('SELECT 1 FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', req.user.id, profile.id)
-    );
-
-    const healthPass = await db.get(`
-      SELECT hp.pass_token, hp.status, hp.screened_at, hp.expires_at, l.name as lab_name
-      FROM health_passes hp
-      JOIN accredited_labs l ON l.id = hp.lab_id
-      WHERE hp.user_id = ?
-      ORDER BY hp.screened_at DESC LIMIT 1
-    `, profile.id);
-
-    const usernameHistory = await db.all(`
-      SELECT old_username, new_username, changed_at
-      FROM username_history
-      WHERE user_id = ?
-      ORDER BY changed_at DESC LIMIT 10
-    `, profile.id);
-
     const baseSelect = `
       SELECT
         p.*,
@@ -1099,44 +1078,83 @@ export function registerSocialRoutes(app, db, requireAuth) {
       LEFT JOIN users cu ON cu.id = p.collab_user_id
     `;
 
-    const ownPosts = await db.all(`${baseSelect} WHERE p.author_id = ? AND p.post_type = 'POST' ORDER BY p.created_at DESC`, profile.id);
-    const reposts = await db.all(`${baseSelect} WHERE p.author_id = ? AND p.post_type = 'REPOST' ORDER BY p.created_at DESC`, profile.id);
-    const collabs = await db.all(`${baseSelect} WHERE p.post_type = 'COLLAB' AND (p.author_id = ? OR p.collab_user_id = ?) ORDER BY p.created_at DESC`, profile.id, profile.id);
+    const isMe = profile.id === req.user.id;
 
-    const replies = (await db.all(`
-      SELECT
-        c.id, c.post_id, c.parent_comment_id, c.content, c.views_count, c.created_at,
-        p.content as post_content,
-        pu.display_alias as post_author_alias,
-        pu.username as post_author_username,
-        (SELECT COUNT(*) FROM post_comments c2 WHERE c2.parent_comment_id = c.id) as replies_count,
-        (SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id) as likes_count,
-        EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = ?) as liked_by_me,
-        EXISTS(SELECT 1 FROM comment_bookmarks cb WHERE cb.comment_id = c.id AND cb.user_id = ?) as bookmarked_by_me
-      FROM post_comments c
-      JOIN posts p ON p.id = c.post_id
-      JOIN users pu ON pu.id = p.author_id
-      WHERE c.author_id = ?
-      ORDER BY c.created_at DESC
-      LIMIT 40
-    `, req.user.id, req.user.id, profile.id)).map((r) => ({
+    const [
+      subCountRow,
+      subscribingCountRow,
+      isSubscribedRow,
+      healthPass,
+      usernameHistory,
+      ownPosts,
+      reposts,
+      collabs,
+      replyRows,
+      likedRows,
+    ] = await Promise.all([
+      db.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', profile.id),
+      db.get('SELECT COUNT(*) as c FROM subscriptions WHERE subscriber_id = ?', profile.id),
+      db.get('SELECT 1 FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', req.user.id, profile.id),
+      db.get(`
+        SELECT hp.pass_token, hp.status, hp.screened_at, hp.expires_at, l.name as lab_name
+        FROM health_passes hp
+        JOIN accredited_labs l ON l.id = hp.lab_id
+        WHERE hp.user_id = ?
+        ORDER BY hp.screened_at DESC LIMIT 1
+      `, profile.id),
+      db.all(`
+        SELECT old_username, new_username, changed_at
+        FROM username_history
+        WHERE user_id = ?
+        ORDER BY changed_at DESC LIMIT 100
+      `, profile.id),
+      db.all(`${baseSelect} WHERE p.author_id = ? AND p.post_type = 'POST' ORDER BY p.created_at DESC`, profile.id),
+      db.all(`${baseSelect} WHERE p.author_id = ? AND p.post_type = 'REPOST' ORDER BY p.created_at DESC`, profile.id),
+      db.all(`${baseSelect} WHERE p.post_type = 'COLLAB' AND (p.author_id = ? OR p.collab_user_id = ?) ORDER BY p.created_at DESC`, profile.id, profile.id),
+      db.all(`
+        SELECT
+          c.id, c.post_id, c.parent_comment_id, c.content, c.views_count, c.created_at,
+          p.content as post_content,
+          pu.display_alias as post_author_alias,
+          pu.username as post_author_username,
+          (SELECT COUNT(*) FROM post_comments c2 WHERE c2.parent_comment_id = c.id) as replies_count,
+          (SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id) as likes_count,
+          EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = ?) as liked_by_me,
+          EXISTS(SELECT 1 FROM comment_bookmarks cb WHERE cb.comment_id = c.id AND cb.user_id = ?) as bookmarked_by_me
+        FROM post_comments c
+        JOIN posts p ON p.id = c.post_id
+        JOIN users pu ON pu.id = p.author_id
+        WHERE c.author_id = ?
+        ORDER BY c.created_at DESC
+        LIMIT 40
+      `, req.user.id, req.user.id, profile.id),
+      isMe
+        ? db.all(`
+            ${baseSelect}
+            JOIN post_likes pl ON pl.post_id = p.id
+            WHERE pl.user_id = ?
+            ORDER BY pl.created_at DESC
+            LIMIT 50
+          `, profile.id)
+        : Promise.resolve([]),
+    ]);
+
+    const subscribersCount = Number(subCountRow?.c || 0);
+    const subscribingCount = Number(subscribingCountRow?.c || 0);
+    const isSubscribed = Boolean(isSubscribedRow);
+    const replies = replyRows.map((r) => ({
       ...r,
       views_count: r.views_count ?? 1,
       liked_by_me: Boolean(r.liked_by_me),
       bookmarked_by_me: Boolean(r.bookmarked_by_me),
     }));
 
-    // Strictly private: Liked posts are ONLY returned when viewing your own profile
-    const isMe = profile.id === req.user.id;
-    const likedRows = isMe
-      ? await db.all(`
-          ${baseSelect}
-          JOIN post_likes pl ON pl.post_id = p.id
-          WHERE pl.user_id = ?
-          ORDER BY pl.created_at DESC
-          LIMIT 50
-        `, profile.id)
-      : [];
+    const [posts, hydratedReposts, hydratedCollabs, likes] = await Promise.all([
+      hydratePosts(db, ownPosts, req.user.id),
+      hydratePosts(db, reposts, req.user.id),
+      hydratePosts(db, collabs, req.user.id),
+      isMe ? hydratePosts(db, likedRows, req.user.id) : Promise.resolve([]),
+    ]);
 
     res.json({
       profile: {
@@ -1147,11 +1165,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
         health_pass: healthPass || null,
         username_history: usernameHistory,
       },
-      posts: await hydratePosts(db, ownPosts, req.user.id),
+      posts,
       replies,
-      reposts: await hydratePosts(db, reposts, req.user.id),
-      collabs: await hydratePosts(db, collabs, req.user.id),
-      likes: isMe ? await hydratePosts(db, likedRows, req.user.id) : [],
+      reposts: hydratedReposts,
+      collabs: hydratedCollabs,
+      likes,
     });
   });
 
@@ -1736,8 +1754,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (!w) {
       const now = new Date().toISOString();
       await db.run(`
-        INSERT INTO wallets (user_id, available_balance_ngn, pending_balance_ngn, bank_name, account_last4, account_name, updated_at)RT INTO wallets (user_id, available_balance_ngn, pending_balance_ngn, bank_name, account_last4, account_name, updated_at)
+        INSERT INTO wallets (user_id, available_balance_ngn, pending_balance_ngn, bank_name, account_last4, account_name, updated_at)
         VALUES (?, 0, 0, '', '', '', ?)
+        ON CONFLICT (user_id) DO NOTHING
       `, userId, now);
       w = await db.get('SELECT * FROM wallets WHERE user_id = ?', userId);
     }

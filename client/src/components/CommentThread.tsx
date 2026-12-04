@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CornerDownRight, Heart, Send, ShieldCheck } from 'lucide-react';
+import { CornerDownRight, Heart, Send } from 'lucide-react';
+import { VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatRelativeTime, type PostComment } from '../api';
 import { Avatar } from './Avatar';
 
@@ -85,7 +86,7 @@ function CommentNode({
             >
               {node.author_alias}
             </button>
-            {node.author_kyc === 'VERIFIED' && <ShieldCheck size={12} color="#0B7A5C" />}
+            {node.author_kyc === 'VERIFIED' && <VerifiedBadge size={12} />}
             <span className="muted" style={{ fontSize: 12 }}>
               @{node.author_username} · {formatRelativeTime(node.created_at)}
             </span>

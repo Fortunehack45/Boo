@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { PullToRefresh } from './components/PullToRefresh';
 import {
   AlertTriangle,
@@ -27,6 +27,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { VerifiedBadge } from './components/VerifiedBadge';
 import {
   ApiError,
   apiRequest,
@@ -153,7 +154,9 @@ export default function App() {
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
 
-  // Sync navigation state to URL query params so reloading stays on the exact page/section
+  const isPoppingRef = useRef(false);
+
+  // Sync navigation state to browser history so phone/browser Back button navigates in-app
   useEffect(() => {
     if (trackToken) return;
     const params = new URLSearchParams();
@@ -169,9 +172,37 @@ export default function App() {
     const qs = params.toString();
     const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
     if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
-      window.history.replaceState(null, '', nextUrl);
+      if (isPoppingRef.current) {
+        isPoppingRef.current = false;
+      } else {
+        window.history.pushState(null, '', nextUrl);
+      }
+    } else {
+      isPoppingRef.current = false;
     }
   }, [trackToken, tab, safetySubTab, viewingProfileId, activePostId, activeReplyId, chatPeerId, searchInitialQuery]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (sidebarOpen) {
+        setSidebarOpen(false);
+        return;
+      }
+      isPoppingRef.current = true;
+      const params = new URLSearchParams(window.location.search);
+      const nextTab = params.get('tab') as MainTab | null;
+      const nextSec = params.get('section') as SafetySubTab | null;
+      setTab(nextTab && VALID_TABS.has(nextTab) ? nextTab : 'home');
+      setSafetySubTab(nextSec && VALID_SAFETY_TABS.has(nextSec) ? nextSec : 'hub');
+      setViewingProfileId(params.get('profile'));
+      setChatPeerId(params.get('chat'));
+      setSearchInitialQuery(params.get('q') || '');
+      setActivePostId(params.get('post'));
+      setActiveReplyId(params.get('reply'));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [sidebarOpen]);
 
   useEffect(() => {
     const vv = window.visualViewport;
@@ -659,7 +690,7 @@ export default function App() {
               </div>
               <div className="row" style={{ gap: 5 }}>
                 <strong style={{ fontSize: 16 }}>{user.display_alias}</strong>
-                {user.kyc_status === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" />}
+                {user.kyc_status === 'VERIFIED' && <VerifiedBadge size={14} />}
               </div>
               <div className="muted" style={{ fontSize: 13 }}>@{user.username}</div>
               <div className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
@@ -1004,7 +1035,7 @@ export default function App() {
             )}
 
             {tab === 'wallet' && (
-              <WalletPanel onToast={showToast} />
+              <WalletPanel onBack={() => setTab('home')} onToast={showToast} />
             )}
 
             {tab === 'settings' && (
@@ -1315,7 +1346,7 @@ export default function App() {
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <h2 style={{ fontSize: 18, marginBottom: 6 }}>Confirm Safe Check-Out</h2>
             <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
-              Enter your <strong>Safe PIN</strong> (demo: <span className="mono">2468</span>) or your <strong>Silent Duress PIN</strong> (demo: <span className="mono">9110</span>).
+              Enter your <strong>Safe PIN</strong> or your <strong>Silent Duress PIN</strong>.
             </p>
             <form className="form-stack" onSubmit={handleCheckOut} autoComplete="off">
               <input
@@ -1344,7 +1375,7 @@ export default function App() {
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <h2 style={{ fontSize: 18, marginBottom: 6 }}>Stand Down Emergency SOS</h2>
             <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
-              Enter your verified <strong>Safe PIN</strong> (demo: <span className="mono">2468</span>) to send an All-Clear to your trusted contacts.
+              Enter your verified <strong>Safe PIN</strong> to send an All-Clear to your trusted contacts.
             </p>
             <form className="form-stack" onSubmit={handleResolveSos} autoComplete="off">
               <input

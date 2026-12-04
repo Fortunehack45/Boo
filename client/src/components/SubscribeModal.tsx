@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Lock, ShieldCheck, Wallet, X } from 'lucide-react';
+import { Lock, Wallet, X } from 'lucide-react';
+import { VerifiedBadge } from './VerifiedBadge';
 import { apiRequest } from '../api';
 import { Avatar } from './Avatar';
 
@@ -130,7 +131,7 @@ export function SubscribeModal({
                 <strong style={{ fontSize: 15.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {target.display_alias}
                 </strong>
-                {target.kyc_status === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" />}
+                {target.kyc_status === 'VERIFIED' && <VerifiedBadge size={14} />}
               </div>
               <div className="muted" style={{ fontSize: 13 }}>@{target.username}</div>
             </div>
