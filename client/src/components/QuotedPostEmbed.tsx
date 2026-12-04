@@ -49,40 +49,45 @@ export function QuotedPostEmbed({
       }}
     >
       <div className="row" style={{ gap: 6, marginBottom: 4, minWidth: 0 }}>
-        <Avatar
-          name={quoted.author_alias}
-          avatarUrl={quoted.author_avatar}
-          size={20}
-          onClick={
-            interactive && onOpenProfile
-              ? () => onOpenProfile(quoted.author_username)
-              : undefined
-          }
-        />
-        <strong
-          style={{
-            fontSize: 13.5,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
+        <div
+          className="row"
+          style={{ gap: 6, minWidth: 0, overflow: 'hidden', cursor: interactive && onOpenProfile ? 'pointer' : 'default' }}
+          onClick={(e) => {
+            if (!interactive || !onOpenProfile) return;
+            e.stopPropagation();
+            onOpenProfile(quoted.author_username);
           }}
         >
-          {quoted.author_alias}
-        </strong>
-        {quoted.author_kyc === 'VERIFIED' && (
-          <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />
-        )}
-        <span
-          className="muted"
-          style={{
-            fontSize: 12.5,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          @{quoted.author_username}
-        </span>
+          <Avatar
+            name={quoted.author_alias}
+            avatarUrl={quoted.author_avatar}
+            size={20}
+          />
+          <strong
+            style={{
+              fontSize: 13.5,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {quoted.author_alias}
+          </strong>
+          {quoted.author_kyc === 'VERIFIED' && (
+            <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />
+          )}
+          <span
+            className="muted"
+            style={{
+              fontSize: 12.5,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            @{quoted.author_username}
+          </span>
+        </div>
         <span className="muted" style={{ fontSize: 12, flexShrink: 0 }}>
           · {formatRelativeTime(quoted.created_at)}
         </span>

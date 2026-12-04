@@ -13,6 +13,7 @@ import {
   type ActiveTrigger,
 } from './MentionHashtagSuggest';
 import { QuotedPostEmbed } from './QuotedPostEmbed';
+import { XVideoPlayer } from './XVideoPlayer';
 
 interface PendingMediaItem {
   id: string;
@@ -372,7 +373,9 @@ export function ProfileComposeModal({
                       {item.type === 'image' ? (
                         <img src={item.url} alt="Attached photo" />
                       ) : (
-                        <video src={item.url} controls playsInline preload="metadata" />
+                        <div style={{ width: '100%', height: pendingMedia.length === 1 ? 240 : 160 }}>
+                          <XVideoPlayer src={item.url} mode="inline" />
+                        </div>
                       )}
                       <button
                         type="button"

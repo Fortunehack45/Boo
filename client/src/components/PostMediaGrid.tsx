@@ -10,12 +10,14 @@ import {
   X,
 } from 'lucide-react';
 import type { PostMediaItem } from '../api';
+import { Avatar } from './Avatar';
 import { XVideoPlayer } from './XVideoPlayer';
 
 export interface MediaViewerPostMeta {
   id: string;
   author_alias: string;
   author_username: string;
+  author_avatar?: string;
   content: string;
   comments_count: number;
   reposts_count: number;
@@ -24,6 +26,8 @@ export interface MediaViewerPostMeta {
   liked_by_me: boolean;
   reposted_by_me: boolean;
   bookmarked_by_me?: boolean;
+  onOpenProfile?: () => void;
+  onOpenPost?: () => void;
   onReply?: () => void;
   onRepost?: () => void;
   onLike?: () => void;
@@ -612,12 +616,30 @@ export function PostMediaGrid({
               }}
             >
               <div style={{ maxWidth: 560, margin: '0 auto' }}>
-                <div className="row" style={{ gap: 6, marginBottom: 4 }}>
+                <div
+                  className="row"
+                  style={{ gap: 8, marginBottom: 6, cursor: postMeta.onOpenProfile ? 'pointer' : 'default' }}
+                  onClick={() => {
+                    if (!postMeta.onOpenProfile) return;
+                    setViewerIndex(null);
+                    postMeta.onOpenProfile();
+                  }}
+                >
+                  <Avatar
+                    name={postMeta.author_alias}
+                    avatarUrl={postMeta.author_avatar}
+                    size={26}
+                  />
                   <strong style={{ fontSize: 14, color: '#FFFFFF' }}>{postMeta.author_alias}</strong>
-                  <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.68)' }}>@{postMeta.author_username}</span>
+                  <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.72)' }}>@{postMeta.author_username}</span>
                 </div>
                 {postMeta.content && (
                   <p
+                    onClick={() => {
+                      if (!postMeta.onOpenPost) return;
+                      setViewerIndex(null);
+                      postMeta.onOpenPost();
+                    }}
                     style={{
                       margin: '0 0 12px',
                       fontSize: 14,
@@ -627,6 +649,7 @@ export function PostMediaGrid({
                       WebkitLineClamp: 3,
                       WebkitBoxOrient: 'vertical',
                       overflow: 'hidden',
+                      cursor: postMeta.onOpenPost ? 'pointer' : 'default',
                     }}
                   >
                     {postMeta.content}

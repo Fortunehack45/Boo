@@ -156,9 +156,17 @@ function XReplyRow({
                 {node.author_alias}
               </button>
               {node.author_kyc === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />}
-              <span className="muted" style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <button
+                type="button"
+                className="link-inline muted"
+                style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenProfile(node.author_username);
+                }}
+              >
                 @{node.author_username}
-              </span>
+              </button>
             </div>
             <div className="row" style={{ gap: 4, flexShrink: 0, position: 'relative' }} onClick={(e) => e.stopPropagation()}>
               <span className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
@@ -826,7 +834,14 @@ export function PostDetailView({
                     </button>
                     {focusedNode.author_kyc === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" />}
                   </div>
-                  <div className="muted" style={{ fontSize: 13.5 }}>@{focusedNode.author_username}</div>
+                  <button
+                    type="button"
+                    className="link-inline muted"
+                    style={{ fontSize: 13.5 }}
+                    onClick={() => onOpenProfile(focusedNode.author_username)}
+                  >
+                    @{focusedNode.author_username}
+                  </button>
                 </div>
               </div>
               {(focusedNode.author_id === currentUser.id || post.author_id === currentUser.id) && (
@@ -1000,7 +1015,14 @@ export function PostDetailView({
                     </button>
                     {post.author_kyc === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" />}
                   </div>
-                  <div className="muted" style={{ fontSize: 13.5 }}>@{post.author_username}</div>
+                  <button
+                    type="button"
+                    className="link-inline muted"
+                    style={{ fontSize: 13.5 }}
+                    onClick={() => onOpenProfile(post.author_username)}
+                  >
+                    @{post.author_username}
+                  </button>
                 </div>
               </div>
               <div ref={postMenuRef} style={{ position: 'relative', flexShrink: 0 }}>
@@ -1307,6 +1329,7 @@ export function PostDetailView({
                       id: post.id,
                       author_alias: post.author_alias,
                       author_username: post.author_username,
+                      author_avatar: post.author_avatar,
                       content: post.content,
                       comments_count: comments.length,
                       reposts_count: post.reposts_count,
@@ -1315,6 +1338,7 @@ export function PostDetailView({
                       liked_by_me: post.liked_by_me,
                       reposted_by_me: post.reposted_by_me,
                       bookmarked_by_me: post.bookmarked_by_me,
+                      onOpenProfile: () => onOpenProfile(post.author_username),
                       onReply: () => document.getElementById('input-x-reply')?.focus(),
                       onRepost: handleRepost,
                       onLike: handleLikePost,

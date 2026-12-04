@@ -9,6 +9,7 @@ import { RepostSheet } from './RepostSheet';
 import type { ReportTarget } from './ReportUserModal';
 import { RichPostText } from './RichPostText';
 import type { SubscribeTarget } from './SubscribeModal';
+import { XVideoPlayer } from './XVideoPlayer';
 
 export interface PostEditPayload {
   content: string;
@@ -160,12 +161,17 @@ export function PostCard({
               {display.author_kyc === 'VERIFIED' && (
                 <ShieldCheck size={14} color="#0E7C5F" style={{ flexShrink: 0 }} aria-label="Verified 18+" />
               )}
-              <span
-                className="muted"
+              <button
+                type="button"
+                className="link-inline muted"
                 style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenProfile(display.author_username);
+                }}
               >
                 @{display.author_username}
-              </span>
+              </button>
             </div>
             <div className="row" style={{ gap: 4, flexShrink: 0, position: 'relative' }} onClick={(e) => e.stopPropagation()}>
               <span className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
@@ -507,7 +513,9 @@ export function PostCard({
                           {item.type === 'image' ? (
                             <img src={item.url} alt={`Media ${idx + 1}`} />
                           ) : (
-                            <video src={item.url} controls playsInline preload="metadata" />
+                            <div style={{ width: '100%', height: editMedia.length === 1 ? 220 : 150 }}>
+                              <XVideoPlayer src={item.url} mode="inline" />
+                            </div>
                           )}
                           <button
                             type="button"
@@ -681,6 +689,7 @@ export function PostCard({
                     id: targetId,
                     author_alias: display.author_alias,
                     author_username: display.author_username,
+                    author_avatar: display.author_avatar,
                     content: display.content,
                     comments_count: post.comments_count ?? 0,
                     reposts_count: post.reposts_count,
@@ -689,6 +698,8 @@ export function PostCard({
                     liked_by_me: post.liked_by_me,
                     reposted_by_me: post.reposted_by_me,
                     bookmarked_by_me: post.bookmarked_by_me,
+                    onOpenProfile: () => onOpenProfile(display.author_username),
+                    onOpenPost: () => onOpenPost(targetId),
                     onReply: () => onOpenPost(targetId),
                     onRepost: () => onRepost(targetId),
                     onLike: () => onLike(targetId),
