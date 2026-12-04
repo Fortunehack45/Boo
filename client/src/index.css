@@ -1659,3 +1659,21 @@ h1, h2, h3 {
   color: var(--ink-secondary);
 }
 
+
+.protected-media-wrap {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+@media print {
+  .protected-media-wrap,
+  .protected-media-wrap .post-media-tile {
+    background: #000000 !important;
+  }
+  .protected-media-wrap img,
+  .protected-media-wrap video {
+    visibility: hidden !important;
+    opacity: 0 !important;
+  }
+}

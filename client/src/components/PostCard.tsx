@@ -247,7 +247,11 @@ export function PostCard({
                 </div>
               )}
 
-              <PostMediaGrid items={display.media_items} fallbackUrl={display.media_url} />
+              <PostMediaGrid
+                items={display.media_items}
+                fallbackUrl={display.media_url}
+                protectedMedia={Boolean(display.subscribers_only)}
+              />
             </>
           )}
 

@@ -907,7 +907,11 @@ export function PostDetailView({
                 )}
 
                 <div style={{ marginBottom: 10 }}>
-                  <PostMediaGrid items={post.media_items} fallbackUrl={post.media_url} />
+                  <PostMediaGrid
+                    items={post.media_items}
+                    fallbackUrl={post.media_url}
+                    protectedMedia={Boolean(post.subscribers_only)}
+                  />
                 </div>
               </>
             )}
