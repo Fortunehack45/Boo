@@ -33,6 +33,7 @@ import { Dropdown } from './Dropdown';
 import { ImageEditorModal } from './ImageEditorModal';
 import { PostCard } from './PostCard';
 import { RichPostText } from './RichPostText';
+import type { SubscribeTarget } from './SubscribeModal';
 
 interface ProfilePanelProps {
   currentUser: User;
@@ -47,6 +48,8 @@ interface ProfilePanelProps {
   onBookWithUser: (userId: string) => void;
   onOpenWallet: () => void;
   onProfileUpdated: () => Promise<void>;
+  refreshKey?: number;
+  onRequestSubscribe?: (target: SubscribeTarget) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -69,6 +72,8 @@ export function ProfilePanel({
   onBookWithUser,
   onOpenWallet,
   onProfileUpdated,
+  refreshKey = 0,
+  onRequestSubscribe,
   onToast,
 }: ProfilePanelProps) {
   const [data, setData] = useState<FullProfileResponse | null>(null);
@@ -125,6 +130,10 @@ export function ProfilePanel({
     setShowHistory(false);
     setSubsModal(null);
   }, [profileIdentifier]);
+
+  useEffect(() => {
+    if (refreshKey > 0) loadProfile(true);
+  }, [refreshKey]);
 
   const openSubsModal = async (initialTab: 'subscribers' | 'subscribing') => {
     if (!data) return;
@@ -566,10 +575,31 @@ export function ProfilePanel({
               <>
                 <button
                   id="btn-subscribe-profile"
-                  className={`btn btn-sm ${profile.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
-                  onClick={handleSubscribe}
+                  className={`btn btn-sm ${profile.is_subscribed ? 'btn-secondary' : 'btn-safe'}`}
+                  onClick={() => {
+                    if (!profile.is_subscribed && onRequestSubscribe) {
+                      onRequestSubscribe({
+                        id: profile.id,
+                        display_alias: profile.display_alias,
+                        username: profile.username,
+                        avatar_url: profile.avatar_url,
+                        kyc_status: profile.kyc_status,
+                        price_ngn: profile.subscription_price_ngn ?? 5000,
+                      });
+                    } else {
+                      handleSubscribe();
+                    }
+                  }}
                 >
-                  {profile.is_subscribed ? <><UserCheck size={14} /> Subscribed</> : <><UserPlus size={14} /> Subscribe</>}
+                  {profile.is_subscribed ? (
+                    <>
+                      <UserCheck size={14} /> Subscribed
+                    </>
+                  ) : (
+                    <>
+                      <UserPlus size={14} /> Subscribe · ₦{(profile.subscription_price_ngn ?? 5000).toLocaleString('en-NG')}/mo
+                    </>
+                  )}
                 </button>
                 <button className="btn btn-secondary btn-icon" title="Message" onClick={() => onMessageUser(profile.id)}>
                   <MessageCircle size={15} />
@@ -871,6 +901,7 @@ export function ProfilePanel({
             onLike={handleLike}
             onRepost={handleRepost}
             onBookmark={handleBookmark}
+            onRequestSubscribe={onRequestSubscribe}
           />
         ))
       )}

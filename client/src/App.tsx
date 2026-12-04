@@ -59,6 +59,7 @@ import { ProfilePanel } from './components/ProfilePanel';
 import { SearchPanel } from './components/SearchPanel';
 import { SettingsPanel } from './components/SettingsPanel';
 import { SharePostModal } from './components/SharePostModal';
+import { SubscribeModal, type SubscribeTarget } from './components/SubscribeModal';
 import { WalletPanel } from './components/WalletPanel';
 
 type MainTab = 'home' | 'search' | 'notifications' | 'messages' | 'profile' | 'bookmarks' | 'safety' | 'wallet' | 'settings';
@@ -99,6 +100,8 @@ export default function App() {
     setActivePostId(postId);
   };
   const [sharingPost, setSharingPost] = useState<FeedPost | null>(null);
+  const [subscribeTarget, setSubscribeTarget] = useState<SubscribeTarget | null>(null);
+  const [subRefreshKey, setSubRefreshKey] = useState(0);
   const [searchInitialQuery, setSearchInitialQuery] = useState('');
   const [chatPeerId, setChatPeerId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -790,6 +793,7 @@ export default function App() {
             postId={activePostId}
             initialReplyId={activeReplyId}
             currentUser={user}
+            refreshKey={subRefreshKey}
             onBack={() => {
               setActivePostId(null);
               setActiveReplyId(null);
@@ -806,6 +810,7 @@ export default function App() {
               setSearchInitialQuery(`#${tag}`);
               setTab('search');
             }}
+            onRequestSubscribe={setSubscribeTarget}
             onToast={showToast}
           />
         ) : (
@@ -814,6 +819,7 @@ export default function App() {
               <HomeFeed
                 user={user}
                 profiles={profiles}
+                refreshKey={subRefreshKey}
                 onOpenProfile={openProfile}
                 onOpenPost={openPost}
                 onSharePost={setSharingPost}
@@ -821,6 +827,7 @@ export default function App() {
                   setSearchInitialQuery(`#${tag}`);
                   setTab('search');
                 }}
+                onRequestSubscribe={setSubscribeTarget}
                 onToast={showToast}
               />
             )}
@@ -828,9 +835,11 @@ export default function App() {
             {tab === 'search' && (
               <SearchPanel
                 initialQuery={searchInitialQuery}
+                refreshKey={subRefreshKey}
                 onOpenProfile={openProfile}
                 onOpenPost={openPost}
                 onSharePost={setSharingPost}
+                onRequestSubscribe={setSubscribeTarget}
                 onToast={showToast}
               />
             )}
@@ -895,6 +904,7 @@ export default function App() {
                 currentUser={user}
                 profileIdentifier={viewingProfileId || user.username}
                 isViewingOther={Boolean(viewingProfileId)}
+                refreshKey={subRefreshKey}
                 onBack={() => {
                   setViewingProfileId(null);
                   setTab('home');
@@ -910,6 +920,7 @@ export default function App() {
                 onBookWithUser={openBookingWith}
                 onOpenWallet={() => setTab('wallet')}
                 onProfileUpdated={refreshAll}
+                onRequestSubscribe={setSubscribeTarget}
                 onToast={showToast}
               />
             )}
@@ -1217,6 +1228,21 @@ export default function App() {
           onToast={showToast}
         />
       )}
+      {/* Modal: Paid Monthly Subscription via Wallet */}
+      <SubscribeModal
+        target={subscribeTarget}
+        onClose={() => setSubscribeTarget(null)}
+        onSubscribed={() => {
+          setSubRefreshKey((k) => k + 1);
+          refreshAll();
+        }}
+        onOpenWallet={() => {
+          setActivePostId(null);
+          setActiveReplyId(null);
+          setTab('wallet');
+        }}
+        onToast={showToast}
+      />
     </div>
   );
 }

@@ -15,6 +15,7 @@ export interface User {
   show_subscriptions_public?: number;
   show_subscribers_public?: number;
   show_subscribing_public?: number;
+  subscription_price_ngn?: number;
   dob: string;
   kyc_status: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
   created_at: string;
@@ -54,6 +55,7 @@ export interface ProfileSummary {
   health_pass_expires_at?: string | null;
   health_lab_name?: string | null;
   subscribers_count?: number;
+  subscription_price_ngn?: number;
   is_subscribed?: number | boolean;
   created_at?: string;
 }
@@ -92,6 +94,10 @@ export interface FeedPost {
   bookmarked_by_me?: boolean;
   tagged_users?: { id: string; display_alias: string; username: string }[];
   hashtags?: string[];
+  subscribers_only?: boolean;
+  is_locked?: boolean;
+  unlock_price_ngn?: number;
+  locked_media_summary?: { photos: number; videos: number } | null;
   original_post: Omit<FeedPost, 'original_post' | 'likes_count' | 'reposts_count' | 'comments_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
 }
 
@@ -146,6 +152,7 @@ export interface FullProfileResponse {
     show_subscriptions_public?: number;
     show_subscribers_public?: number;
     show_subscribing_public?: number;
+    subscription_price_ngn?: number;
     kyc_status: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
     created_at: string;
     subscribers_count: number;

@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS users (
   show_subscriptions_public INTEGER NOT NULL DEFAULT 1,
   show_subscribers_public INTEGER NOT NULL DEFAULT 1,
   show_subscribing_public INTEGER NOT NULL DEFAULT 1,
+  subscription_price_ngn INTEGER NOT NULL DEFAULT 5000,
   dob TEXT NOT NULL,
   kyc_status TEXT NOT NULL DEFAULT 'UNVERIFIED' CHECK(kyc_status IN ('UNVERIFIED', 'PENDING', 'VERIFIED', 'REJECTED')),
   safe_pin_hash TEXT,
@@ -35,10 +36,12 @@ CREATE TABLE IF NOT EXISTS username_history (
   changed_at TEXT NOT NULL
 );
 
--- 2. Social Subscriptions (Following / Subscribers)
+-- 2. Social Subscriptions (Paid Monthly Subscriptions)
 CREATE TABLE IF NOT EXISTS subscriptions (
   subscriber_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   target_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  amount_paid_ngn INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT,
   created_at TEXT NOT NULL,
   PRIMARY KEY (subscriber_id, target_user_id)
 );
@@ -54,6 +57,7 @@ CREATE TABLE IF NOT EXISTS posts (
   original_post_id TEXT REFERENCES posts(id) ON DELETE CASCADE,
   collab_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   location_tag TEXT NOT NULL DEFAULT '',
+  subscribers_only INTEGER NOT NULL DEFAULT 0,
   views_count INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );

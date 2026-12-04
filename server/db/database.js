@@ -24,6 +24,20 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
     db.exec('ALTER TABLE users ADD COLUMN show_subscribing_public INTEGER NOT NULL DEFAULT 1');
     db.exec('UPDATE users SET show_subscribing_public = show_subscriptions_public');
   }
+  if (!cols.includes('subscription_price_ngn')) {
+    db.exec('ALTER TABLE users ADD COLUMN subscription_price_ngn INTEGER NOT NULL DEFAULT 5000');
+  }
+  const subCols = db.prepare('PRAGMA table_info(subscriptions)').all().map((c) => c.name);
+  if (!subCols.includes('amount_paid_ngn')) {
+    db.exec('ALTER TABLE subscriptions ADD COLUMN amount_paid_ngn INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!subCols.includes('expires_at')) {
+    db.exec('ALTER TABLE subscriptions ADD COLUMN expires_at TEXT');
+  }
+  const postCols = db.prepare('PRAGMA table_info(posts)').all().map((c) => c.name);
+  if (!postCols.includes('subscribers_only')) {
+    db.exec('ALTER TABLE posts ADD COLUMN subscribers_only INTEGER NOT NULL DEFAULT 0');
+  }
   return db;
 }
 

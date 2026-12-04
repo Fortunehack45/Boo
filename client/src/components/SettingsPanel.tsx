@@ -25,6 +25,8 @@ export function SettingsPanel({
   const [togglingLoc, setTogglingLoc] = useState(false);
   const [togglingSubscribers, setTogglingSubscribers] = useState(false);
   const [togglingSubscribing, setTogglingSubscribing] = useState(false);
+  const [subPriceInput, setSubPriceInput] = useState(String(user.subscription_price_ngn ?? 5000));
+  const [savingSubPrice, setSavingSubPrice] = useState(false);
   const [safePin, setSafePin] = useState('');
   const [duressPin, setDuressPin] = useState('');
   const [savingPins, setSavingPins] = useState(false);
@@ -297,6 +299,71 @@ export function SettingsPanel({
                 boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
               }}
             />
+          </button>
+        </div>
+      </div>
+
+      {/* Paid Subscription Pricing */}
+      <div className="section-heading" style={{ padding: '18px 16px 6px', margin: 0 }}>
+        Monthly Subscription Price
+      </div>
+      <div className="list-row">
+        <div className="muted" style={{ fontSize: 12.5, marginBottom: 10 }}>
+          Set how much people pay per month from their wallet to subscribe to you and unlock your subscriber-only posts, photos, and videos.
+        </div>
+        <div className="row-wrap" style={{ gap: 6, marginBottom: 10 }}>
+          {[2000, 5000, 10000, 25000].map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              className={`btn btn-sm ${Number(subPriceInput) === preset ? 'btn-safe' : 'btn-secondary'}`}
+              style={{ height: 30, fontSize: 12 }}
+              onClick={() => setSubPriceInput(String(preset))}
+            >
+              ₦{preset.toLocaleString('en-NG')}
+            </button>
+          ))}
+        </div>
+        <div className="row" style={{ gap: 8 }}>
+          <input
+            id="input-subscription-price"
+            type="number"
+            min={500}
+            max={500000}
+            step={500}
+            className="input tabular"
+            style={{ flex: 1 }}
+            value={subPriceInput}
+            onChange={(e) => setSubPriceInput(e.target.value)}
+            placeholder="5000"
+          />
+          <button
+            id="btn-save-subscription-price"
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={savingSubPrice}
+            onClick={async () => {
+              const amount = Math.round(Number(subPriceInput));
+              if (!Number.isFinite(amount) || amount < 500 || amount > 500000) {
+                onToast('Enter a monthly price between ₦500 and ₦500,000.', true);
+                return;
+              }
+              setSavingSubPrice(true);
+              try {
+                await apiRequest('/api/settings', {
+                  method: 'PATCH',
+                  body: { subscriptionPriceNgn: amount },
+                });
+                await onRefresh();
+                onToast(`Monthly subscription price set to ₦${amount.toLocaleString('en-NG')}/mo.`);
+              } catch (err) {
+                onToast(err instanceof Error ? err.message : 'Unable to update price.', true);
+              } finally {
+                setSavingSubPrice(false);
+              }
+            }}
+          >
+            {savingSubPrice ? 'Saving…' : 'Save Price'}
           </button>
         </div>
       </div>

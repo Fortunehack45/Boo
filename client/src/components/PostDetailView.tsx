@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, AtSign, BarChart2, Bookmark, Heart, MapPin, MessageCircle, Repeat2, Share2, ShieldCheck, Users } from 'lucide-react';
+import { ArrowLeft, AtSign, BarChart2, Bookmark, Heart, Lock, MapPin, MessageCircle, Repeat2, Share2, ShieldCheck, Users } from 'lucide-react';
 import {
   apiRequest,
   formatCompactNumber,
@@ -16,6 +16,7 @@ import {
 } from './MentionHashtagSuggest';
 import { PostMediaGrid } from './PostMediaGrid';
 import { RichPostText } from './RichPostText';
+import type { SubscribeTarget } from './SubscribeModal';
 
 interface CommentTreeNode extends PostComment {
   children: CommentTreeNode[];
@@ -295,10 +296,12 @@ interface PostDetailViewProps {
   postId: string;
   initialReplyId?: string | null;
   currentUser: User;
+  refreshKey?: number;
   onBack: () => void;
   onOpenProfile: (usernameOrId: string) => void;
   onSharePost: (post: FeedPost) => void;
   onClickHashtag?: (tag: string) => void;
+  onRequestSubscribe?: (target: SubscribeTarget) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -306,10 +309,12 @@ export function PostDetailView({
   postId,
   initialReplyId = null,
   currentUser,
+  refreshKey = 0,
   onBack,
   onOpenProfile,
   onSharePost,
   onClickHashtag,
+  onRequestSubscribe,
   onToast,
 }: PostDetailViewProps) {
   const [post, setPost] = useState<FeedPost | null>(null);
@@ -347,6 +352,10 @@ export function PostDetailView({
     setFocusedReplyId(initialReplyId || null);
     loadAll();
   }, [postId, initialReplyId]);
+
+  useEffect(() => {
+    if (refreshKey > 0) loadAll();
+  }, [refreshKey]);
 
   const { map: commentMap, roots: tree } = useMemo(() => buildCommentIndex(comments), [comments]);
 
@@ -775,37 +784,133 @@ export function PostDetailView({
               </div>
             )}
 
-            {post.content && (
-              <p style={{ margin: '12px 0 10px', fontSize: 16.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                <RichPostText
-                  text={post.content}
-                  onOpenProfile={onOpenProfile}
-                  onClickHashtag={onClickHashtag}
+            {post.is_locked ? (
+              <div
+                style={{
+                  position: 'relative',
+                  margin: '14px 0 12px',
+                  borderRadius: 'var(--radius-md)',
+                  border: '1px solid var(--border-strong)',
+                  overflow: 'hidden',
+                  minHeight: 196,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '26px 18px',
+                  background: 'var(--bg-subtle)',
+                }}
+              >
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    inset: -24,
+                    background:
+                      'radial-gradient(circle at 22% 30%, rgba(14, 124, 95, 0.28), transparent 55%), radial-gradient(circle at 78% 72%, rgba(99, 102, 241, 0.22), transparent 55%), linear-gradient(135deg, rgba(120, 130, 148, 0.22), rgba(20, 24, 32, 0.34))',
+                    filter: 'blur(26px)',
+                    transform: 'scale(1.1)',
+                  }}
                 />
-              </p>
-            )}
-
-            {post.tagged_users && post.tagged_users.length > 0 && (
-              <div className="row-wrap muted" style={{ gap: 6, marginBottom: 10, fontSize: 13 }}>
-                <AtSign size={13} style={{ color: '#1D9BF0' }} />
-                <span>Tagged:</span>
-                {post.tagged_users.map((u) => (
-                  <button
-                    key={u.id}
-                    type="button"
-                    className="link-inline"
-                    style={{ color: '#1D9BF0', fontWeight: 500, fontSize: 13 }}
-                    onClick={() => onOpenProfile(u.username)}
+                <div
+                  style={{
+                    position: 'relative',
+                    zIndex: 1,
+                    textAlign: 'center',
+                    maxWidth: 300,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: '50%',
+                      background: 'var(--bg-canvas)',
+                      border: '1px solid var(--border-strong)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: 'var(--ink-primary)',
+                    }}
                   >
-                    @{u.username}
+                    <Lock size={20} />
+                  </div>
+                  <div style={{ fontWeight: 700, fontSize: 15.5, color: 'var(--ink-primary)' }}>
+                    Subscribers-only post
+                  </div>
+                  <div className="muted" style={{ fontSize: 13, lineHeight: 1.45 }}>
+                    Subscribe to @{post.author_username} to unlock this exclusive post, photos, and videos.
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-safe btn-sm"
+                    style={{ marginTop: 4, borderRadius: 999, padding: '0 18px', height: 36 }}
+                    onClick={() => {
+                      const price = post.unlock_price_ngn ?? 5000;
+                      if (onRequestSubscribe) {
+                        onRequestSubscribe({
+                          id: post.author_id,
+                          display_alias: post.author_alias,
+                          username: post.author_username,
+                          avatar_url: post.author_avatar,
+                          kyc_status: post.author_kyc,
+                          price_ngn: price,
+                        });
+                      } else {
+                        onOpenProfile(post.author_username);
+                      }
+                    }}
+                  >
+                    <Lock size={13} /> Subscribe · ₦{(post.unlock_price_ngn ?? 5000).toLocaleString('en-NG')}/mo
                   </button>
-                ))}
+                </div>
               </div>
-            )}
+            ) : (
+              <>
+                {post.subscribers_only && (
+                  <div style={{ marginTop: 10 }}>
+                    <span className="badge badge-safe" style={{ fontSize: 11.5, padding: '2px 8px' }}>
+                      <Lock size={10} /> Subscribers only
+                    </span>
+                  </div>
+                )}
 
-            <div style={{ marginBottom: 10 }}>
-              <PostMediaGrid items={post.media_items} fallbackUrl={post.media_url} />
-            </div>
+                {post.content && (
+                  <p style={{ margin: '12px 0 10px', fontSize: 16.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                    <RichPostText
+                      text={post.content}
+                      onOpenProfile={onOpenProfile}
+                      onClickHashtag={onClickHashtag}
+                    />
+                  </p>
+                )}
+
+                {post.tagged_users && post.tagged_users.length > 0 && (
+                  <div className="row-wrap muted" style={{ gap: 6, marginBottom: 10, fontSize: 13 }}>
+                    <AtSign size={13} style={{ color: '#1D9BF0' }} />
+                    <span>Tagged:</span>
+                    {post.tagged_users.map((u) => (
+                      <button
+                        key={u.id}
+                        type="button"
+                        className="link-inline"
+                        style={{ color: '#1D9BF0', fontWeight: 500, fontSize: 13 }}
+                        onClick={() => onOpenProfile(u.username)}
+                      >
+                        @{u.username}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div style={{ marginBottom: 10 }}>
+                  <PostMediaGrid items={post.media_items} fallbackUrl={post.media_url} />
+                </div>
+              </>
+            )}
 
             <div className="row-wrap muted" style={{ fontSize: 13, gap: 8, paddingBottom: 12, borderBottom: '1px solid var(--border-hairline)' }}>
               <span className="tabular">{formatFullTimestamp(post.created_at)}</span>

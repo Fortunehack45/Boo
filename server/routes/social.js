@@ -33,6 +33,7 @@ function hydratePosts(db, rawPosts, viewerId) {
       p.*,
       u.display_alias as author_alias, u.username as author_username,
       u.avatar_url as author_avatar, u.kyc_status as author_kyc, u.precise_location as author_location,
+      u.subscription_price_ngn as author_subscription_price_ngn,
       cu.display_alias as collab_alias, cu.username as collab_username,
       cu.avatar_url as collab_avatar, cu.kyc_status as collab_kyc
     FROM posts p
@@ -47,6 +48,8 @@ function hydratePosts(db, rawPosts, viewerId) {
   const hasLiked = db.prepare('SELECT 1 as ok FROM post_likes WHERE user_id = ? AND post_id = ?');
   const hasReposted = db.prepare(`SELECT 1 as ok FROM posts WHERE author_id = ? AND post_type = 'REPOST' AND original_post_id = ?`);
   const hasBookmarked = db.prepare('SELECT 1 as ok FROM post_bookmarks WHERE user_id = ? AND post_id = ?');
+  const hasSubscribed = db.prepare('SELECT 1 as ok FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?');
+  const getUserPrice = db.prepare('SELECT subscription_price_ngn FROM users WHERE id = ?');
   const getTaggedUsers = db.prepare(`
     SELECT u.id, u.display_alias, u.username
     FROM post_tags pt
@@ -55,23 +58,61 @@ function hydratePosts(db, rawPosts, viewerId) {
   `);
   const getHashtags = db.prepare('SELECT tag FROM post_hashtags WHERE post_id = ?');
 
+  const applyPaywall = (row, mediaList) => {
+    const isSubsOnly = Boolean(row.subscribers_only);
+    const authorPrice =
+      typeof row.author_subscription_price_ngn === 'number'
+        ? row.author_subscription_price_ngn
+        : getUserPrice.get(row.author_id)?.subscription_price_ngn ?? 5000;
+    const canView =
+      !isSubsOnly ||
+      row.author_id === viewerId ||
+      row.collab_user_id === viewerId ||
+      Boolean(hasSubscribed.get(viewerId, row.author_id));
+
+    if (canView) {
+      return {
+        ...row,
+        subscribers_only: isSubsOnly,
+        is_locked: false,
+        unlock_price_ngn: authorPrice,
+        locked_media_summary: null,
+        media_items: mediaList,
+      };
+    }
+
+    const photos = mediaList.filter((m) => m.type === 'image').length;
+    const videos = mediaList.filter((m) => m.type === 'video').length;
+    return {
+      ...row,
+      content: '',
+      media_url: '',
+      media_items: [],
+      subscribers_only: true,
+      is_locked: true,
+      unlock_price_ngn: authorPrice,
+      locked_media_summary: { photos, videos },
+    };
+  };
+
   return rawPosts.map((p) => {
     const targetId = p.post_type === 'REPOST' && p.original_post_id ? p.original_post_id : p.id;
     const rawOriginal = p.post_type === 'REPOST' && p.original_post_id ? getPostById.get(p.original_post_id) : null;
     const tagged = getTaggedUsers.all(targetId);
     const hashtags = getHashtags.all(targetId).map((r) => r.tag);
+
     const originalPost = rawOriginal
       ? {
-          ...rawOriginal,
-          media_items: parseMediaItems(rawOriginal.media_items, rawOriginal.media_url),
+          ...applyPaywall(rawOriginal, parseMediaItems(rawOriginal.media_items, rawOriginal.media_url)),
           tagged_users: tagged,
           hashtags,
         }
       : null;
 
+    const hydratedSelf = applyPaywall(p, parseMediaItems(p.media_items, p.media_url));
+
     return {
-      ...p,
-      media_items: parseMediaItems(p.media_items, p.media_url),
+      ...hydratedSelf,
       tagged_users: tagged,
       hashtags,
       views_count: originalPost ? originalPost.views_count : p.views_count ?? 0,
@@ -142,6 +183,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     collabUserId: z.string().nullable().optional(),
     taggedUserIds: z.array(z.string()).max(10).optional().default([]),
     hideLocation: z.boolean().optional(),
+    subscribersOnly: z.boolean().optional().default(false),
   });
 
   app.post('/api/posts', requireAuth, (req, res) => {
@@ -149,7 +191,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid post' });
     }
-    const { content, mediaUrl, mediaItems, collabUserId, taggedUserIds, hideLocation } = parsed.data;
+    const { content, mediaUrl, mediaItems, collabUserId, taggedUserIds, hideLocation, subscribersOnly } = parsed.data;
     const trimmedContent = content.trim();
     if (!trimmedContent && mediaItems.length === 0 && !mediaUrl.trim()) {
       return res.status(400).json({ error: 'Add text, photo(s), or video(s) to post.' });
@@ -203,8 +245,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const id = generateId();
     const now = new Date().toISOString();
     db.prepare(`
-      INSERT INTO posts (id, author_id, content, media_url, media_items, post_type, original_post_id, collab_user_id, location_tag, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+      INSERT INTO posts (id, author_id, content, media_url, media_items, post_type, original_post_id, collab_user_id, location_tag, subscribers_only, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
     `).run(
       id,
       req.user.id,
@@ -214,6 +256,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       isCollab ? 'COLLAB' : 'POST',
       isCollab ? collabUserId : null,
       resolvedLocation,
+      subscribersOnly ? 1 : 0,
       now
     );
 
@@ -637,7 +680,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       ? []
       : db.prepare(`
           SELECT
-            u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.precise_location, u.city,
+            u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.precise_location, u.city, u.subscription_price_ngn,
             EXISTS(SELECT 1 FROM subscriptions s2 WHERE s2.subscriber_id = ? AND s2.target_user_id = u.id) as is_subscribed
           FROM subscriptions s
           JOIN users u ON u.id = s.subscriber_id
@@ -649,7 +692,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       ? []
       : db.prepare(`
           SELECT
-            u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.precise_location, u.city,
+            u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.precise_location, u.city, u.subscription_price_ngn,
             EXISTS(SELECT 1 FROM subscriptions s2 WHERE s2.subscriber_id = ? AND s2.target_user_id = u.id) as is_subscribed
           FROM subscriptions s
           JOIN users u ON u.id = s.target_user_id
@@ -673,7 +716,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         id, role, display_alias, username, username_change_count,
         city, precise_location, bio, avatar_url, banner_url,
         show_subscriptions_public, show_subscribers_public, show_subscribing_public,
-        kyc_status, created_at
+        subscription_price_ngn, kyc_status, created_at
       FROM users
       WHERE id = ? OR lower(username) = lower(?)
     `).get(identifier, identifier);
@@ -861,13 +904,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.json({ user: updated });
   });
 
-  // Subscribe / Unsubscribe toggle
+  // Paid Subscribe / Unsubscribe toggle (Wallet-backed monthly subscription)
   app.post('/api/users/:id/subscribe', requireAuth, (req, res) => {
     const targetId = req.params.id;
     if (targetId === req.user.id) {
       return res.status(400).json({ error: 'You cannot subscribe to your own profile.' });
     }
-    const target = db.prepare('SELECT id FROM users WHERE id = ?').get(targetId);
+    const target = db.prepare('SELECT id, display_alias, username, subscription_price_ngn FROM users WHERE id = ?').get(targetId);
     if (!target) return res.status(404).json({ error: 'User not found.' });
 
     const existing = db.prepare('SELECT 1 FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?').get(req.user.id, targetId);
@@ -877,17 +920,80 @@ export function registerSocialRoutes(app, db, requireAuth) {
       return res.json({ subscribed: false, subscribers_count: count });
     }
 
-    db.prepare('INSERT INTO subscriptions (subscriber_id, target_user_id, created_at) VALUES (?, ?, ?)').run(req.user.id, targetId, new Date().toISOString());
+    const priceNgn = Math.max(500, Number(target.subscription_price_ngn || 5000));
+    const subscriberWallet = ensureWallet(req.user.id);
+    const creatorWallet = ensureWallet(targetId);
+
+    if (subscriberWallet.available_balance_ngn < priceNgn) {
+      return res.status(402).json({
+        error: `Insufficient wallet balance. You need ₦${priceNgn.toLocaleString('en-NG')} to subscribe to @${target.username}.`,
+        code: 'INSUFFICIENT_BALANCE',
+        requiredNgn: priceNgn,
+        balanceNgn: subscriberWallet.available_balance_ngn,
+      });
+    }
+
+    const now = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const newSubscriberBalance = subscriberWallet.available_balance_ngn - priceNgn;
+    const newCreatorBalance = creatorWallet.available_balance_ngn + priceNgn;
+    const refBase = `AEG-SUB-${Math.floor(100000 + Math.random() * 900000)}`;
+
+    db.prepare('UPDATE wallets SET available_balance_ngn = ?, updated_at = ? WHERE user_id = ?').run(
+      newSubscriberBalance,
+      now,
+      req.user.id
+    );
+    db.prepare('UPDATE wallets SET available_balance_ngn = ?, updated_at = ? WHERE user_id = ?').run(
+      newCreatorBalance,
+      now,
+      targetId
+    );
+    db.prepare(`
+      INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+      VALUES (?, ?, 'TRANSFER_OUT', ?, 'COMPLETED', ?, ?, 'Subscription', ?)
+    `).run(
+      generateId(),
+      req.user.id,
+      priceNgn,
+      `${refBase}-OUT`,
+      `Monthly subscription to ${target.display_alias} (@${target.username})`,
+      now
+    );
+    db.prepare(`
+      INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+      VALUES (?, ?, 'TRANSFER_IN', ?, 'COMPLETED', ?, ?, 'Subscription', ?)
+    `).run(
+      generateId(),
+      targetId,
+      priceNgn,
+      `${refBase}-IN`,
+      `Paid subscriber: ${req.user.display_alias} (@${req.user.username})`,
+      now
+    );
+
+    db.prepare(`
+      INSERT INTO subscriptions (subscriber_id, target_user_id, amount_paid_ngn, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(req.user.id, targetId, priceNgn, expiresAt, now);
+
     createNotification(db, {
       userId: targetId,
       actorId: req.user.id,
       type: 'SUBSCRIBE',
-      title: 'New Subscriber',
-      body: `${req.user.display_alias} (@${req.user.username}) subscribed to your profile.`,
+      title: 'New Paid Subscriber',
+      body: `${req.user.display_alias} (@${req.user.username}) paid ₦${priceNgn.toLocaleString('en-NG')} to subscribe to your profile.`,
       targetId: req.user.id,
     });
+
     const count = db.prepare('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?').get(targetId).c;
-    res.json({ subscribed: true, subscribers_count: count });
+    res.json({
+      subscribed: true,
+      subscribers_count: count,
+      amount_paid_ngn: priceNgn,
+      expires_at: expiresAt,
+      new_balance_ngn: newSubscriberBalance,
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -902,7 +1008,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     let usersSql = `
       SELECT
         u.id, u.role, u.display_alias, u.username, u.username_change_count,
-        u.city, u.precise_location, u.bio, u.avatar_url, u.kyc_status, u.created_at,
+        u.city, u.precise_location, u.bio, u.avatar_url, u.kyc_status, u.subscription_price_ngn, u.created_at,
         (SELECT COUNT(*) FROM subscriptions s WHERE s.target_user_id = u.id) as subscribers_count,
         EXISTS(SELECT 1 FROM subscriptions s WHERE s.subscriber_id = ? AND s.target_user_id = u.id) as is_subscribed
       FROM users u
@@ -1490,14 +1596,23 @@ export function registerSocialRoutes(app, db, requireAuth) {
       showSubscriptionsPublic,
       showSubscribersPublic,
       showSubscribingPublic,
+      subscriptionPriceNgn,
     } = req.body || {};
     if (
       typeof showLocationOnPosts !== 'boolean' &&
       typeof showSubscriptionsPublic !== 'boolean' &&
       typeof showSubscribersPublic !== 'boolean' &&
-      typeof showSubscribingPublic !== 'boolean'
+      typeof showSubscribingPublic !== 'boolean' &&
+      subscriptionPriceNgn === undefined
     ) {
       return res.status(400).json({ error: 'Provide at least one setting to update.' });
+    }
+    if (subscriptionPriceNgn !== undefined) {
+      const price = Math.round(Number(subscriptionPriceNgn));
+      if (!Number.isFinite(price) || price < 500 || price > 500000) {
+        return res.status(400).json({ error: 'Subscription price must be between ₦500 and ₦500,000 per month.' });
+      }
+      db.prepare('UPDATE users SET subscription_price_ngn = ? WHERE id = ?').run(price, req.user.id);
     }
     if (typeof showLocationOnPosts === 'boolean') {
       db.prepare('UPDATE users SET show_location_on_posts = ? WHERE id = ?').run(
@@ -1536,7 +1651,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const updated = db.prepare(`
       SELECT id, email, phone, role, display_alias, username, username_change_count,
              city, precise_location, bio, avatar_url, banner_url, show_location_on_posts,
-             show_subscriptions_public, show_subscribers_public, show_subscribing_public, dob, kyc_status, created_at
+             show_subscriptions_public, show_subscribers_public, show_subscribing_public,
+             subscription_price_ngn, dob, kyc_status, created_at
       FROM users WHERE id = ?
     `).get(req.user.id);
     res.json({ user: updated });

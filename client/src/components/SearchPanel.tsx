@@ -15,12 +15,15 @@ import { apiRequest, type FeedPost, type ProfileSummary } from '../api';
 import { Avatar } from './Avatar';
 import { Dropdown } from './Dropdown';
 import { PostCard } from './PostCard';
+import type { SubscribeTarget } from './SubscribeModal';
 
 interface SearchPanelProps {
   initialQuery?: string;
+  refreshKey?: number;
   onOpenProfile: (usernameOrId: string) => void;
   onOpenPost: (postId: string) => void;
   onSharePost: (post: FeedPost) => void;
+  onRequestSubscribe?: (target: SubscribeTarget) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -112,9 +115,11 @@ function formatCompactCount(n: number): string {
 
 export function SearchPanel({
   initialQuery = '',
+  refreshKey = 0,
   onOpenProfile,
   onOpenPost,
   onSharePost,
+  onRequestSubscribe,
   onToast,
 }: SearchPanelProps) {
   const [query, setQuery] = useState(initialQuery);
@@ -280,7 +285,23 @@ export function SearchPanel({
     onOpenProfile(u.username);
   };
 
+  useEffect(() => {
+    if (refreshKey > 0) runSearch();
+  }, [refreshKey]);
+
   const handleToggleSubscribe = async (userId: string) => {
+    const targetUser = users.find((u) => u.id === userId);
+    if (targetUser && !targetUser.is_subscribed && onRequestSubscribe) {
+      onRequestSubscribe({
+        id: targetUser.id,
+        display_alias: targetUser.display_alias,
+        username: targetUser.username,
+        avatar_url: targetUser.avatar_url,
+        kyc_status: targetUser.kyc_status,
+        price_ngn: targetUser.subscription_price_ngn ?? 5000,
+      });
+      return;
+    }
     try {
       await apiRequest(`/api/users/${userId}/subscribe`, { method: 'POST' });
       await runSearch();
@@ -1107,6 +1128,7 @@ export function SearchPanel({
                   onLike={handleLike}
                   onRepost={handleRepost}
                   onBookmark={handleBookmark}
+                  onRequestSubscribe={onRequestSubscribe}
                 />
               ))}
             </div>

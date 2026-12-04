@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AtSign, CheckCircle2, Image as ImageIcon, Loader2, MapPin, Users, Video, X } from 'lucide-react';
+import { AtSign, CheckCircle2, Globe, Image as ImageIcon, Loader2, Lock, MapPin, Users, Video, X } from 'lucide-react';
 import { apiRequest, type FeedPost, type ProfileSummary, type User } from '../api';
 import {
   analyzeAndPrepareImage,
@@ -14,14 +14,17 @@ import {
   type ActiveTrigger,
 } from './MentionHashtagSuggest';
 import { PostCard } from './PostCard';
+import type { SubscribeTarget } from './SubscribeModal';
 
 interface HomeFeedProps {
   user: User;
   profiles: ProfileSummary[];
+  refreshKey?: number;
   onOpenProfile: (usernameOrId: string) => void;
   onOpenPost: (postId: string) => void;
   onSharePost: (post: FeedPost) => void;
   onClickHashtag: (tag: string) => void;
+  onRequestSubscribe?: (target: SubscribeTarget) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -35,10 +38,12 @@ interface PendingMediaItem {
 export function HomeFeed({
   user,
   profiles,
+  refreshKey = 0,
   onOpenProfile,
   onOpenPost,
   onSharePost,
   onClickHashtag,
+  onRequestSubscribe,
   onToast,
 }: HomeFeedProps) {
   const [feedTab, setFeedTab] = useState<'for_you' | 'subscribers'>('for_you');
@@ -53,6 +58,7 @@ export function HomeFeed({
   const [showTagPicker, setShowTagPicker] = useState(false);
   const locationTag = user.precise_location || user.city;
   const [hideLocation, setHideLocation] = useState(user.show_location_on_posts === 0);
+  const [subscribersOnly, setSubscribersOnly] = useState(false);
   const [showCollabSelect, setShowCollabSelect] = useState(false);
   const [posting, setPosting] = useState(false);
   const [activeTrigger, setActiveTrigger] = useState<ActiveTrigger | null>(null);
@@ -80,6 +86,10 @@ export function HomeFeed({
   useEffect(() => {
     loadFeed(feedTab, false);
   }, [feedTab]);
+
+  useEffect(() => {
+    if (refreshKey > 0) loadFeed(feedTab, true);
+  }, [refreshKey]);
 
   const handleSelectPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -178,6 +188,7 @@ export function HomeFeed({
           collabUserId: showCollabSelect && collabUserId ? collabUserId : null,
           taggedUserIds,
           hideLocation,
+          subscribersOnly,
         },
       });
       setContent('');
@@ -186,8 +197,15 @@ export function HomeFeed({
       setTaggedUserIds([]);
       setShowTagPicker(false);
       setShowCollabSelect(false);
+      setSubscribersOnly(false);
       await loadFeed(feedTab, true);
-      onToast(collabUserId ? 'Collab post published.' : 'Post published.');
+      onToast(
+        subscribersOnly
+          ? 'Subscribers-only post published.'
+          : collabUserId
+            ? 'Collab post published.'
+            : 'Post published.'
+      );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to publish post.', true);
     } finally {
@@ -421,6 +439,32 @@ export function HomeFeed({
               onChange={handleSelectVideos}
             />
 
+            {/* Audience Pill: Everyone vs Subscribers Only */}
+            <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+              <button
+                id="btn-toggle-subscribers-only"
+                type="button"
+                className={`btn btn-sm ${subscribersOnly ? 'btn-safe' : 'btn-secondary'}`}
+                style={{ height: 28, fontSize: 12, padding: '0 10px', borderRadius: 999 }}
+                onClick={() => setSubscribersOnly((v) => !v)}
+              >
+                {subscribersOnly ? (
+                  <>
+                    <Lock size={12} /> Subscribers only
+                  </>
+                ) : (
+                  <>
+                    <Globe size={12} /> Everyone can see
+                  </>
+                )}
+              </button>
+              {subscribersOnly && (
+                <span className="muted" style={{ fontSize: 11.5 }}>
+                  Blurred for non-subscribers (₦{(user.subscription_price_ngn ?? 5000).toLocaleString('en-NG')}/mo)
+                </span>
+              )}
+            </div>
+
             <div className="row-between" style={{ marginTop: 8, paddingTop: 10, borderTop: '1px solid var(--border-hairline)', gap: 4 }}>
               <div className="row" style={{ gap: 2, minWidth: 0, overflow: 'hidden' }}>
                 <button
@@ -521,6 +565,7 @@ export function HomeFeed({
             onLike={handleLike}
             onRepost={handleRepost}
             onBookmark={handleBookmark}
+            onRequestSubscribe={onRequestSubscribe}
           />
         ))
       )}
