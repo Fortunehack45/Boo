@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { apiRequest, setStoredToken, type User } from '../api';
 import { BooLogo } from './BooLogo';
 import { Dropdown } from './Dropdown';
@@ -8,21 +9,62 @@ interface AuthViewProps {
 }
 
 const ROLE_OPTIONS = [
-  { value: 'provider', label: 'Service Provider' },
+  { value: 'provider', label: 'Creator / Provider' },
   { value: 'client', label: 'Member' },
 ];
 
-const CITY_OPTIONS = [
-  { value: 'Lagos', label: 'Lagos' },
-  { value: 'Abuja', label: 'Abuja' },
-  { value: 'Port Harcourt', label: 'Port Harcourt' },
-  { value: 'Ibadan', label: 'Ibadan' },
-];
+// All 36 Nigerian states + FCT (Abuja) with major cities
+const NIGERIA_STATE_CITIES: Record<string, string[]> = {
+  'Abia': ['Umuahia', 'Aba', 'Ohafia'],
+  'Adamawa': ['Yola', 'Mubi', 'Jimeta'],
+  'Akwa Ibom': ['Uyo', 'Eket', 'Ikot Ekpene'],
+  'Anambra': ['Awka', 'Onitsha', 'Nnewi'],
+  'Bauchi': ['Bauchi', 'Azare', 'Misau'],
+  'Bayelsa': ['Yenagoa', 'Brass', 'Sagbama'],
+  'Benue': ['Makurdi', 'Gboko', 'Otukpo'],
+  'Borno': ['Maiduguri', 'Biu', 'Bama'],
+  'Cross River': ['Calabar', 'Ikom', 'Ogoja'],
+  'Delta': ['Asaba', 'Warri', 'Sapele', 'Ughelli'],
+  'Ebonyi': ['Abakaliki', 'Afikpo', 'Onueke'],
+  'Edo': ['Benin City', 'Auchi', 'Ekpoma'],
+  'Ekiti': ['Ado-Ekiti', 'Ikere-Ekiti', 'Oye-Ekiti'],
+  'Enugu': ['Enugu', 'Nsukka', 'Agbani'],
+  'FCT (Abuja)': ['Abuja', 'Wuse II', 'Maitama', 'Gwarinpa', 'Garki', 'Lugbe'],
+  'Gombe': ['Gombe', 'Kumo', 'Billiri'],
+  'Imo': ['Owerri', 'Orlu', 'Okigwe'],
+  'Jigawa': ['Dutse', 'Hadejia', 'Gumel'],
+  'Kaduna': ['Kaduna', 'Zaria', 'Kafanchan'],
+  'Kano': ['Kano', 'Wudil', 'Bichi'],
+  'Katsina': ['Katsina', 'Funtua', 'Daura'],
+  'Kebbi': ['Birnin Kebbi', 'Argungu', 'Yauri'],
+  'Kogi': ['Lokoja', 'Okene', 'Idah'],
+  'Kwara': ['Ilorin', 'Offa', 'Omu-Aran'],
+  'Lagos': ['Lagos', 'Victoria Island', 'Lekki', 'Ikeja', 'Yaba', 'Surulere', 'Ikoyi'],
+  'Nasarawa': ['Lafia', 'Keffi', 'Akwanga'],
+  'Niger': ['Minna', 'Suleja', 'Bida'],
+  'Ogun': ['Abeokuta', 'Sagamu', 'Ijebu Ode', 'Ota'],
+  'Ondo': ['Akure', 'Ondo City', 'Owo'],
+  'Osun': ['Osogbo', 'Ilesa', 'Ile-Ife', 'Ede'],
+  'Oyo': ['Ibadan', 'Ogbomoso', 'Oyo'],
+  'Plateau': ['Jos', 'Bukuru', 'Pankshin'],
+  'Rivers': ['Port Harcourt', 'Bonny', 'Obio-Akpor', 'Eleme'],
+  'Sokoto': ['Sokoto', 'Tambuwal', 'Gwadabawa'],
+  'Taraba': ['Jalingo', 'Wukari', 'Takum'],
+  'Yobe': ['Damaturu', 'Potiskum', 'Gashua'],
+  'Zamfara': ['Gusau', 'Kaura Namoda', 'Talata Mafara'],
+};
+
+const STATE_OPTIONS = Object.keys(NIGERIA_STATE_CITIES).map((state) => ({
+  value: state,
+  label: state,
+}));
 
 export function AuthView({ onAuthenticated }: AuthViewProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [regStep, setRegStep] = useState<1 | 2>(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   const [email, setEmail] = useState('amara@aegisng.demo');
   const [password, setPassword] = useState('SafetyFirst2026!');
@@ -31,11 +73,23 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
   const [regAlias, setRegAlias] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPhone, setRegPhone] = useState('+23480');
+  const [regState, setRegState] = useState('Lagos');
   const [regCity, setRegCity] = useState('Lagos');
   const [regDob, setRegDob] = useState('1996-05-15');
   const [regPassword, setRegPassword] = useState('');
   const [regSafePin, setRegSafePin] = useState('2468');
   const [regDuressPin, setRegDuressPin] = useState('9110');
+
+  const cityOptions = (NIGERIA_STATE_CITIES[regState] || ['Lagos']).map((c) => ({
+    value: c,
+    label: c,
+  }));
+
+  const handleStateChange = (nextState: string) => {
+    setRegState(nextState);
+    const cities = NIGERIA_STATE_CITIES[nextState] || [];
+    setRegCity(cities[0] || nextState);
+  };
 
   const handleLogin = async (loginEmail = email, loginPassword = password) => {
     setLoading(true);
@@ -55,11 +109,30 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
     }
   };
 
+  const handleNextStep = () => {
+    setError(null);
+    if (regAlias.trim().length < 2) {
+      setError('Enter a display name (at least 2 characters).');
+      return;
+    }
+    if (!regDob) {
+      setError('Please select your date of birth.');
+      return;
+    }
+    setRegStep(2);
+  };
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (regStep === 1) {
+      handleNextStep();
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
+      const stateLabel = regState === 'FCT (Abuja)' ? 'Abuja FCT' : regState;
+      const preciseLocation = regCity === regState ? `${regCity}, Nigeria` : `${regCity}, ${stateLabel}, Nigeria`;
       const res = await apiRequest<{ token: string; user: User }>('/api/auth/register', {
         method: 'POST',
         auth: false,
@@ -68,8 +141,9 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
           phone: regPhone,
           password: regPassword,
           role: regRole,
-          displayAlias: regAlias,
+          displayAlias: regAlias.trim(),
           city: regCity,
+          preciseLocation,
           dob: regDob,
           safePin: regSafePin,
           duressPin: regDuressPin,
@@ -87,15 +161,94 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
   return (
     <div className="auth-page">
       <div className="auth-inner">
-        <div style={{ marginBottom: 28 }}>
-          <BooLogo height={34} />
-          <h1 style={{ fontSize: 22, fontWeight: 600, marginTop: 18 }}>
-            {mode === 'login' ? 'Sign in to your account' : 'Create an account'}
+        {/* Centered Brand Mark & Crisp Heading */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', marginBottom: 28 }}>
+          <BooLogo height={36} />
+          <h1 style={{ fontSize: 23, fontWeight: 700, letterSpacing: '-0.025em', margin: '18px 0 4px' }}>
+            {mode === 'login' ? 'Sign in to Boo' : 'Create your account'}
           </h1>
+          <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
+            {mode === 'login'
+              ? 'Enter your credentials to continue.'
+              : regStep === 1
+                ? 'Step 1 of 2 · Tell us about yourself'
+                : 'Step 2 of 2 · Login & safety PINs'}
+          </p>
+        </div>
+
+        {/* Clean Segmented Mode Switcher */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 4,
+            padding: 4,
+            borderRadius: 12,
+            background: 'var(--bg-subtle)',
+            border: '1px solid var(--border-hairline)',
+            marginBottom: 22,
+          }}
+        >
+          <button
+            id="tab-login"
+            type="button"
+            onClick={() => {
+              setMode('login');
+              setError(null);
+            }}
+            style={{
+              height: 36,
+              borderRadius: 9,
+              border: 'none',
+              background: mode === 'login' ? 'var(--bg-canvas)' : 'transparent',
+              color: mode === 'login' ? 'var(--ink-primary)' : 'var(--ink-muted)',
+              fontWeight: mode === 'login' ? 600 : 500,
+              fontSize: 13.5,
+              boxShadow: mode === 'login' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+              cursor: 'pointer',
+              transition: 'background 140ms ease, color 140ms ease',
+            }}
+          >
+            Sign in
+          </button>
+          <button
+            id="tab-register"
+            type="button"
+            onClick={() => {
+              setMode('register');
+              setRegStep(1);
+              setError(null);
+            }}
+            style={{
+              height: 36,
+              borderRadius: 9,
+              border: 'none',
+              background: mode === 'register' ? 'var(--bg-canvas)' : 'transparent',
+              color: mode === 'register' ? 'var(--ink-primary)' : 'var(--ink-muted)',
+              fontWeight: mode === 'register' ? 600 : 500,
+              fontSize: 13.5,
+              boxShadow: mode === 'register' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+              cursor: 'pointer',
+              transition: 'background 140ms ease, color 140ms ease',
+            }}
+          >
+            Create account
+          </button>
         </div>
 
         {error && (
-          <div style={{ color: 'var(--sos-crimson)', fontSize: 13.5, marginBottom: 14 }}>
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: 10,
+              background: 'var(--sos-crimson-bg)',
+              color: 'var(--sos-crimson)',
+              fontSize: 13,
+              fontWeight: 500,
+              marginBottom: 16,
+              lineHeight: 1.4,
+            }}
+          >
             {error}
           </div>
         )}
@@ -103,55 +256,104 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
         {mode === 'login' ? (
           <form
             className="form-stack"
+            style={{ gap: 16 }}
             onSubmit={(e) => {
               e.preventDefault();
               handleLogin();
             }}
           >
-            <div className="field">
-              <label htmlFor="login-email">Email</label>
-              <input id="login-email" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <div className="field" style={{ gap: 6 }}>
+              <label htmlFor="login-email" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                Email
+              </label>
+              <input
+                id="login-email"
+                className="input"
+                type="email"
+                placeholder="you@example.com"
+                style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
             </div>
-            <div className="field">
-              <label htmlFor="login-password">Password</label>
-              <input id="login-password" className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+
+            <div className="field" style={{ gap: 6 }}>
+              <label htmlFor="login-password" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                Password
+              </label>
+              <div style={{ position: 'relative' }}>
+                <input
+                  id="login-password"
+                  className="input"
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="Enter your password"
+                  style={{ height: 46, borderRadius: 11, padding: '0 42px 0 14px', fontSize: 15, width: '100%' }}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+                <button
+                  type="button"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPassword((v) => !v)}
+                  style={{
+                    position: 'absolute',
+                    right: 10,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'var(--ink-muted)',
+                    padding: 4,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                  }}
+                >
+                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </div>
             </div>
-            <button id="btn-login-submit" className="btn btn-primary btn-block" style={{ marginTop: 4 }} type="submit" disabled={loading}>
-              {loading ? 'Signing in…' : 'Continue'}
+
+            <button
+              id="btn-login-submit"
+              className="btn btn-safe btn-block"
+              style={{ height: 46, borderRadius: 999, fontSize: 15, fontWeight: 600, marginTop: 4 }}
+              type="submit"
+              disabled={loading}
+            >
+              {loading ? 'Signing in…' : 'Sign in'}
             </button>
 
-            <div className="muted" style={{ fontSize: 13, marginTop: 16, textAlign: 'center' }}>
-              Don&apos;t have an account?{' '}
-              <button
-                id="tab-register"
-                type="button"
-                className="link-inline"
-                onClick={() => { setMode('register'); setError(null); }}
-              >
-                Sign up
-              </button>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                margin: '10px 0 2px',
+              }}
+            >
+              <div style={{ flex: 1, height: 1, background: 'var(--border-hairline)' }} />
+              <span className="muted" style={{ fontSize: 11.5 }}>Demo accounts</span>
+              <div style={{ flex: 1, height: 1, background: 'var(--border-hairline)' }} />
             </div>
 
-            <div className="divider" style={{ margin: '18px 0 12px' }} />
-
-            <div className="muted" style={{ fontSize: 12.5, textAlign: 'center' }}>
-              Quick demo:{' '}
+            <div className="grid-2" style={{ gap: 8 }}>
               <button
                 id="btn-demo-amara"
                 type="button"
-                className="link-inline"
-                style={{ fontWeight: 500 }}
+                className="btn btn-secondary"
+                style={{ height: 38, borderRadius: 10, fontSize: 13 }}
                 disabled={loading}
                 onClick={() => handleLogin('amara@aegisng.demo', 'SafetyFirst2026!')}
               >
                 Amara
               </button>
-              {' · '}
               <button
                 id="btn-demo-tunde"
                 type="button"
-                className="link-inline"
-                style={{ fontWeight: 500 }}
+                className="btn btn-secondary"
+                style={{ height: 38, borderRadius: 10, fontSize: 13 }}
                 disabled={loading}
                 onClick={() => handleLogin('tunde@aegisng.demo', 'SafetyFirst2026!')}
               >
@@ -160,75 +362,217 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
             </div>
           </form>
         ) : (
-          <form className="form-stack" onSubmit={handleRegister} autoComplete="off">
-            <div className="field">
-              <label htmlFor="reg-alias">Display name</label>
-              <input id="reg-alias" className="input" placeholder="How others see you" value={regAlias} onChange={(e) => setRegAlias(e.target.value)} required />
-            </div>
-            <div className="grid-2">
-              <div className="field">
-                <label>Account type</label>
-                <Dropdown
-                  id="dd-reg-role"
-                  value={regRole}
-                  options={ROLE_OPTIONS}
-                  onChange={(v) => setRegRole(v as 'provider' | 'client')}
-                />
-              </div>
-              <div className="field">
-                <label>City</label>
-                <Dropdown
-                  id="dd-reg-city"
-                  value={regCity}
-                  options={CITY_OPTIONS}
-                  onChange={setRegCity}
-                  alignRight
-                />
-              </div>
-            </div>
-            <div className="field">
-              <label htmlFor="reg-email">Email</label>
-              <input id="reg-email" className="input" type="email" value={regEmail} onChange={(e) => setRegEmail(e.target.value)} required />
-            </div>
-            <div className="grid-2">
-              <div className="field">
-                <label htmlFor="reg-phone">Phone</label>
-                <input id="reg-phone" className="input" placeholder="+2348031234567" value={regPhone} onChange={(e) => setRegPhone(e.target.value)} required />
-              </div>
-              <div className="field">
-                <label htmlFor="reg-dob">Date of birth (18+)</label>
-                <input id="reg-dob" className="input" type="date" value={regDob} onChange={(e) => setRegDob(e.target.value)} required />
-              </div>
-            </div>
-            <div className="field">
-              <label htmlFor="reg-password">Password</label>
-              <input id="reg-password" className="input" type="password" minLength={8} placeholder="At least 8 characters" value={regPassword} onChange={(e) => setRegPassword(e.target.value)} required />
-            </div>
-            <div className="grid-2">
-              <div className="field">
-                <label htmlFor="reg-safe-pin">Safe PIN</label>
-                <input id="reg-safe-pin" className="input tabular" autoComplete="off" maxLength={6} value={regSafePin} onChange={(e) => setRegSafePin(e.target.value)} required />
-              </div>
-              <div className="field">
-                <label htmlFor="reg-duress-pin">Duress PIN</label>
-                <input id="reg-duress-pin" className="input tabular" autoComplete="off" maxLength={6} value={regDuressPin} onChange={(e) => setRegDuressPin(e.target.value)} required />
-              </div>
-            </div>
-            <button id="btn-register-submit" className="btn btn-primary btn-block" style={{ marginTop: 4 }} type="submit" disabled={loading}>
-              {loading ? 'Creating account…' : 'Create account'}
-            </button>
+          <form className="form-stack" style={{ gap: 15 }} onSubmit={handleRegister} autoComplete="off">
+            {regStep === 1 ? (
+              <>
+                <div className="field" style={{ gap: 6 }}>
+                  <label htmlFor="reg-alias" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                    Display name
+                  </label>
+                  <input
+                    id="reg-alias"
+                    className="input"
+                    placeholder="How others see you"
+                    style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
+                    value={regAlias}
+                    onChange={(e) => setRegAlias(e.target.value)}
+                    required
+                  />
+                </div>
 
-            <div className="muted" style={{ fontSize: 13, marginTop: 14, textAlign: 'center' }}>
-              Already have an account?{' '}
-              <button
-                id="tab-login"
-                type="button"
-                className="link-inline"
-                onClick={() => { setMode('login'); setError(null); }}
-              >
-                Sign in
-              </button>
-            </div>
+                <div className="field" style={{ gap: 6 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                    Account type
+                  </label>
+                  <Dropdown
+                    id="dd-reg-role"
+                    value={regRole}
+                    options={ROLE_OPTIONS}
+                    onChange={(v) => setRegRole(v as 'provider' | 'client')}
+                  />
+                </div>
+
+                <div className="grid-2" style={{ gap: 10 }}>
+                  <div className="field" style={{ gap: 6 }}>
+                    <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                      State (Nigeria)
+                    </label>
+                    <Dropdown
+                      id="dd-reg-state"
+                      value={regState}
+                      options={STATE_OPTIONS}
+                      onChange={handleStateChange}
+                    />
+                  </div>
+                  <div className="field" style={{ gap: 6 }}>
+                    <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                      City
+                    </label>
+                    <Dropdown
+                      id="dd-reg-city"
+                      value={regCity}
+                      options={cityOptions}
+                      onChange={setRegCity}
+                      alignRight
+                    />
+                  </div>
+                </div>
+
+                <div className="field" style={{ gap: 6 }}>
+                  <label htmlFor="reg-dob" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                    Date of birth (18+ required)
+                  </label>
+                  <input
+                    id="reg-dob"
+                    className="input"
+                    type="date"
+                    style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
+                    value={regDob}
+                    onChange={(e) => setRegDob(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  className="btn btn-safe btn-block"
+                  style={{ height: 46, borderRadius: 999, fontSize: 15, fontWeight: 600, marginTop: 4 }}
+                  onClick={handleNextStep}
+                >
+                  Continue
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="field" style={{ gap: 6 }}>
+                  <label htmlFor="reg-email" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                    Email
+                  </label>
+                  <input
+                    id="reg-email"
+                    className="input"
+                    type="email"
+                    placeholder="you@example.com"
+                    style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
+                    value={regEmail}
+                    onChange={(e) => setRegEmail(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="field" style={{ gap: 6 }}>
+                  <label htmlFor="reg-phone" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                    Phone number
+                  </label>
+                  <input
+                    id="reg-phone"
+                    className="input"
+                    placeholder="+2348031234567"
+                    style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
+                    value={regPhone}
+                    onChange={(e) => setRegPhone(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="field" style={{ gap: 6 }}>
+                  <label htmlFor="reg-password" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                    Password
+                  </label>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      id="reg-password"
+                      className="input"
+                      type={showPassword ? 'text' : 'password'}
+                      minLength={8}
+                      placeholder="At least 8 characters"
+                      style={{ height: 46, borderRadius: 11, padding: '0 42px 0 14px', fontSize: 15, width: '100%' }}
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                      required
+                    />
+                    <button
+                      type="button"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      onClick={() => setShowPassword((v) => !v)}
+                      style={{
+                        position: 'absolute',
+                        right: 10,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        border: 'none',
+                        background: 'transparent',
+                        color: 'var(--ink-muted)',
+                        padding: 4,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                      }}
+                    >
+                      {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid-2" style={{ gap: 10 }}>
+                  <div className="field" style={{ gap: 6 }}>
+                    <label htmlFor="reg-safe-pin" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                      Safe PIN
+                    </label>
+                    <input
+                      id="reg-safe-pin"
+                      className="input tabular"
+                      autoComplete="off"
+                      maxLength={6}
+                      style={{ height: 44, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
+                      value={regSafePin}
+                      onChange={(e) => setRegSafePin(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="field" style={{ gap: 6 }}>
+                    <label htmlFor="reg-duress-pin" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                      Silent Duress PIN
+                    </label>
+                    <input
+                      id="reg-duress-pin"
+                      className="input tabular"
+                      autoComplete="off"
+                      maxLength={6}
+                      style={{ height: 44, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
+                      value={regDuressPin}
+                      onChange={(e) => setRegDuressPin(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+                <p className="muted" style={{ margin: '-6px 0 0', fontSize: 12, lineHeight: 1.4 }}>
+                  Use your Safe PIN for normal check-outs; entering your Duress PIN silently alerts your emergency contacts.
+                </p>
+
+                <div className="row" style={{ gap: 8, marginTop: 4 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ height: 46, borderRadius: 999, padding: '0 16px' }}
+                    onClick={() => {
+                      setRegStep(1);
+                      setError(null);
+                    }}
+                  >
+                    <ArrowLeft size={16} /> Back
+                  </button>
+                  <button
+                    id="btn-register-submit"
+                    className="btn btn-safe"
+                    style={{ height: 46, borderRadius: 999, fontSize: 15, fontWeight: 600, flex: 1 }}
+                    type="submit"
+                    disabled={loading}
+                  >
+                    {loading ? 'Creating account…' : 'Create account'}
+                  </button>
+                </div>
+              </>
+            )}
           </form>
         )}
       </div>
