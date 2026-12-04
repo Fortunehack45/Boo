@@ -8,6 +8,11 @@ import {
 } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
 import { Dropdown } from './Dropdown';
+import {
+  detectTriggerToken,
+  MentionHashtagSuggest,
+  type ActiveTrigger,
+} from './MentionHashtagSuggest';
 import { PostCard } from './PostCard';
 
 interface HomeFeedProps {
@@ -50,7 +55,9 @@ export function HomeFeed({
   const [hideLocation, setHideLocation] = useState(user.show_location_on_posts === 0);
   const [showCollabSelect, setShowCollabSelect] = useState(false);
   const [posting, setPosting] = useState(false);
+  const [activeTrigger, setActiveTrigger] = useState<ActiveTrigger | null>(null);
 
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -258,13 +265,50 @@ export function HomeFeed({
           <Avatar name={user.display_alias} avatarUrl={user.avatar_url} size={40} onClick={() => onOpenProfile(user.username)} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <textarea
+              ref={composerRef}
               id="input-post-content"
               className="composer-textarea"
               rows={2}
               maxLength={500}
               placeholder="What's happening? Use @username to tag or #hashtags…"
               value={content}
-              onChange={(e) => setContent(e.target.value)}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setContent(nextVal);
+                setActiveTrigger(detectTriggerToken(nextVal, e.target.selectionStart ?? nextVal.length));
+              }}
+              onClick={(e) => {
+                const el = e.currentTarget;
+                setActiveTrigger(detectTriggerToken(el.value, el.selectionStart ?? el.value.length));
+              }}
+              onKeyUp={(e) => {
+                if (e.key === 'Escape') {
+                  setActiveTrigger(null);
+                  return;
+                }
+                const el = e.currentTarget;
+                setActiveTrigger(detectTriggerToken(el.value, el.selectionStart ?? el.value.length));
+              }}
+              onBlur={() => {
+                window.setTimeout(() => setActiveTrigger(null), 120);
+              }}
+            />
+
+            <MentionHashtagSuggest
+              trigger={activeTrigger}
+              onSelect={(replacement, start, end) => {
+                const nextVal = content.slice(0, start) + replacement + content.slice(end);
+                const nextCaret = start + replacement.length;
+                setContent(nextVal.slice(0, 500));
+                setActiveTrigger(null);
+                window.requestAnimationFrame(() => {
+                  const el = composerRef.current;
+                  if (el) {
+                    el.focus();
+                    el.setSelectionRange(nextCaret, nextCaret);
+                  }
+                });
+              }}
             />
 
             {scanningMedia && (
