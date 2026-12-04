@@ -57,6 +57,7 @@ export function HomeFeed({
 
   const [content, setContent] = useState('');
   const [pendingMedia, setPendingMedia] = useState<PendingMediaItem[]>([]);
+  const [mediaLayout, setMediaLayout] = useState<'grid' | 'side-by-side' | 'carousel'>('grid');
   const [scanningMedia, setScanningMedia] = useState(false);
   const [collabUserId, setCollabUserId] = useState('');
   const [taggedUserIds, setTaggedUserIds] = useState<string[]>([]);
@@ -190,6 +191,7 @@ export function HomeFeed({
             url: m.url,
             audit: m.audit,
           })),
+          mediaLayout,
           collabUserId: showCollabSelect && collabUserId ? collabUserId : null,
           taggedUserIds,
           hideLocation,
@@ -198,6 +200,7 @@ export function HomeFeed({
       });
       setContent('');
       setPendingMedia([]);
+      setMediaLayout('grid');
       setCollabUserId('');
       setTaggedUserIds([]);
       setShowTagPicker(false);
@@ -338,6 +341,27 @@ export function HomeFeed({
               <div className="authenticity-status scanning" style={{ marginTop: 8 }}>
                 <Loader2 size={14} />
                 <span>Scanning media with SynthID / AI authenticity detector…</span>
+              </div>
+            )}
+
+            {pendingMedia.length >= 2 && (
+              <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                <span className="muted" style={{ fontSize: 11.5, fontWeight: 600 }}>Layout:</span>
+                {([
+                  { id: 'grid', label: 'Grid' },
+                  { id: 'side-by-side', label: 'Side-by-side' },
+                  { id: 'carousel', label: 'Swipe' },
+                ] as const).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`btn btn-sm ${mediaLayout === opt.id ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ height: 24, fontSize: 11.5, padding: '0 9px', borderRadius: 999 }}
+                    onClick={() => setMediaLayout(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
             )}
 
@@ -572,9 +596,9 @@ export function HomeFeed({
             onRepost={handleRepost}
             onQuotePost={onQuotePost}
             onBookmark={handleBookmark}
-            onEdit={async (postId, nextContent) => {
+            onEdit={async (postId, payload) => {
               try {
-                await apiRequest(`/api/posts/${postId}`, { method: 'PATCH', body: { content: nextContent } });
+                await apiRequest(`/api/posts/${postId}`, { method: 'PATCH', body: payload });
                 await loadFeed(feedTab, true);
                 onToast('Post updated.');
               } catch (err) {

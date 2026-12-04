@@ -1157,9 +1157,9 @@ export function ProfilePanel({
             onRepost={handleRepost}
             onQuotePost={onQuotePost}
             onBookmark={handleBookmark}
-            onEdit={async (postId, nextContent) => {
+            onEdit={async (postId, payload) => {
               try {
-                await apiRequest(`/api/posts/${postId}`, { method: 'PATCH', body: { content: nextContent } });
+                await apiRequest(`/api/posts/${postId}`, { method: 'PATCH', body: payload });
                 await loadProfile(true);
                 onToast('Post updated.');
               } catch (err) {

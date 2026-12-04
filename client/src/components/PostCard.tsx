@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { AtSign, BarChart2, Bookmark, Edit3, Flag, Heart, Lock, MapPin, MessageCircle, MoreHorizontal, Repeat2, Share2, ShieldCheck, Trash2, Users } from 'lucide-react';
-import { formatCompactNumber, formatRelativeTime, type FeedPost } from '../api';
+import { useRef, useState } from 'react';
+import { AtSign, BarChart2, Bookmark, Edit3, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreHorizontal, Repeat2, Share2, ShieldCheck, Trash2, Users, Video, X } from 'lucide-react';
+import { formatCompactNumber, formatRelativeTime, type FeedPost, type PostMediaItem } from '../api';
+import { analyzeAndPrepareImage, analyzeAndPrepareVideo, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
 import { PostMediaGrid } from './PostMediaGrid';
 import { QuotedPostEmbed } from './QuotedPostEmbed';
@@ -8,6 +9,12 @@ import { RepostSheet } from './RepostSheet';
 import type { ReportTarget } from './ReportUserModal';
 import { RichPostText } from './RichPostText';
 import type { SubscribeTarget } from './SubscribeModal';
+
+export interface PostEditPayload {
+  content: string;
+  mediaItems?: Array<{ type: 'image' | 'video'; url: string; audit?: MediaAudit }>;
+  mediaLayout?: 'grid' | 'side-by-side' | 'carousel';
+}
 
 interface PostCardProps {
   post: FeedPost;
@@ -20,7 +27,7 @@ interface PostCardProps {
   onRepost: (postId: string) => void;
   onQuotePost?: (post: FeedPost) => void;
   onBookmark?: (postId: string) => void;
-  onEdit?: (postId: string, nextContent: string) => Promise<void> | void;
+  onEdit?: (postId: string, payload: PostEditPayload) => Promise<void> | void;
   onDelete?: (postId: string) => void;
   onReportUser?: (target: ReportTarget) => void;
   onRequestSubscribe?: (target: SubscribeTarget) => void;
@@ -47,7 +54,14 @@ export function PostCard({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState('');
+  const [editMedia, setEditMedia] = useState<Array<PostMediaItem & { audit?: MediaAudit }>>([]);
+  const [editLayout, setEditLayout] = useState<'grid' | 'side-by-side' | 'carousel'>('grid');
+  const [scanningEditMedia, setScanningEditMedia] = useState(false);
+  const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+
+  const editPhotoRef = useRef<HTMLInputElement | null>(null);
+  const editVideoRef = useRef<HTMLInputElement | null>(null);
 
   const isRepost = post.post_type === 'REPOST' && post.original_post;
   const display = isRepost && post.original_post ? post.original_post : post;
@@ -204,6 +218,15 @@ export function PostCard({
                           onClick={() => {
                             setMenuOpen(false);
                             setEditDraft(display.content || '');
+                            const initialMedia: PostMediaItem[] =
+                              display.media_items && display.media_items.length > 0
+                                ? display.media_items
+                                : display.media_url
+                                  ? [{ type: 'image', url: display.media_url }]
+                                  : [];
+                            setEditMedia(initialMedia);
+                            setEditLayout(display.media_layout || 'grid');
+                            setEditError('');
                             setEditing(true);
                           }}
                           style={{
@@ -441,33 +464,178 @@ export function PostCard({
                     style={{ width: '100%', height: 'auto', padding: '8px 10px', fontSize: 15, resize: 'vertical' }}
                     value={editDraft}
                     onChange={(e) => setEditDraft(e.target.value)}
+                    placeholder="Edit post text…"
                   />
-                  <div className="row" style={{ justifyContent: 'flex-end', gap: 6, marginTop: 6 }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      disabled={savingEdit}
-                      onClick={() => setEditing(false)}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={savingEdit || !editDraft.trim()}
-                      onClick={async () => {
-                        if (!onEdit || !editDraft.trim()) return;
-                        setSavingEdit(true);
+
+                  {scanningEditMedia && (
+                    <div className="authenticity-status scanning" style={{ marginTop: 6 }}>
+                      <Loader2 size={13} />
+                      <span>Verifying media authenticity…</span>
+                    </div>
+                  )}
+
+                  {editError && (
+                    <div style={{ color: 'var(--sos-crimson)', fontSize: 12, marginTop: 6 }}>
+                      {editError}
+                    </div>
+                  )}
+
+                  {editMedia.length >= 2 && (
+                    <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                      <span className="muted" style={{ fontSize: 11.5, fontWeight: 600 }}>Layout:</span>
+                      {([
+                        { id: 'grid', label: 'Grid' },
+                        { id: 'side-by-side', label: 'Side-by-side' },
+                        { id: 'carousel', label: 'Swipe' },
+                      ] as const).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`btn btn-sm ${editLayout === opt.id ? 'btn-primary' : 'btn-secondary'}`}
+                          style={{ height: 24, fontSize: 11.5, padding: '0 9px', borderRadius: 999 }}
+                          onClick={() => setEditLayout(opt.id)}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {editMedia.length > 0 && (
+                    <div className={`composer-media-strip ${editMedia.length === 1 ? 'single' : ''}`} style={{ marginTop: 8 }}>
+                      {editMedia.map((item, idx) => (
+                        <div key={`edit-m-${idx}`} className="composer-media-item">
+                          {item.type === 'image' ? (
+                            <img src={item.url} alt={`Media ${idx + 1}`} />
+                          ) : (
+                            <video src={item.url} controls playsInline preload="metadata" />
+                          )}
+                          <button
+                            type="button"
+                            className="composer-media-remove"
+                            aria-label="Remove media"
+                            onClick={() => setEditMedia((prev) => prev.filter((_, i) => i !== idx))}
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <input
+                    ref={editPhotoRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    style={{ display: 'none' }}
+                    onChange={async (e) => {
+                      const files = Array.from(e.target.files || []);
+                      e.target.value = '';
+                      const remaining = 4 - editMedia.length;
+                      if (files.length === 0 || remaining <= 0) return;
+                      setScanningEditMedia(true);
+                      setEditError('');
+                      const added: Array<PostMediaItem & { audit?: MediaAudit }> = [];
+                      for (const f of files.slice(0, remaining)) {
                         try {
-                          await onEdit(targetId, editDraft.trim());
-                          setEditing(false);
-                        } finally {
-                          setSavingEdit(false);
+                          const res = await analyzeAndPrepareImage(f, { requireFace: false, maxDim: 1280 });
+                          if (!res.ok || !res.dataUrl) {
+                            setEditError(res.error || 'Image blocked by SynthID/AI detector.');
+                            continue;
+                          }
+                          added.push({ type: 'image', url: res.dataUrl, audit: res.audit });
+                        } catch {
+                          setEditError('Unable to process image.');
                         }
-                      }}
-                    >
-                      {savingEdit ? 'Saving…' : 'Save'}
-                    </button>
+                      }
+                      if (added.length > 0) setEditMedia((prev) => [...prev, ...added].slice(0, 4));
+                      setScanningEditMedia(false);
+                    }}
+                  />
+                  <input
+                    ref={editVideoRef}
+                    type="file"
+                    accept="video/*"
+                    multiple
+                    style={{ display: 'none' }}
+                    onChange={async (e) => {
+                      const files = Array.from(e.target.files || []);
+                      e.target.value = '';
+                      const remaining = 4 - editMedia.length;
+                      if (files.length === 0 || remaining <= 0) return;
+                      setScanningEditMedia(true);
+                      setEditError('');
+                      const added: Array<PostMediaItem & { audit?: MediaAudit }> = [];
+                      for (const f of files.slice(0, remaining)) {
+                        try {
+                          const res = await analyzeAndPrepareVideo(f, 12 * 1024 * 1024);
+                          if (!res.ok || !res.dataUrl) {
+                            setEditError(res.error || 'Video blocked by SynthID/AI detector.');
+                            continue;
+                          }
+                          added.push({ type: 'video', url: res.dataUrl, audit: res.audit });
+                        } catch {
+                          setEditError('Unable to process video.');
+                        }
+                      }
+                      if (added.length > 0) setEditMedia((prev) => [...prev, ...added].slice(0, 4));
+                      setScanningEditMedia(false);
+                    }}
+                  />
+
+                  <div className="row-between" style={{ marginTop: 8, gap: 6 }}>
+                    <div className="row" style={{ gap: 2 }}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        title="Add photo(s)"
+                        disabled={scanningEditMedia || editMedia.length >= 4}
+                        onClick={() => editPhotoRef.current?.click()}
+                      >
+                        <ImageIcon size={17} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        title="Add video(s)"
+                        disabled={scanningEditMedia || editMedia.length >= 4}
+                        onClick={() => editVideoRef.current?.click()}
+                      >
+                        <Video size={17} />
+                      </button>
+                    </div>
+                    <div className="row" style={{ gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={savingEdit}
+                        onClick={() => setEditing(false)}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={savingEdit || scanningEditMedia || (!editDraft.trim() && editMedia.length === 0 && !quotedPost)}
+                        onClick={async () => {
+                          if (!onEdit) return;
+                          setSavingEdit(true);
+                          try {
+                            await onEdit(targetId, {
+                              content: editDraft.trim(),
+                              mediaItems: editMedia,
+                              mediaLayout: editLayout,
+                            });
+                            setEditing(false);
+                          } finally {
+                            setSavingEdit(false);
+                          }
+                        }}
+                      >
+                        {savingEdit ? 'Saving…' : 'Save'}
+                      </button>
+                    </div>
                   </div>
                 </div>
               ) : (
@@ -504,11 +672,32 @@ export function PostCard({
                 </div>
               )}
 
-              <PostMediaGrid
-                items={display.media_items}
-                fallbackUrl={display.media_url}
-                protectedMedia={Boolean(display.subscribers_only)}
-              />
+              {!editing && (
+                <PostMediaGrid
+                  items={display.media_items}
+                  fallbackUrl={display.media_url}
+                  layout={display.media_layout || 'grid'}
+                  protectedMedia={Boolean(display.subscribers_only)}
+                  postMeta={{
+                    id: targetId,
+                    author_alias: display.author_alias,
+                    author_username: display.author_username,
+                    content: display.content,
+                    comments_count: post.comments_count ?? 0,
+                    reposts_count: post.reposts_count,
+                    quotes_count: post.quotes_count,
+                    likes_count: post.likes_count,
+                    liked_by_me: post.liked_by_me,
+                    reposted_by_me: post.reposted_by_me,
+                    bookmarked_by_me: post.bookmarked_by_me,
+                    onReply: () => onOpenPost(targetId),
+                    onRepost: () => onRepost(targetId),
+                    onLike: () => onLike(targetId),
+                    onBookmark: onBookmark ? () => onBookmark(targetId) : undefined,
+                    onShare: () => onSharePost(post),
+                  }}
+                />
+              )}
 
               {quotedPost && (
                 <QuotedPostEmbed

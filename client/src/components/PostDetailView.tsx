@@ -969,7 +969,26 @@ export function PostDetailView({
                   <PostMediaGrid
                     items={post.media_items}
                     fallbackUrl={post.media_url}
+                    layout={post.media_layout || 'grid'}
                     protectedMedia={Boolean(post.subscribers_only)}
+                    postMeta={{
+                      id: post.id,
+                      author_alias: post.author_alias,
+                      author_username: post.author_username,
+                      content: post.content,
+                      comments_count: comments.length,
+                      reposts_count: post.reposts_count,
+                      quotes_count: post.quotes_count,
+                      likes_count: post.likes_count,
+                      liked_by_me: post.liked_by_me,
+                      reposted_by_me: post.reposted_by_me,
+                      bookmarked_by_me: post.bookmarked_by_me,
+                      onReply: () => document.getElementById('input-x-reply')?.focus(),
+                      onRepost: handleRepost,
+                      onLike: handleLikePost,
+                      onBookmark: handleBookmark,
+                      onShare: () => onSharePost(post),
+                    }}
                   />
                   {post.quoted_post && (
                     <QuotedPostEmbed

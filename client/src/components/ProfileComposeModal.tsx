@@ -40,6 +40,7 @@ export function ProfileComposeModal({
 }: ProfileComposeModalProps) {
   const [content, setContent] = useState('');
   const [pendingMedia, setPendingMedia] = useState<PendingMediaItem[]>([]);
+  const [mediaLayout, setMediaLayout] = useState<'grid' | 'side-by-side' | 'carousel'>('grid');
   const [scanningMedia, setScanningMedia] = useState(false);
   const [subscribersOnly, setSubscribersOnly] = useState(false);
   const [hideLocation, setHideLocation] = useState(user.show_location_on_posts === 0);
@@ -146,6 +147,7 @@ export function ProfileComposeModal({
             url: m.url,
             audit: m.audit,
           })),
+          mediaLayout,
           quotedPostId: resolvedQuoted ? resolvedQuoted.id : null,
           hideLocation,
           subscribersOnly,
@@ -153,6 +155,7 @@ export function ProfileComposeModal({
       });
       setContent('');
       setPendingMedia([]);
+      setMediaLayout('grid');
       setSubscribersOnly(false);
       setActiveTrigger(null);
       await onPublished();
@@ -330,8 +333,29 @@ export function ProfileComposeModal({
                 </div>
               )}
 
+              {pendingMedia.length >= 2 && (
+                <div className="row" style={{ gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
+                  <span className="muted" style={{ fontSize: 11.5, fontWeight: 600 }}>Layout:</span>
+                  {([
+                    { id: 'grid', label: 'Grid' },
+                    { id: 'side-by-side', label: 'Side-by-side' },
+                    { id: 'carousel', label: 'Swipe' },
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`btn btn-sm ${mediaLayout === opt.id ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{ height: 24, fontSize: 11.5, padding: '0 9px', borderRadius: 999 }}
+                      onClick={() => setMediaLayout(opt.id)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {pendingMedia.length > 0 && (
-                <div className={`composer-media-strip ${pendingMedia.length === 1 ? 'single' : ''}`} style={{ marginTop: 12 }}>
+                <div className={`composer-media-strip ${pendingMedia.length === 1 ? 'single' : ''}`} style={{ marginTop: 10 }}>
                   {pendingMedia.map((item) => (
                     <div key={item.id} className="composer-media-item">
                       {item.type === 'image' ? (

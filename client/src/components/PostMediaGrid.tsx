@@ -1,22 +1,63 @@
 import { useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import {
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  Heart,
+  Maximize2,
+  MessageCircle,
+  Repeat2,
+  Share2,
+  X,
+} from 'lucide-react';
 import type { PostMediaItem } from '../api';
+
+export interface MediaViewerPostMeta {
+  id: string;
+  author_alias: string;
+  author_username: string;
+  content: string;
+  comments_count: number;
+  reposts_count: number;
+  quotes_count?: number;
+  likes_count: number;
+  liked_by_me: boolean;
+  reposted_by_me: boolean;
+  bookmarked_by_me?: boolean;
+  onReply?: () => void;
+  onRepost?: () => void;
+  onLike?: () => void;
+  onBookmark?: () => void;
+  onShare?: () => void;
+}
 
 interface PostMediaGridProps {
   items?: PostMediaItem[];
   fallbackUrl?: string;
+  layout?: 'grid' | 'side-by-side' | 'carousel';
   protectedMedia?: boolean;
+  postMeta?: MediaViewerPostMeta;
 }
 
-export function PostMediaGrid({ items, fallbackUrl, protectedMedia = false }: PostMediaGridProps) {
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+export function PostMediaGrid({
+  items,
+  fallbackUrl,
+  layout = 'grid',
+  protectedMedia = false,
+  postMeta,
+}: PostMediaGridProps) {
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [chromeVisible, setChromeVisible] = useState(true);
   const [blackedOut, setBlackedOut] = useState(false);
+
   const blackoutTimerRef = useRef<number | null>(null);
   const videoRefs = useRef<Array<HTMLVideoElement | null>>([]);
+  const viewerTrackRef = useRef<HTMLDivElement | null>(null);
 
   const mediaList: PostMediaItem[] =
     items && items.length > 0
-      ? items
+      ? items.slice(0, 4)
       : fallbackUrl && (fallbackUrl.startsWith('http') || fallbackUrl.startsWith('data:image/'))
         ? [{ type: 'image', url: fallbackUrl }]
         : [];
@@ -114,83 +155,55 @@ export function PostMediaGrid({ items, fallbackUrl, protectedMedia = false }: Po
     };
   }, [protectedMedia, mediaList.length]);
 
-  if (mediaList.length === 0) return null;
+  // Snap full-screen viewer to clicked slide when opened
+  useEffect(() => {
+    if (viewerIndex === null) return;
+    setActiveSlide(viewerIndex);
+    setChromeVisible(true);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.requestAnimationFrame(() => {
+      const track = viewerTrackRef.current;
+      if (track) {
+        track.scrollTo({ left: viewerIndex * track.clientWidth, behavior: 'auto' });
+      }
+    });
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setViewerIndex(null);
+      if (e.key === 'ArrowRight') scrollToSlide(Math.min(mediaList.length - 1, activeSlide + 1));
+      if (e.key === 'ArrowLeft') scrollToSlide(Math.max(0, activeSlide - 1));
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [viewerIndex]);
 
-  const images = mediaList.filter((m) => m.type === 'image');
-  const videos = mediaList.filter((m) => m.type === 'video');
+  const scrollToSlide = (idx: number) => {
+    const track = viewerTrackRef.current;
+    if (!track) return;
+    track.scrollTo({ left: idx * track.clientWidth, behavior: 'smooth' });
+    setActiveSlide(idx);
+  };
+
+  if (mediaList.length === 0) return null;
 
   const blockContext = (e: React.SyntheticEvent) => {
     if (protectedMedia) e.preventDefault();
   };
 
-  return (
-    <>
-      {images.length > 0 && (
+  const renderTile = (item: PostMediaItem, idx: number, extraStyle?: React.CSSProperties) => {
+    if (item.type === 'video') {
+      return (
         <div
-          className={`post-media-grid count-${Math.min(images.length, 4)} ${protectedMedia ? 'protected-media-wrap' : ''}`}
-          onClick={(e) => e.stopPropagation()}
-          onContextMenu={blockContext}
-          onDragStart={blockContext}
-        >
-          {images.slice(0, 4).map((item, idx) => (
-            <div
-              key={idx}
-              className="post-media-tile"
-              style={{
-                position: 'relative',
-                background: protectedMedia && blackedOut ? '#000000' : undefined,
-                cursor: 'zoom-in',
-                userSelect: protectedMedia ? 'none' : undefined,
-                WebkitUserSelect: protectedMedia ? 'none' : undefined,
-              }}
-              onClick={() => setLightboxUrl(item.url)}
-              onContextMenu={blockContext}
-            >
-              <img
-                src={item.url}
-                alt={`Post photo ${idx + 1}`}
-                loading="lazy"
-                draggable={!protectedMedia}
-                onContextMenu={blockContext}
-                onDragStart={blockContext}
-                style={{
-                  cursor: 'zoom-in',
-                  visibility: protectedMedia && blackedOut ? 'hidden' : 'visible',
-                  pointerEvents: protectedMedia ? 'none' : undefined,
-                  userSelect: protectedMedia ? 'none' : undefined,
-                  WebkitUserSelect: protectedMedia ? 'none' : undefined,
-                  WebkitTouchCallout: protectedMedia ? 'none' : undefined,
-                } as React.CSSProperties}
-              />
-              {protectedMedia && (
-                <div
-                  aria-hidden="true"
-                  onContextMenu={blockContext}
-                  onDragStart={blockContext}
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    background: blackedOut ? '#000000' : 'transparent',
-                    userSelect: 'none',
-                    WebkitUserSelect: 'none',
-                    WebkitTouchCallout: 'none',
-                  } as React.CSSProperties}
-                />
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {videos.map((item, idx) => (
-        <div
-          key={`vid-${idx}`}
-          className={`post-media-grid count-1 ${protectedMedia ? 'protected-media-wrap' : ''}`}
+          key={`tile-vid-${idx}`}
+          className="post-media-tile"
           style={{
             position: 'relative',
-            background: protectedMedia && blackedOut ? '#000000' : undefined,
+            background: '#000000',
+            ...extraStyle,
           }}
-          onClick={(e) => e.stopPropagation()}
           onContextMenu={blockContext}
         >
           <video
@@ -207,97 +220,485 @@ export function PostMediaGrid({ items, fallbackUrl, protectedMedia = false }: Po
             onContextMenu={blockContext}
             className="post-video"
             style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
               visibility: protectedMedia && blackedOut ? 'hidden' : 'visible',
             }}
           />
-          {protectedMedia && blackedOut && (
-            <div
-              aria-hidden="true"
-              style={{
-                position: 'absolute',
-                inset: 0,
-                background: '#000000',
-              }}
-            />
-          )}
-        </div>
-      ))}
-
-      {lightboxUrl && (
-        <div
-          className={`lightbox-backdrop ${protectedMedia ? 'protected-media-wrap' : ''}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            setLightboxUrl(null);
-          }}
-          onContextMenu={blockContext}
-        >
           <button
             type="button"
-            aria-label="Close image"
-            onClick={() => setLightboxUrl(null)}
+            aria-label="Open full-screen viewer"
+            onClick={(e) => {
+              e.stopPropagation();
+              setViewerIndex(idx);
+            }}
             style={{
-              position: 'fixed',
-              top: 16,
-              right: 16,
-              zIndex: 2,
-              width: 38,
-              height: 38,
+              position: 'absolute',
+              top: 8,
+              right: 8,
+              zIndex: 3,
+              width: 28,
+              height: 28,
               borderRadius: '50%',
-              border: '1px solid rgba(255,255,255,0.2)',
-              background: 'rgba(14,17,22,0.75)',
+              border: 'none',
+              background: 'rgba(14, 17, 22, 0.68)',
               color: '#FFFFFF',
-              display: 'grid',
-              placeItems: 'center',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
               cursor: 'pointer',
             }}
           >
-            <X size={20} />
+            <Maximize2 size={13} />
           </button>
+          {protectedMedia && blackedOut && (
+            <div aria-hidden="true" style={{ position: 'absolute', inset: 0, background: '#000000', zIndex: 4 }} />
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <div
+        key={`tile-img-${idx}`}
+        className="post-media-tile"
+        style={{
+          position: 'relative',
+          background: protectedMedia && blackedOut ? '#000000' : undefined,
+          cursor: 'zoom-in',
+          userSelect: protectedMedia ? 'none' : undefined,
+          WebkitUserSelect: protectedMedia ? 'none' : undefined,
+          ...extraStyle,
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          setViewerIndex(idx);
+        }}
+        onContextMenu={blockContext}
+      >
+        <img
+          src={item.url}
+          alt={`Post media ${idx + 1}`}
+          loading="lazy"
+          draggable={!protectedMedia}
+          onContextMenu={blockContext}
+          onDragStart={blockContext}
+          style={{
+            cursor: 'zoom-in',
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            visibility: protectedMedia && blackedOut ? 'hidden' : 'visible',
+            pointerEvents: protectedMedia ? 'none' : undefined,
+            userSelect: protectedMedia ? 'none' : undefined,
+            WebkitUserSelect: protectedMedia ? 'none' : undefined,
+            WebkitTouchCallout: protectedMedia ? 'none' : undefined,
+          } as React.CSSProperties}
+        />
+        {protectedMedia && (
+          <div
+            aria-hidden="true"
+            onContextMenu={blockContext}
+            onDragStart={blockContext}
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: blackedOut ? '#000000' : 'transparent',
+              userSelect: 'none',
+              WebkitUserSelect: 'none',
+              WebkitTouchCallout: 'none',
+            } as React.CSSProperties}
+          />
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <>
+      {layout === 'carousel' && mediaList.length > 1 ? (
+        <div
+          className={protectedMedia ? 'protected-media-wrap' : undefined}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={blockContext}
+          style={{
+            marginTop: 10,
+            display: 'flex',
+            gap: 8,
+            overflowX: 'auto',
+            scrollSnapType: 'x mandatory',
+            WebkitOverflowScrolling: 'touch',
+            paddingBottom: 4,
+            scrollbarWidth: 'none',
+          }}
+        >
+          {mediaList.map((item, idx) =>
+            renderTile(item, idx, {
+              flex: '0 0 84%',
+              height: 240,
+              borderRadius: 'var(--radius-md)',
+              overflow: 'hidden',
+              scrollSnapAlign: 'start',
+              border: '1px solid var(--border-hairline)',
+            })
+          )}
+        </div>
+      ) : layout === 'side-by-side' && mediaList.length > 1 ? (
+        <div
+          className={`post-media-grid ${protectedMedia ? 'protected-media-wrap' : ''}`}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={blockContext}
+          style={{
+            gridTemplateColumns: `repeat(${Math.min(mediaList.length, 4)}, 1fr)`,
+            gridTemplateRows: 'none',
+          }}
+        >
+          {mediaList.map((item, idx) =>
+            renderTile(item, idx, {
+              height: mediaList.length === 2 ? 220 : mediaList.length === 3 ? 175 : 145,
+            })
+          )}
+        </div>
+      ) : (
+        <div
+          className={`post-media-grid count-${Math.min(mediaList.length, 4)} ${protectedMedia ? 'protected-media-wrap' : ''}`}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={blockContext}
+          onDragStart={blockContext}
+        >
+          {mediaList.map((item, idx) => renderTile(item, idx))}
+        </div>
+      )}
+
+      {/* Full-Screen X-Style Swipeable Media Viewer */}
+      {viewerIndex !== null && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full-screen media viewer"
+          className={protectedMedia ? 'protected-media-wrap' : undefined}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={blockContext}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 200,
+            background: '#000000',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+          }}
+        >
+          {/* Top HUD (Close + Slide Counter) */}
           <div
             style={{
-              position: 'relative',
-              background: protectedMedia && blackedOut ? '#000000' : undefined,
-              maxWidth: '94vw',
-              maxHeight: '90vh',
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              zIndex: 10,
+              padding: '14px 16px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              background: 'linear-gradient(180deg, rgba(0,0,0,0.72) 0%, transparent 100%)',
+              opacity: chromeVisible ? 1 : 0,
+              pointerEvents: chromeVisible ? 'auto' : 'none',
+              transition: 'opacity 180ms ease',
             }}
-            onClick={(e) => e.stopPropagation()}
-            onContextMenu={blockContext}
           >
-            <img
-              src={lightboxUrl}
-              alt="Full size preview"
-              className="lightbox-img"
-              draggable={!protectedMedia}
-              onContextMenu={blockContext}
-              onDragStart={blockContext}
+            <button
+              type="button"
+              aria-label="Close media viewer"
+              onClick={() => setViewerIndex(null)}
               style={{
-                visibility: protectedMedia && blackedOut ? 'hidden' : 'visible',
-                pointerEvents: protectedMedia ? 'none' : undefined,
-                userSelect: protectedMedia ? 'none' : undefined,
-                WebkitUserSelect: protectedMedia ? 'none' : undefined,
-                WebkitTouchCallout: protectedMedia ? 'none' : undefined,
-              } as React.CSSProperties}
-            />
-            {protectedMedia && (
-              <div
-                aria-hidden="true"
-                onContextMenu={blockContext}
-                onDragStart={blockContext}
+                width: 38,
+                height: 38,
+                borderRadius: '50%',
+                border: '1px solid rgba(255,255,255,0.2)',
+                background: 'rgba(14,17,22,0.72)',
+                color: '#FFFFFF',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <X size={20} />
+            </button>
+
+            {mediaList.length > 1 && (
+              <span
+                className="tabular"
                 style={{
-                  position: 'absolute',
-                  inset: 0,
-                  background: blackedOut ? '#000000' : 'transparent',
-                  userSelect: 'none',
-                  WebkitUserSelect: 'none',
-                  WebkitTouchCallout: 'none',
-                } as React.CSSProperties}
-              />
+                  padding: '4px 12px',
+                  borderRadius: 999,
+                  background: 'rgba(14,17,22,0.72)',
+                  color: '#FFFFFF',
+                  fontSize: 13,
+                  fontWeight: 600,
+                }}
+              >
+                {activeSlide + 1} / {mediaList.length}
+              </span>
             )}
+
+            <div style={{ width: 38 }} />
           </div>
+
+          {/* Horizontal Swipe Track */}
+          <div
+            ref={viewerTrackRef}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              if (el.clientWidth > 0) {
+                const idx = Math.round(el.scrollLeft / el.clientWidth);
+                if (idx !== activeSlide && idx >= 0 && idx < mediaList.length) {
+                  setActiveSlide(idx);
+                }
+              }
+            }}
+            style={{
+              flex: 1,
+              display: 'flex',
+              overflowX: 'auto',
+              scrollSnapType: 'x mandatory',
+              WebkitOverflowScrolling: 'touch',
+              scrollbarWidth: 'none',
+            }}
+          >
+            {mediaList.map((item, idx) => (
+              <div
+                key={`slide-${idx}`}
+                onClick={() => setChromeVisible((v) => !v)}
+                style={{
+                  flex: '0 0 100%',
+                  width: '100%',
+                  height: '100%',
+                  scrollSnapAlign: 'center',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  position: 'relative',
+                  background: '#000000',
+                }}
+              >
+                {item.type === 'video' ? (
+                  <video
+                    src={item.url}
+                    controls
+                    playsInline
+                    controlsList={protectedMedia ? 'nodownload noplaybackrate' : undefined}
+                    disablePictureInPicture={protectedMedia}
+                    disableRemotePlayback={protectedMedia}
+                    onContextMenu={blockContext}
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      maxWidth: '100%',
+                      maxHeight: '100%',
+                      objectFit: 'contain',
+                      visibility: protectedMedia && blackedOut ? 'hidden' : 'visible',
+                    }}
+                  />
+                ) : (
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', maxWidth: '100%', maxHeight: '100%' }}>
+                    <img
+                      src={item.url}
+                      alt={`Full size media ${idx + 1}`}
+                      draggable={!protectedMedia}
+                      onContextMenu={blockContext}
+                      onDragStart={blockContext}
+                      style={{
+                        maxWidth: '100vw',
+                        maxHeight: '100dvh',
+                        objectFit: 'contain',
+                        visibility: protectedMedia && blackedOut ? 'hidden' : 'visible',
+                        pointerEvents: protectedMedia ? 'none' : undefined,
+                        userSelect: protectedMedia ? 'none' : undefined,
+                        WebkitUserSelect: protectedMedia ? 'none' : undefined,
+                        WebkitTouchCallout: protectedMedia ? 'none' : undefined,
+                      } as React.CSSProperties}
+                    />
+                    {protectedMedia && (
+                      <div
+                        aria-hidden="true"
+                        onContextMenu={blockContext}
+                        onDragStart={blockContext}
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          background: blackedOut ? '#000000' : 'transparent',
+                          userSelect: 'none',
+                          WebkitUserSelect: 'none',
+                          WebkitTouchCallout: 'none',
+                        } as React.CSSProperties}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* Prev / Next Arrows for Multi-Media */}
+          {mediaList.length > 1 && chromeVisible && activeSlide > 0 && (
+            <button
+              type="button"
+              aria-label="Previous media"
+              onClick={() => scrollToSlide(activeSlide - 1)}
+              style={{
+                position: 'absolute',
+                left: 12,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                zIndex: 10,
+                width: 38,
+                height: 38,
+                borderRadius: '50%',
+                border: '1px solid rgba(255,255,255,0.2)',
+                background: 'rgba(14,17,22,0.68)',
+                color: '#FFFFFF',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <ChevronLeft size={20} />
+            </button>
+          )}
+          {mediaList.length > 1 && chromeVisible && activeSlide < mediaList.length - 1 && (
+            <button
+              type="button"
+              aria-label="Next media"
+              onClick={() => scrollToSlide(activeSlide + 1)}
+              style={{
+                position: 'absolute',
+                right: 12,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                zIndex: 10,
+                width: 38,
+                height: 38,
+                borderRadius: '50%',
+                border: '1px solid rgba(255,255,255,0.2)',
+                background: 'rgba(14,17,22,0.68)',
+                color: '#FFFFFF',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <ChevronRight size={20} />
+            </button>
+          )}
+
+          {/* Bottom X-Style Post Write-Up & Action Bar Overlay (Tap screen to hide/show) */}
+          {postMeta && (
+            <div
+              style={{
+                position: 'absolute',
+                bottom: 0,
+                left: 0,
+                right: 0,
+                zIndex: 10,
+                background: 'linear-gradient(0deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.58) 65%, transparent 100%)',
+                padding: '28px 16px calc(16px + env(safe-area-inset-bottom))',
+                color: '#FFFFFF',
+                opacity: chromeVisible ? 1 : 0,
+                pointerEvents: chromeVisible ? 'auto' : 'none',
+                transition: 'opacity 180ms ease',
+              }}
+            >
+              <div style={{ maxWidth: 560, margin: '0 auto' }}>
+                <div className="row" style={{ gap: 6, marginBottom: 4 }}>
+                  <strong style={{ fontSize: 14, color: '#FFFFFF' }}>{postMeta.author_alias}</strong>
+                  <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.68)' }}>@{postMeta.author_username}</span>
+                </div>
+                {postMeta.content && (
+                  <p
+                    style={{
+                      margin: '0 0 12px',
+                      fontSize: 14,
+                      lineHeight: 1.45,
+                      color: 'rgba(255,255,255,0.92)',
+                      display: '-webkit-box',
+                      WebkitLineClamp: 3,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {postMeta.content}
+                  </p>
+                )}
+
+                <div
+                  className="row-between"
+                  style={{
+                    paddingTop: 8,
+                    borderTop: '1px solid rgba(255,255,255,0.16)',
+                    maxWidth: 420,
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="post-action-btn"
+                    style={{ color: '#FFFFFF' }}
+                    onClick={() => {
+                      setViewerIndex(null);
+                      postMeta.onReply?.();
+                    }}
+                  >
+                    <MessageCircle size={17} />
+                    <span>{postMeta.comments_count}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="post-action-btn"
+                    style={{ color: postMeta.reposted_by_me ? '#10B981' : '#FFFFFF' }}
+                    onClick={() => postMeta.onRepost?.()}
+                  >
+                    <Repeat2 size={18} />
+                    <span>{postMeta.reposts_count + (postMeta.quotes_count ?? 0)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="post-action-btn"
+                    style={{ color: postMeta.liked_by_me ? '#F43F5E' : '#FFFFFF' }}
+                    onClick={() => postMeta.onLike?.()}
+                  >
+                    <Heart size={17} fill={postMeta.liked_by_me ? 'currentColor' : 'none'} />
+                    <span>{postMeta.likes_count}</span>
+                  </button>
+                  {postMeta.onBookmark && (
+                    <button
+                      type="button"
+                      className="post-action-btn"
+                      style={{ color: postMeta.bookmarked_by_me ? '#1D9BF0' : '#FFFFFF' }}
+                      onClick={() => postMeta.onBookmark?.()}
+                    >
+                      <Bookmark size={16} fill={postMeta.bookmarked_by_me ? 'currentColor' : 'none'} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="post-action-btn"
+                    style={{ color: '#FFFFFF' }}
+                    onClick={() => {
+                      setViewerIndex(null);
+                      postMeta.onShare?.();
+                    }}
+                  >
+                    <Share2 size={16} />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </>
   );
 }
-

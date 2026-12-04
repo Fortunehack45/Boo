@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS posts (
   content TEXT NOT NULL,
   media_url TEXT NOT NULL DEFAULT '',
   media_items TEXT NOT NULL DEFAULT '[]',
+  media_layout TEXT NOT NULL DEFAULT 'grid',
   post_type TEXT NOT NULL DEFAULT 'POST' CHECK(post_type IN ('POST', 'REPOST', 'COLLAB')),
   original_post_id TEXT REFERENCES posts(id) ON DELETE CASCADE,
   quoted_post_id TEXT REFERENCES posts(id) ON DELETE SET NULL,

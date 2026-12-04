@@ -196,6 +196,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     content: z.string().max(500).optional().default(''),
     mediaUrl: z.string().max(400).optional().default(''),
     mediaItems: z.array(mediaItemSchema).max(4, 'You can attach up to 4 media items per post.').optional().default([]),
+    mediaLayout: z.enum(['grid', 'side-by-side', 'carousel']).optional().default('grid'),
     collabUserId: z.string().nullable().optional(),
     quotedPostId: z.string().nullable().optional(),
     taggedUserIds: z.array(z.string()).max(10).optional().default([]),
@@ -208,7 +209,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid post' });
     }
-    const { content, mediaUrl, mediaItems, collabUserId, quotedPostId, taggedUserIds, hideLocation, subscribersOnly } = parsed.data;
+    const { content, mediaUrl, mediaItems, mediaLayout, collabUserId, quotedPostId, taggedUserIds, hideLocation, subscribersOnly } = parsed.data;
     const trimmedContent = content.trim();
     if (!trimmedContent && mediaItems.length === 0 && !mediaUrl.trim() && !quotedPostId) {
       return res.status(400).json({ error: 'Add text, photo(s), or video(s) to post.' });
@@ -271,14 +272,15 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const id = generateId();
     const now = new Date().toISOString();
     db.prepare(`
-      INSERT INTO posts (id, author_id, content, media_url, media_items, post_type, original_post_id, quoted_post_id, collab_user_id, location_tag, subscribers_only, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
+      INSERT INTO posts (id, author_id, content, media_url, media_items, media_layout, post_type, original_post_id, quoted_post_id, collab_user_id, location_tag, subscribers_only, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
     `).run(
       id,
       req.user.id,
       trimmedContent,
       primaryMediaUrl,
       JSON.stringify(cleanMedia),
+      mediaLayout || 'grid',
       isCollab ? 'COLLAB' : 'POST',
       resolvedQuotedId,
       isCollab ? collabUserId : null,
@@ -475,9 +477,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.status(201).json({ reposted: true, id });
   });
 
-  // Edit own post (strictly within 15 minutes of posting)
+  // Edit own post (strictly within 15 minutes of posting — supports text, media add/remove/replace, and layout)
   app.patch('/api/posts/:id', requireAuth, (req, res) => {
-    const post = db.prepare('SELECT id, author_id, post_type, created_at FROM posts WHERE id = ?').get(req.params.id);
+    const post = db.prepare('SELECT id, author_id, post_type, media_items, media_url, media_layout, quoted_post_id, created_at FROM posts WHERE id = ?').get(req.params.id);
     if (!post) return res.status(404).json({ error: 'Post not found.' });
     if (post.author_id !== req.user.id) {
       return res.status(403).json({ error: 'You can only edit your own posts.' });
@@ -492,12 +494,59 @@ export function registerSocialRoutes(app, db, requireAuth) {
         code: 'EDIT_WINDOW_EXPIRED',
       });
     }
-    const nextContent = String(req.body?.content || '').trim().slice(0, 500);
-    if (!nextContent) {
-      return res.status(400).json({ error: 'Post text cannot be empty.' });
+
+    const nextContent = String(req.body?.content ?? '').trim().slice(0, 500);
+    const hasMediaUpdate = Array.isArray(req.body?.mediaItems);
+    const existingMedia = parseMediaItems(post.media_items, post.media_url);
+    const existingUrlSet = new Set(existingMedia.map((m) => m.url));
+
+    let finalMedia = existingMedia;
+    if (hasMediaUpdate) {
+      const incoming = req.body.mediaItems.slice(0, 4);
+      const validated = [];
+      for (const item of incoming) {
+        if (!item || typeof item.url !== 'string' || !item.url) continue;
+        const type = item.type === 'video' ? 'video' : 'image';
+        // Skip re-scanning already-saved media URLs; scan any newly uploaded media
+        if (!existingUrlSet.has(item.url)) {
+          if (type === 'image') {
+            const verdict = inspectImagePayload(item.url, {
+              context: 'post',
+              requireFace: false,
+              clientAudit: item.audit || null,
+            });
+            if (!verdict.ok) {
+              return res.status(422).json({ error: verdict.error, code: verdict.code });
+            }
+          } else {
+            const verdict = inspectVideoPayload(item.url, { clientAudit: item.audit || null });
+            if (!verdict.ok) {
+              return res.status(422).json({ error: verdict.error, code: verdict.code });
+            }
+          }
+        }
+        validated.push({ type, url: item.url });
+      }
+      finalMedia = validated;
     }
+
+    if (!nextContent && finalMedia.length === 0 && !post.quoted_post_id) {
+      return res.status(400).json({ error: 'Add text or at least one photo/video.' });
+    }
+
+    const allowedLayouts = new Set(['grid', 'side-by-side', 'carousel']);
+    const nextLayout = allowedLayouts.has(req.body?.mediaLayout)
+      ? req.body.mediaLayout
+      : post.media_layout || 'grid';
+    const firstImage = finalMedia.find((m) => m.type === 'image')?.url || '';
+    const nextMediaUrl = firstImage.startsWith('http') ? firstImage : '';
+
     const now = new Date().toISOString();
-    db.prepare('UPDATE posts SET content = ?, edited_at = ? WHERE id = ?').run(nextContent, now, post.id);
+    db.prepare(`
+      UPDATE posts
+      SET content = ?, media_url = ?, media_items = ?, media_layout = ?, edited_at = ?
+      WHERE id = ?
+    `).run(nextContent, nextMediaUrl, JSON.stringify(finalMedia), nextLayout, now, post.id);
 
     // Re-sync hashtags for the edited post
     db.prepare('DELETE FROM post_hashtags WHERE post_id = ?').run(post.id);

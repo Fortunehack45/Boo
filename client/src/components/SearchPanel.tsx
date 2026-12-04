@@ -1137,9 +1137,9 @@ export function SearchPanel({
                   onQuotePost={onQuotePost}
                   onBookmark={handleBookmark}
                   currentUserId={currentUserId}
-                  onEdit={async (postId, nextContent) => {
+                  onEdit={async (postId, payload) => {
                     try {
-                      await apiRequest(`/api/posts/${postId}`, { method: 'PATCH', body: { content: nextContent } });
+                      await apiRequest(`/api/posts/${postId}`, { method: 'PATCH', body: payload });
                       await runSearch();
                       onToast('Post updated.');
                     } catch (err) {
