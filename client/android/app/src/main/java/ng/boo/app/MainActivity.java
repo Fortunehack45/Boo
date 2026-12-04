@@ -8,7 +8,10 @@ import android.os.Bundle;
 import android.webkit.JavascriptInterface;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
@@ -43,6 +46,23 @@ public class MainActivity extends BridgeActivity {
     if (getBridge() != null && getBridge().getWebView() != null) {
       getBridge().getWebView().addJavascriptInterface(new ThemeBridge(), "AndroidTheme");
     }
+
+    ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content), (v, windowInsets) -> {
+      Insets insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+      float density = getResources().getDisplayMetrics().density;
+      int topPx = Math.round(insets.top / density);
+      int bottomPx = Math.round(insets.bottom / density);
+      if (getBridge() != null && getBridge().getWebView() != null) {
+        getBridge().getWebView().post(() ->
+          getBridge().getWebView().evaluateJavascript(
+            "document.documentElement.style.setProperty('--safe-top', '" + topPx + "px');" +
+            "document.documentElement.style.setProperty('--safe-bottom', '" + bottomPx + "px');",
+            null
+          )
+        );
+      }
+      return windowInsets;
+    });
 
     if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
       ActivityCompat.requestPermissions(
