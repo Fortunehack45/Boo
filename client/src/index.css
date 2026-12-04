@@ -111,8 +111,18 @@ html, body {
   font-size: 14.5px;
   line-height: 1.5;
   overflow-x: hidden;
+  touch-action: pan-x pan-y;
+  overscroll-behavior-y: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+input, textarea, [contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 button, input, textarea {
@@ -122,6 +132,7 @@ button, input, textarea {
 
 button, a, [role='button'] {
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 /* Main Column */
@@ -1530,15 +1541,32 @@ body::before {
   top: 0;
   left: 0;
   right: 0;
-  height: calc(var(--safe-top) + 24px);
+  height: calc(var(--safe-top, 0px) + 36px);
   background: linear-gradient(
     to bottom,
-    var(--fader-edge) 0%,
-    var(--fader-mid) 45%,
-    transparent 100%
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.16) 18%,
+    rgba(255, 255, 255, 0.10) 38%,
+    rgba(255, 255, 255, 0.05) 58%,
+    rgba(255, 255, 255, 0.02) 76%,
+    rgba(255, 255, 255, 0.005) 90%,
+    rgba(255, 255, 255, 0) 100%
   );
   pointer-events: none;
   z-index: 45;
+}
+
+[data-theme='dark'] body::before {
+  background: linear-gradient(
+    to bottom,
+    rgba(14, 17, 22, 0.30) 0%,
+    rgba(14, 17, 22, 0.22) 18%,
+    rgba(14, 17, 22, 0.13) 38%,
+    rgba(14, 17, 22, 0.065) 58%,
+    rgba(14, 17, 22, 0.025) 76%,
+    rgba(14, 17, 22, 0.006) 90%,
+    rgba(14, 17, 22, 0) 100%
+  );
 }
 
 .nav-item {

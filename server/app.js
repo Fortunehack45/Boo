@@ -144,20 +144,21 @@ export function createApp(db, options = {}) {
       INSERT INTO users (
         id, email, phone, password_hash, role, sex, display_alias, username, username_change_count,
         city, precise_location, bio, avatar_url, banner_url, dob,
-        kyc_status, safe_pin_hash, duress_pin_hash, last_active_at, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'preset:emerald', 'banner:lagos-dusk', ?, 'UNVERIFIED', ?, ?, ?, ?)
+        kyc_status, safe_pin_hash, duress_pin_hash, safety_pins_configured, last_active_at, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'preset:emerald', 'banner:lagos-dusk', ?, 'UNVERIFIED', ?, ?, ?, ?, ?)
     `, 
       id, data.email.toLowerCase(), data.phone, hashSecret(data.password), data.role, data.sex,
       data.displayAlias.trim(), finalUsername, data.city.trim(), preciseLoc, data.bio.trim(), data.dob,
-      hashSecret(data.safePin), hashSecret(data.duressPin), now, now
+      hashSecret(data.safePin), hashSecret(data.duressPin), data.safePin && data.duressPin ? 1 : 0, now, now
     );
 
     const token = signToken({ sub: id, role: data.role });
     const user = await db.get(`
       SELECT id, email, phone, role, sex, display_alias, username, username_change_count,
-             city, precise_location, bio, avatar_url, banner_url, dob, kyc_status, created_at
+             city, precise_location, bio, avatar_url, banner_url, dob, kyc_status, safety_pins_configured, created_at
       FROM users WHERE id = ?
     `, id);
+    if (user) user.safety_pins_configured = Boolean(user.safety_pins_configured);
 
     return res.status(201).json({ token, user });
   });
@@ -174,6 +175,7 @@ export function createApp(db, options = {}) {
 
     const token = signToken({ sub: row.id, role: row.role });
     const { password_hash, safe_pin_hash, duress_pin_hash, ...user } = row;
+    user.safety_pins_configured = Boolean(row.safety_pins_configured);
     return res.json({ token, user });
   });
 
@@ -634,6 +636,14 @@ export function createApp(db, options = {}) {
   });
 
   app.post('/api/sos/trigger', requireAuth, async (req, res) => {
+    const pinRow = await db.get('SELECT safe_pin_hash, safety_pins_configured FROM users WHERE id = ?', req.user.id);
+    if (!pinRow?.safe_pin_hash || !pinRow?.safety_pins_configured) {
+      return res.status(400).json({
+        error: 'Please set your personal Safe PIN and Duress PIN before triggering SOS.',
+        code: 'PIN_REQUIRED',
+      });
+    }
+
     const { appointmentId = null, lat = null, lng = null, note = '', triggerType = 'MANUAL_PANIC' } = req.body || {};
     const validType = ['MANUAL_PANIC', 'SILENT_DURESS', 'MISSED_CHECKIN'].includes(triggerType)
       ? triggerType
@@ -668,7 +678,7 @@ export function createApp(db, options = {}) {
       ? `GPS: https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}`
       : 'GPS unavailable';
 
-    const message = `[EMERGENCY SOS - AEGIS-NG] ${req.user.display_alias} (${req.user.phone}) triggered an emergency alert! ${coordsText}.${apptContext}${note ? ` Note: ${note}` : ''}`;
+    const message = `[EMERGENCY SOS - BOO] ${req.user.display_alias} (${req.user.phone}) triggered an emergency alert! ${coordsText}.${apptContext}${note ? ` Note: ${note}` : ''}`;
 
     await db.run(`
       INSERT INTO sos_alerts (id, user_id, appointment_id, trigger_type, status, lat, lng, message, triggered_at)

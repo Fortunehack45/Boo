@@ -96,8 +96,21 @@ export function BookmarksPanel({
       </div>
 
       {loading && posts.length === 0 && savedReplies.length === 0 ? (
-        <div className="section-pad muted" style={{ textAlign: 'center', padding: 36 }}>
-          Loading saved items…
+        <div aria-busy="true" aria-label="Loading saved items">
+          {[0, 1].map((idx) => (
+            <div key={idx} style={{ display: 'flex', gap: 12, padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
+              <div className="boo-skeleton" style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0 }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="row" style={{ gap: 6, marginBottom: 8 }}>
+                  <div className="boo-skeleton" style={{ width: 88, height: 14, borderRadius: 6 }} />
+                  <div className="boo-skeleton" style={{ width: 64, height: 13, borderRadius: 6 }} />
+                </div>
+                <div className="boo-skeleton" style={{ width: '90%', height: 13, borderRadius: 6, marginBottom: 6 }} />
+                <div className="boo-skeleton" style={{ width: '64%', height: 13, borderRadius: 6, marginBottom: 10 }} />
+                {idx === 0 && <div className="boo-skeleton" style={{ width: '100%', height: 160, borderRadius: 14 }} />}
+              </div>
+            </div>
+          ))}
         </div>
       ) : subTab === 'posts' ? (
         posts.length === 0 ? (

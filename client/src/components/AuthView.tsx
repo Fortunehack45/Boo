@@ -181,98 +181,42 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
       }}
     >
       <style>{`
-        @keyframes booAuthEnter {
-          0% {
-            opacity: 0;
-            transform: translate3d(0, 14px, 0) scale(0.985);
-          }
-          100% {
-            opacity: 1;
-            transform: translate3d(0, 0, 0) scale(1);
-          }
-        }
-        @keyframes booAuthStepIn {
-          0% {
-            opacity: 0;
-            transform: translate3d(0, 8px, 0);
-          }
-          100% {
-            opacity: 1;
-            transform: translate3d(0, 0, 0);
-          }
-        }
-        .boo-auth-page::before {
-          content: '';
-          position: absolute;
-          inset: 0 0 auto 0;
-          height: 280px;
-          background: radial-gradient(520px 220px at 50% 0%, rgba(16, 185, 129, 0.10), transparent 72%);
-          pointer-events: none;
-          z-index: 0;
+        @keyframes booAuthFade {
+          from { opacity: 0; }
+          to { opacity: 1; }
         }
         .boo-auth-enter {
           position: relative;
           z-index: 1;
-          animation: booAuthEnter 420ms cubic-bezier(0.22, 1.12, 0.36, 1) both;
-          will-change: transform, opacity;
+          animation: booAuthFade 220ms ease-out;
         }
         .boo-auth-step {
-          animation: booAuthStepIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-          will-change: transform, opacity;
-        }
-        .boo-auth-back {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          height: 34px;
-          padding: 0 13px 0 10px;
-          border-radius: 999px;
-          border: 1px solid var(--border-hairline);
-          background: var(--bg-subtle);
-          color: var(--ink-secondary);
-          font-size: 13px;
-          font-weight: 600;
-          cursor: pointer;
-          transition: transform 160ms ease, border-color 160ms ease, color 160ms ease, background 160ms ease;
-        }
-        .boo-auth-back:hover {
-          color: var(--ink-primary);
-          border-color: var(--border-strong);
-          background: var(--bg-hover);
-          transform: translate3d(-2px, 0, 0);
+          animation: booAuthFade 180ms ease-out;
         }
         .boo-auth-card {
-          background: var(--bg-canvas);
-          border: 1px solid var(--border-hairline);
-          border-radius: 20px;
-          padding: 22px 20px;
-          box-shadow: 0 10px 32px rgba(17, 19, 23, 0.06);
-        }
-        [data-theme='dark'] .boo-auth-card {
-          box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+          background: transparent;
+          border: none;
+          border-radius: 0;
+          padding: 4px 0 0;
+          box-shadow: none;
         }
         .boo-auth-cta {
-          background: linear-gradient(135deg, #10B981 0%, #0E7C5F 100%);
+          background: #10B981;
           color: #FFFFFF;
-          box-shadow: 0 6px 18px rgba(16, 185, 129, 0.24);
-          transition: transform 140ms ease, filter 140ms ease, box-shadow 140ms ease;
+          border: none;
+          box-shadow: none;
+          transition: opacity 140ms ease, transform 110ms ease;
         }
         .boo-auth-cta:hover:not(:disabled) {
-          filter: brightness(1.03);
-          box-shadow: 0 8px 22px rgba(16, 185, 129, 0.32);
-          transform: translate3d(0, -1px, 0);
+          opacity: 0.94;
         }
         .boo-auth-cta:active:not(:disabled) {
-          transform: translate3d(0, 0, 0) scale(0.99);
+          transform: scale(0.98);
         }
         @media (prefers-reduced-motion: reduce) {
           .boo-auth-enter,
           .boo-auth-step {
             animation: none !important;
-          }
-          .boo-auth-back,
-          .boo-auth-cta {
-            transition: none !important;
           }
         }
       `}</style>

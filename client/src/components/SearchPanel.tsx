@@ -5,7 +5,6 @@ import {
   Hash,
   MapPin,
   Search,
-  ShieldCheck,
   TrendingUp,
   UserCheck,
   UserPlus,
@@ -17,6 +16,7 @@ import { Dropdown } from './Dropdown';
 import { PostCard } from './PostCard';
 import type { ReportTarget } from './ReportUserModal';
 import type { SubscribeTarget } from './SubscribeModal';
+import { VerifiedBadge } from './VerifiedBadge';
 
 interface SearchPanelProps {
   initialQuery?: string;
@@ -350,15 +350,17 @@ export function SearchPanel({
     <div>
       {/* Sticky Search Header */}
       <div className="section-pad" style={{ borderBottom: '1px solid var(--border-hairline)', gap: 10 }}>
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row" style={{ gap: 10, width: '100%' }}>
           <div
             className="row"
             style={{
               flex: 1,
+              minWidth: 0,
+              overflow: 'hidden',
               background: 'var(--bg-subtle)',
               border: `1px solid ${isSearchFocused ? 'var(--ink-primary)' : 'var(--border-hairline)'}`,
               borderRadius: 'var(--radius-pill)',
-              padding: '0 12px 0 14px',
+              padding: '0 10px 0 12px',
               height: 42,
               transition: 'border-color 140ms ease',
             }}
@@ -465,7 +467,7 @@ export function SearchPanel({
               className={`btn btn-sm ${verifiedOnly ? 'btn-safe' : 'btn-secondary'}`}
               onClick={() => setVerifiedOnly((v) => !v)}
             >
-              <ShieldCheck size={14} /> Verified 18+
+              <VerifiedBadge size={14} /> Verified 18+
             </button>
           </div>
         )}
@@ -566,7 +568,7 @@ export function SearchPanel({
                                   {item.display_alias}
                                 </strong>
                                 {item.kyc_status === 'VERIFIED' && (
-                                  <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />
+                                  <VerifiedBadge size={14} />
                                 )}
                               </div>
                               <div className="muted" style={{ fontSize: 12.5 }}>
@@ -720,7 +722,7 @@ export function SearchPanel({
                               {u.display_alias}
                             </strong>
                             {u.kyc_status === 'VERIFIED' && (
-                              <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />
+                              <VerifiedBadge size={14} />
                             )}
                           </div>
                           <div className="muted" style={{ fontSize: 12.5 }}>
@@ -875,7 +877,7 @@ export function SearchPanel({
                               {u.display_alias}
                             </strong>
                             {u.kyc_status === 'VERIFIED' && (
-                              <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />
+                              <VerifiedBadge size={14} />
                             )}
                           </div>
                           <div className="muted" style={{ fontSize: 12.5 }}>
@@ -972,7 +974,7 @@ export function SearchPanel({
                               <strong style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {u.display_alias}
                               </strong>
-                              {u.kyc_status === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" style={{ flexShrink: 0 }} />}
+                              {u.kyc_status === 'VERIFIED' && <VerifiedBadge size={15} />}
                             </div>
                             <div className="muted" style={{ fontSize: 12.5 }}>
                               @{u.username} · {u.subscribers_count} {u.subscribers_count === 1 ? 'subscriber' : 'subscribers'}
@@ -1099,7 +1101,7 @@ export function SearchPanel({
                   className={`btn btn-sm ${verifiedOnly ? 'btn-safe' : 'btn-secondary'}`}
                   onClick={() => setVerifiedOnly((v) => !v)}
                 >
-                  <ShieldCheck size={14} /> Verified 18+
+                  <VerifiedBadge size={14} /> Verified 18+
                 </button>
               </div>
 
@@ -1179,7 +1181,7 @@ export function SearchPanel({
                   className={`btn btn-sm ${verifiedOnly ? 'btn-safe' : 'btn-secondary'}`}
                   onClick={() => setVerifiedOnly((v) => !v)}
                 >
-                  <ShieldCheck size={14} /> Verified 18+
+                  <VerifiedBadge size={14} /> Verified 18+
                 </button>
               </div>
               {users.length === 0 && hasLoaded ? (
@@ -1199,7 +1201,7 @@ export function SearchPanel({
                             <strong style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {u.display_alias}
                             </strong>
-                            {u.kyc_status === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" style={{ flexShrink: 0 }} />}
+                            {u.kyc_status === 'VERIFIED' && <VerifiedBadge size={15} />}
                           </div>
                           <div className="muted" style={{ fontSize: 12.5 }}>
                             @{u.username} · {u.subscribers_count} {u.subscribers_count === 1 ? 'subscriber' : 'subscribers'}
@@ -1254,7 +1256,7 @@ export function SearchPanel({
                             <strong style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {u.display_alias}
                             </strong>
-                            {u.kyc_status === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" style={{ flexShrink: 0 }} />}
+                            {u.kyc_status === 'VERIFIED' && <VerifiedBadge size={15} />}
                           </div>
                           <div className="muted" style={{ fontSize: 12.5 }}>
                             @{u.username} · {u.subscribers_count} {u.subscribers_count === 1 ? 'subscriber' : 'subscribers'}

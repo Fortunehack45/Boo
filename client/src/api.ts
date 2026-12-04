@@ -19,7 +19,24 @@ export interface User {
   subscription_price_ngn?: number;
   dob: string;
   kyc_status: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
+  safety_pins_configured?: boolean;
   created_at: string;
+}
+
+const memoryCache = new Map<string, { data: unknown; ts: number }>();
+
+export function getCached<T>(key: string, maxAgeMs = 5 * 60_000): T | null {
+  const entry = memoryCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > maxAgeMs) {
+    memoryCache.delete(key);
+    return null;
+  }
+  return entry.data as T;
+}
+
+export function setCached(key: string, data: unknown): void {
+  memoryCache.set(key, { data, ts: Date.now() });
 }
 
 export interface KycSubmission {

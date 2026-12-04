@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
-import { apiRequest, type FeedPost, type ProfileSummary, type User } from '../api';
+import { apiRequest, getCached, setCached, type FeedPost, type ProfileSummary, type User } from '../api';
 import { PostCard } from './PostCard';
 import { ProfileComposeModal } from './ProfileComposeModal';
 import type { ReportTarget } from './ReportUserModal';
@@ -35,8 +35,8 @@ export function HomeFeed({
   const [feedTab, setFeedTab] = useState<'for_you' | 'subscribers'>(() =>
     sessionStorage.getItem('aegis_home_tab') === 'subscribers' ? 'subscribers' : 'for_you'
   );
-  const [posts, setPosts] = useState<FeedPost[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [posts, setPosts] = useState<FeedPost[]>(() => getCached<FeedPost[]>(`feed:${feedTab}`) || []);
+  const [loading, setLoading] = useState(() => !getCached<FeedPost[]>(`feed:${feedTab}`));
   const [composeOpen, setComposeOpen] = useState(false);
 
   useEffect(() => {
@@ -44,10 +44,17 @@ export function HomeFeed({
   }, [feedTab]);
 
   const loadFeed = async (tab = feedTab, silent = false) => {
-    if (!silent) setLoading(true);
+    const cached = getCached<FeedPost[]>(`feed:${tab}`);
+    if (cached && !silent) {
+      setPosts(cached);
+      setLoading(false);
+    } else if (!silent) {
+      setLoading(true);
+    }
     try {
       const res = await apiRequest<{ posts: FeedPost[] }>(`/api/feed?tab=${tab}`);
       setPosts(res.posts);
+      setCached(`feed:${tab}`, res.posts);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to load feed.', true);
     } finally {
@@ -120,8 +127,40 @@ export function HomeFeed({
 
       {/* Feed List */}
       {loading && posts.length === 0 ? (
-        <div className="section-pad muted" style={{ textAlign: 'center', padding: 36 }}>
-          Loading {feedTab === 'for_you' ? 'For You' : 'Subscribers'}…
+        <div aria-busy="true" aria-label="Loading feed">
+          {[0, 1, 2].map((idx) => (
+            <div
+              key={idx}
+              style={{
+                display: 'flex',
+                gap: 12,
+                padding: '14px 16px',
+                borderBottom: '1px solid var(--border-hairline)',
+              }}
+            >
+              <div className="boo-skeleton" style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0 }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="row-between" style={{ marginBottom: 8 }}>
+                  <div className="row" style={{ gap: 6 }}>
+                    <div className="boo-skeleton" style={{ width: 92, height: 14, borderRadius: 6 }} />
+                    <div className="boo-skeleton" style={{ width: 64, height: 13, borderRadius: 6 }} />
+                  </div>
+                  <div className="boo-skeleton" style={{ width: 26, height: 12, borderRadius: 6 }} />
+                </div>
+                <div className="boo-skeleton" style={{ width: '94%', height: 13, borderRadius: 6, marginBottom: 6 }} />
+                <div className="boo-skeleton" style={{ width: idx === 1 ? '82%' : '66%', height: 13, borderRadius: 6, marginBottom: 10 }} />
+                {idx !== 1 && (
+                  <div className="boo-skeleton" style={{ width: '100%', height: 200, borderRadius: 14, marginBottom: 10 }} />
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between', maxWidth: 260, paddingTop: 4 }}>
+                  <div className="boo-skeleton" style={{ width: 32, height: 14, borderRadius: 999 }} />
+                  <div className="boo-skeleton" style={{ width: 32, height: 14, borderRadius: 999 }} />
+                  <div className="boo-skeleton" style={{ width: 32, height: 14, borderRadius: 999 }} />
+                  <div className="boo-skeleton" style={{ width: 32, height: 14, borderRadius: 999 }} />
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
       ) : posts.length === 0 ? (
         <div className="section-pad" style={{ textAlign: 'center', padding: 36 }}>

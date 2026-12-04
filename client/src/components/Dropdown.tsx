@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 
 export interface DropdownOption {
@@ -208,7 +209,7 @@ export function Dropdown({
         </div>
       )}
 
-      {open && isMobileSheet && (
+      {open && isMobileSheet && createPortal(
         <div
           className="dd-sheet-backdrop"
           onClick={() => setOpen(false)}
@@ -232,7 +233,8 @@ export function Dropdown({
             </div>
             {renderOptionsList()}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

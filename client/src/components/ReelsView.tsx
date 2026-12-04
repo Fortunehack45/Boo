@@ -13,6 +13,7 @@ import {
   X,
   Film,
 } from 'lucide-react';
+import { Avatar } from './Avatar';
 import { VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, type FeedPost, type PostComment, type User } from '../api';
 import type { SubscribeTarget } from './SubscribeModal';
@@ -296,7 +297,7 @@ export function ReelsView({
         right: 0,
         bottom: 'calc(58px + var(--safe-bottom, 0px))',
         background: '#050608',
-        zIndex: 15,
+        zIndex: 46,
         overflow: 'hidden',
       }}
     >
@@ -310,11 +311,12 @@ export function ReelsView({
           paddingTop: 'calc(var(--safe-top, 10px) + 8px)',
           paddingLeft: 16,
           paddingRight: 16,
-          paddingBottom: 14,
+          paddingBottom: 24,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          background: 'linear-gradient(to bottom, rgba(0,0,0,0.65), rgba(0,0,0,0))',
+          background:
+            'linear-gradient(to bottom, rgba(5,6,8,0.52) 0%, rgba(5,6,8,0.34) 32%, rgba(5,6,8,0.16) 62%, rgba(5,6,8,0.04) 84%, rgba(5,6,8,0) 100%)',
           zIndex: 12,
           pointerEvents: 'none',
         }}
@@ -636,19 +638,17 @@ export function ReelsView({
                       type="button"
                       onClick={() => onOpenProfile(post.author_id)}
                       style={{
-                        width: 38,
-                        height: 38,
+                        padding: 0,
                         borderRadius: '50%',
                         border: '2px solid #10b981',
-                        background: '#0f291e',
-                        color: '#fff',
-                        fontWeight: 700,
-                        fontSize: 13,
+                        background: 'transparent',
                         cursor: 'pointer',
                         flexShrink: 0,
+                        display: 'inline-flex',
+                        overflow: 'hidden',
                       }}
                     >
-                      {post.author_alias?.slice(0, 2).toUpperCase() || 'BO'}
+                      <Avatar name={post.author_alias || post.author_username} avatarUrl={post.author_avatar} size={36} />
                     </button>
 
                     <button
@@ -818,22 +818,21 @@ export function ReelsView({
                             onOpenProfile(c.author_id);
                           }}
                           style={{
-                            width: depth > 0 ? 24 : 30,
-                            height: depth > 0 ? 24 : 30,
+                            padding: 0,
                             borderRadius: '50%',
-                            border: '1px solid rgba(16, 185, 129, 0.45)',
-                            background: '#0f291e',
-                            color: '#fff',
-                            fontSize: depth > 0 ? 10 : 11,
-                            fontWeight: 700,
+                            border: 'none',
+                            background: 'transparent',
                             flexShrink: 0,
                             cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
+                            display: 'inline-flex',
+                            overflow: 'hidden',
                           }}
                         >
-                          {(c.author_alias || c.author_username || 'BO').slice(0, 2).toUpperCase()}
+                          <Avatar
+                            name={c.author_alias || c.author_username || 'Boo'}
+                            avatarUrl={c.author_avatar}
+                            size={depth > 0 ? 24 : 30}
+                          />
                         </button>
 
                         <div style={{ flex: 1, minWidth: 0 }}>

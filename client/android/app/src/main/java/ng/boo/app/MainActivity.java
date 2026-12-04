@@ -6,6 +6,9 @@ import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
@@ -57,8 +60,33 @@ public class MainActivity extends BridgeActivity {
     applySystemBarTheme(true);
 
     if (getBridge() != null && getBridge().getWebView() != null) {
-      getBridge().getWebView().addJavascriptInterface(new ThemeBridge(), "AndroidTheme");
+      WebView webView = getBridge().getWebView();
+      webView.addJavascriptInterface(new ThemeBridge(), "AndroidTheme");
+      WebSettings settings = webView.getSettings();
+      settings.setSupportZoom(false);
+      settings.setBuiltInZoomControls(false);
+      settings.setDisplayZoomControls(false);
     }
+
+    // Intercept Android hardware/gesture Back so it navigates within Boo instead of exiting the app
+    getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+      @Override
+      public void handleOnBackPressed() {
+        if (getBridge() != null && getBridge().getWebView() != null) {
+          getBridge().getWebView().evaluateJavascript(
+            "(function(){ return window.__booHandleAndroidBack ? window.__booHandleAndroidBack() : 'exit'; })()",
+            value -> {
+              if (value != null && value.contains("handled")) {
+                return;
+              }
+              runOnUiThread(() -> moveTaskToBack(true));
+            }
+          );
+        } else {
+          moveTaskToBack(true);
+        }
+      }
+    });
 
     ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content), (v, windowInsets) -> {
       Insets insets = windowInsets.getInsets(

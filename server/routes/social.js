@@ -34,83 +34,152 @@ async function createNotification(db, { userId, actorId, type, title, body, targ
 }
 
 async function hydratePosts(db, rawPosts, viewerId) {
-  const getPostById = { get: (...a) => db.get(`
-    SELECT
-      p.*,
-      u.display_alias as author_alias, u.username as author_username,
-      u.avatar_url as author_avatar, u.kyc_status as author_kyc, u.precise_location as author_location,
-      u.subscription_price_ngn as author_subscription_price_ngn,
-      cu.display_alias as collab_alias, cu.username as collab_username,
-      cu.avatar_url as collab_avatar, cu.kyc_status as collab_kyc
-    FROM posts p
-    JOIN users u ON u.id = p.author_id
-    LEFT JOIN users cu ON cu.id = p.collab_user_id
-    WHERE p.id = ?
-  `, ...a), all: (...a) => db.all(`
-    SELECT
-      p.*,
-      u.display_alias as author_alias, u.username as author_username,
-      u.avatar_url as author_avatar, u.kyc_status as author_kyc, u.precise_location as author_location,
-      u.subscription_price_ngn as author_subscription_price_ngn,
-      cu.display_alias as collab_alias, cu.username as collab_username,
-      cu.avatar_url as collab_avatar, cu.kyc_status as collab_kyc
-    FROM posts p
-    JOIN users u ON u.id = p.author_id
-    LEFT JOIN users cu ON cu.id = p.collab_user_id
-    WHERE p.id = ?
-  `, ...a), run: (...a) => db.run(`
-    SELECT
-      p.*,
-      u.display_alias as author_alias, u.username as author_username,
-      u.avatar_url as author_avatar, u.kyc_status as author_kyc, u.precise_location as author_location,
-      u.subscription_price_ngn as author_subscription_price_ngn,
-      cu.display_alias as collab_alias, cu.username as collab_username,
-      cu.avatar_url as collab_avatar, cu.kyc_status as collab_kyc
-    FROM posts p
-    JOIN users u ON u.id = p.author_id
-    LEFT JOIN users cu ON cu.id = p.collab_user_id
-    WHERE p.id = ?
-  `, ...a) };
+  if (!rawPosts || rawPosts.length === 0) return [];
 
-  const countLikes = { get: (...a) => db.get('SELECT COUNT(*) as c FROM post_likes WHERE post_id = ?', ...a), all: (...a) => db.all('SELECT COUNT(*) as c FROM post_likes WHERE post_id = ?', ...a), run: (...a) => db.run('SELECT COUNT(*) as c FROM post_likes WHERE post_id = ?', ...a) };
-  const countReposts = { get: (...a) => db.get(`SELECT COUNT(*) as c FROM posts WHERE post_type = 'REPOST' AND original_post_id = ?`, ...a), all: (...a) => db.all(`SELECT COUNT(*) as c FROM posts WHERE post_type = 'REPOST' AND original_post_id = ?`, ...a), run: (...a) => db.run(`SELECT COUNT(*) as c FROM posts WHERE post_type = 'REPOST' AND original_post_id = ?`, ...a) };
-  const countQuotes = { get: (...a) => db.get(`SELECT COUNT(*) as c FROM posts WHERE quoted_post_id = ?`, ...a), all: (...a) => db.all(`SELECT COUNT(*) as c FROM posts WHERE quoted_post_id = ?`, ...a), run: (...a) => db.run(`SELECT COUNT(*) as c FROM posts WHERE quoted_post_id = ?`, ...a) };
-  const countComments = { get: (...a) => db.get('SELECT COUNT(*) as c FROM post_comments WHERE post_id = ?', ...a), all: (...a) => db.all('SELECT COUNT(*) as c FROM post_comments WHERE post_id = ?', ...a), run: (...a) => db.run('SELECT COUNT(*) as c FROM post_comments WHERE post_id = ?', ...a) };
-  const countBookmarks = { get: (...a) => db.get('SELECT COUNT(*) as c FROM post_bookmarks WHERE post_id = ?', ...a), all: (...a) => db.all('SELECT COUNT(*) as c FROM post_bookmarks WHERE post_id = ?', ...a), run: (...a) => db.run('SELECT COUNT(*) as c FROM post_bookmarks WHERE post_id = ?', ...a) };
-  const hasLiked = { get: (...a) => db.get('SELECT 1 as ok FROM post_likes WHERE user_id = ? AND post_id = ?', ...a), all: (...a) => db.all('SELECT 1 as ok FROM post_likes WHERE user_id = ? AND post_id = ?', ...a), run: (...a) => db.run('SELECT 1 as ok FROM post_likes WHERE user_id = ? AND post_id = ?', ...a) };
-  const hasReposted = { get: (...a) => db.get(`SELECT 1 as ok FROM posts WHERE author_id = ? AND post_type = 'REPOST' AND original_post_id = ?`, ...a), all: (...a) => db.all(`SELECT 1 as ok FROM posts WHERE author_id = ? AND post_type = 'REPOST' AND original_post_id = ?`, ...a), run: (...a) => db.run(`SELECT 1 as ok FROM posts WHERE author_id = ? AND post_type = 'REPOST' AND original_post_id = ?`, ...a) };
-  const hasBookmarked = { get: (...a) => db.get('SELECT 1 as ok FROM post_bookmarks WHERE user_id = ? AND post_id = ?', ...a), all: (...a) => db.all('SELECT 1 as ok FROM post_bookmarks WHERE user_id = ? AND post_id = ?', ...a), run: (...a) => db.run('SELECT 1 as ok FROM post_bookmarks WHERE user_id = ? AND post_id = ?', ...a) };
-  const hasSubscribed = { get: (...a) => db.get('SELECT 1 as ok FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', ...a), all: (...a) => db.all('SELECT 1 as ok FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', ...a), run: (...a) => db.run('SELECT 1 as ok FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', ...a) };
-  const getUserPrice = { get: (...a) => db.get('SELECT subscription_price_ngn FROM users WHERE id = ?', ...a), all: (...a) => db.all('SELECT subscription_price_ngn FROM users WHERE id = ?', ...a), run: (...a) => db.run('SELECT subscription_price_ngn FROM users WHERE id = ?', ...a) };
-  const getTaggedUsers = { get: (...a) => db.get(`
-    SELECT u.id, u.display_alias, u.username
-    FROM post_tags pt
-    JOIN users u ON u.id = pt.tagged_user_id
-    WHERE pt.post_id = ?
-  `, ...a), all: (...a) => db.all(`
-    SELECT u.id, u.display_alias, u.username
-    FROM post_tags pt
-    JOIN users u ON u.id = pt.tagged_user_id
-    WHERE pt.post_id = ?
-  `, ...a), run: (...a) => db.run(`
-    SELECT u.id, u.display_alias, u.username
-    FROM post_tags pt
-    JOIN users u ON u.id = pt.tagged_user_id
-    WHERE pt.post_id = ?
-  `, ...a) };
-  const getHashtags = { get: (...a) => db.get('SELECT tag FROM post_hashtags WHERE post_id = ?', ...a), all: (...a) => db.all('SELECT tag FROM post_hashtags WHERE post_id = ?', ...a), run: (...a) => db.run('SELECT tag FROM post_hashtags WHERE post_id = ?', ...a) };
+  const postJoinSelect = `
+    SELECT
+      p.*,
+      u.display_alias as author_alias, u.username as author_username,
+      u.avatar_url as author_avatar, u.kyc_status as author_kyc, u.precise_location as author_location,
+      u.subscription_price_ngn as author_subscription_price_ngn,
+      cu.display_alias as collab_alias, cu.username as collab_username,
+      cu.avatar_url as collab_avatar, cu.kyc_status as collab_kyc
+    FROM posts p
+    JOIN users u ON u.id = p.author_id
+    LEFT JOIN users cu ON cu.id = p.collab_user_id
+  `;
 
-  const applyPaywall = async (row, mediaList) => {
+  const makeIn = (arr) => arr.map(() => '?').join(', ');
+
+  // Step 1: Batch-fetch all original posts & quoted posts referenced by rawPosts
+  const firstHopIds = new Set();
+  const targetIdsSet = new Set();
+  for (const p of rawPosts) {
+    const tid = p.post_type === 'REPOST' && p.original_post_id ? p.original_post_id : p.id;
+    targetIdsSet.add(tid);
+    if (p.post_type === 'REPOST' && p.original_post_id) firstHopIds.add(p.original_post_id);
+    if (p.quoted_post_id) firstHopIds.add(p.quoted_post_id);
+  }
+
+  const extraPostsMap = new Map();
+  if (firstHopIds.size > 0) {
+    const ids = [...firstHopIds];
+    const rows = await db.all(`${postJoinSelect} WHERE p.id IN (${makeIn(ids)})`, ...ids);
+    const secondHopIds = new Set();
+    for (const r of rows) {
+      extraPostsMap.set(r.id, r);
+      if (r.post_type === 'REPOST' && r.original_post_id && !extraPostsMap.has(r.original_post_id)) {
+        secondHopIds.add(r.original_post_id);
+      }
+      if (r.quoted_post_id && !extraPostsMap.has(r.quoted_post_id)) {
+        secondHopIds.add(r.quoted_post_id);
+      }
+    }
+    if (secondHopIds.size > 0) {
+      const ids2 = [...secondHopIds];
+      const rows2 = await db.all(`${postJoinSelect} WHERE p.id IN (${makeIn(ids2)})`, ...ids2);
+      for (const r of rows2) extraPostsMap.set(r.id, r);
+    }
+  }
+
+  // Collect all unique author IDs (for paywall subscriptions + prices)
+  const allRowsForPaywall = [...rawPosts, ...extraPostsMap.values()];
+  const subAuthorIds = [...new Set(
+    allRowsForPaywall
+      .filter((r) => Boolean(r.subscribers_only) && r.author_id !== viewerId)
+      .map((r) => r.author_id)
+  )];
+  const priceAuthorIds = [...new Set(
+    allRowsForPaywall
+      .filter((r) => typeof r.author_subscription_price_ngn !== 'number')
+      .map((r) => r.author_id)
+  )];
+
+  const targetIds = [...targetIdsSet];
+  const tIn = makeIn(targetIds);
+
+  // Step 2: Single parallel Promise.all batch for ALL counts, viewer flags, tags, hashtags & paywall checks
+  const [
+    likesCounts,
+    repostsCounts,
+    quotesCounts,
+    commentsCounts,
+    bookmarksCounts,
+    viewerLikes,
+    viewerReposts,
+    viewerBookmarks,
+    taggedRows,
+    hashtagRows,
+    viewerSubs,
+    authorPrices,
+  ] = await Promise.all([
+    db.all(`SELECT post_id, COUNT(*) as c FROM post_likes WHERE post_id IN (${tIn}) GROUP BY post_id`, ...targetIds),
+    db.all(`SELECT original_post_id as post_id, COUNT(*) as c FROM posts WHERE post_type = 'REPOST' AND original_post_id IN (${tIn}) GROUP BY original_post_id`, ...targetIds),
+    db.all(`SELECT quoted_post_id as post_id, COUNT(*) as c FROM posts WHERE quoted_post_id IN (${tIn}) GROUP BY quoted_post_id`, ...targetIds),
+    db.all(`SELECT post_id, COUNT(*) as c FROM post_comments WHERE post_id IN (${tIn}) GROUP BY post_id`, ...targetIds),
+    db.all(`SELECT post_id, COUNT(*) as c FROM post_bookmarks WHERE post_id IN (${tIn}) GROUP BY post_id`, ...targetIds),
+    db.all(`SELECT post_id FROM post_likes WHERE user_id = ? AND post_id IN (${tIn})`, viewerId, ...targetIds),
+    db.all(`SELECT original_post_id as post_id FROM posts WHERE author_id = ? AND post_type = 'REPOST' AND original_post_id IN (${tIn})`, viewerId, ...targetIds),
+    db.all(`SELECT post_id FROM post_bookmarks WHERE user_id = ? AND post_id IN (${tIn})`, viewerId, ...targetIds),
+    db.all(`
+      SELECT pt.post_id, u.id, u.display_alias, u.username
+      FROM post_tags pt
+      JOIN users u ON u.id = pt.tagged_user_id
+      WHERE pt.post_id IN (${tIn})
+    `, ...targetIds),
+    db.all(`SELECT post_id, tag FROM post_hashtags WHERE post_id IN (${tIn})`, ...targetIds),
+    subAuthorIds.length > 0
+      ? db.all(`SELECT target_user_id FROM subscriptions WHERE subscriber_id = ? AND target_user_id IN (${makeIn(subAuthorIds)})`, viewerId, ...subAuthorIds)
+      : Promise.resolve([]),
+    priceAuthorIds.length > 0
+      ? db.all(`SELECT id, subscription_price_ngn FROM users WHERE id IN (${makeIn(priceAuthorIds)})`, ...priceAuthorIds)
+      : Promise.resolve([]),
+  ]);
+
+  const toCountMap = (rows) => {
+    const m = new Map();
+    for (const r of rows) m.set(r.post_id, Number(r.c || 0));
+    return m;
+  };
+  const likesMap = toCountMap(likesCounts);
+  const repostsMap = toCountMap(repostsCounts);
+  const quotesMap = toCountMap(quotesCounts);
+  const commentsMap = toCountMap(commentsCounts);
+  const bookmarksMap = toCountMap(bookmarksCounts);
+
+  const likedSet = new Set(viewerLikes.map((r) => r.post_id));
+  const repostedSet = new Set(viewerReposts.map((r) => r.post_id));
+  const bookmarkedSet = new Set(viewerBookmarks.map((r) => r.post_id));
+  const subscribedSet = new Set(viewerSubs.map((r) => r.target_user_id));
+
+  const priceMap = new Map();
+  for (const r of authorPrices) priceMap.set(r.id, r.subscription_price_ngn ?? 5000);
+
+  const taggedMap = new Map();
+  for (const r of taggedRows) {
+    const arr = taggedMap.get(r.post_id) || [];
+    arr.push({ id: r.id, display_alias: r.display_alias, username: r.username });
+    taggedMap.set(r.post_id, arr);
+  }
+
+  const hashtagMap = new Map();
+  for (const r of hashtagRows) {
+    const arr = hashtagMap.get(r.post_id) || [];
+    arr.push(r.tag);
+    hashtagMap.set(r.post_id, arr);
+  }
+
+  const applyPaywallSync = (row, mediaList) => {
     const isSubsOnly = Boolean(row.subscribers_only);
     const authorPrice =
       typeof row.author_subscription_price_ngn === 'number'
         ? row.author_subscription_price_ngn
-        : (await getUserPrice.get(row.author_id))?.subscription_price_ngn ?? 5000;
+        : priceMap.get(row.author_id) ?? 5000;
     const canView =
       !isSubsOnly ||
       row.author_id === viewerId ||
       row.collab_user_id === viewerId ||
-      Boolean(await hasSubscribed.get(viewerId, row.author_id));
+      subscribedSet.has(row.author_id);
 
     if (canView) {
       return {
@@ -137,58 +206,34 @@ async function hydratePosts(db, rawPosts, viewerId) {
     };
   };
 
-  const hydrateQuoted = async (quotedId) => {
+  const hydrateQuotedSync = (quotedId) => {
     if (!quotedId) return null;
-    const rawQuoted = await getPostById.get(quotedId);
+    const rawQuoted = extraPostsMap.get(quotedId);
     if (!rawQuoted) return null;
     const resolved =
       rawQuoted.post_type === 'REPOST' && rawQuoted.original_post_id
-        ? await getPostById.get(rawQuoted.original_post_id) || rawQuoted
+        ? extraPostsMap.get(rawQuoted.original_post_id) || rawQuoted
         : rawQuoted;
-    return await applyPaywall(resolved, parseMediaItems(resolved.media_items, resolved.media_url));
+    return applyPaywallSync(resolved, parseMediaItems(resolved.media_items, resolved.media_url));
   };
 
-  return Promise.all(rawPosts.map(async (p) => {
+  return rawPosts.map((p) => {
     const targetId = p.post_type === 'REPOST' && p.original_post_id ? p.original_post_id : p.id;
-    const [
-      rawOriginal,
-      tagged,
-      hashtagRows,
-      hydratedSelf,
-      likesRow,
-      repostsRow,
-      quotesRow,
-      commentsRow,
-      bookmarksRow,
-      likedRow,
-      repostedRow,
-      bookmarkedRow,
-    ] = await Promise.all([
-      p.post_type === 'REPOST' && p.original_post_id ? getPostById.get(p.original_post_id) : Promise.resolve(null),
-      getTaggedUsers.all(targetId),
-      getHashtags.all(targetId),
-      applyPaywall(p, parseMediaItems(p.media_items, p.media_url)),
-      countLikes.get(targetId),
-      countReposts.get(targetId),
-      countQuotes.get(targetId),
-      countComments.get(targetId),
-      countBookmarks.get(targetId),
-      hasLiked.get(viewerId, targetId),
-      hasReposted.get(viewerId, targetId),
-      hasBookmarked.get(viewerId, targetId),
-    ]);
-    const hashtags = hashtagRows.map((r) => r.tag);
+    const rawOriginal = p.post_type === 'REPOST' && p.original_post_id ? extraPostsMap.get(p.original_post_id) || null : null;
+    const tagged = taggedMap.get(targetId) || [];
+    const hashtags = hashtagMap.get(targetId) || [];
+    const hydratedSelf = applyPaywallSync(p, parseMediaItems(p.media_items, p.media_url));
 
     const originalPost = rawOriginal
       ? {
-          ...(await applyPaywall(rawOriginal, parseMediaItems(rawOriginal.media_items, rawOriginal.media_url))),
-          quoted_post: await hydrateQuoted(rawOriginal.quoted_post_id),
+          ...applyPaywallSync(rawOriginal, parseMediaItems(rawOriginal.media_items, rawOriginal.media_url)),
+          quoted_post: hydrateQuotedSync(rawOriginal.quoted_post_id),
           tagged_users: tagged,
           hashtags,
         }
       : null;
 
-    const quotedPost = originalPost ? originalPost.quoted_post : await hydrateQuoted(p.quoted_post_id);
+    const quotedPost = originalPost ? originalPost.quoted_post : hydrateQuotedSync(p.quoted_post_id);
 
     return {
       ...hydratedSelf,
@@ -196,17 +241,17 @@ async function hydratePosts(db, rawPosts, viewerId) {
       tagged_users: tagged,
       hashtags,
       views_count: originalPost ? originalPost.views_count : p.views_count ?? 0,
-      likes_count: Number(likesRow?.c || 0),
-      reposts_count: Number(repostsRow?.c || 0),
-      quotes_count: Number(quotesRow?.c || 0),
-      comments_count: Number(commentsRow?.c || 0),
-      bookmarks_count: Number(bookmarksRow?.c || 0),
-      liked_by_me: Boolean(likedRow),
-      reposted_by_me: Boolean(repostedRow),
-      bookmarked_by_me: Boolean(bookmarkedRow),
+      likes_count: likesMap.get(targetId) || 0,
+      reposts_count: repostsMap.get(targetId) || 0,
+      quotes_count: quotesMap.get(targetId) || 0,
+      comments_count: commentsMap.get(targetId) || 0,
+      bookmarks_count: bookmarksMap.get(targetId) || 0,
+      liked_by_me: likedSet.has(targetId),
+      reposted_by_me: repostedSet.has(targetId),
+      bookmarked_by_me: bookmarkedSet.has(targetId),
       original_post: originalPost || null,
     };
-  }));
+  });
 }
 
 export function registerSocialRoutes(app, db, requireAuth) {
@@ -2033,12 +2078,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (String(safePin) === String(duressPin)) {
       return res.status(400).json({ error: 'Safe PIN and Silent Duress PIN must be different.' });
     }
-    await db.run('UPDATE users SET safe_pin_hash = ?, duress_pin_hash = ? WHERE id = ?', 
+    await db.run(
+      'UPDATE users SET safe_pin_hash = ?, duress_pin_hash = ?, safety_pins_configured = 1 WHERE id = ?',
       hashSecret(String(safePin)),
       hashSecret(String(duressPin)),
       req.user.id
     );
-    res.json({ updated: true });
+    res.json({ updated: true, safety_pins_configured: true });
   });
 
   // ---------------------------------------------------------------------------

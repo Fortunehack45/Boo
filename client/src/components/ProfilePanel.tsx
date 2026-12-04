@@ -14,7 +14,6 @@ import {
   CornerDownRight,
   Edit3,
   Flag,
-  FlaskConical,
   Heart,
   History,
   Loader2,
@@ -25,14 +24,13 @@ import {
   Plus,
   Search,
   Share2,
-  ShieldCheck,
   SlidersHorizontal,
   UserCheck,
   UserPlus,
   Wallet,
 } from 'lucide-react';
 import { VerifiedBadge } from './VerifiedBadge';
-import { apiRequest, formatCompactNumber, formatRelativeTime, type FeedPost, type FullProfileResponse, type ProfileReplyItem, type User } from '../api';
+import { apiRequest, formatCompactNumber, formatRelativeTime, getCached, setCached, type FeedPost, type FullProfileResponse, type ProfileReplyItem, type User } from '../api';
 import { analyzeAndPrepareImage, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar, BANNER_PRESETS, getBannerStyle } from './Avatar';
 import { Dropdown } from './Dropdown';
@@ -139,10 +137,17 @@ export function ProfilePanel({
   const bannerInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadProfile = async (silent = false) => {
-    if (!silent) setLoading(true);
+    const cached = getCached<FullProfileResponse>(`profile:${profileIdentifier}`);
+    if (cached && !silent) {
+      setData(cached);
+      setLoading(false);
+    } else if (!silent) {
+      setLoading(true);
+    }
     try {
       const res = await apiRequest<FullProfileResponse>(`/api/users/${encodeURIComponent(profileIdentifier)}/profile`);
       setData(res);
+      setCached(`profile:${profileIdentifier}`, res);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to load profile.', true);
     } finally {
@@ -163,6 +168,37 @@ export function ProfilePanel({
       setEditing(false);
     }
   }, [profileIdentifier]);
+
+  useEffect(() => {
+    const win = window as unknown as { __booSubBack?: (() => boolean) | null };
+    win.__booSubBack = () => {
+      if (composeOpen) {
+        setComposeOpen(false);
+        return true;
+      }
+      if (editing) {
+        setEditing(false);
+        return true;
+      }
+      if (showHistory) {
+        setShowHistory(false);
+        return true;
+      }
+      if (subsModal) {
+        setSubsModal(null);
+        setSubsSearch('');
+        return true;
+      }
+      if (profileMenuOpen) {
+        setProfileMenuOpen(false);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      win.__booSubBack = null;
+    };
+  }, [composeOpen, editing, showHistory, subsModal, profileMenuOpen]);
 
   // Persist Subscribers/Subscribing view & Edit Profile page across browser reloads
   useEffect(() => {
@@ -1027,17 +1063,25 @@ export function ProfilePanel({
         </div>
 
         {/* Name, @username & Verification */}
-        <div className="row" style={{ gap: 7, flexWrap: 'wrap' }}>
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
           <h1 style={{ fontSize: 21, fontWeight: 700 }}>{profile.display_alias}</h1>
           {profile.kyc_status === 'VERIFIED' ? (
             <button
               type="button"
-              className="badge badge-safe"
-              style={{ border: 'none', cursor: 'pointer' }}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                padding: 2,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
               onClick={() => setShowKycInfo((v) => !v)}
+              aria-label="Verified 18+ info"
               aria-expanded={showKycInfo}
             >
-              <ShieldCheck size={12} /> Verified 18+
+              <VerifiedBadge size={20} />
             </button>
           ) : (
             <button
@@ -1049,11 +1093,6 @@ export function ProfilePanel({
             >
               {profile.kyc_status}
             </button>
-          )}
-          {profile.health_pass?.status === 'VALID' && (
-            <span className="badge badge-safe">
-              <FlaskConical size={11} /> Lab Pass
-            </span>
           )}
         </div>
         <div className="muted mono" style={{ fontSize: 13, marginTop: 2 }}>@{profile.username}</div>

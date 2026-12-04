@@ -1,5 +1,8 @@
 import { verifyToken } from '../utils/crypto.js';
 
+const lastActiveTouch = new Map();
+const TOUCH_INTERVAL_MS = 60_000;
+
 export function createAuthMiddleware(db) {
   return async function requireAuth(req, res, next) {
     const header = req.headers.authorization || '';
@@ -14,13 +17,24 @@ export function createAuthMiddleware(db) {
     const user = await db.get(`
       SELECT
         id, email, phone, role, sex, display_alias, username, username_change_count,
-        city, precise_location, bio, avatar_url, banner_url, show_location_on_posts, show_subscriptions_public, show_subscribers_public, show_subscribing_public, subscription_price_ngn, dob, kyc_status, created_at
+        city, precise_location, bio, avatar_url, banner_url, show_location_on_posts,
+        show_subscriptions_public, show_subscribers_public, show_subscribing_public,
+        subscription_price_ngn, dob, kyc_status, safety_pins_configured, created_at
       FROM users WHERE id = ?
     `, payload.sub);
     if (!user) {
       return res.status(401).json({ error: 'User account not found' });
     }
-    await db.run('UPDATE users SET last_active_at = ? WHERE id = ?', new Date().toISOString(), user.id);
+    user.safety_pins_configured = Boolean(user.safety_pins_configured);
+
+    // Non-blocking, throttled presence update so auth never adds write latency to reads
+    const nowMs = Date.now();
+    const lastTouch = lastActiveTouch.get(user.id) || 0;
+    if (nowMs - lastTouch > TOUCH_INTERVAL_MS) {
+      lastActiveTouch.set(user.id, nowMs);
+      db.run('UPDATE users SET last_active_at = ? WHERE id = ?', new Date(nowMs).toISOString(), user.id).catch(() => {});
+    }
+
     req.user = user;
     next();
   };

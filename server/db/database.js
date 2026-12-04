@@ -37,6 +37,9 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!cols.includes('last_active_at')) {
     db.exec('ALTER TABLE users ADD COLUMN last_active_at TEXT');
   }
+  if (!cols.includes('safety_pins_configured')) {
+    db.exec('ALTER TABLE users ADD COLUMN safety_pins_configured INTEGER NOT NULL DEFAULT 0');
+  }
   const subCols = db.prepare('PRAGMA table_info(subscriptions)').all().map((c) => c.name);
   if (!subCols.includes('amount_paid_ngn')) {
     db.exec('ALTER TABLE subscriptions ADD COLUMN amount_paid_ngn INTEGER NOT NULL DEFAULT 0');
@@ -110,6 +113,8 @@ export async function purgeDemoData(db) {
     await db.run(`DELETE FROM post_comments WHERE post_id IN (${pph})`, ...postIds);
     await db.run(`DELETE FROM post_likes WHERE post_id IN (${pph})`, ...postIds);
     await db.run(`DELETE FROM post_bookmarks WHERE post_id IN (${pph})`, ...postIds);
+    await db.run(`DELETE FROM post_hashtags WHERE post_id IN (${pph})`, ...postIds);
+    await db.run(`DELETE FROM post_tags WHERE post_id IN (${pph})`, ...postIds);
     await db.run(`DELETE FROM posts WHERE id IN (${pph})`, ...postIds);
   }
 
@@ -118,10 +123,13 @@ export async function purgeDemoData(db) {
   await db.run(`DELETE FROM post_comments WHERE author_id IN (${ph})`, ...ids);
   await db.run(`DELETE FROM post_likes WHERE user_id IN (${ph})`, ...ids);
   await db.run(`DELETE FROM post_bookmarks WHERE user_id IN (${ph})`, ...ids);
+  await db.run(`DELETE FROM post_tags WHERE tagged_user_id IN (${ph})`, ...ids);
   await db.run(`DELETE FROM subscriptions WHERE subscriber_id IN (${ph}) OR target_user_id IN (${ph})`, ...ids, ...ids);
   await db.run(`DELETE FROM notifications WHERE user_id IN (${ph}) OR actor_id IN (${ph})`, ...ids, ...ids);
-  await db.run(`DELETE FROM direct_messages WHERE sender_id IN (${ph}) OR receiver_id IN (${ph})`, ...ids, ...ids);
+  await db.run(`DELETE FROM escrow_payments WHERE payer_id IN (${ph}) OR recipient_id IN (${ph})`, ...ids, ...ids);
+  await db.run(`DELETE FROM messages WHERE sender_id IN (${ph}) OR recipient_id IN (${ph})`, ...ids, ...ids);
   await db.run(`DELETE FROM health_passes WHERE user_id IN (${ph})`, ...ids);
+  await db.run(`DELETE FROM kyc_submissions WHERE user_id IN (${ph})`, ...ids);
   await db.run(`DELETE FROM username_history WHERE user_id IN (${ph})`, ...ids);
   await db.run(`DELETE FROM trusted_contacts WHERE user_id IN (${ph})`, ...ids);
   await db.run(`DELETE FROM sos_alerts WHERE user_id IN (${ph})`, ...ids);
@@ -129,9 +137,8 @@ export async function purgeDemoData(db) {
   await db.run(`DELETE FROM appointments WHERE provider_id IN (${ph}) OR client_id IN (${ph})`, ...ids, ...ids);
   await db.run(`DELETE FROM wallet_transactions WHERE user_id IN (${ph})`, ...ids);
   await db.run(`DELETE FROM wallets WHERE user_id IN (${ph})`, ...ids);
-  await db.run(`DELETE FROM escrow_holds WHERE payer_id IN (${ph}) OR payee_id IN (${ph})`, ...ids, ...ids);
   await db.run(`DELETE FROM user_blocks WHERE blocker_id IN (${ph}) OR blocked_id IN (${ph})`, ...ids, ...ids);
-  await db.run(`DELETE FROM user_reports WHERE reporter_id IN (${ph}) OR target_user_id IN (${ph})`, ...ids, ...ids);
+  await db.run(`DELETE FROM user_reports WHERE reporter_id IN (${ph}) OR reported_id IN (${ph})`, ...ids, ...ids);
   await db.run(`DELETE FROM users WHERE id IN (${ph})`, ...ids);
 }
 
@@ -155,8 +162,8 @@ export async function seedDemoData(db) {
     INSERT INTO users (
       id, email, phone, password_hash, role, sex, display_alias, username, username_change_count,
       city, precise_location, bio, avatar_url, banner_url, dob,
-      kyc_status, safe_pin_hash, duress_pin_hash, last_active_at, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      kyc_status, safe_pin_hash, duress_pin_hash, safety_pins_configured, last_active_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
   `, ...args) };
 
   await await insertUser.run(

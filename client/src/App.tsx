@@ -155,10 +155,56 @@ export default function App() {
   const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
 
   const isPoppingRef = useRef(false);
+  type NavEntry = {
+    tab: MainTab;
+    safetySubTab: SafetySubTab;
+    viewingProfileId: string | null;
+    activePostId: string | null;
+    activeReplyId: string | null;
+    chatPeerId: string | null;
+    searchInitialQuery: string;
+  };
+  const navStackRef = useRef<NavEntry[]>([]);
+  const prevNavRef = useRef<NavEntry>({
+    tab,
+    safetySubTab,
+    viewingProfileId,
+    activePostId,
+    activeReplyId,
+    chatPeerId,
+    searchInitialQuery,
+  });
 
-  // Sync navigation state to browser history so phone/browser Back button navigates in-app
+  // Sync navigation state to in-app stack & browser history so phone/browser Back button navigates in-app
   useEffect(() => {
     if (trackToken) return;
+    const current: NavEntry = {
+      tab,
+      safetySubTab,
+      viewingProfileId,
+      activePostId,
+      activeReplyId,
+      chatPeerId,
+      searchInitialQuery,
+    };
+    const prev = prevNavRef.current;
+    const changed =
+      prev.tab !== current.tab ||
+      prev.safetySubTab !== current.safetySubTab ||
+      prev.viewingProfileId !== current.viewingProfileId ||
+      prev.activePostId !== current.activePostId ||
+      prev.activeReplyId !== current.activeReplyId ||
+      prev.chatPeerId !== current.chatPeerId ||
+      prev.searchInitialQuery !== current.searchInitialQuery;
+
+    if (changed) {
+      if (!isPoppingRef.current) {
+        navStackRef.current.push(prev);
+        if (navStackRef.current.length > 40) navStackRef.current.shift();
+      }
+      prevNavRef.current = current;
+    }
+
     const params = new URLSearchParams();
     if (tab !== 'home') params.set('tab', tab);
     if (tab === 'safety' && safetySubTab !== 'hub') params.set('section', safetySubTab);
@@ -182,13 +228,89 @@ export default function App() {
     }
   }, [trackToken, tab, safetySubTab, viewingProfileId, activePostId, activeReplyId, chatPeerId, searchInitialQuery]);
 
+  // Expose native Android Back button handler (called by MainActivity.java OnBackPressedCallback)
+  useEffect(() => {
+    const win = window as unknown as {
+      __booHandleAndroidBack?: () => 'handled' | 'exit';
+      __booSubBack?: (() => boolean) | null;
+    };
+    win.__booHandleAndroidBack = () => {
+      if (discreetCover) {
+        setDiscreetCover(false);
+        return 'handled';
+      }
+      if (sidebarOpen) {
+        setSidebarOpen(false);
+        return 'handled';
+      }
+      if (sharingPost) {
+        setSharingPost(null);
+        return 'handled';
+      }
+      if (quotingPost) {
+        setQuotingPost(null);
+        return 'handled';
+      }
+      if (subscribeTarget) {
+        setSubscribeTarget(null);
+        return 'handled';
+      }
+      if (reportTarget) {
+        setReportTarget(null);
+        return 'handled';
+      }
+      if (win.__booSubBack && win.__booSubBack()) {
+        return 'handled';
+      }
+      if (activePostId) {
+        isPoppingRef.current = true;
+        setActivePostId(null);
+        setActiveReplyId(null);
+        return 'handled';
+      }
+      if (tab === 'messages' && chatPeerId) {
+        isPoppingRef.current = true;
+        setChatPeerId(null);
+        return 'handled';
+      }
+      const prev = navStackRef.current.pop();
+      if (prev) {
+        isPoppingRef.current = true;
+        setTab(prev.tab);
+        setSafetySubTab(prev.safetySubTab);
+        setViewingProfileId(prev.viewingProfileId);
+        setActivePostId(prev.activePostId);
+        setActiveReplyId(prev.activeReplyId);
+        setChatPeerId(prev.chatPeerId);
+        setSearchInitialQuery(prev.searchInitialQuery);
+        return 'handled';
+      }
+      if (tab !== 'home') {
+        isPoppingRef.current = true;
+        setViewingProfileId(null);
+        setChatPeerId(null);
+        setTab('home');
+        return 'handled';
+      }
+      return 'exit';
+    };
+    return () => {
+      delete win.__booHandleAndroidBack;
+    };
+  }, [discreetCover, sidebarOpen, sharingPost, quotingPost, subscribeTarget, reportTarget, activePostId, tab, chatPeerId]);
+
   useEffect(() => {
     const onPopState = () => {
       if (sidebarOpen) {
         setSidebarOpen(false);
         return;
       }
+      const win = window as unknown as { __booSubBack?: (() => boolean) | null };
+      if (win.__booSubBack && win.__booSubBack()) {
+        return;
+      }
       isPoppingRef.current = true;
+      navStackRef.current.pop();
       const params = new URLSearchParams(window.location.search);
       const nextTab = params.get('tab') as MainTab | null;
       const nextSec = params.get('section') as SafetySubTab | null;
@@ -249,6 +371,11 @@ export default function App() {
   const [checkoutPin, setCheckoutPin] = useState('');
   const [resolveSosId, setResolveSosId] = useState<string | null>(null);
   const [resolvePin, setResolvePin] = useState('');
+  const [showPinSetup, setShowPinSetup] = useState(false);
+  const [setupSafePin, setSetupSafePin] = useState('');
+  const [setupDuressPin, setSetupDuressPin] = useState('');
+  const [pendingSosType, setPendingSosType] = useState<'MANUAL_PANIC' | 'SILENT_DURESS' | null>(null);
+  const [savingPins, setSavingPins] = useState(false);
   const [simulatingGps, setSimulatingGps] = useState(false);
 
   // New Appointment Form
@@ -481,7 +608,14 @@ export default function App() {
     setShowNewAppt(true);
   };
 
-  const handleTriggerSos = async (triggerType: 'MANUAL_PANIC' | 'SILENT_DURESS' = 'MANUAL_PANIC') => {
+  const handleTriggerSos = async (triggerType: 'MANUAL_PANIC' | 'SILENT_DURESS' = 'MANUAL_PANIC', bypassPinGate = false) => {
+    if (!bypassPinGate && !user?.safety_pins_configured) {
+      setPendingSosType(triggerType);
+      setSetupSafePin('');
+      setSetupDuressPin('');
+      setShowPinSetup(true);
+      return;
+    }
     try {
       const pos = await getRealDevicePosition();
       const res = await apiRequest<{ dispatched: unknown[] }>('/api/sos/trigger', {
@@ -500,7 +634,41 @@ export default function App() {
           : `EMERGENCY SOS ACTIVE — Alerted ${res.dispatched.length} channel(s) with GPS.`
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'SOS dispatch failed.', true);
+      const msg = err instanceof Error ? err.message : 'SOS dispatch failed.';
+      if (msg.toLowerCase().includes('safe pin')) {
+        setPendingSosType(triggerType);
+        setShowPinSetup(true);
+      }
+      showToast(msg, true);
+    }
+  };
+
+  const handleSaveSafetyPins = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{4,6}$/.test(setupSafePin) || !/^\d{4,6}$/.test(setupDuressPin)) {
+      showToast('Both Safe PIN and Duress PIN must be 4–6 digits.', true);
+      return;
+    }
+    if (setupSafePin === setupDuressPin) {
+      showToast('Safe PIN and Silent Duress PIN must be different.', true);
+      return;
+    }
+    setSavingPins(true);
+    try {
+      await apiRequest('/api/settings/pins', {
+        method: 'POST',
+        body: { safePin: setupSafePin, duressPin: setupDuressPin },
+      });
+      setUser((prev) => (prev ? { ...prev, safety_pins_configured: true } : prev));
+      setShowPinSetup(false);
+      setSetupSafePin('');
+      setSetupDuressPin('');
+      showToast('Safety PINs saved to your profile. You can now use SOS safely.');
+      setPendingSosType(null);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to save Safety PINs.', true);
+    } finally {
+      setSavingPins(false);
     }
   };
 
@@ -848,8 +1016,8 @@ export default function App() {
       )}
 
       <main className="main-content">
-        {/* Prompt for real device GPS permission when not yet granted */}
-        {locationAccess !== 'granted' && (
+        {/* Prompt for real device GPS permission when not yet granted (only when top-bar is visible) */}
+        {locationAccess !== 'granted' && !activePostId && tab !== 'profile' && tab !== 'reels' && (
           <div
             className="row-between"
             style={{
@@ -896,24 +1064,114 @@ export default function App() {
           </div>
         )}
 
-        {/* Active SOS Banner */}
-        {activeSos && (
+        {/* Compact, Clean Active SOS Status Bar (inside Safety tab only) */}
+        {activeSos && tab === 'safety' && !activePostId && (
           <div style={{ padding: '12px 16px 0' }}>
-            <div className="card-sos">
-              <div className="row-between" style={{ marginBottom: 6 }}>
-                <div className="row" style={{ color: 'var(--sos-crimson-dark)', fontWeight: 700, fontSize: 13.5 }}>
-                  <AlertTriangle size={16} /> SOS ACTIVE ({activeSos.trigger_type.replace('_', ' ')})
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '12px 14px',
+                borderRadius: 14,
+                background: 'rgba(217, 45, 32, 0.1)',
+                border: '1px solid rgba(217, 45, 32, 0.24)',
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div className="row" style={{ gap: 6, color: 'var(--sos-crimson)', fontWeight: 700, fontSize: 13.5 }}>
+                  <AlertTriangle size={15} />
+                  <span>SOS Active</span>
                 </div>
-                <button
-                  id="btn-open-standdown"
-                  className="btn btn-danger btn-sm"
-                  onClick={() => setResolveSosId(activeSos.id)}
-                >
-                  Stand Down
-                </button>
+                <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                  Emergency contacts notified with your live GPS
+                </div>
               </div>
-              <p style={{ margin: 0, fontSize: 13, color: '#7A271A' }}>{activeSos.message}</p>
+              <button
+                id="btn-open-standdown"
+                type="button"
+                className="btn btn-danger btn-sm"
+                style={{ flexShrink: 0 }}
+                onClick={() => setResolveSosId(activeSos.id)}
+              >
+                Stand Down
+              </button>
             </div>
+          </div>
+        )}
+
+        {/* Sleek Floating SOS Pill (above bottom nav, never enters status bar or clutters pages) */}
+        {activeSos && tab !== 'safety' && !keyboardOpen && (
+          <div
+            style={{
+              position: 'fixed',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              bottom: 'calc(68px + var(--safe-bottom, 0px))',
+              zIndex: 40,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '6px 6px 6px 14px',
+              borderRadius: 999,
+              background: '#181B20',
+              color: '#FFFFFF',
+              border: '1px solid rgba(255, 255, 255, 0.12)',
+              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.28)',
+              maxWidth: 'calc(100vw - 32px)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setActivePostId(null);
+                setTab('safety');
+              }}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                border: 'none',
+                background: 'transparent',
+                color: '#FFFFFF',
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: 'pointer',
+                padding: 0,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  background: '#EF4444',
+                  boxShadow: '0 0 0 3px rgba(239, 68, 68, 0.3)',
+                  flexShrink: 0,
+                }}
+              />
+              <span>SOS Active</span>
+            </button>
+            <button
+              id="btn-floating-standdown"
+              type="button"
+              onClick={() => setResolveSosId(activeSos.id)}
+              style={{
+                border: 'none',
+                borderRadius: 999,
+                background: '#EF4444',
+                color: '#FFFFFF',
+                fontSize: 12,
+                fontWeight: 600,
+                padding: '6px 12px',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Stand Down
+            </button>
           </div>
         )}
 
@@ -1363,6 +1621,64 @@ export default function App() {
               <div className="grid-2">
                 <button type="button" className="btn btn-secondary" onClick={() => setCheckoutAppt(null)}>Cancel</button>
                 <button id="btn-confirm-checkout" type="submit" className="btn btn-primary">Confirm Check-Out</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Set Personal Safety PINs Before First SOS */}
+      {showPinSetup && (
+        <div className="modal-backdrop" onClick={() => !savingPins && setShowPinSetup(false)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ fontSize: 18, marginBottom: 6 }}>Set Your Safety PINs</h2>
+            <p className="muted" style={{ margin: '0 0 14px', fontSize: 13, lineHeight: 1.45 }}>
+              Before using SOS{pendingSosType === 'SILENT_DURESS' ? ' (Silent Duress)' : ''}, create your personal{' '}
+              <strong>Safe PIN</strong> (to stand down alerts) and <strong>Silent Duress PIN</strong>. Both are securely saved to your profile.
+            </p>
+            <form className="form-stack" onSubmit={handleSaveSafetyPins} autoComplete="off">
+              <div className="field">
+                <label className="field-label" htmlFor="input-setup-safe-pin">Safe PIN (4–6 digits)</label>
+                <input
+                  id="input-setup-safe-pin"
+                  className="input mono"
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  autoComplete="new-password"
+                  placeholder="e.g. 2580"
+                  value={setupSafePin}
+                  onChange={(e) => setSetupSafePin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="input-setup-duress-pin">Silent Duress PIN (must differ)</label>
+                <input
+                  id="input-setup-duress-pin"
+                  className="input mono"
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  autoComplete="new-password"
+                  placeholder="e.g. 9012"
+                  value={setupDuressPin}
+                  onChange={(e) => setSetupDuressPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  required
+                />
+              </div>
+              <div className="grid-2" style={{ marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={savingPins}
+                  onClick={() => setShowPinSetup(false)}
+                >
+                  Cancel
+                </button>
+                <button id="btn-save-safety-pins" type="submit" className="btn btn-safe" disabled={savingPins}>
+                  {savingPins ? 'Saving…' : 'Save PINs'}
+                </button>
               </div>
             </form>
           </div>
