@@ -3,8 +3,11 @@ import { decryptMessage } from '../utils/crypto.js';
 export function registerAdminRoutes(app, db, requireAuth) {
   function requireAdmin(req, res, next) {
     requireAuth(req, res, () => {
-      if (req.user?.role !== 'admin') {
-        return res.status(403).json({ error: 'Admin access required.' });
+      if (
+        req.user?.role !== 'admin' ||
+        String(req.user?.email || '').toLowerCase() !== 'fortunedomination@gmail.com'
+      ) {
+        return res.status(403).json({ error: 'Admin access restricted.' });
       }
       next();
     });
