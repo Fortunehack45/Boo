@@ -1,6 +1,6 @@
-# AegisNG — Safety-First Adult Services Protection Platform (Nigeria MVP)
+# Boo — Verified 18+ Social Community & Personal Safety Platform (Nigeria)
 
-A mobile-first Progressive Web App (PWA) and Node.js/Express + SQLite full-stack MVP designed to protect consenting adults (18+) in Nigeria through verified pseudonymous profiles, live appointment check-ins, real-time GPS tracking, and emergency SOS alerts to trusted contacts.
+A mobile-first Progressive Web App (PWA) and Node.js/Express + SQLite full-stack platform designed for consenting adults (18+) in Nigeria—combining verified pseudonymous social profiles, creator subscriptions, live meetup safety check-ins, real-time GPS tracking, and emergency SOS alerts to trusted contacts.
 
 ## Phase 1 Modules Implemented
 

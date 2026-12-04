@@ -88,7 +88,7 @@ export function KycPanel({ user, kyc, healthPass, onRefresh, onToast }: KycPanel
         </div>
         <div className="row-between" style={{ fontSize: 13, marginTop: 4 }}>
           <span className="muted">Role · City</span>
-          <span>{user.role === 'provider' ? 'Service Provider' : 'Verified Client'} · {user.city}</span>
+          <span>{user.role === 'provider' ? 'Creator' : 'Verified Member'} · {user.city}</span>
         </div>
         {kyc && (
           <>

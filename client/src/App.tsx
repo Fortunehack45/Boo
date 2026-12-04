@@ -981,7 +981,7 @@ export default function App() {
                 SOS Hub
               </button>
               <button type="button" className={`underline-tab ${safetySubTab === 'appointments' ? 'active' : ''}`} onClick={() => setSafetySubTab('appointments')}>
-                Bookings
+                Check-Ins
               </button>
               <button type="button" className={`underline-tab ${safetySubTab === 'contacts' ? 'active' : ''}`} onClick={() => setSafetySubTab('contacts')}>
                 Contacts
@@ -1055,7 +1055,7 @@ export default function App() {
                         Check in when arriving at a verified appointment to share live GPS tracking with your trusted contacts.
                       </p>
                       <button className="btn btn-primary btn-sm" onClick={() => setSafetySubTab('appointments')}>
-                        <CalendarCheck size={14} /> Manage Bookings
+                        <CalendarCheck size={14} /> Manage Check-Ins
                       </button>
                     </div>
                   )}
@@ -1065,9 +1065,9 @@ export default function App() {
               {safetySubTab === 'appointments' && (
                 <div className="form-stack" style={{ gap: 12 }}>
                   <div className="row-between">
-                    <h2 style={{ fontSize: 18 }}>Verified Appointments</h2>
+                    <h2 style={{ fontSize: 18 }}>Safety Check-Ins</h2>
                     <button id="btn-new-appt" className="btn btn-primary btn-sm" onClick={() => setShowNewAppt(true)}>
-                      <Plus size={14} /> New Booking
+                      <Plus size={14} /> New Check-In
                     </button>
                   </div>
                   {appointments.map((a) => {
@@ -1158,7 +1158,7 @@ export default function App() {
               setTab('safety');
             }}
           >
-            <CalendarCheck size={20} strokeWidth={tab === 'safety' && safetySubTab === 'appointments' ? 2.4 : 1.9} /> Bookings
+            <CalendarCheck size={20} strokeWidth={tab === 'safety' && safetySubTab === 'appointments' ? 2.4 : 1.9} /> Check-Ins
           </button>
           <button id="nav-messages" className={`nav-item ${tab === 'messages' ? 'active' : ''}`} onClick={() => { setActivePostId(null); setTab('messages'); }}>
             <MessageCircle size={20} strokeWidth={tab === 'messages' ? 2.4 : 1.9} /> Messages
@@ -1170,7 +1170,7 @@ export default function App() {
       {showNewAppt && (
         <div className="modal-backdrop" onClick={() => setShowNewAppt(false)}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ fontSize: 18, marginBottom: 14 }}>Book Verified Appointment</h2>
+            <h2 style={{ fontSize: 18, marginBottom: 14 }}>Schedule Safety Check-In</h2>
             <form className="form-stack" onSubmit={handleCreateAppointment} autoComplete="off">
               <div className="field">
                 <label>Verified Member</label>
@@ -1202,7 +1202,7 @@ export default function App() {
               </div>
               <div className="grid-2" style={{ marginTop: 6 }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setShowNewAppt(false)}>Cancel</button>
-                <button id="btn-submit-appt" type="submit" className="btn btn-primary">Create Booking</button>
+                <button id="btn-submit-appt" type="submit" className="btn btn-primary">Create Check-In</button>
               </div>
             </form>
           </div>

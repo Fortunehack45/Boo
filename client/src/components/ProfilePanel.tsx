@@ -851,7 +851,7 @@ export function ProfilePanel({
                 <button className="btn btn-secondary btn-icon" title="Message" onClick={() => onMessageUser(profile.id)}>
                   <MessageCircle size={15} />
                 </button>
-                <button className="btn btn-safe btn-icon" title="Book Safe Appointment" onClick={() => onBookWithUser(profile.id)}>
+                <button className="btn btn-safe btn-icon" title="Schedule Safety Check-In" onClick={() => onBookWithUser(profile.id)}>
                   <CalendarCheck size={15} />
                 </button>
               </>

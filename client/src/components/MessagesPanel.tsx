@@ -961,7 +961,7 @@ export function MessagesPanel({
                       onBookWithUser(peerInfo.id);
                     }}
                   >
-                    <CalendarCheck size={14} /> Book
+                    <CalendarCheck size={14} /> Check-In
                   </button>
                 </div>
               </div>
@@ -1641,7 +1641,7 @@ export function MessagesPanel({
                   <input
                     id="input-pay-note"
                     className="input"
-                    placeholder="e.g. Booking deposit"
+                    placeholder="e.g. Meetup / Creator support"
                     value={payNote}
                     onChange={(e) => setPayNote(e.target.value)}
                   />
