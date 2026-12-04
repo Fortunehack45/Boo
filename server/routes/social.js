@@ -811,6 +811,38 @@ export function registerSocialRoutes(app, db, requireAuth) {
     });
   });
 
+  app.delete('/api/comments/:id', requireAuth, (req, res) => {
+    const comment = db.prepare('SELECT id, post_id, author_id FROM post_comments WHERE id = ?').get(req.params.id);
+    if (!comment) return res.status(404).json({ error: 'Comment not found.' });
+
+    const parentPost = db.prepare('SELECT author_id FROM posts WHERE id = ?').get(comment.post_id);
+    const canDelete = comment.author_id === req.user.id || (parentPost && parentPost.author_id === req.user.id);
+    if (!canDelete) {
+      return res.status(403).json({ error: 'You can only delete your own replies or comments on your posts.' });
+    }
+
+    // Collect this comment and all nested descendant reply IDs
+    const allPostComments = db.prepare('SELECT id, parent_comment_id FROM post_comments WHERE post_id = ?').all(comment.post_id);
+    const toDelete = new Set([comment.id]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const row of allPostComments) {
+        if (row.parent_comment_id && toDelete.has(row.parent_comment_id) && !toDelete.has(row.id)) {
+          toDelete.add(row.id);
+          added = true;
+        }
+      }
+    }
+
+    const delComment = db.prepare('DELETE FROM post_comments WHERE id = ?');
+    for (const cid of toDelete) {
+      delComment.run(cid);
+    }
+
+    res.json({ deleted: true, id: comment.id, removedCount: toDelete.size });
+  });
+
   app.post('/api/comments/:id/like', requireAuth, (req, res) => {
     const comment = db.prepare('SELECT id, post_id, author_id FROM post_comments WHERE id = ?').get(req.params.id);
     if (!comment) return res.status(404).json({ error: 'Comment not found.' });

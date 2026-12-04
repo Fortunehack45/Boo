@@ -57,12 +57,15 @@ interface XReplyRowProps {
   node: CommentTreeNode;
   parentUsername: string;
   depth: number;
+  currentUserId: string;
+  postAuthorId: string;
   replyingToId: string | null;
   onStartReply: (id: string | null) => void;
   onExpandReply: (id: string) => void;
   onSubmitReply: (parentId: string, text: string) => Promise<void>;
   onLikeComment: (id: string) => Promise<void>;
   onBookmarkComment: (id: string) => Promise<void>;
+  onDeleteComment: (id: string) => Promise<void>;
   onShareComment: (node: CommentTreeNode) => void;
   onOpenProfile: (usernameOrId: string) => void;
   onClickHashtag?: (tag: string) => void;
@@ -72,12 +75,15 @@ function XReplyRow({
   node,
   parentUsername,
   depth,
+  currentUserId,
+  postAuthorId,
   replyingToId,
   onStartReply,
   onExpandReply,
   onSubmitReply,
   onLikeComment,
   onBookmarkComment,
+  onDeleteComment,
   onShareComment,
   onOpenProfile,
   onClickHashtag,
@@ -85,8 +91,11 @@ function XReplyRow({
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const hasChildren = node.children.length > 0;
   const isReplying = replyingToId === node.id;
+  const canDelete = node.author_id === currentUserId || postAuthorId === currentUserId;
 
   const submit = async () => {
     if (!draft.trim() || busy) return;
@@ -151,9 +160,83 @@ function XReplyRow({
                 @{node.author_username}
               </span>
             </div>
-            <span className="muted" style={{ fontSize: 12, flexShrink: 0, whiteSpace: 'nowrap' }}>
-              {formatRelativeTime(node.created_at)}
-            </span>
+            <div className="row" style={{ gap: 4, flexShrink: 0, position: 'relative' }} onClick={(e) => e.stopPropagation()}>
+              <span className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                {formatRelativeTime(node.created_at)}
+              </span>
+              {canDelete && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Reply options"
+                    onClick={() => {
+                      setMenuOpen((v) => !v);
+                      setConfirmDelete(false);
+                    }}
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--ink-muted)',
+                      padding: 3,
+                      borderRadius: '50%',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <MoreVertical size={14} />
+                  </button>
+                  {menuOpen && (
+                    <div
+                      role="menu"
+                      style={{
+                        position: 'absolute',
+                        top: 24,
+                        right: 0,
+                        zIndex: 25,
+                        minWidth: 158,
+                        background: 'var(--bg-canvas)',
+                        border: '1px solid var(--border-strong)',
+                        borderRadius: 'var(--radius-md)',
+                        boxShadow: 'var(--shadow-popover)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={async () => {
+                          if (!confirmDelete) {
+                            setConfirmDelete(true);
+                            return;
+                          }
+                          setMenuOpen(false);
+                          setConfirmDelete(false);
+                          await onDeleteComment(node.id);
+                        }}
+                        style={{
+                          width: '100%',
+                          border: 'none',
+                          background: confirmDelete ? 'var(--sos-crimson-bg)' : 'transparent',
+                          padding: '10px 12px',
+                          textAlign: 'left',
+                          fontSize: 13,
+                          fontWeight: 600,
+                          color: 'var(--sos-crimson)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <Trash2 size={13} /> {confirmDelete ? 'Confirm delete?' : 'Delete reply'}
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </div>
 
           <div className="muted" style={{ fontSize: 12.5, marginTop: 1 }}>
@@ -262,7 +345,7 @@ function XReplyRow({
           {isReplying && (
             <div
               className="comment-form"
-              style={{ marginTop: 8, marginBottom: 4, alignItems: 'center' }}
+              style={{ marginTop: 8, marginBottom: 4, alignItems: 'flex-end' }}
               onClick={(e) => e.stopPropagation()}
             >
               <textarea
@@ -271,18 +354,19 @@ function XReplyRow({
                 style={{ minHeight: 38, padding: '8px 14px', fontSize: 16 }}
                 placeholder={`Reply to @${node.author_username}…`}
                 autoComplete="off"
-                enterKeyHint="send"
+                enterKeyHint="enter"
                 value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    submit();
-                  }
+                onChange={(e) => {
+                  const el = e.currentTarget;
+                  el.style.height = 'auto';
+                  const next = Math.min(el.scrollHeight, 120);
+                  el.style.height = `${next}px`;
+                  el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden';
+                  setDraft(el.value);
                 }}
                 autoFocus
               />
-              <button type="button" className="btn btn-primary btn-sm" style={{ borderRadius: 999 }} disabled={busy || !draft.trim()} onClick={submit}>
+              <button type="button" className="btn btn-safe btn-sm" style={{ borderRadius: 999 }} disabled={busy || !draft.trim()} onClick={submit}>
                 Reply
               </button>
             </div>
@@ -298,12 +382,15 @@ function XReplyRow({
               node={child}
               parentUsername={node.author_username}
               depth={depth + 1}
+              currentUserId={currentUserId}
+              postAuthorId={postAuthorId}
               replyingToId={replyingToId}
               onStartReply={onStartReply}
               onExpandReply={onExpandReply}
               onSubmitReply={onSubmitReply}
               onLikeComment={onLikeComment}
               onBookmarkComment={onBookmarkComment}
+              onDeleteComment={onDeleteComment}
               onShareComment={onShareComment}
               onOpenProfile={onOpenProfile}
               onClickHashtag={onClickHashtag}
@@ -574,6 +661,20 @@ export function PostDetailView({
     onToast(res.bookmarked ? 'Reply saved to Bookmarks.' : 'Reply removed from Bookmarks.');
   };
 
+  const handleDeleteComment = async (commentId: string) => {
+    try {
+      await apiRequest(`/api/comments/${commentId}`, { method: 'DELETE' });
+      if (focusedNode && focusedNode.id === commentId) {
+        setFocusedReplyId(focusedNode.parent_comment_id || null);
+      }
+      const cRes = await apiRequest<{ comments: PostComment[] }>(`/api/posts/${postId}/comments`);
+      setComments(cRes.comments);
+      onToast('Reply deleted.');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to delete reply.', true);
+    }
+  };
+
   const handleShareComment = async (node: CommentTreeNode) => {
     const url = `${window.location.origin}/?post=${encodeURIComponent(postId)}&reply=${encodeURIComponent(node.id)}`;
     if (navigator.share) {
@@ -710,22 +811,86 @@ export function PostDetailView({
               scrollMarginTop: 58,
             }}
           >
-            <div className="row" style={{ gap: 11 }}>
-              <Avatar
-                name={focusedNode.author_alias}
-                avatarUrl={focusedNode.author_avatar}
-                size={44}
-                onClick={() => onOpenProfile(focusedNode.author_username)}
-              />
-              <div style={{ minWidth: 0 }}>
-                <div className="row" style={{ gap: 5 }}>
-                  <button type="button" className="author-name-btn" style={{ fontSize: 15 }} onClick={() => onOpenProfile(focusedNode.author_username)}>
-                    {focusedNode.author_alias}
-                  </button>
-                  {focusedNode.author_kyc === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" />}
+            <div className="row-between" style={{ gap: 10 }}>
+              <div className="row" style={{ gap: 11, minWidth: 0 }}>
+                <Avatar
+                  name={focusedNode.author_alias}
+                  avatarUrl={focusedNode.author_avatar}
+                  size={44}
+                  onClick={() => onOpenProfile(focusedNode.author_username)}
+                />
+                <div style={{ minWidth: 0 }}>
+                  <div className="row" style={{ gap: 5 }}>
+                    <button type="button" className="author-name-btn" style={{ fontSize: 15 }} onClick={() => onOpenProfile(focusedNode.author_username)}>
+                      {focusedNode.author_alias}
+                    </button>
+                    {focusedNode.author_kyc === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" />}
+                  </div>
+                  <div className="muted" style={{ fontSize: 13.5 }}>@{focusedNode.author_username}</div>
                 </div>
-                <div className="muted" style={{ fontSize: 13.5 }}>@{focusedNode.author_username}</div>
               </div>
+              {(focusedNode.author_id === currentUser.id || post.author_id === currentUser.id) && (
+                <div ref={postMenuRef} style={{ position: 'relative', flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    aria-label="Reply options"
+                    onClick={() => {
+                      setPostMenuOpen((v) => !v);
+                      setConfirmDeletePost(false);
+                    }}
+                  >
+                    <MoreVertical size={18} />
+                  </button>
+                  {postMenuOpen && (
+                    <div
+                      role="menu"
+                      style={{
+                        position: 'absolute',
+                        top: 38,
+                        right: 0,
+                        zIndex: 30,
+                        minWidth: 170,
+                        background: 'var(--bg-canvas)',
+                        border: '1px solid var(--border-strong)',
+                        borderRadius: 'var(--radius-md)',
+                        boxShadow: 'var(--shadow-popover)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={async () => {
+                          if (!confirmDeletePost) {
+                            setConfirmDeletePost(true);
+                            return;
+                          }
+                          setPostMenuOpen(false);
+                          setConfirmDeletePost(false);
+                          await handleDeleteComment(focusedNode.id);
+                        }}
+                        style={{
+                          width: '100%',
+                          border: 'none',
+                          background: confirmDeletePost ? 'var(--sos-crimson-bg)' : 'transparent',
+                          padding: '11px 14px',
+                          textAlign: 'left',
+                          fontSize: 13.5,
+                          fontWeight: 600,
+                          color: 'var(--sos-crimson)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <Trash2 size={14} /> {confirmDeletePost ? 'Confirm delete?' : 'Delete reply'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {focusedParentUsername && (
@@ -805,12 +970,15 @@ export function PostDetailView({
                 node={child}
                 parentUsername={focusedNode.author_username}
                 depth={0}
+                currentUserId={currentUser.id}
+                postAuthorId={post.author_id}
                 replyingToId={replyingToId}
                 onStartReply={setReplyingToId}
                 onExpandReply={handleExpandReply}
                 onSubmitReply={handleNestedReply}
                 onLikeComment={handleLikeComment}
                 onBookmarkComment={handleBookmarkComment}
+                onDeleteComment={handleDeleteComment}
                 onShareComment={handleShareComment}
                 onOpenProfile={onOpenProfile}
                 onClickHashtag={onClickHashtag}
@@ -1258,12 +1426,15 @@ export function PostDetailView({
                 node={node}
                 parentUsername={post.author_username}
                 depth={0}
+                currentUserId={currentUser.id}
+                postAuthorId={post.author_id}
                 replyingToId={replyingToId}
                 onStartReply={setReplyingToId}
                 onExpandReply={handleExpandReply}
                 onSubmitReply={handleNestedReply}
                 onLikeComment={handleLikeComment}
                 onBookmarkComment={handleBookmarkComment}
+                onDeleteComment={handleDeleteComment}
                 onShareComment={handleShareComment}
                 onOpenProfile={onOpenProfile}
                 onClickHashtag={onClickHashtag}
@@ -1563,7 +1734,7 @@ export function PostDetailView({
               }}
               placeholder="Post your reply"
               autoComplete="off"
-              enterKeyHint="send"
+              enterKeyHint="enter"
               value={replyDraft}
               onChange={(e) => {
                 const el = e.currentTarget;
@@ -1589,13 +1760,6 @@ export function PostDetailView({
               }}
               onBlur={() => {
                 window.setTimeout(() => setReplyTrigger(null), 120);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  setReplyTrigger(null);
-                  handleReplyFocal();
-                }
               }}
             />
             <button

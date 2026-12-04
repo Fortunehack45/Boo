@@ -1246,14 +1246,12 @@ export function MessagesPanel({
                     el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden';
                     setDraft(el.value);
                   }}
+                  enterKeyHint="enter"
                   onKeyDown={(e) => {
                     if (e.key === 'Escape' && editingMsg) {
                       e.preventDefault();
                       setEditingMsg(null);
                       setDraft('');
-                    } else if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      handleSend();
                     }
                   }}
                 />
