@@ -195,7 +195,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
   const createPostSchema = z.object({
     content: z.string().max(500).optional().default(''),
     mediaUrl: z.string().max(400).optional().default(''),
-    mediaItems: z.array(mediaItemSchema).max(4, 'You can attach up to 4 media items per post.').optional().default([]),
+    mediaItems: z.array(mediaItemSchema).max(6, 'You can attach up to 6 media items per post.').optional().default([]),
     mediaLayout: z.enum(['grid', 'side-by-side', 'carousel']).optional().default('grid'),
     collabUserId: z.string().nullable().optional(),
     quotedPostId: z.string().nullable().optional(),
@@ -502,7 +502,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     let finalMedia = existingMedia;
     if (hasMediaUpdate) {
-      const incoming = req.body.mediaItems.slice(0, 4);
+      const incoming = req.body.mediaItems.slice(0, 6);
       const validated = [];
       for (const item of incoming) {
         if (!item || typeof item.url !== 'string' || !item.url) continue;

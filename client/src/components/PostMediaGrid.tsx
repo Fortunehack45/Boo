@@ -57,7 +57,7 @@ export function PostMediaGrid({
 
   const mediaList: PostMediaItem[] =
     items && items.length > 0
-      ? items.slice(0, 4)
+      ? items.slice(0, 6)
       : fallbackUrl && (fallbackUrl.startsWith('http') || fallbackUrl.startsWith('data:image/'))
         ? [{ type: 'image', url: fallbackUrl }]
         : [];
@@ -367,7 +367,39 @@ export function PostMediaGrid({
           onContextMenu={blockContext}
           onDragStart={blockContext}
         >
-          {mediaList.map((item, idx) => renderTile(item, idx))}
+          {mediaList.slice(0, 4).map((item, idx) => {
+            const extraCount = idx === 3 && mediaList.length > 4 ? mediaList.length - 4 : 0;
+            if (extraCount === 0) return renderTile(item, idx);
+            return (
+              <div key={`tile-more-${idx}`} style={{ position: 'relative', width: '100%', height: '100%' }}>
+                {renderTile(item, idx)}
+                <button
+                  type="button"
+                  aria-label={`View ${extraCount} more media`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setViewerIndex(3);
+                  }}
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    zIndex: 5,
+                    border: 'none',
+                    background: 'rgba(10, 13, 18, 0.56)',
+                    color: '#FFFFFF',
+                    fontSize: 22,
+                    fontWeight: 700,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
+                >
+                  +{extraCount}
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
 

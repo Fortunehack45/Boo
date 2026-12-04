@@ -532,7 +532,7 @@ export function PostCard({
                     onChange={async (e) => {
                       const files = Array.from(e.target.files || []);
                       e.target.value = '';
-                      const remaining = 4 - editMedia.length;
+                      const remaining = 6 - editMedia.length;
                       if (files.length === 0 || remaining <= 0) return;
                       setScanningEditMedia(true);
                       setEditError('');
@@ -549,7 +549,7 @@ export function PostCard({
                           setEditError('Unable to process image.');
                         }
                       }
-                      if (added.length > 0) setEditMedia((prev) => [...prev, ...added].slice(0, 4));
+                      if (added.length > 0) setEditMedia((prev) => [...prev, ...added].slice(0, 6));
                       setScanningEditMedia(false);
                     }}
                   />
@@ -562,7 +562,7 @@ export function PostCard({
                     onChange={async (e) => {
                       const files = Array.from(e.target.files || []);
                       e.target.value = '';
-                      const remaining = 4 - editMedia.length;
+                      const remaining = 6 - editMedia.length;
                       if (files.length === 0 || remaining <= 0) return;
                       setScanningEditMedia(true);
                       setEditError('');
@@ -579,7 +579,7 @@ export function PostCard({
                           setEditError('Unable to process video.');
                         }
                       }
-                      if (added.length > 0) setEditMedia((prev) => [...prev, ...added].slice(0, 4));
+                      if (added.length > 0) setEditMedia((prev) => [...prev, ...added].slice(0, 6));
                       setScanningEditMedia(false);
                     }}
                   />
@@ -589,8 +589,8 @@ export function PostCard({
                       <button
                         type="button"
                         className="btn btn-ghost btn-icon"
-                        title="Add photo(s)"
-                        disabled={scanningEditMedia || editMedia.length >= 4}
+                        title="Add photo(s) (up to 6)"
+                        disabled={scanningEditMedia || editMedia.length >= 6}
                         onClick={() => editPhotoRef.current?.click()}
                       >
                         <ImageIcon size={17} />
@@ -598,8 +598,8 @@ export function PostCard({
                       <button
                         type="button"
                         className="btn btn-ghost btn-icon"
-                        title="Add video(s)"
-                        disabled={scanningEditMedia || editMedia.length >= 4}
+                        title="Add video(s) (up to 6)"
+                        disabled={scanningEditMedia || editMedia.length >= 6}
                         onClick={() => editVideoRef.current?.click()}
                       >
                         <Video size={17} />

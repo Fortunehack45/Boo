@@ -102,9 +102,9 @@ export function HomeFeed({
     e.target.value = '';
     if (files.length === 0) return;
 
-    const remaining = 4 - pendingMedia.length;
+    const remaining = 6 - pendingMedia.length;
     if (remaining <= 0) {
-      onToast('You can attach up to 4 media items per post.', true);
+      onToast('You can attach up to 6 media items per post.', true);
       return;
     }
 
@@ -128,7 +128,7 @@ export function HomeFeed({
       }
     }
     if (accepted.length > 0) {
-      setPendingMedia((prev) => [...prev, ...accepted].slice(0, 4));
+      setPendingMedia((prev) => [...prev, ...accepted].slice(0, 6));
     }
     setScanningMedia(false);
   };
@@ -138,9 +138,9 @@ export function HomeFeed({
     e.target.value = '';
     if (files.length === 0) return;
 
-    const remaining = 4 - pendingMedia.length;
+    const remaining = 6 - pendingMedia.length;
     if (remaining <= 0) {
-      onToast('You can attach up to 4 media items per post.', true);
+      onToast('You can attach up to 6 media items per post.', true);
       return;
     }
 
@@ -164,7 +164,7 @@ export function HomeFeed({
       }
     }
     if (accepted.length > 0) {
-      setPendingMedia((prev) => [...prev, ...accepted].slice(0, 4));
+      setPendingMedia((prev) => [...prev, ...accepted].slice(0, 6));
     }
     setScanningMedia(false);
   };
@@ -500,8 +500,8 @@ export function HomeFeed({
                   id="btn-attach-post-photo"
                   type="button"
                   className="btn btn-ghost btn-icon"
-                  title="Add photo(s) (up to 4)"
-                  disabled={scanningMedia || pendingMedia.length >= 4}
+                  title="Add photo(s) (up to 6)"
+                  disabled={scanningMedia || pendingMedia.length >= 6}
                   onClick={() => photoInputRef.current?.click()}
                 >
                   <ImageIcon size={17} />
@@ -510,8 +510,8 @@ export function HomeFeed({
                   id="btn-attach-post-video"
                   type="button"
                   className="btn btn-ghost btn-icon"
-                  title="Add video(s)"
-                  disabled={scanningMedia || pendingMedia.length >= 4}
+                  title="Add video(s) (up to 6)"
+                  disabled={scanningMedia || pendingMedia.length >= 6}
                   onClick={() => videoInputRef.current?.click()}
                 >
                   <Video size={17} />
