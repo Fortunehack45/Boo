@@ -70,7 +70,7 @@ interface MessagesPanelProps {
 const MAX_MEDIA_BYTES = 3.5 * 1024 * 1024;
 
 const PAYMENT_MODES = [
-  { value: 'ESCROW', label: 'Safety Escrow (Recommended)', sublabel: 'Held in pending balance until safe check-out' },
+  { value: 'ESCROW', label: 'Safety Escrow (Recommended)', sublabel: 'Held in pending balance until confirmed' },
   { value: 'INSTANT', label: 'Instant Wallet Transfer', sublabel: 'Credited immediately to recipient balance' },
 ];
 
@@ -1637,14 +1637,27 @@ export function MessagesPanel({
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="input-pay-note">Note (optional)</label>
+                  <label htmlFor="input-pay-note">What is this payment for? (optional)</label>
                   <input
                     id="input-pay-note"
                     className="input"
-                    placeholder="e.g. Meetup / Creator support"
+                    placeholder="e.g. Creator support"
                     value={payNote}
                     onChange={(e) => setPayNote(e.target.value)}
                   />
+                  <div className="row-wrap" style={{ gap: 6, marginTop: 6 }}>
+                    {['Creator support', 'Collab / Shoot', 'Event / Meetup', 'Consultation'].map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        className={`btn btn-sm ${payNote === tag ? 'btn-safe' : 'btn-secondary'}`}
+                        style={{ height: 26, fontSize: 11.5, padding: '0 10px', borderRadius: 999 }}
+                        onClick={() => setPayNote(tag)}
+                      >
+                        {tag}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div className="grid-2" style={{ marginTop: 6 }}>
                   <button type="button" className="btn btn-secondary" onClick={() => setShowPayModal(false)}>Cancel</button>

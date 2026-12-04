@@ -377,8 +377,8 @@ export function seedDemoData(db) {
     INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  insertTx.run(generateId(), amaraId, 'ESCROW_HOLD', 65000, 'PENDING', 'AEG-ESC-9012', 'Booking escrow — Victoria Island (releases on safe check-out)', 'Safety Escrow', minsAgo(40));
-  insertTx.run(generateId(), amaraId, 'ESCROW_RELEASE', 120000, 'COMPLETED', 'AEG-REL-8841', 'Completed verified appointment — Lekki Phase 1', 'Safety Escrow', daysAgo(2));
+  insertTx.run(generateId(), amaraId, 'ESCROW_HOLD', 65000, 'PENDING', 'AEG-ESC-9012', 'Collab & meetup escrow — Victoria Island', 'Safety Escrow', minsAgo(40));
+  insertTx.run(generateId(), amaraId, 'ESCROW_RELEASE', 120000, 'COMPLETED', 'AEG-REL-8841', 'Completed creator collab — Lekki Phase 1', 'Safety Escrow', daysAgo(2));
   insertTx.run(generateId(), amaraId, 'WITHDRAWAL', 80000, 'COMPLETED', 'AEG-WDR-8720', 'Payout to GTBank •••• 4821', 'NIP Bank Transfer', daysAgo(5));
   insertTx.run(generateId(), amaraId, 'DEPOSIT', 50000, 'COMPLETED', 'AEG-DEP-8615', 'Wallet top-up via Virtual Account', 'Bank Transfer', daysAgo(9));
   insertTx.run(generateId(), tundeId, 'DEPOSIT', 200000, 'COMPLETED', 'AEG-DEP-9001', 'Wallet top-up via Zenith NIP', 'Bank Transfer', daysAgo(3));
