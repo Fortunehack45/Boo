@@ -1350,8 +1350,14 @@ h1, h2, h3 {
 }
 
 .toast-info {
-  background: var(--bg-dark);
+  background: #111317;
   color: #FFFFFF;
+}
+
+[data-theme='dark'] .toast-info {
+  background: #1E2531;
+  color: #F3F5F8;
+  border: 1px solid var(--border-strong);
 }
 
 .toast-error {
