@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ChevronRight, EyeOff, Lock, LogOut, MapPin, Navigation, ShieldCheck, Users } from 'lucide-react';
-import { apiRequest, type User } from '../api';
+import { apiRequest, getRealDevicePosition, type User } from '../api';
 
 interface SettingsPanelProps {
   user: User;
@@ -23,42 +23,29 @@ export function SettingsPanel({
 }: SettingsPanelProps) {
   const [detecting, setDetecting] = useState(false);
   const [togglingLoc, setTogglingLoc] = useState(false);
+  const [togglingSubs, setTogglingSubs] = useState(false);
   const [safePin, setSafePin] = useState('');
   const [duressPin, setDuressPin] = useState('');
   const [savingPins, setSavingPins] = useState(false);
 
   const showLocOnPosts = user.show_location_on_posts !== 0;
+  const showSubsPublic = user.show_subscriptions_public !== 0;
 
   const handleDetectLocation = async () => {
-    if (!('geolocation' in navigator)) {
-      onToast('Geolocation is not supported on this device.', true);
-      return;
-    }
     setDetecting(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const res = await apiRequest<{ detected: { name: string } }>('/api/location/detect', {
-            method: 'POST',
-            body: {
-              lat: Number(pos.coords.latitude.toFixed(6)),
-              lng: Number(pos.coords.longitude.toFixed(6)),
-            },
-          });
-          await onRefresh();
-          onToast(`Location updated: ${res.detected.name}`);
-        } catch (err) {
-          onToast(err instanceof Error ? err.message : 'Unable to detect location.', true);
-        } finally {
-          setDetecting(false);
-        }
-      },
-      async () => {
-        setDetecting(false);
-        onToast('Location permission denied. Enable location access in your browser settings.', true);
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
+    try {
+      const pos = await getRealDevicePosition();
+      const res = await apiRequest<{ detected: { name: string } }>('/api/location/detect', {
+        method: 'POST',
+        body: { lat: pos.lat, lng: pos.lng },
+      });
+      await onRefresh();
+      onToast(`Real location verified: ${res.detected.name}`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to detect real device location.', true);
+    } finally {
+      setDetecting(false);
+    }
   };
 
   const handleTogglePostLocation = async () => {
@@ -75,6 +62,27 @@ export function SettingsPanel({
       onToast(err instanceof Error ? err.message : 'Unable to update setting.', true);
     } finally {
       setTogglingLoc(false);
+    }
+  };
+
+  const handleToggleSubsPublic = async () => {
+    setTogglingSubs(true);
+    try {
+      const next = !showSubsPublic;
+      await apiRequest('/api/settings', {
+        method: 'PATCH',
+        body: { showSubscriptionsPublic: next },
+      });
+      await onRefresh();
+      onToast(
+        next
+          ? 'Your Subscribers & Subscribing lists are now visible to everyone.'
+          : 'Your Subscribers & Subscribing lists are now hidden from other users.'
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update privacy setting.', true);
+    } finally {
+      setTogglingSubs(false);
     }
   };
 
@@ -120,8 +128,8 @@ export function SettingsPanel({
             </div>
             <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
               {locationAccess === 'denied'
-                ? 'Allow location access in your browser so the app can verify your area.'
-                : 'Detected automatically by the app from your device GPS.'}
+                ? 'Allow location access in your browser so the app can verify your real area.'
+                : 'Detected automatically from your real device GPS.'}
             </div>
           </div>
           <button
@@ -132,7 +140,7 @@ export function SettingsPanel({
             disabled={detecting}
             onClick={handleDetectLocation}
           >
-            <Navigation size={13} /> {detecting ? 'Updating…' : 'Refresh'}
+            <Navigation size={13} /> {detecting ? 'Locating…' : 'Refresh'}
           </button>
         </div>
       </div>
@@ -158,11 +166,56 @@ export function SettingsPanel({
               borderRadius: 999,
               border: 'none',
               padding: 2,
-              background: showLocOnPosts ? 'var(--safe-emerald)' : '#D0D5DD',
+              background: showLocOnPosts ? 'var(--safe-emerald)' : 'var(--border-strong)',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: showLocOnPosts ? 'flex-end' : 'flex-start',
+              transition: 'background-color 0.16s ease',
+              flexShrink: 0,
+            }}
+          >
+            <span
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: '50%',
+                background: '#FFFFFF',
+                boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+              }}
+            />
+          </button>
+        </div>
+      </div>
+
+      <div className="list-row">
+        <div className="row-between" style={{ gap: 12 }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 500, fontSize: 14 }}>Public Subscribers &amp; Subscribing</div>
+            <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+              {showSubsPublic
+                ? 'Everyone can view your Subscribers and Subscribing lists.'
+                : 'Hidden from other users — only you can view your lists.'}
+            </div>
+          </div>
+          <button
+            id="toggle-subs-public"
+            type="button"
+            role="switch"
+            aria-checked={showSubsPublic}
+            disabled={togglingSubs}
+            onClick={handleToggleSubsPublic}
+            style={{
+              width: 44,
+              height: 26,
+              borderRadius: 999,
+              border: 'none',
+              padding: 2,
+              background: showSubsPublic ? 'var(--safe-emerald)' : 'var(--border-strong)',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: showSubsPublic ? 'flex-end' : 'flex-start',
               transition: 'background-color 0.16s ease',
               flexShrink: 0,
             }}

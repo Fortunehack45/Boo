@@ -17,14 +17,17 @@ import {
   MapPin,
   MessageCircle,
   ShieldCheck,
+  SlidersHorizontal,
   UserCheck,
   UserPlus,
   Wallet,
+  X,
 } from 'lucide-react';
 import { apiRequest, formatRelativeTime, type FeedPost, type FullProfileResponse, type User } from '../api';
 import { analyzeAndPrepareImage, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar, BANNER_PRESETS, getBannerStyle } from './Avatar';
 import { Dropdown } from './Dropdown';
+import { ImageEditorModal } from './ImageEditorModal';
 import { PostCard } from './PostCard';
 
 interface ProfilePanelProps {
@@ -86,6 +89,14 @@ export function ProfilePanel({
     text: '',
   });
   const [saving, setSaving] = useState(false);
+  const [cropTarget, setCropTarget] = useState<{ mode: 'avatar' | 'banner'; src: string } | null>(null);
+  const [subsModal, setSubsModal] = useState<'subscribers' | 'subscribing' | null>(null);
+  const [subsLoading, setSubsLoading] = useState(false);
+  const [subsHidden, setSubsHidden] = useState(false);
+  const [subsData, setSubsData] = useState<{
+    subscribers: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; precise_location: string; city: string; is_subscribed: boolean }>;
+    subscribing: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; precise_location: string; city: string; is_subscribed: boolean }>;
+  }>({ subscribers: [], subscribing: [] });
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const selfieInputRef = useRef<HTMLInputElement | null>(null);
@@ -107,7 +118,27 @@ export function ProfilePanel({
     loadProfile(false);
     setSubTab('posts');
     setShowHistory(false);
+    setSubsModal(null);
   }, [profileIdentifier]);
+
+  const openSubsModal = async (initialTab: 'subscribers' | 'subscribing') => {
+    if (!data) return;
+    setSubsModal(initialTab);
+    setSubsLoading(true);
+    try {
+      const res = await apiRequest<{
+        hidden: boolean;
+        subscribers: typeof subsData.subscribers;
+        subscribing: typeof subsData.subscribing;
+      }>(`/api/users/${encodeURIComponent(data.profile.id)}/subscriptions`);
+      setSubsHidden(res.hidden);
+      setSubsData({ subscribers: res.subscribers || [], subscribing: res.subscribing || [] });
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to load list.', true);
+    } finally {
+      setSubsLoading(false);
+    }
+  };
 
   const openEditModal = () => {
     if (!data) return;
@@ -129,19 +160,19 @@ export function ProfilePanel({
     if (!file) return;
     setAvatarCheck({ state: 'scanning', text: 'Scanning face & SynthID / AI authenticity…' });
     try {
-      const result = await analyzeAndPrepareImage(file, { requireFace: true, maxDim: 512 });
+      const result = await analyzeAndPrepareImage(file, { requireFace: true, maxDim: 1200 });
       if (!result.ok || !result.dataUrl) {
         setAvatarAudit(result.audit);
         setAvatarCheck({ state: 'error', text: result.error || 'Profile photo rejected.' });
         onToast(result.error || 'Profile photo rejected.', true);
         return;
       }
-      setEditAvatar(result.dataUrl);
       setAvatarAudit(result.audit);
       setAvatarCheck({
         state: 'ok',
-        text: 'Face & authentic photo verified (no AI/SynthID markers detected).',
+        text: 'Face & authentic photo verified. Adjust framing below.',
       });
+      setCropTarget({ mode: 'avatar', src: result.dataUrl });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to inspect profile photo.';
       setAvatarCheck({ state: 'error', text: msg });
@@ -155,19 +186,19 @@ export function ProfilePanel({
     if (!file) return;
     setBannerCheck({ state: 'scanning', text: 'Scanning banner for SynthID / AI generation…' });
     try {
-      const result = await analyzeAndPrepareImage(file, { requireFace: false, maxDim: 1200 });
+      const result = await analyzeAndPrepareImage(file, { requireFace: false, maxDim: 1600 });
       if (!result.ok || !result.dataUrl) {
         setBannerAudit(result.audit);
         setBannerCheck({ state: 'error', text: result.error || 'Banner image rejected.' });
         onToast(result.error || 'Banner image rejected.', true);
         return;
       }
-      setEditBanner(result.dataUrl);
       setBannerAudit(result.audit);
       setBannerCheck({
         state: 'ok',
-        text: 'Authentic banner photo verified (no AI/SynthID markers detected).',
+        text: 'Authentic banner verified. Adjust crop & framing below.',
       });
+      setCropTarget({ mode: 'banner', src: result.dataUrl });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to inspect banner photo.';
       setBannerCheck({ state: 'error', text: msg });
@@ -399,19 +430,36 @@ export function ProfilePanel({
         )}
 
         <div className="profile-stats">
-          <span>
-            <strong>{profile.subscribers_count}</strong>{' '}
+          <button
+            id="btn-view-subscribers"
+            type="button"
+            className="link-inline"
+            style={{ color: 'var(--ink-primary)', fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+            onClick={() => openSubsModal('subscribers')}
+          >
+            <strong>{profile.subscribers_count}</strong>
             <span className="muted">{profile.subscribers_count === 1 ? 'Subscriber' : 'Subscribers'}</span>
-          </span>
-          <span>
-            <strong>{profile.subscribing_count}</strong>{' '}
+          </button>
+          <button
+            id="btn-view-subscribing"
+            type="button"
+            className="link-inline"
+            style={{ color: 'var(--ink-primary)', fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+            onClick={() => openSubsModal('subscribing')}
+          >
+            <strong>{profile.subscribing_count}</strong>
             <span className="muted">Subscribing</span>
-          </span>
+          </button>
+          {!isMe && profile.show_subscriptions_public === 0 && (
+            <span className="muted" style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+              <Lock size={11} /> Private
+            </span>
+          )}
         </div>
       </div>
 
       {/* Native Underline Tabs: Posts | Replies | Reposts | Collabs | Likes (Private to Owner) */}
-      <div className="underline-tabs static-tabs" role="tablist" aria-label="Profile content tabs" style={{ overflowX: 'auto' }}>
+      <div className="underline-tabs static-tabs scrollable-tabs" role="tablist" aria-label="Profile content tabs">
         <button
           id="profile-tab-posts"
           type="button"
@@ -556,13 +604,26 @@ export function ProfilePanel({
                     overflow: 'hidden',
                   }}
                 >
-                  <button
-                    type="button"
-                    className="profile-camera-chip"
-                    onClick={() => bannerInputRef.current?.click()}
-                  >
-                    <ImageIcon size={13} /> Upload photo
-                  </button>
+                  <div style={{ position: 'absolute', bottom: 8, right: 10, display: 'flex', gap: 6 }}>
+                    {(editBanner.startsWith('data:image/') || editBanner.startsWith('http')) && (
+                      <button
+                        type="button"
+                        className="profile-camera-chip"
+                        style={{ position: 'static' }}
+                        onClick={() => setCropTarget({ mode: 'banner', src: editBanner })}
+                      >
+                        <SlidersHorizontal size={12} /> Adjust
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="profile-camera-chip"
+                      style={{ position: 'static' }}
+                      onClick={() => bannerInputRef.current?.click()}
+                    >
+                      <ImageIcon size={13} /> Upload photo
+                    </button>
+                  </div>
                 </div>
                 <input
                   ref={bannerInputRef}
@@ -616,6 +677,15 @@ export function ProfilePanel({
                         >
                           <Camera size={13} /> Take selfie
                         </button>
+                        {(editAvatar.startsWith('data:image/') || editAvatar.startsWith('http')) && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => setCropTarget({ mode: 'avatar', src: editAvatar })}
+                          >
+                            <SlidersHorizontal size={13} /> Adjust
+                          </button>
+                        )}
                       </div>
                       <p className="muted" style={{ margin: '6px 0 0', fontSize: 12, lineHeight: 1.4 }}>
                         Must be a real photo showing your face (makeup &amp; glasses are fine). AI-generated images are blocked.
@@ -688,6 +758,104 @@ export function ProfilePanel({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Image Crop & Adjustment Studio Modal */}
+      {cropTarget && (
+        <ImageEditorModal
+          src={cropTarget.src}
+          mode={cropTarget.mode}
+          onCancel={() => setCropTarget(null)}
+          onApply={(croppedDataUrl) => {
+            if (cropTarget.mode === 'avatar') {
+              setEditAvatar(croppedDataUrl);
+              setAvatarCheck({ state: 'ok', text: 'Face & framing ready. Tap Save Changes.' });
+            } else {
+              setEditBanner(croppedDataUrl);
+              setBannerCheck({ state: 'ok', text: 'Banner framing ready. Tap Save Changes.' });
+            }
+            setCropTarget(null);
+          }}
+        />
+      )}
+
+      {/* Subscribers / Subscribing Modal (Respects Public/Private Visibility Setting) */}
+      {subsModal && (
+        <div className="modal-backdrop" onClick={() => setSubsModal(null)}>
+          <div
+            className="modal-sheet"
+            style={{ maxHeight: '82dvh', display: 'flex', flexDirection: 'column', padding: 0, overflow: 'hidden' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="row-between" style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
+              <div style={{ fontWeight: 700, fontSize: 16 }}>@{profile.username}</div>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={() => setSubsModal(null)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="underline-tabs static-tabs" role="tablist">
+              <button
+                type="button"
+                className={`underline-tab ${subsModal === 'subscribers' ? 'active' : ''}`}
+                onClick={() => setSubsModal('subscribers')}
+              >
+                Subscribers ({profile.subscribers_count})
+              </button>
+              <button
+                type="button"
+                className={`underline-tab ${subsModal === 'subscribing' ? 'active' : ''}`}
+                onClick={() => setSubsModal('subscribing')}
+              >
+                Subscribing ({profile.subscribing_count})
+              </button>
+            </div>
+
+            <div style={{ flex: 1, overflowY: 'auto' }}>
+              {subsLoading ? (
+                <div className="section-pad muted" style={{ textAlign: 'center', padding: 32 }}>
+                  Loading…
+                </div>
+              ) : subsHidden ? (
+                <div className="section-pad" style={{ textAlign: 'center', padding: 38 }}>
+                  <Lock size={26} color="var(--ink-muted)" style={{ marginBottom: 8 }} />
+                  <div style={{ fontWeight: 600 }}>List is private</div>
+                  <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
+                    @{profile.username} chose to hide their Subscribers and Subscribing lists from the public.
+                  </p>
+                </div>
+              ) : (subsModal === 'subscribers' ? subsData.subscribers : subsData.subscribing).length === 0 ? (
+                <div className="section-pad muted" style={{ textAlign: 'center', padding: 32, fontSize: 13.5 }}>
+                  No {subsModal} yet.
+                </div>
+              ) : (
+                (subsModal === 'subscribers' ? subsData.subscribers : subsData.subscribing).map((u) => (
+                  <div
+                    key={u.id}
+                    className="list-row clickable"
+                    onClick={() => {
+                      setSubsModal(null);
+                      onOpenProfile(u.username);
+                    }}
+                  >
+                    <div className="row" style={{ gap: 11 }}>
+                      <Avatar name={u.display_alias} avatarUrl={u.avatar_url} size={40} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="row" style={{ gap: 5 }}>
+                          <strong style={{ fontSize: 14 }}>{u.display_alias}</strong>
+                          {u.kyc_status === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" />}
+                        </div>
+                        <div className="muted" style={{ fontSize: 12.5 }}>
+                          @{u.username} · {u.city}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}

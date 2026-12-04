@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_url TEXT NOT NULL DEFAULT '',
   banner_url TEXT NOT NULL DEFAULT '',
   show_location_on_posts INTEGER NOT NULL DEFAULT 1,
+  show_subscriptions_public INTEGER NOT NULL DEFAULT 1,
   dob TEXT NOT NULL,
   kyc_status TEXT NOT NULL DEFAULT 'UNVERIFIED' CHECK(kyc_status IN ('UNVERIFIED', 'PENDING', 'VERIFIED', 'REJECTED')),
   safe_pin_hash TEXT,
@@ -69,10 +70,18 @@ CREATE TABLE IF NOT EXISTS post_comments (
   parent_comment_id TEXT REFERENCES post_comments(id) ON DELETE CASCADE,
   author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   content TEXT NOT NULL,
+  views_count INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS comment_likes (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  comment_id TEXT NOT NULL REFERENCES post_comments(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, comment_id)
+);
+
+CREATE TABLE IF NOT EXISTS comment_bookmarks (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   comment_id TEXT NOT NULL REFERENCES post_comments(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL,
@@ -251,13 +260,31 @@ CREATE TABLE IF NOT EXISTS wallets (
 CREATE TABLE IF NOT EXISTS wallet_transactions (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  type TEXT NOT NULL CHECK(type IN ('DEPOSIT', 'WITHDRAWAL', 'ESCROW_HOLD', 'ESCROW_RELEASE', 'TRANSFER_IN', 'TRANSFER_OUT')),
+  type TEXT NOT NULL CHECK(type IN ('DEPOSIT', 'WITHDRAWAL', 'ESCROW_HOLD', 'ESCROW_RELEASE', 'ESCROW_REFUND', 'TRANSFER_IN', 'TRANSFER_OUT')),
   amount_ngn INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'COMPLETED' CHECK(status IN ('COMPLETED', 'PENDING', 'FAILED')),
   reference TEXT UNIQUE NOT NULL,
   description TEXT NOT NULL,
   channel TEXT NOT NULL,
   created_at TEXT NOT NULL
+);
+
+-- 13b. Anti-Scam Two-Sided Escrow Payments (Held -> Delivered -> Released / Disputed / Refunded)
+CREATE TABLE IF NOT EXISTS escrow_payments (
+  id TEXT PRIMARY KEY,
+  reference TEXT UNIQUE NOT NULL,
+  payer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  amount_ngn INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'HELD' CHECK(status IN ('HELD', 'DELIVERED', 'RELEASED', 'DISPUTED', 'REFUNDED')),
+  dispute_reason TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  delivered_at TEXT,
+  released_at TEXT,
+  disputed_at TEXT,
+  resolved_at TEXT
 );
 
 -- 14. Safety Moderation: Blocks & Reports

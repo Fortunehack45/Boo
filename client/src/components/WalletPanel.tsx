@@ -172,7 +172,11 @@ export function WalletPanel({ onToast }: WalletPanelProps) {
           <div className="section-pad muted" style={{ fontSize: 13.5 }}>No transactions yet.</div>
         ) : (
           transactions.map((tx) => {
-            const isCredit = tx.type === 'DEPOSIT' || tx.type === 'ESCROW_RELEASE' || tx.type === 'TRANSFER_IN';
+            const isCredit =
+              tx.type === 'DEPOSIT' ||
+              tx.type === 'ESCROW_RELEASE' ||
+              tx.type === 'ESCROW_REFUND' ||
+              tx.type === 'TRANSFER_IN';
             const isPending = tx.status === 'PENDING';
             return (
               <div key={tx.id} className="list-row">

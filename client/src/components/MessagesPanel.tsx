@@ -533,33 +533,179 @@ export function MessagesPanel({
     return `${dateStr}, ${timeStr}`;
   };
 
+  const [escrowBusyId, setEscrowBusyId] = useState<string | null>(null);
+
+  const handleEscrowAction = async (
+    escrowId: string,
+    action: 'deliver' | 'release' | 'dispute' | 'refund'
+  ) => {
+    if (escrowBusyId) return;
+    setEscrowBusyId(escrowId);
+    try {
+      await apiRequest(`/api/escrow/${escrowId}/${action}`, {
+        method: 'POST',
+        body: action === 'dispute' ? { reason: 'Dispute opened in chat — funds frozen for review.' } : undefined,
+      });
+      if (activePeerId) await loadChat(activePeerId);
+      const msgs: Record<typeof action, string> = {
+        deliver: 'Marked service as done. Payer has been notified to confirm & release funds.',
+        release: 'Service confirmed! Escrow funds released to recipient wallet.',
+        dispute: 'Escrow funds frozen for safety review. Neither party can withdraw.',
+        refund: 'Escrow payment refunded back to payer wallet.',
+      };
+      onToast(msgs[action]);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update escrow status.', true);
+    } finally {
+      setEscrowBusyId(null);
+    }
+  };
+
   const renderPaymentReceipt = (m: DirectMessage, mine: boolean) => {
-    let meta: { amountNgn?: number; mode?: string; reference?: string; note?: string } = {};
+    let meta: { amountNgn?: number; mode?: string; reference?: string; note?: string; escrowId?: string } = {};
     try {
       meta = JSON.parse(m.media_data || '{}');
     } catch {
       meta = {};
     }
+    const escrow = m.escrow || null;
+    const isEscrow = meta.mode === 'ESCROW' || Boolean(escrow);
+    const status = escrow?.status || (isEscrow ? 'HELD' : 'RELEASED');
+    const isPayer = escrow ? escrow.payer_id === user.id : m.sender_id === user.id;
+    const isRecipient = escrow ? escrow.recipient_id === user.id : m.recipient_id === user.id;
+    const busy = Boolean(escrow && escrowBusyId === escrow.id);
+
+    const statusMeta: Record<string, { label: string; color: string; bg: string }> = {
+      HELD: { label: 'Pending in Escrow', color: '#F59E0B', bg: 'rgba(245, 158, 11, 0.16)' },
+      DELIVERED: { label: 'Service Done · Confirm Release', color: '#38BDF8', bg: 'rgba(56, 189, 248, 0.16)' },
+      RELEASED: { label: 'Confirmed & Released', color: '#10B981', bg: 'rgba(16, 185, 129, 0.16)' },
+      DISPUTED: { label: 'Frozen · Under Dispute', color: '#F04438', bg: 'rgba(240, 68, 56, 0.18)' },
+      REFUNDED: { label: 'Refunded to Payer', color: '#9CA3AF', bg: 'rgba(156, 163, 175, 0.18)' },
+    };
+    const st = statusMeta[status] || statusMeta.HELD;
+
     return (
       <div
+        onClick={(e) => e.stopPropagation()}
         style={{
-          padding: '10px 12px',
+          padding: '11px 12px',
           borderRadius: 12,
-          background: mine ? 'rgba(255,255,255,0.12)' : '#FFFFFF',
+          background: mine ? 'rgba(255,255,255,0.12)' : 'var(--bg-canvas)',
           border: mine ? '1px solid rgba(255,255,255,0.18)' : '1px solid var(--border-hairline)',
-          minWidth: 200,
+          minWidth: 235,
         }}
       >
-        <div className="row" style={{ gap: 6, fontSize: 12, opacity: 0.85 }}>
-          <CheckCircle2 size={14} color={mine ? '#6EE7B7' : '#0E7C5F'} />
-          <span>{meta.mode === 'ESCROW' ? 'Safety Escrow Payment' : 'Instant Wallet Payment'}</span>
+        <div className="row-between" style={{ gap: 8 }}>
+          <div className="row" style={{ gap: 6, fontSize: 12, opacity: 0.9 }}>
+            <ShieldCheck size={14} color={mine ? '#6EE7B7' : 'var(--safe-emerald)'} />
+            <span style={{ fontWeight: 600 }}>{isEscrow ? 'Anti-Scam Escrow' : 'Instant Payment'}</span>
+          </div>
+          {isEscrow && (
+            <span
+              style={{
+                fontSize: 10.5,
+                fontWeight: 700,
+                padding: '2px 7px',
+                borderRadius: 999,
+                color: st.color,
+                background: st.bg,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {st.label}
+            </span>
+          )}
         </div>
-        <div className="tabular" style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>
-          {formatNgn(meta.amountNgn || 0)}
+
+        <div className="tabular" style={{ fontSize: 22, fontWeight: 700, marginTop: 5 }}>
+          {formatNgn(meta.amountNgn || escrow?.amount_ngn || 0)}
         </div>
-        {meta.note && <div style={{ fontSize: 13, marginTop: 3, opacity: 0.9 }}>{meta.note}</div>}
+        {meta.note && <div style={{ fontSize: 13, marginTop: 3, opacity: 0.92 }}>{meta.note}</div>}
+
+        {isEscrow && (status === 'HELD' || status === 'DELIVERED') && (
+          <div style={{ fontSize: 11.5, opacity: 0.8, marginTop: 5, lineHeight: 1.4 }}>
+            {isPayer
+              ? status === 'DELIVERED'
+                ? 'Provider marked service as rendered. Confirm below to release funds.'
+                : 'Funds are locked pending until you confirm the service has been rendered.'
+              : status === 'DELIVERED'
+                ? 'Waiting for payer to confirm service & release funds to your available balance.'
+                : 'Funds are secured in pending escrow. Mark done once service is rendered.'}
+          </div>
+        )}
+
+        {/* Interactive Anti-Scam Escrow Controls */}
+        {escrow && isPayer && (status === 'HELD' || status === 'DELIVERED') && (
+          <div className="row-wrap" style={{ gap: 6, marginTop: 9 }}>
+            <button
+              type="button"
+              className="btn btn-safe btn-sm"
+              style={{ height: 30, fontSize: 12, padding: '0 10px', flex: 1 }}
+              disabled={busy}
+              onClick={() => handleEscrowAction(escrow.id, 'release')}
+            >
+              <CheckCircle2 size={13} /> Confirm &amp; Release
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              style={{ height: 30, fontSize: 12, padding: '0 10px' }}
+              disabled={busy}
+              onClick={() => handleEscrowAction(escrow.id, 'dispute')}
+            >
+              Dispute
+            </button>
+          </div>
+        )}
+
+        {escrow && isRecipient && status === 'HELD' && (
+          <div className="row-wrap" style={{ gap: 6, marginTop: 9 }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              style={{ height: 30, fontSize: 12, padding: '0 10px', flex: 1 }}
+              disabled={busy}
+              onClick={() => handleEscrowAction(escrow.id, 'deliver')}
+            >
+              <Check size={13} /> Mark Service Done
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ height: 30, fontSize: 12, padding: '0 10px' }}
+              disabled={busy}
+              onClick={() => handleEscrowAction(escrow.id, 'refund')}
+            >
+              Refund
+            </button>
+          </div>
+        )}
+
+        {escrow && isRecipient && status === 'DELIVERED' && (
+          <div className="row-wrap" style={{ gap: 6, marginTop: 9 }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ height: 28, fontSize: 11.5, padding: '0 9px' }}
+              disabled={busy}
+              onClick={() => handleEscrowAction(escrow.id, 'refund')}
+            >
+              Refund Payer
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              style={{ height: 28, fontSize: 11.5, padding: '0 9px' }}
+              disabled={busy}
+              onClick={() => handleEscrowAction(escrow.id, 'dispute')}
+            >
+              Dispute
+            </button>
+          </div>
+        )}
+
         {meta.reference && (
-          <div className="tabular" style={{ fontSize: 11, opacity: 0.65, marginTop: 4 }}>
+          <div className="tabular" style={{ fontSize: 11, opacity: 0.65, marginTop: 6 }}>
             Ref · {meta.reference}
           </div>
         )}
@@ -586,7 +732,7 @@ export function MessagesPanel({
           style={{
             padding: '10px 12px',
             borderRadius: 12,
-            background: mine ? 'rgba(255,255,255,0.12)' : '#FFFFFF',
+            background: mine ? 'rgba(255,255,255,0.12)' : 'var(--bg-canvas)',
             border: mine ? '1px solid rgba(255,255,255,0.18)' : '1px solid var(--border-hairline)',
             cursor: 'pointer',
             marginBottom: m.body ? 6 : 0,

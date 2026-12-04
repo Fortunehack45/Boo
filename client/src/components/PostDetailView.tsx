@@ -39,7 +39,10 @@ interface XReplyRowProps {
   onStartReply: (id: string | null) => void;
   onSubmitReply: (parentId: string, text: string) => Promise<void>;
   onLikeComment: (id: string) => Promise<void>;
+  onBookmarkComment: (id: string) => Promise<void>;
+  onShareComment: (node: CommentTreeNode) => void;
   onOpenProfile: (usernameOrId: string) => void;
+  onClickHashtag?: (tag: string) => void;
 }
 
 function XReplyRow({
@@ -50,7 +53,10 @@ function XReplyRow({
   onStartReply,
   onSubmitReply,
   onLikeComment,
+  onBookmarkComment,
+  onShareComment,
   onOpenProfile,
+  onClickHashtag,
 }: XReplyRowProps) {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -86,7 +92,7 @@ function XReplyRow({
           <Avatar
             name={node.author_alias}
             avatarUrl={node.author_avatar}
-            size={depth === 0 ? 38 : 32}
+            size={depth === 0 ? 40 : 34}
             onClick={() => onOpenProfile(node.author_username)}
           />
           {hasChildren && !collapsed && (
@@ -96,57 +102,99 @@ function XReplyRow({
 
         {/* Right Content */}
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="row" style={{ gap: 5, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="author-name-btn"
-              style={{ fontSize: 14 }}
-              onClick={() => onOpenProfile(node.author_username)}
-            >
-              {node.author_alias}
-            </button>
-            {node.author_kyc === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" />}
-            <span className="muted" style={{ fontSize: 13 }}>
-              @{node.author_username} · {formatRelativeTime(node.created_at)}
+          <div className="row-between" style={{ gap: 8 }}>
+            <div className="row" style={{ gap: 5, minWidth: 0, overflow: 'hidden' }}>
+              <button
+                type="button"
+                className="author-name-btn"
+                style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                onClick={() => onOpenProfile(node.author_username)}
+              >
+                {node.author_alias}
+              </button>
+              {node.author_kyc === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />}
+              <span className="muted" style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                @{node.author_username}
+              </span>
+            </div>
+            <span className="muted" style={{ fontSize: 12, flexShrink: 0, whiteSpace: 'nowrap' }}>
+              {formatRelativeTime(node.created_at)}
             </span>
           </div>
 
           <div className="muted" style={{ fontSize: 12.5, marginTop: 1 }}>
-            Replying to <span style={{ color: '#1D9BF0' }}>@{parentUsername}</span>
+            Replying to{' '}
+            <button
+              type="button"
+              className="link-inline"
+              style={{ color: '#1D9BF0', fontSize: 12.5 }}
+              onClick={() => onOpenProfile(parentUsername)}
+            >
+              @{parentUsername}
+            </button>
           </div>
 
-          <p className="post-body" style={{ margin: '5px 0 6px', fontSize: 14.5 }}>
-            {node.content}
+          <p className="post-body" style={{ margin: '6px 0 6px', fontSize: 14.5 }}>
+            <RichPostText
+              text={node.content}
+              onOpenProfile={onOpenProfile}
+              onClickHashtag={onClickHashtag}
+            />
           </p>
 
-          <div className="post-actions" style={{ gap: 10 }}>
+          {/* Full X/Twitter-style Action Bar: Reply · Like · Views · Bookmark · Share */}
+          <div className="post-actions" style={{ justifyContent: 'space-between', maxWidth: 380 }}>
             <button
               type="button"
               className={`post-action-btn ${isReplying ? 'active-comment' : ''}`}
+              aria-label="Reply"
               onClick={() => onStartReply(isReplying ? null : node.id)}
             >
               <MessageCircle size={15} />
-              <span>{node.children.length > 0 ? node.children.length : ''}</span>
+              <span>{node.children.length}</span>
             </button>
             <button
               type="button"
               className={`post-action-btn ${node.liked_by_me ? 'active-like' : ''}`}
+              aria-label="Like reply"
               onClick={() => onLikeComment(node.id)}
             >
               <Heart size={15} fill={node.liked_by_me ? 'currentColor' : 'none'} />
-              <span>{node.likes_count > 0 ? node.likes_count : ''}</span>
+              <span>{node.likes_count}</span>
             </button>
-            {hasChildren && (
-              <button
-                type="button"
-                className="post-action-btn"
-                style={{ fontSize: 12 }}
-                onClick={() => setCollapsed((v) => !v)}
-              >
-                {collapsed ? `Show ${node.children.length} ${node.children.length === 1 ? 'reply' : 'replies'}` : 'Hide thread'}
-              </button>
-            )}
+            <span className="post-action-btn" style={{ cursor: 'default' }} aria-label="Views">
+              <BarChart2 size={15} />
+              <span>{formatCompactNumber(node.views_count ?? 1)}</span>
+            </span>
+            <button
+              type="button"
+              className="post-action-btn"
+              aria-label={node.bookmarked_by_me ? 'Remove reply bookmark' : 'Bookmark reply'}
+              style={node.bookmarked_by_me ? { color: '#1D9BF0' } : undefined}
+              onClick={() => onBookmarkComment(node.id)}
+            >
+              <Bookmark size={15} fill={node.bookmarked_by_me ? 'currentColor' : 'none'} />
+            </button>
+            <button
+              type="button"
+              className="post-action-btn"
+              aria-label="Share reply"
+              onClick={() => onShareComment(node)}
+            >
+              <Share2 size={14} />
+            </button>
           </div>
+
+          {hasChildren && (
+            <button
+              type="button"
+              className="link-inline"
+              style={{ fontSize: 12, color: '#1D9BF0', marginTop: 4 }}
+              onClick={() => setCollapsed((v) => !v)}
+            >
+              {collapsed ? `Show ${node.children.length} ${node.children.length === 1 ? 'reply' : 'replies'}` : 'Hide thread'}
+            </button>
+          )}
 
           {isReplying && (
             <div className="comment-form" style={{ marginTop: 8, marginBottom: 4, alignItems: 'center' }}>
@@ -187,7 +235,10 @@ function XReplyRow({
               onStartReply={onStartReply}
               onSubmitReply={onSubmitReply}
               onLikeComment={onLikeComment}
+              onBookmarkComment={onBookmarkComment}
+              onShareComment={onShareComment}
               onOpenProfile={onOpenProfile}
+              onClickHashtag={onClickHashtag}
             />
           ))}
         </div>
@@ -277,6 +328,31 @@ export function PostDetailView({
     await apiRequest(`/api/comments/${commentId}/like`, { method: 'POST' });
     const cRes = await apiRequest<{ comments: PostComment[] }>(`/api/posts/${postId}/comments`);
     setComments(cRes.comments);
+  };
+
+  const handleBookmarkComment = async (commentId: string) => {
+    const res = await apiRequest<{ bookmarked: boolean }>(`/api/comments/${commentId}/bookmark`, { method: 'POST' });
+    const cRes = await apiRequest<{ comments: PostComment[] }>(`/api/posts/${postId}/comments`);
+    setComments(cRes.comments);
+    onToast(res.bookmarked ? 'Reply saved to Bookmarks.' : 'Reply removed from Bookmarks.');
+  };
+
+  const handleShareComment = async (node: CommentTreeNode) => {
+    const url = `${window.location.origin}/?post=${encodeURIComponent(postId)}&reply=${encodeURIComponent(node.id)}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `Reply by @${node.author_username} on Aegis`,
+          text: node.content.slice(0, 140),
+          url,
+        });
+        return;
+      } catch {
+        // fallback to clipboard
+      }
+    }
+    navigator.clipboard?.writeText(url).catch(() => {});
+    onToast('Reply link copied.');
   };
 
   const handleLikePost = async () => {
@@ -504,7 +580,10 @@ export function PostDetailView({
                 onStartReply={setReplyingToId}
                 onSubmitReply={handleNestedReply}
                 onLikeComment={handleLikeComment}
+                onBookmarkComment={handleBookmarkComment}
+                onShareComment={handleShareComment}
                 onOpenProfile={onOpenProfile}
+                onClickHashtag={onClickHashtag}
               />
             ))
           )}

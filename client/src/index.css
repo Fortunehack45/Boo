@@ -67,10 +67,10 @@
   --sos-crimson-dark: #D92D20;
   --sos-crimson-bg: rgba(240, 68, 56, 0.15);
 
-  --glass-bg: rgba(14, 17, 22, 0.93);
-  --glass-border: rgba(255, 255, 255, 0.10);
-  --glass-highlight: rgba(255, 255, 255, 0.06);
-  --chat-bar-bg: rgba(14, 17, 22, 0.96);
+  --glass-bg: rgba(14, 17, 22, 0.90);
+  --glass-border: rgba(255, 255, 255, 0.11);
+  --glass-highlight: rgba(255, 255, 255, 0.08);
+  --chat-bar-bg: rgba(14, 17, 22, 0.94);
   --unread-bg: #131924;
 
   --btn-primary-bg: #F3F5F8;
@@ -131,15 +131,15 @@ button, a, [role='button'] {
   }
 }
 
-/* X-style 3-Column Minimal Header — 82% Solid Frosted Glass (18% transparent) */
+/* X-style 3-Column Minimal Header — 90% Solid Frosted Glass (10% transparent) */
 .top-bar {
   position: sticky;
   top: 0;
   z-index: 30;
   height: 54px;
   background: var(--glass-bg);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(40px) saturate(210%);
+  -webkit-backdrop-filter: blur(40px) saturate(210%);
   border-bottom: 1px solid var(--glass-border);
   box-shadow: inset 0 -1px 0 var(--glass-highlight);
   padding: 0 16px;
@@ -380,15 +380,30 @@ h1, h2, h3 {
   position: static;
 }
 
+.underline-tabs.scrollable-tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.underline-tabs.scrollable-tabs::-webkit-scrollbar {
+  display: none;
+}
+
 .underline-tab {
-  flex: 1;
+  flex: 1 0 auto;
   position: relative;
   border: none;
   background: transparent;
   color: var(--ink-muted);
   font-weight: 500;
-  font-size: 14px;
+  font-size: 13.5px;
   height: 44px;
+  padding: 0 14px;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   transition: color 0.12s ease;
 }
@@ -406,8 +421,8 @@ h1, h2, h3 {
   content: '';
   position: absolute;
   bottom: 0;
-  left: 24%;
-  right: 24%;
+  left: 16%;
+  right: 16%;
   height: 2px;
   background: var(--ink-primary);
 }
@@ -1081,6 +1096,17 @@ h1, h2, h3 {
   background: var(--bg-canvas);
 }
 
+.list-section-label {
+  padding: 12px 16px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
 .list-row.clickable {
   cursor: pointer;
 }
@@ -1245,7 +1271,7 @@ h1, h2, h3 {
   border-color: var(--ink-primary);
 }
 
-/* Bottom Navigation — 82% Solid Frosted Glass (18% transparent) */
+/* Bottom Navigation — 90% Solid Frosted Glass (10% transparent) */
 .bottom-nav {
   position: fixed;
   bottom: 0;
@@ -1255,8 +1281,8 @@ h1, h2, h3 {
   max-width: 580px;
   height: calc(58px + env(safe-area-inset-bottom));
   background: var(--glass-bg);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(40px) saturate(210%);
+  -webkit-backdrop-filter: blur(40px) saturate(210%);
   border-top: 1px solid var(--glass-border);
   box-shadow: inset 0 1px 0 var(--glass-highlight);
   display: grid;

@@ -12,6 +12,7 @@ export interface User {
   avatar_url: string;
   banner_url: string;
   show_location_on_posts?: number;
+  show_subscriptions_public?: number;
   dob: string;
   kyc_status: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
   created_at: string;
@@ -114,9 +115,14 @@ export interface PostComment {
   author_avatar: string;
   author_kyc: string;
   content: string;
+  views_count?: number;
   created_at: string;
   likes_count: number;
   liked_by_me: boolean;
+  bookmarked_by_me?: boolean;
+  post_author_alias?: string;
+  post_author_username?: string;
+  post_content?: string;
 }
 
 export interface FullProfileResponse {
@@ -131,6 +137,7 @@ export interface FullProfileResponse {
     bio: string;
     avatar_url: string;
     banner_url: string;
+    show_subscriptions_public?: number;
     kyc_status: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
     created_at: string;
     subscribers_count: number;
@@ -175,6 +182,23 @@ export interface MessageThread {
   unreadCount: number;
 }
 
+export interface EscrowPayment {
+  id: string;
+  reference: string;
+  payer_id: string;
+  recipient_id: string;
+  amount_ngn: number;
+  note: string;
+  message_id: string | null;
+  status: 'HELD' | 'DELIVERED' | 'RELEASED' | 'DISPUTED' | 'REFUNDED';
+  dispute_reason: string;
+  created_at: string;
+  delivered_at: string | null;
+  released_at: string | null;
+  disputed_at: string | null;
+  resolved_at: string | null;
+}
+
 export interface DirectMessage {
   id: string;
   sender_id: string;
@@ -186,6 +210,7 @@ export interface DirectMessage {
   edited_at?: string | null;
   is_read: number;
   created_at: string;
+  escrow?: EscrowPayment | null;
 }
 
 export interface TrustedContact {
@@ -286,31 +311,71 @@ export async function apiRequest<T>(path: string, options: { method?: string; bo
   return data as T;
 }
 
+export class GeoPositionError extends Error {
+  code: 'DENIED' | 'UNAVAILABLE' | 'TIMEOUT' | 'UNSUPPORTED';
+  constructor(code: 'DENIED' | 'UNAVAILABLE' | 'TIMEOUT' | 'UNSUPPORTED', message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
 export function getRealDevicePosition(): Promise<{ lat: number; lng: number; accuracy: number; source: 'GPS' }> {
   return new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) {
-      reject(new Error('Device GPS geolocation is not supported by this browser.'));
+      reject(new GeoPositionError('UNSUPPORTED', 'Device GPS geolocation is not supported by this browser.'));
       return;
     }
+
+    const onSuccess = (pos: GeolocationPosition) => {
+      resolve({
+        lat: Number(pos.coords.latitude.toFixed(6)),
+        lng: Number(pos.coords.longitude.toFixed(6)),
+        accuracy: Math.round(pos.coords.accuracy || 15),
+        source: 'GPS',
+      });
+    };
+
+    const handleFinalError = (err: GeolocationPositionError) => {
+      if (err.code === err.PERMISSION_DENIED) {
+        reject(
+          new GeoPositionError(
+            'DENIED',
+            'Location permission is blocked in your browser. Tap the lock/site icon in the address bar and allow Location.'
+          )
+        );
+      } else if (err.code === err.TIMEOUT) {
+        reject(
+          new GeoPositionError(
+            'TIMEOUT',
+            'GPS fix timed out. Make sure Location Services is turned on and tap Allow GPS again.'
+          )
+        );
+      } else {
+        reject(
+          new GeoPositionError(
+            'UNAVAILABLE',
+            'Device location is currently unavailable. Turn on GPS / Location Services on your device and retry.'
+          )
+        );
+      }
+    };
+
+    // Stage 1: Real high-accuracy satellite/device GPS
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        resolve({
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-          accuracy: Math.round(pos.coords.accuracy || 10),
-          source: 'GPS',
-        });
-      },
+      onSuccess,
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {
-          reject(new Error('Location permission denied. Please enable GPS access for this site in your browser settings.'));
-        } else if (err.code === err.TIMEOUT) {
-          reject(new Error('GPS timed out. Move to an open area or retry location detection.'));
-        } else {
-          reject(new Error('Unable to read your device location. Make sure GPS / Location Services is turned on.'));
+          handleFinalError(err);
+          return;
         }
+        // Stage 2: Real device Wi-Fi / cell-tower geolocation (works indoors without fake/mock coordinates)
+        navigator.geolocation.getCurrentPosition(onSuccess, handleFinalError, {
+          enableHighAccuracy: false,
+          timeout: 12000,
+          maximumAge: 300000,
+        });
       },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
     );
   });
 }
@@ -327,7 +392,7 @@ export interface WalletInfo {
 
 export interface WalletTransaction {
   id: string;
-  type: 'DEPOSIT' | 'WITHDRAWAL' | 'ESCROW_HOLD' | 'ESCROW_RELEASE' | 'TRANSFER_IN' | 'TRANSFER_OUT';
+  type: 'DEPOSIT' | 'WITHDRAWAL' | 'ESCROW_HOLD' | 'ESCROW_RELEASE' | 'ESCROW_REFUND' | 'TRANSFER_IN' | 'TRANSFER_OUT';
   amount_ngn: number;
   status: 'COMPLETED' | 'PENDING' | 'FAILED';
   reference: string;

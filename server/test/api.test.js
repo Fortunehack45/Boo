@@ -530,5 +530,110 @@ test('User tagging notifications, hashtags search, private bookmarks, replies & 
   assert.equal(zuriViewingAmara.data.likes.length, 0);
 });
 
+test('Anti-scam two-sided escrow lifecycle (deliver, release, dispute, refund) & comment views/bookmarks', async () => {
+  const amaraLogin = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'amara@aegisng.demo', password: 'SafetyFirst2026!' },
+  });
+  const zuriLogin = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'zuri@aegisng.demo', password: 'SafetyFirst2026!' },
+  });
+  const amaraToken = amaraLogin.data.token;
+  const zuriToken = zuriLogin.data.token;
+
+  // Check Zuri wallet before escrow
+  const zuriBefore = await api('/api/wallet', { token: zuriToken });
+  const zuriAvailBefore = zuriBefore.data.wallet.available_balance_ngn;
+
+  // 1. Amara pays Zuri ₦10,000 into Safety Escrow (pending, not spendable yet)
+  const pay1 = await api('/api/wallet/transfer', {
+    method: 'POST',
+    token: amaraToken,
+    body: { recipientId: 'user-zuri-003', amountNgn: 10000, mode: 'ESCROW', note: 'Booking escrow' },
+  });
+  assert.equal(pay1.status, 201);
+  assert.equal(pay1.data.escrow.status, 'HELD');
+  const escrowId = pay1.data.escrow.id;
+
+  // Recipient cannot self-release escrow
+  const selfRelease = await api(`/api/escrow/${escrowId}/release`, { method: 'POST', token: zuriToken });
+  assert.equal(selfRelease.status, 403);
+
+  // 2. Zuri marks service done -> DELIVERED
+  const delivered = await api(`/api/escrow/${escrowId}/deliver`, { method: 'POST', token: zuriToken });
+  assert.equal(delivered.status, 200);
+  assert.equal(delivered.data.escrow.status, 'DELIVERED');
+
+  // 3. Amara confirms service & releases funds -> RELEASED
+  const released = await api(`/api/escrow/${escrowId}/release`, { method: 'POST', token: amaraToken });
+  assert.equal(released.status, 200);
+  assert.equal(released.data.escrow.status, 'RELEASED');
+
+  const zuriAfter = await api('/api/wallet', { token: zuriToken });
+  assert.equal(zuriAfter.data.wallet.available_balance_ngn, zuriAvailBefore + 10000);
+
+  // 4. Dispute freezes escrow, and recipient refund returns funds to payer
+  const pay2 = await api('/api/wallet/transfer', {
+    method: 'POST',
+    token: amaraToken,
+    body: { recipientId: 'user-zuri-003', amountNgn: 5000, mode: 'ESCROW', note: 'Second booking' },
+  });
+  const escrow2Id = pay2.data.escrow.id;
+  const disputed = await api(`/api/escrow/${escrow2Id}/dispute`, {
+    method: 'POST',
+    token: amaraToken,
+    body: { reason: 'No-show' },
+  });
+  assert.equal(disputed.status, 200);
+  assert.equal(disputed.data.escrow.status, 'DISPUTED');
+
+  const refunded = await api(`/api/escrow/${escrow2Id}/refund`, { method: 'POST', token: zuriToken });
+  assert.equal(refunded.status, 200);
+  assert.equal(refunded.data.escrow.status, 'REFUNDED');
+
+  // 5. Comment views & private reply bookmarks
+  const cRes = await api('/api/posts/post-amara-001/comments', {
+    method: 'POST',
+    token: amaraToken,
+    body: { content: 'Bookmarkable reply test #Safety' },
+  });
+  assert.equal(cRes.status, 201);
+  const commentId = cRes.data.comment.id;
+
+  const bmReply = await api(`/api/comments/${commentId}/bookmark`, { method: 'POST', token: amaraToken });
+  assert.equal(bmReply.status, 200);
+  assert.equal(bmReply.data.bookmarked, true);
+
+  const listAfter = await api('/api/posts/post-amara-001/comments', { token: amaraToken });
+  const targetComment = listAfter.data.comments.find((c) => c.id === commentId);
+  assert.ok(targetComment.views_count >= 2);
+  assert.equal(targetComment.bookmarked_by_me, true);
+
+  const bookmarks = await api('/api/bookmarks', { token: amaraToken });
+  assert.ok(bookmarks.data.comments.some((c) => c.id === commentId));
+
+  // 6. Subscribers & Subscribing visibility setting (public -> private)
+  const pubSubs = await api('/api/users/user-amara-001/subscriptions', { token: zuriToken });
+  assert.equal(pubSubs.status, 200);
+  assert.equal(pubSubs.data.hidden, false);
+
+  const hideSubs = await api('/api/settings', {
+    method: 'PATCH',
+    token: amaraToken,
+    body: { showSubscriptionsPublic: false },
+  });
+  assert.equal(hideSubs.status, 200);
+  assert.equal(hideSubs.data.user.show_subscriptions_public, 0);
+
+  const hiddenFromOther = await api('/api/users/user-amara-001/subscriptions', { token: zuriToken });
+  assert.equal(hiddenFromOther.data.hidden, true);
+  assert.equal(hiddenFromOther.data.subscribers.length, 0);
+
+  const visibleToOwner = await api('/api/users/user-amara-001/subscriptions', { token: amaraToken });
+  assert.equal(visibleToOwner.data.hidden, false);
+});
+
+
 
 

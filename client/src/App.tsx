@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import {
   apiRequest,
+  GeoPositionError,
   getRealDevicePosition,
   getStoredToken,
   setStoredToken,
@@ -232,10 +233,26 @@ export default function App() {
       }
     };
 
+    if (navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: 'geolocation' })
+        .then((status) => {
+          if (status.state === 'granted') setLocationAccess('granted');
+          else if (status.state === 'denied') setLocationAccess('denied');
+          else setLocationAccess('prompt');
+          status.onchange = () => {
+            if (status.state === 'granted') setLocationAccess('granted');
+            else if (status.state === 'denied') setLocationAccess('denied');
+            else setLocationAccess('prompt');
+          };
+        })
+        .catch(() => {});
+    }
+
     const watchId = navigator.geolocation.watchPosition(handleCoords, handleErr, {
-      enableHighAccuracy: true,
-      maximumAge: 30_000,
-      timeout: 10_000,
+      enableHighAccuracy: false,
+      maximumAge: 60_000,
+      timeout: 15_000,
     });
 
     return () => navigator.geolocation.clearWatch(watchId);
@@ -614,18 +631,6 @@ export default function App() {
                 className="drawer-item"
                 onClick={() => {
                   setSidebarOpen(false);
-                  setSafetySubTab('appointments');
-                  setTab('safety');
-                }}
-              >
-                <span className="drawer-item-left"><CalendarCheck size={18} /> Appointments</span>
-              </button>
-
-              <button
-                type="button"
-                className="drawer-item"
-                onClick={() => {
-                  setSidebarOpen(false);
                   setSafetySubTab('contacts');
                   setTab('safety');
                 }}
@@ -729,6 +734,7 @@ export default function App() {
               style={{ flexShrink: 0 }}
               onClick={async () => {
                 try {
+                  showToast('Reading real device GPS…');
                   const pos = await getRealDevicePosition();
                   setLocationAccess('granted');
                   const res = await apiRequest<{ user: User; detected: { name: string } }>('/api/location/detect', {
@@ -738,7 +744,9 @@ export default function App() {
                   setUser(res.user);
                   showToast(`Real location verified: ${res.detected.name}`);
                 } catch (err) {
-                  setLocationAccess('denied');
+                  if (err instanceof GeoPositionError && err.code === 'DENIED') {
+                    setLocationAccess('denied');
+                  }
                   showToast(err instanceof Error ? err.message : 'Unable to access GPS.', true);
                 }
               }}

@@ -14,7 +14,7 @@ export function createAuthMiddleware(db) {
     const user = db.prepare(`
       SELECT
         id, email, phone, role, display_alias, username, username_change_count,
-        city, precise_location, bio, avatar_url, banner_url, show_location_on_posts, dob, kyc_status, created_at
+        city, precise_location, bio, avatar_url, banner_url, show_location_on_posts, show_subscriptions_public, dob, kyc_status, created_at
       FROM users WHERE id = ?
     `).get(payload.sub);
     if (!user) {
