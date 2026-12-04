@@ -64,7 +64,6 @@ import { SettingsPanel } from './components/SettingsPanel';
 import { SharePostModal } from './components/SharePostModal';
 import { SubscribeModal, type SubscribeTarget } from './components/SubscribeModal';
 import { WalletPanel } from './components/WalletPanel';
-import { AdminPanel } from './components/AdminPanel';
 
 type MainTab = 'home' | 'search' | 'notifications' | 'messages' | 'profile' | 'bookmarks' | 'safety' | 'wallet' | 'settings' | 'admin';
 type SafetySubTab = 'hub' | 'appointments' | 'contacts' | 'kyc';

@@ -9,7 +9,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   Unlock,
-  Users,
 } from 'lucide-react';
 import { apiRequest, formatNgn, formatRelativeTime } from '../api';
 
