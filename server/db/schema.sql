@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS posts (
   location_tag TEXT NOT NULL DEFAULT '',
   subscribers_only INTEGER NOT NULL DEFAULT 0,
   views_count INTEGER NOT NULL DEFAULT 0,
+  edited_at TEXT,
   created_at TEXT NOT NULL
 );
 

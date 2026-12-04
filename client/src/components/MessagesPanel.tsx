@@ -1297,7 +1297,8 @@ export function MessagesPanel({
                   {menuMsg.sender_id === user.id &&
                     menuMsg.media_type !== 'voice' &&
                     menuMsg.media_type !== 'payment' &&
-                    menuMsg.media_type !== 'shared_post' && (
+                    menuMsg.media_type !== 'shared_post' &&
+                    Date.now() - new Date(menuMsg.created_at).getTime() <= 15 * 60 * 1000 && (
                       <button
                         type="button"
                         className="drawer-item"

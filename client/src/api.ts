@@ -85,6 +85,7 @@ export interface FeedPost {
   collab_kyc: string | null;
   location_tag: string;
   views_count: number;
+  edited_at?: string | null;
   created_at: string;
   likes_count: number;
   reposts_count: number;

@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Ban,
   BarChart2,
   Bookmark,
   Calendar,
   CalendarCheck,
   Camera,
   CheckCircle2,
+  Copy,
   CornerDownRight,
   Edit3,
   Flag,
@@ -19,6 +21,7 @@ import {
   Lock,
   MapPin,
   MessageCircle,
+  MoreVertical,
   Search,
   Share2,
   ShieldCheck,
@@ -85,6 +88,7 @@ export function ProfilePanel({
   const [subTab, setSubTab] = useState<'posts' | 'replies' | 'reposts' | 'collabs' | 'likes'>('posts');
   const [showHistory, setShowHistory] = useState(false);
   const [showKycInfo, setShowKycInfo] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   const [editing, setEditing] = useState(false);
   const [editAlias, setEditAlias] = useState('');
@@ -529,10 +533,178 @@ export function ProfilePanel({
   return (
     <div>
       {isViewingOther && onBack && (
-        <div className="row" style={{ padding: '8px 12px', borderBottom: '1px solid var(--border-hairline)' }}>
+        <div
+          className="row-between"
+          style={{ padding: '8px 12px', borderBottom: '1px solid var(--border-hairline)', position: 'relative' }}
+        >
           <button id="btn-profile-back" className="btn btn-ghost btn-sm" onClick={onBack}>
             <ArrowLeft size={16} /> Back
           </button>
+          <div style={{ position: 'relative' }}>
+            <button
+              id="btn-profile-more"
+              type="button"
+              className="btn btn-ghost btn-icon"
+              aria-label="Profile options"
+              aria-expanded={profileMenuOpen}
+              onClick={() => setProfileMenuOpen((v) => !v)}
+            >
+              <MoreVertical size={18} />
+            </button>
+            {profileMenuOpen && (
+              <div
+                role="menu"
+                style={{
+                  position: 'absolute',
+                  top: 38,
+                  right: 0,
+                  zIndex: 40,
+                  minWidth: 196,
+                  background: 'var(--bg-canvas)',
+                  border: '1px solid var(--border-strong)',
+                  borderRadius: 'var(--radius-md)',
+                  boxShadow: 'var(--shadow-popover)',
+                  overflow: 'hidden',
+                }}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={async () => {
+                    setProfileMenuOpen(false);
+                    const url = `${window.location.origin}/?profile=${encodeURIComponent(profile.username)}`;
+                    try {
+                      if (navigator.share) {
+                        await navigator.share({
+                          title: `${profile.display_alias} (@${profile.username}) on AegisNG`,
+                          url,
+                        });
+                        return;
+                      }
+                      await navigator.clipboard.writeText(url);
+                      onToast('Profile link copied.');
+                    } catch {
+                      onToast('Profile link ready to share.');
+                    }
+                  }}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 9,
+                    padding: '11px 14px',
+                    border: 'none',
+                    borderBottom: '1px solid var(--border-hairline)',
+                    background: 'transparent',
+                    color: 'var(--ink-primary)',
+                    fontSize: 13.5,
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  <Share2 size={15} />
+                  <span>Share profile</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={async () => {
+                    setProfileMenuOpen(false);
+                    try {
+                      await navigator.clipboard.writeText(`@${profile.username}`);
+                      onToast(`Copied @${profile.username}`);
+                    } catch {
+                      onToast(`@${profile.username}`);
+                    }
+                  }}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 9,
+                    padding: '11px 14px',
+                    border: 'none',
+                    borderBottom: '1px solid var(--border-hairline)',
+                    background: 'transparent',
+                    color: 'var(--ink-primary)',
+                    fontSize: 13.5,
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  <Copy size={15} />
+                  <span>Copy @username</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={async () => {
+                    setProfileMenuOpen(false);
+                    try {
+                      await apiRequest(`/api/users/${encodeURIComponent(profile.id)}/block`, { method: 'POST' });
+                      onToast(`Blocked @${profile.username}.`);
+                      onBack();
+                    } catch (err) {
+                      onToast(err instanceof Error ? err.message : 'Unable to block user.', true);
+                    }
+                  }}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 9,
+                    padding: '11px 14px',
+                    border: 'none',
+                    borderBottom: '1px solid var(--border-hairline)',
+                    background: 'transparent',
+                    color: 'var(--ink-primary)',
+                    fontSize: 13.5,
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  <Ban size={15} />
+                  <span>Block @{profile.username}</span>
+                </button>
+                {onReportUser && (
+                  <button
+                    id="btn-report-profile"
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      onReportUser({
+                        id: profile.id,
+                        display_alias: profile.display_alias,
+                        username: profile.username,
+                        kind: 'user',
+                      });
+                    }}
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 9,
+                      padding: '11px 14px',
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--sos-crimson)',
+                      fontSize: 13.5,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <Flag size={15} />
+                    <span>Report @{profile.username}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -593,23 +765,6 @@ export function ProfilePanel({
                 <button className="btn btn-safe btn-icon" title="Book Safe Appointment" onClick={() => onBookWithUser(profile.id)}>
                   <CalendarCheck size={15} />
                 </button>
-                {onReportUser && (
-                  <button
-                    id="btn-report-profile"
-                    className="btn btn-secondary btn-icon"
-                    title={`Report @${profile.username}`}
-                    aria-label={`Report @${profile.username}`}
-                    onClick={() =>
-                      onReportUser({
-                        id: profile.id,
-                        display_alias: profile.display_alias,
-                        username: profile.username,
-                      })
-                    }
-                  >
-                    <Flag size={14} color="var(--sos-crimson)" />
-                  </button>
-                )}
               </>
             )}
           </div>
@@ -961,6 +1116,15 @@ export function ProfilePanel({
             onLike={handleLike}
             onRepost={handleRepost}
             onBookmark={handleBookmark}
+            onEdit={async (postId, nextContent) => {
+              try {
+                await apiRequest(`/api/posts/${postId}`, { method: 'PATCH', body: { content: nextContent } });
+                await loadProfile(true);
+                onToast('Post updated.');
+              } catch (err) {
+                onToast(err instanceof Error ? err.message : 'Unable to edit post.', true);
+              }
+            }}
             onDelete={async (postId) => {
               try {
                 await apiRequest(`/api/posts/${postId}`, { method: 'DELETE' });

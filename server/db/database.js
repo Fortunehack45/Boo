@@ -38,6 +38,9 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!postCols.includes('subscribers_only')) {
     db.exec('ALTER TABLE posts ADD COLUMN subscribers_only INTEGER NOT NULL DEFAULT 0');
   }
+  if (!postCols.includes('edited_at')) {
+    db.exec('ALTER TABLE posts ADD COLUMN edited_at TEXT');
+  }
   return db;
 }
 

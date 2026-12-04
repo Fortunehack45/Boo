@@ -569,6 +569,15 @@ export function HomeFeed({
             onLike={handleLike}
             onRepost={handleRepost}
             onBookmark={handleBookmark}
+            onEdit={async (postId, nextContent) => {
+              try {
+                await apiRequest(`/api/posts/${postId}`, { method: 'PATCH', body: { content: nextContent } });
+                await loadFeed(feedTab, true);
+                onToast('Post updated.');
+              } catch (err) {
+                onToast(err instanceof Error ? err.message : 'Unable to edit post.', true);
+              }
+            }}
             onDelete={async (postId) => {
               try {
                 await apiRequest(`/api/posts/${postId}`, { method: 'DELETE' });

@@ -437,6 +437,61 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.status(201).json({ reposted: true, id });
   });
 
+  // Edit own post (strictly within 15 minutes of posting)
+  app.patch('/api/posts/:id', requireAuth, (req, res) => {
+    const post = db.prepare('SELECT id, author_id, post_type, created_at FROM posts WHERE id = ?').get(req.params.id);
+    if (!post) return res.status(404).json({ error: 'Post not found.' });
+    if (post.author_id !== req.user.id) {
+      return res.status(403).json({ error: 'You can only edit your own posts.' });
+    }
+    if (post.post_type === 'REPOST') {
+      return res.status(400).json({ error: 'Reposts cannot be edited.' });
+    }
+    const elapsedMs = Date.now() - new Date(post.created_at).getTime();
+    if (elapsedMs > 15 * 60 * 1000) {
+      return res.status(403).json({
+        error: 'This post can no longer be edited (15-minute edit window has passed).',
+        code: 'EDIT_WINDOW_EXPIRED',
+      });
+    }
+    const nextContent = String(req.body?.content || '').trim().slice(0, 500);
+    if (!nextContent) {
+      return res.status(400).json({ error: 'Post text cannot be empty.' });
+    }
+    const now = new Date().toISOString();
+    db.prepare('UPDATE posts SET content = ?, edited_at = ? WHERE id = ?').run(nextContent, now, post.id);
+
+    // Re-sync hashtags for the edited post
+    db.prepare('DELETE FROM post_hashtags WHERE post_id = ?').run(post.id);
+    const hashtagMatches = nextContent.matchAll(/(?:^|[\s(])#([a-z0-9_]{2,32})/gi);
+    const seenTags = new Set();
+    for (const m of hashtagMatches) {
+      const tag = m[1].toLowerCase();
+      if (!seenTags.has(tag)) {
+        seenTags.add(tag);
+        db.prepare('INSERT OR IGNORE INTO post_hashtags (post_id, tag, created_at) VALUES (?, ?, ?)').run(
+          post.id,
+          tag,
+          now
+        );
+      }
+    }
+
+    const row = db.prepare(`
+      SELECT
+        p.*,
+        u.display_alias as author_alias, u.username as author_username,
+        u.avatar_url as author_avatar, u.kyc_status as author_kyc, u.precise_location as author_location,
+        cu.display_alias as collab_alias, cu.username as collab_username,
+        cu.avatar_url as collab_avatar, cu.kyc_status as collab_kyc
+      FROM posts p
+      JOIN users u ON u.id = p.author_id
+      LEFT JOIN users cu ON cu.id = p.collab_user_id
+      WHERE p.id = ?
+    `).get(post.id);
+    res.json({ post: hydratePosts(db, [row], req.user.id)[0] });
+  });
+
   // Delete own post (cascades likes, comments, bookmarks, tags, hashtags, reposts)
   app.delete('/api/posts/:id', requireAuth, (req, res) => {
     const post = db.prepare('SELECT id, author_id FROM posts WHERE id = ?').get(req.params.id);
@@ -1370,6 +1425,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (!msg) return res.status(404).json({ error: 'Message not found.' });
     if (msg.sender_id !== req.user.id) {
       return res.status(403).json({ error: 'You can only edit your own messages.' });
+    }
+    const elapsedMs = Date.now() - new Date(msg.created_at).getTime();
+    if (elapsedMs > 15 * 60 * 1000) {
+      return res.status(403).json({
+        error: 'Messages can only be edited within 15 minutes of sending.',
+        code: 'EDIT_WINDOW_EXPIRED',
+      });
     }
     const body = String(req.body?.body || '').trim();
     if (!body || body.length > 1000) {
