@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, AtSign, BarChart2, Bookmark, Flag, Heart, Lock, MapPin, MessageCircle, MoreVertical, Repeat2, Share2, ShieldCheck, Trash2, Users } from 'lucide-react';
+import { ArrowLeft, AtSign, BarChart2, Bookmark, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Repeat2, Share2, ShieldCheck, Trash2, Users, Video, X } from 'lucide-react';
 import {
   apiRequest,
   formatCompactNumber,
   formatRelativeTime,
   type FeedPost,
   type PostComment,
+  type PostMediaItem,
   type User,
 } from '../api';
+import { analyzeAndPrepareImage, analyzeAndPrepareVideo } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
 import {
   detectTriggerToken,
@@ -20,6 +22,17 @@ import { RepostSheet } from './RepostSheet';
 import type { ReportTarget } from './ReportUserModal';
 import { RichPostText } from './RichPostText';
 import type { SubscribeTarget } from './SubscribeModal';
+
+const REACTION_GIFS: Array<{ id: string; label: string; tags: string; url: string }> = [
+  { id: 'laugh', label: 'Laughing', tags: 'lol haha funny laugh crying', url: 'https://media.giphy.com/media/10JhviFuU2gWD6/giphy.gif' },
+  { id: 'clap', label: 'Applause', tags: 'clap bravo congrats fire respect', url: 'https://media.giphy.com/media/l3q2XhfQ8oCkm1Ts4/giphy.gif' },
+  { id: 'fire', label: 'Fire', tags: 'fire lit hot amazing wow', url: 'https://media.giphy.com/media/3o72FfM5HJydzafgUE/giphy.gif' },
+  { id: 'shocked', label: 'Shocked', tags: 'wow omg shocked surprised', url: 'https://media.giphy.com/media/5VKbvrjxpVJCM/giphy.gif' },
+  { id: 'mindblown', label: 'Mind Blown', tags: 'mind blown crazy smart genius', url: 'https://media.giphy.com/media/26ufdipQqU2lhNA4g/giphy.gif' },
+  { id: 'thumbsup', label: 'Approved', tags: 'yes ok nice good thumbs up agree', url: 'https://media.giphy.com/media/111ebonMs90YLu/giphy.gif' },
+  { id: 'love', label: 'Love it', tags: 'love heart cute sweet', url: 'https://media.giphy.com/media/26FLdmIp6wJr91JAI/giphy.gif' },
+  { id: 'dance', label: 'Vibe', tags: 'dance party happy celebrate vibe', url: 'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif' },
+];
 
 interface CommentTreeNode extends PostComment {
   children: CommentTreeNode[];
@@ -158,13 +171,20 @@ function XReplyRow({
             </button>
           </div>
 
-          <p className="post-body" style={{ margin: '6px 0 6px', fontSize: 14.5 }}>
-            <RichPostText
-              text={node.content}
-              onOpenProfile={onOpenProfile}
-              onClickHashtag={onClickHashtag}
-            />
-          </p>
+          {node.content && (
+            <p className="post-body" style={{ margin: '6px 0 6px', fontSize: 14.5 }}>
+              <RichPostText
+                text={node.content}
+                onOpenProfile={onOpenProfile}
+                onClickHashtag={onClickHashtag}
+              />
+            </p>
+          )}
+          {node.media_items && node.media_items.length > 0 && (
+            <div style={{ margin: '6px 0 6px' }} onClick={(e) => e.stopPropagation()}>
+              <PostMediaGrid items={node.media_items} />
+            </div>
+          )}
 
           {/* Full X/Twitter-style Action Bar: Reply · Like · Views · Bookmark · Share */}
           <div
@@ -334,8 +354,14 @@ export function PostDetailView({
   const postMenuRef = useRef<HTMLDivElement | null>(null);
   const [repostMenuOpen, setRepostMenuOpen] = useState(false);
   const [replyDraft, setReplyDraft] = useState('');
+  const [replyMedia, setReplyMedia] = useState<PostMediaItem[]>([]);
+  const [scanningReplyMedia, setScanningReplyMedia] = useState(false);
+  const [showGifPicker, setShowGifPicker] = useState(false);
+  const [gifQuery, setGifQuery] = useState('');
   const [replyTrigger, setReplyTrigger] = useState<ActiveTrigger | null>(null);
   const replyInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const replyPhotoRef = useRef<HTMLInputElement | null>(null);
+  const replyVideoRef = useRef<HTMLInputElement | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const [focusedReplyId, setFocusedReplyId] = useState<string | null>(() => {
@@ -412,6 +438,8 @@ export function PostDetailView({
     if (focusedNode) {
       setFocusedReplyId(focusedNode.parent_comment_id || null);
       setReplyDraft('');
+      setReplyMedia([]);
+      setShowGifPicker(false);
       setReplyingToId(null);
     } else {
       onBack();
@@ -422,17 +450,99 @@ export function PostDetailView({
     setFocusedReplyId(id);
     setReplyingToId(null);
     setReplyDraft('');
+    setReplyMedia([]);
+    setShowGifPicker(false);
+  };
+
+  const handleSelectReplyPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    const remaining = 4 - replyMedia.length;
+    if (remaining <= 0) {
+      onToast('You can attach up to 4 media items per reply.', true);
+      return;
+    }
+    setScanningReplyMedia(true);
+    const accepted: PostMediaItem[] = [];
+    for (const file of files.slice(0, remaining)) {
+      try {
+        if (file.type === 'image/gif') {
+          if (file.size > 5 * 1024 * 1024) {
+            onToast('GIF must be under 5 MB.', true);
+            continue;
+          }
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error('Unable to read GIF.'));
+            reader.readAsDataURL(file);
+          });
+          accepted.push({ type: 'image', url: dataUrl });
+        } else {
+          const res = await analyzeAndPrepareImage(file, { requireFace: false, maxDim: 1280 });
+          if (!res.ok || !res.dataUrl) {
+            onToast(res.error || 'Image blocked by SynthID/AI detector.', true);
+            continue;
+          }
+          accepted.push({ type: 'image', url: res.dataUrl });
+        }
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Unable to attach photo.', true);
+      }
+    }
+    setScanningReplyMedia(false);
+    if (accepted.length > 0) {
+      setReplyMedia((prev) => [...prev, ...accepted].slice(0, 4));
+      setShowGifPicker(false);
+    }
+  };
+
+  const handleSelectReplyVideos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    const remaining = 4 - replyMedia.length;
+    if (remaining <= 0) {
+      onToast('You can attach up to 4 media items per reply.', true);
+      return;
+    }
+    setScanningReplyMedia(true);
+    const accepted: PostMediaItem[] = [];
+    for (const file of files.slice(0, remaining)) {
+      try {
+        const res = await analyzeAndPrepareVideo(file);
+        if (!res.ok || !res.dataUrl) {
+          onToast(res.error || 'Video blocked by SynthID/AI detector.', true);
+          continue;
+        }
+        accepted.push({ type: 'video', url: res.dataUrl });
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Unable to attach video.', true);
+      }
+    }
+    setScanningReplyMedia(false);
+    if (accepted.length > 0) {
+      setReplyMedia((prev) => [...prev, ...accepted].slice(0, 4));
+      setShowGifPicker(false);
+    }
   };
 
   const handleReplyFocal = async () => {
-    if (!replyDraft.trim() || submitting) return;
+    if ((!replyDraft.trim() && replyMedia.length === 0) || submitting || scanningReplyMedia) return;
     setSubmitting(true);
     try {
       await apiRequest(`/api/posts/${postId}/comments`, {
         method: 'POST',
-        body: { content: replyDraft.trim(), parentCommentId: focusedNode ? focusedNode.id : null },
+        body: {
+          content: replyDraft.trim(),
+          parentCommentId: focusedNode ? focusedNode.id : null,
+          mediaItems: replyMedia,
+        },
       });
       setReplyDraft('');
+      setReplyMedia([]);
+      setShowGifPicker(false);
       const cRes = await apiRequest<{ comments: PostComment[] }>(`/api/posts/${postId}/comments`);
       setComments(cRes.comments);
     } catch (err) {
@@ -627,11 +737,18 @@ export function PostDetailView({
               </div>
             )}
 
-            <p style={{ margin: '10px 0 12px', fontSize: 16.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-              <RichPostText text={focusedNode.content} onOpenProfile={onOpenProfile} onClickHashtag={onClickHashtag} />
-            </p>
+            {focusedNode.content && (
+              <p style={{ margin: '10px 0 12px', fontSize: 16.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                <RichPostText text={focusedNode.content} onOpenProfile={onOpenProfile} onClickHashtag={onClickHashtag} />
+              </p>
+            )}
+            {focusedNode.media_items && focusedNode.media_items.length > 0 && (
+              <div style={{ margin: '8px 0 12px' }}>
+                <PostMediaGrid items={focusedNode.media_items} />
+              </div>
+            )}
 
-            <div className="row-wrap muted" style={{ fontSize: 13, gap: 8, paddingBottom: 12, borderBottom: '1px solid var(--border-hairline)' }}>
+            <div className="row-wrap muted" style={{ fontSize: 13.5, gap: 6, paddingBottom: 12, borderBottom: '1px solid var(--border-hairline)' }}>
               <span className="tabular">{formatFullTimestamp(focusedNode.created_at)}</span>
               <span>·</span>
               <span className="tabular">
@@ -639,37 +756,38 @@ export function PostDetailView({
               </span>
             </div>
 
-            <div className="row-wrap" style={{ gap: 18, padding: '10px 0', fontSize: 13.5, borderBottom: '1px solid var(--border-hairline)' }}>
-              <span className="tabular">
-                <strong>{focusedNode.children.length}</strong> <span className="muted">Replies</span>
-              </span>
-              <span className="tabular">
-                <strong>{focusedNode.likes_count}</strong> <span className="muted">Likes</span>
-              </span>
-              <span className="tabular">
-                <strong>{formatCompactNumber(focusedNode.views_count ?? 1)}</strong> <span className="muted">Views</span>
-              </span>
-            </div>
-
-            <div className="row-between" style={{ paddingTop: 6, paddingLeft: 12, paddingRight: 12 }}>
-              <button type="button" className="post-action-btn" onClick={() => document.getElementById('input-x-reply')?.focus()}>
-                <MessageCircle size={18} />
-              </button>
-              <button type="button" className={`post-action-btn ${focusedNode.liked_by_me ? 'active-like' : ''}`} onClick={() => handleLikeComment(focusedNode.id)}>
-                <Heart size={18} fill={focusedNode.liked_by_me ? 'currentColor' : 'none'} />
-              </button>
-              <span className="post-action-btn" style={{ cursor: 'default' }}>
-                <BarChart2 size={18} />
-              </span>
+            <div className="row-between" style={{ paddingTop: 10, paddingBottom: 2 }}>
               <button
                 type="button"
                 className="post-action-btn"
-                style={focusedNode.bookmarked_by_me ? { color: 'var(--safe-emerald)' } : undefined}
+                aria-label="Reply"
+                style={{ gap: 6 }}
+                onClick={() => document.getElementById('input-x-reply')?.focus()}
+              >
+                <MessageCircle size={18} />
+                <span className="tabular" style={{ fontSize: 13.5 }}>{formatCompactNumber(focusedNode.children.length)}</span>
+              </button>
+              <button
+                type="button"
+                className={`post-action-btn ${focusedNode.liked_by_me ? 'active-like' : ''}`}
+                aria-label="Like reply"
+                style={{ gap: 6 }}
+                onClick={() => handleLikeComment(focusedNode.id)}
+              >
+                <Heart size={18} fill={focusedNode.liked_by_me ? 'currentColor' : 'none'} />
+                <span className="tabular" style={{ fontSize: 13.5 }}>{formatCompactNumber(focusedNode.likes_count)}</span>
+              </button>
+              <button
+                type="button"
+                className="post-action-btn"
+                aria-label={focusedNode.bookmarked_by_me ? 'Remove reply bookmark' : 'Bookmark reply'}
+                style={{ gap: 6, ...(focusedNode.bookmarked_by_me ? { color: 'var(--safe-emerald)' } : {}) }}
                 onClick={() => handleBookmarkComment(focusedNode.id)}
               >
                 <Bookmark size={17} fill={focusedNode.bookmarked_by_me ? 'currentColor' : 'none'} />
+                <span className="tabular" style={{ fontSize: 13.5 }}>{formatCompactNumber(focusedNode.bookmarks_count ?? 0)}</span>
               </button>
-              <button type="button" className="post-action-btn" onClick={() => handleShareComment(focusedNode)}>
+              <button type="button" className="post-action-btn" aria-label="Share reply" onClick={() => handleShareComment(focusedNode)}>
                 <Share2 size={17} />
               </button>
             </div>
@@ -1048,7 +1166,7 @@ export function PostDetailView({
               </>
             )}
 
-            <div className="row-wrap muted" style={{ fontSize: 13, gap: 8, paddingBottom: 12, borderBottom: '1px solid var(--border-hairline)' }}>
+            <div className="row-wrap muted" style={{ fontSize: 13.5, gap: 6, paddingBottom: 12, borderBottom: '1px solid var(--border-hairline)' }}>
               <span className="tabular">{formatFullTimestamp(post.created_at)}</span>
               {post.edited_at && <span>· Edited</span>}
               <span>·</span>
@@ -1065,35 +1183,23 @@ export function PostDetailView({
               )}
             </div>
 
-            {/* X-style Metrics Row */}
-            <div className="row-wrap" style={{ gap: 18, padding: '10px 0', fontSize: 13.5, borderBottom: '1px solid var(--border-hairline)' }}>
-              <span className="tabular">
-                <strong>{comments.length}</strong> <span className="muted">Replies</span>
-              </span>
-              <span className="tabular">
-                <strong>{post.reposts_count}</strong> <span className="muted">Reposts</span>
-              </span>
-              {(post.quotes_count ?? 0) > 0 && (
-                <span className="tabular">
-                  <strong>{post.quotes_count}</strong> <span className="muted">Quotes</span>
-                </span>
-              )}
-              <span className="tabular">
-                <strong>{post.likes_count}</strong> <span className="muted">Likes</span>
-              </span>
-              <span className="tabular">
-                <strong>{formatCompactNumber(post.views_count)}</strong> <span className="muted">Views</span>
-              </span>
-            </div>
-
-            {/* X-style Icon Action Bar */}
-            <div className="row-between" style={{ paddingTop: 6, paddingLeft: 12, paddingRight: 12 }}>
-              <button type="button" className="post-action-btn" onClick={() => document.getElementById('input-x-reply')?.focus()}>
+            {/* Modern X-style Action Bar with Inline Counts */}
+            <div className="row-between" style={{ paddingTop: 10, paddingBottom: 2 }}>
+              <button
+                type="button"
+                className="post-action-btn"
+                aria-label="Reply"
+                style={{ gap: 6 }}
+                onClick={() => document.getElementById('input-x-reply')?.focus()}
+              >
                 <MessageCircle size={18} />
+                <span className="tabular" style={{ fontSize: 13.5 }}>{formatCompactNumber(comments.length)}</span>
               </button>
               <button
                 type="button"
                 className={`post-action-btn ${post.reposted_by_me ? 'active-repost' : ''}`}
+                aria-label="Repost or Quote"
+                style={{ gap: 6 }}
                 onClick={() => {
                   if (onQuotePost) {
                     setRepostMenuOpen(true);
@@ -1103,6 +1209,9 @@ export function PostDetailView({
                 }}
               >
                 <Repeat2 size={19} />
+                <span className="tabular" style={{ fontSize: 13.5 }}>
+                  {formatCompactNumber(post.reposts_count + (post.quotes_count ?? 0))}
+                </span>
               </button>
               <RepostSheet
                 open={repostMenuOpen}
@@ -1111,20 +1220,25 @@ export function PostDetailView({
                 onRepost={handleRepost}
                 onQuote={() => onQuotePost?.(post)}
               />
-              <button type="button" className={`post-action-btn ${post.liked_by_me ? 'active-like' : ''}`} onClick={handleLikePost}>
+              <button
+                type="button"
+                className={`post-action-btn ${post.liked_by_me ? 'active-like' : ''}`}
+                aria-label="Like"
+                style={{ gap: 6 }}
+                onClick={handleLikePost}
+              >
                 <Heart size={18} fill={post.liked_by_me ? 'currentColor' : 'none'} />
+                <span className="tabular" style={{ fontSize: 13.5 }}>{formatCompactNumber(post.likes_count)}</span>
               </button>
-              <span className="post-action-btn" style={{ cursor: 'default' }}>
-                <BarChart2 size={18} />
-              </span>
               <button
                 type="button"
                 className="post-action-btn"
                 aria-label={post.bookmarked_by_me ? 'Remove bookmark' : 'Save post'}
-                style={post.bookmarked_by_me ? { color: 'var(--safe-emerald)' } : undefined}
+                style={{ gap: 6, ...(post.bookmarked_by_me ? { color: 'var(--safe-emerald)' } : {}) }}
                 onClick={handleBookmark}
               >
                 <Bookmark size={17} fill={post.bookmarked_by_me ? 'currentColor' : 'none'} />
+                <span className="tabular" style={{ fontSize: 13.5 }}>{formatCompactNumber(post.bookmarks_count ?? 0)}</span>
               </button>
               <button type="button" className="post-action-btn" aria-label="Share post" onClick={() => onSharePost(post)}>
                 <Share2 size={17} />
@@ -1159,7 +1273,7 @@ export function PostDetailView({
         </>
       )}
 
-      {/* Docked Bottom Reply Bar (X/Twitter Mobile Style) */}
+      {/* Docked Bottom Reply Bar (X/Twitter Mobile Style with Photo, Video & GIFs) */}
       {!loading && post && (
         <div
           style={{
@@ -1176,6 +1290,22 @@ export function PostDetailView({
             boxShadow: '0 -4px 18px rgba(0, 0, 0, 0.06)',
           }}
         >
+          <input
+            ref={replyPhotoRef}
+            type="file"
+            accept="image/*,image/gif"
+            multiple
+            style={{ display: 'none' }}
+            onChange={handleSelectReplyPhotos}
+          />
+          <input
+            ref={replyVideoRef}
+            type="file"
+            accept="video/*"
+            style={{ display: 'none' }}
+            onChange={handleSelectReplyVideos}
+          />
+
           {replyTrigger && (
             <div style={{ marginBottom: 8 }}>
               <MentionHashtagSuggest
@@ -1197,21 +1327,212 @@ export function PostDetailView({
             </div>
           )}
 
+          {/* Built-in Reaction GIF Picker Tray */}
+          {showGifPicker && (
+            <div
+              style={{
+                marginBottom: 8,
+                padding: 10,
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-subtle)',
+                border: '1px solid var(--border-hairline)',
+              }}
+            >
+              <div className="row-between" style={{ gap: 8, marginBottom: 8 }}>
+                <input
+                  type="text"
+                  className="input"
+                  style={{ height: 32, fontSize: 13, padding: '0 10px', flex: 1 }}
+                  placeholder="Search reaction GIFs…"
+                  value={gifQuery}
+                  onChange={(e) => setGifQuery(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  style={{ width: 28, height: 28 }}
+                  aria-label="Close GIF picker"
+                  onClick={() => setShowGifPicker(false)}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(4, 1fr)',
+                  gap: 6,
+                  maxHeight: 164,
+                  overflowY: 'auto',
+                }}
+              >
+                {REACTION_GIFS.filter((g) => {
+                  const q = gifQuery.trim().toLowerCase();
+                  return !q || g.label.toLowerCase().includes(q) || g.tags.includes(q);
+                }).map((gif) => (
+                  <button
+                    key={gif.id}
+                    type="button"
+                    onClick={() => {
+                      if (replyMedia.length >= 4) {
+                        onToast('You can attach up to 4 media items per reply.', true);
+                        return;
+                      }
+                      setReplyMedia((prev) => [...prev, { type: 'image' as const, url: gif.url }].slice(0, 4));
+                      setShowGifPicker(false);
+                      setGifQuery('');
+                    }}
+                    style={{
+                      border: '1px solid var(--border-hairline)',
+                      borderRadius: 8,
+                      overflow: 'hidden',
+                      padding: 0,
+                      background: '#000000',
+                      aspectRatio: '1 / 1',
+                      position: 'relative',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <img
+                      src={gif.url}
+                      alt={gif.label}
+                      loading="lazy"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                    <span
+                      style={{
+                        position: 'absolute',
+                        bottom: 3,
+                        left: 4,
+                        fontSize: 9.5,
+                        fontWeight: 700,
+                        color: '#FFFFFF',
+                        background: 'rgba(0,0,0,0.62)',
+                        padding: '1px 4px',
+                        borderRadius: 4,
+                      }}
+                    >
+                      {gif.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {scanningReplyMedia && (
+            <div className="authenticity-status scanning" style={{ marginBottom: 6 }}>
+              <Loader2 size={13} />
+              <span>Verifying reply media…</span>
+            </div>
+          )}
+
+          {/* Attached Reply Media Preview Strip */}
+          {replyMedia.length > 0 && (
+            <div className="row" style={{ gap: 8, marginBottom: 8, overflowX: 'auto', paddingBottom: 2 }}>
+              {replyMedia.map((item, idx) => (
+                <div
+                  key={`reply-m-${idx}`}
+                  style={{
+                    position: 'relative',
+                    width: 68,
+                    height: 68,
+                    borderRadius: 10,
+                    overflow: 'hidden',
+                    border: '1px solid var(--border-hairline)',
+                    flexShrink: 0,
+                    background: '#000000',
+                  }}
+                >
+                  {item.type === 'video' ? (
+                    <video src={item.url} playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  ) : (
+                    <img src={item.url} alt={`Attachment ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  )}
+                  <button
+                    type="button"
+                    aria-label="Remove attachment"
+                    onClick={() => setReplyMedia((prev) => prev.filter((_, i) => i !== idx))}
+                    style={{
+                      position: 'absolute',
+                      top: 3,
+                      right: 3,
+                      width: 20,
+                      height: 20,
+                      borderRadius: '50%',
+                      border: 'none',
+                      background: 'rgba(14,17,22,0.8)',
+                      color: '#FFFFFF',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div
-            className="muted"
+            className="row-between"
             style={{
-              fontSize: 12,
               marginBottom: 6,
               paddingLeft: 44,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 4,
             }}
           >
-            <span>Replying to</span>
-            <span style={{ color: 'var(--safe-emerald)', fontWeight: 600 }}>
-              @{focusedNode ? focusedNode.author_username : post.author_username}
-            </span>
+            <div className="muted" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
+              <span>Replying to</span>
+              <span style={{ color: 'var(--safe-emerald)', fontWeight: 600 }}>
+                @{focusedNode ? focusedNode.author_username : post.author_username}
+              </span>
+            </div>
+            <div className="row" style={{ gap: 4 }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                style={{ width: 28, height: 28, color: 'var(--safe-emerald)' }}
+                aria-label="Attach photo or GIF"
+                title="Attach photo"
+                disabled={scanningReplyMedia || replyMedia.length >= 4}
+                onClick={() => replyPhotoRef.current?.click()}
+              >
+                <ImageIcon size={16} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                style={{ width: 28, height: 28, color: 'var(--safe-emerald)' }}
+                aria-label="Attach video"
+                title="Attach video"
+                disabled={scanningReplyMedia || replyMedia.length >= 4}
+                onClick={() => replyVideoRef.current?.click()}
+              >
+                <Video size={16} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{
+                  height: 24,
+                  padding: '0 6px',
+                  fontSize: 10.5,
+                  fontWeight: 800,
+                  borderRadius: 6,
+                  border: '1.5px solid var(--safe-emerald)',
+                  color: showGifPicker ? '#FFFFFF' : 'var(--safe-emerald)',
+                  background: showGifPicker ? 'var(--safe-emerald)' : 'transparent',
+                }}
+                aria-label="Add GIF"
+                title="Add GIF"
+                disabled={replyMedia.length >= 4}
+                onClick={() => setShowGifPicker((v) => !v)}
+              >
+                GIF
+              </button>
+            </div>
           </div>
 
           <div className="row" style={{ alignItems: 'flex-end', gap: 10 }}>
@@ -1287,7 +1608,7 @@ export function PostDetailView({
                 padding: '0 16px',
                 fontWeight: 600,
               }}
-              disabled={submitting || !replyDraft.trim()}
+              disabled={submitting || scanningReplyMedia || (!replyDraft.trim() && replyMedia.length === 0)}
               onClick={() => {
                 setReplyTrigger(null);
                 handleReplyFocal();

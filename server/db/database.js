@@ -47,6 +47,10 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!postCols.includes('media_layout')) {
     db.exec("ALTER TABLE posts ADD COLUMN media_layout TEXT NOT NULL DEFAULT 'grid'");
   }
+  const commentCols = db.prepare('PRAGMA table_info(post_comments)').all().map((c) => c.name);
+  if (!commentCols.includes('media_items')) {
+    db.exec("ALTER TABLE post_comments ADD COLUMN media_items TEXT NOT NULL DEFAULT '[]'");
+  }
   return db;
 }
 

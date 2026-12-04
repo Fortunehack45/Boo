@@ -46,6 +46,7 @@ function hydratePosts(db, rawPosts, viewerId) {
   const countReposts = db.prepare(`SELECT COUNT(*) as c FROM posts WHERE post_type = 'REPOST' AND original_post_id = ?`);
   const countQuotes = db.prepare(`SELECT COUNT(*) as c FROM posts WHERE quoted_post_id = ?`);
   const countComments = db.prepare('SELECT COUNT(*) as c FROM post_comments WHERE post_id = ?');
+  const countBookmarks = db.prepare('SELECT COUNT(*) as c FROM post_bookmarks WHERE post_id = ?');
   const hasLiked = db.prepare('SELECT 1 as ok FROM post_likes WHERE user_id = ? AND post_id = ?');
   const hasReposted = db.prepare(`SELECT 1 as ok FROM posts WHERE author_id = ? AND post_type = 'REPOST' AND original_post_id = ?`);
   const hasBookmarked = db.prepare('SELECT 1 as ok FROM post_bookmarks WHERE user_id = ? AND post_id = ?');
@@ -135,6 +136,7 @@ function hydratePosts(db, rawPosts, viewerId) {
       reposts_count: countReposts.get(targetId).c,
       quotes_count: countQuotes.get(targetId).c,
       comments_count: countComments.get(targetId).c,
+      bookmarks_count: countBookmarks.get(targetId).c,
       liked_by_me: Boolean(hasLiked.get(viewerId, targetId)),
       reposted_by_me: Boolean(hasReposted.get(viewerId, targetId)),
       bookmarked_by_me: Boolean(hasBookmarked.get(viewerId, targetId)),
@@ -696,10 +698,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const rows = db.prepare(`
       SELECT
-        c.id, c.post_id, c.parent_comment_id, c.author_id, c.content, c.views_count, c.created_at,
+        c.id, c.post_id, c.parent_comment_id, c.author_id, c.content, c.media_items, c.views_count, c.created_at,
         u.display_alias as author_alias, u.username as author_username,
         u.avatar_url as author_avatar, u.kyc_status as author_kyc,
         (SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id) as likes_count,
+        (SELECT COUNT(*) FROM comment_bookmarks cb WHERE cb.comment_id = c.id) as bookmarks_count,
         EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = ?) as liked_by_me,
         EXISTS(SELECT 1 FROM comment_bookmarks cb WHERE cb.comment_id = c.id AND cb.user_id = ?) as bookmarked_by_me
       FROM post_comments c
@@ -710,16 +713,24 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const comments = rows.map((r) => ({
       ...r,
+      media_items: parseMediaItems(r.media_items, ''),
       views_count: r.views_count ?? 1,
+      bookmarks_count: r.bookmarks_count ?? 0,
       liked_by_me: Boolean(r.liked_by_me),
       bookmarked_by_me: Boolean(r.bookmarked_by_me),
     }));
     res.json({ postId: targetId, comments });
   });
 
+  const commentMediaItemSchema = z.object({
+    type: z.enum(['image', 'video']),
+    url: z.string().min(10).max(8_000_000),
+  });
+
   const createCommentSchema = z.object({
-    content: z.string().min(1, 'Comment cannot be empty').max(600),
+    content: z.string().max(600).optional().default(''),
     parentCommentId: z.string().nullable().optional(),
+    mediaItems: z.array(commentMediaItemSchema).max(4, 'You can attach up to 4 media items per reply.').optional().default([]),
   });
 
   app.post('/api/posts/:id/comments', requireAuth, (req, res) => {
@@ -734,6 +745,12 @@ export function registerSocialRoutes(app, db, requireAuth) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid comment' });
     }
 
+    const cleanContent = (parsed.data.content || '').trim();
+    const cleanMedia = (parsed.data.mediaItems || []).map((m) => ({ type: m.type, url: m.url }));
+    if (!cleanContent && cleanMedia.length === 0) {
+      return res.status(400).json({ error: 'Add text, a GIF, or a photo/video to reply.' });
+    }
+
     const parentId = parsed.data.parentCommentId || null;
     let parentComment = null;
     if (parentId) {
@@ -746,17 +763,18 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const id = generateId();
     const now = new Date().toISOString();
     db.prepare(`
-      INSERT INTO post_comments (id, post_id, parent_comment_id, author_id, content, views_count, created_at)
-      VALUES (?, ?, ?, ?, ?, 1, ?)
-    `).run(id, targetId, parentId, req.user.id, parsed.data.content.trim(), now);
+      INSERT INTO post_comments (id, post_id, parent_comment_id, author_id, content, media_items, views_count, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+    `).run(id, targetId, parentId, req.user.id, cleanContent, JSON.stringify(cleanMedia), now);
 
+    const previewText = cleanContent ? cleanContent.slice(0, 70) : '[Media]';
     if (parentComment) {
       createNotification(db, {
         userId: parentComment.author_id,
         actorId: req.user.id,
         type: 'REPLY',
         title: 'New Reply',
-        body: `${req.user.display_alias} (@${req.user.username}) replied: ${parsed.data.content.trim().slice(0, 70)}`,
+        body: `${req.user.display_alias} (@${req.user.username}) replied: ${previewText}`,
         targetId: targetId,
       });
     } else {
@@ -765,14 +783,14 @@ export function registerSocialRoutes(app, db, requireAuth) {
         actorId: req.user.id,
         type: 'COMMENT',
         title: 'New Comment',
-        body: `${req.user.display_alias} (@${req.user.username}) commented: ${parsed.data.content.trim().slice(0, 70)}`,
+        body: `${req.user.display_alias} (@${req.user.username}) commented: ${previewText}`,
         targetId: targetId,
       });
     }
 
     const created = db.prepare(`
       SELECT
-        c.id, c.post_id, c.parent_comment_id, c.author_id, c.content, c.views_count, c.created_at,
+        c.id, c.post_id, c.parent_comment_id, c.author_id, c.content, c.media_items, c.views_count, c.created_at,
         u.display_alias as author_alias, u.username as author_username,
         u.avatar_url as author_avatar, u.kyc_status as author_kyc
       FROM post_comments c
@@ -781,7 +799,15 @@ export function registerSocialRoutes(app, db, requireAuth) {
     `).get(id);
 
     res.status(201).json({
-      comment: { ...created, views_count: 1, likes_count: 0, liked_by_me: false, bookmarked_by_me: false },
+      comment: {
+        ...created,
+        media_items: cleanMedia,
+        views_count: 1,
+        likes_count: 0,
+        bookmarks_count: 0,
+        liked_by_me: false,
+        bookmarked_by_me: false,
+      },
     });
   });
 

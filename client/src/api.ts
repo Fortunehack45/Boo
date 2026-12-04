@@ -93,6 +93,7 @@ export interface FeedPost {
   reposts_count: number;
   quotes_count?: number;
   comments_count: number;
+  bookmarks_count?: number;
   liked_by_me: boolean;
   reposted_by_me: boolean;
   bookmarked_by_me?: boolean;
@@ -102,8 +103,8 @@ export interface FeedPost {
   is_locked?: boolean;
   unlock_price_ngn?: number;
   locked_media_summary?: { photos: number; videos: number } | null;
-  quoted_post?: Omit<FeedPost, 'original_post' | 'quoted_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
-  original_post: Omit<FeedPost, 'original_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
+  quoted_post?: Omit<FeedPost, 'original_post' | 'quoted_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'bookmarks_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
+  original_post: Omit<FeedPost, 'original_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'bookmarks_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
 }
 
 export interface ProfileReplyItem {
@@ -132,9 +133,11 @@ export interface PostComment {
   author_avatar: string;
   author_kyc: string;
   content: string;
+  media_items?: PostMediaItem[];
   views_count?: number;
   created_at: string;
   likes_count: number;
+  bookmarks_count?: number;
   liked_by_me: boolean;
   bookmarked_by_me?: boolean;
   post_author_alias?: string;
