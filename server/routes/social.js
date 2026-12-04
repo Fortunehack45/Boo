@@ -2079,7 +2079,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (escrow.recipient_id !== req.user.id) {
       return res.status(403).json({ error: 'Only the service provider can mark service as delivered.' });
     }
-    if (escrow.status !== 'HELD')   }
+    if (escrow.status !== 'HELD') {
+      return res.status(400).json({ error: `Cannot mark delivered from status ${escrow.status}.` });
+    }
     const now = new Date().toISOString();
     db.prepare(`UPDATE escrow_payments SET status = 'DELIVERED', delivered_at = ? WHERE id = ?`).run(now, escrow.id);
 
