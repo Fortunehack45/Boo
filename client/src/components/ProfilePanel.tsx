@@ -84,6 +84,7 @@ export function ProfilePanel({
   const [loading, setLoading] = useState(true);
   const [subTab, setSubTab] = useState<'posts' | 'replies' | 'reposts' | 'collabs' | 'likes'>('posts');
   const [showHistory, setShowHistory] = useState(false);
+  const [showKycInfo, setShowKycInfo] = useState(false);
 
   const [editing, setEditing] = useState(false);
   const [editAlias, setEditAlias] = useState('');
@@ -132,6 +133,7 @@ export function ProfilePanel({
     loadProfile(false);
     setSubTab('posts');
     setShowHistory(false);
+    setShowKycInfo(false);
     setSubsModal(null);
   }, [profileIdentifier]);
 
@@ -617,17 +619,25 @@ export function ProfilePanel({
         <div className="row" style={{ gap: 7, flexWrap: 'wrap' }}>
           <h1 style={{ fontSize: 21, fontWeight: 700 }}>{profile.display_alias}</h1>
           {profile.kyc_status === 'VERIFIED' ? (
-            <span className="badge badge-safe">
+            <button
+              type="button"
+              className="badge badge-safe"
+              style={{ border: 'none', cursor: 'pointer' }}
+              onClick={() => setShowKycInfo((v) => !v)}
+              aria-expanded={showKycInfo}
+            >
               <ShieldCheck size={12} /> Verified 18+
-            </span>
+            </button>
           ) : (
-            <span className="badge badge-warn">
-              {profile.kyc_status === 'PENDING'
-                ? 'Verification Pending'
-                : profile.kyc_status === 'REJECTED'
-                  ? 'Verification Declined'
-                  : 'Unverified'}
-            </span>
+            <button
+              type="button"
+              className="badge badge-warn"
+              style={{ border: 'none', cursor: 'pointer' }}
+              onClick={() => setShowKycInfo((v) => !v)}
+              aria-expanded={showKycInfo}
+            >
+              {profile.kyc_status}
+            </button>
           )}
           {profile.health_pass?.status === 'VALID' && (
             <span className="badge badge-safe">
@@ -636,6 +646,48 @@ export function ProfilePanel({
           )}
         </div>
         <div className="muted mono" style={{ fontSize: 13, marginTop: 2 }}>@{profile.username}</div>
+
+        {showKycInfo && (
+          <div
+            className="card-subtle"
+            style={{
+              marginTop: 10,
+              padding: '10px 12px',
+              fontSize: 12.5,
+              lineHeight: 1.45,
+              border: '1px solid var(--border-strong)',
+            }}
+          >
+            <div className="row-between" style={{ marginBottom: 4 }}>
+              <strong style={{ fontSize: 13 }}>
+                {profile.kyc_status === 'VERIFIED'
+                  ? '18+ NIN Identity Verified'
+                  : profile.kyc_status === 'PENDING'
+                    ? '18+ NIN Verification Pending'
+                    : profile.kyc_status === 'REJECTED'
+                      ? '18+ NIN Verification Declined'
+                      : 'Not Yet Verified'}
+              </strong>
+              <button
+                type="button"
+                className="link-inline"
+                style={{ fontSize: 12 }}
+                onClick={() => setShowKycInfo(false)}
+              >
+                Close
+              </button>
+            </div>
+            <div className="muted">
+              {profile.kyc_status === 'VERIFIED'
+                ? `@${profile.username} has completed privacy-minimized 18+ NIN verification on AegisNG.`
+                : profile.kyc_status === 'PENDING'
+                  ? `@${profile.username} has submitted their 18+ NIN verification and it is currently under review. Use escrow protection and safety check-ins until verified.`
+                  : profile.kyc_status === 'REJECTED'
+                    ? `This account's previous NIN verification attempt was declined and has not been re-approved.`
+                    : `@${profile.username} has not completed 18+ NIN identity verification yet.`}
+            </div>
+          </div>
+        )}
 
         {/* Bio */}
         {profile.bio && (
