@@ -12,7 +12,7 @@ import {
   X,
   Film,
 } from 'lucide-react';
-import { apiRequest, type SocialPost as Post, type PostComment, type User } from '../api';
+import { apiRequest, type FeedPost as Post, type PostComment, type User } from '../api';
 
 interface ReelsViewProps {
   posts: Post[];
