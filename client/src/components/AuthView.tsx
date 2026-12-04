@@ -70,6 +70,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
   const [password, setPassword] = useState('SafetyFirst2026!');
 
   const [regRole, setRegRole] = useState<'provider' | 'client'>('provider');
+  const [regSex, setRegSex] = useState<'female' | 'male'>('female');
   const [regAlias, setRegAlias] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPhone, setRegPhone] = useState('+23480');
@@ -141,6 +142,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
           phone: regPhone,
           password: regPassword,
           role: regRole,
+          sex: regSex,
           displayAlias: regAlias.trim(),
           city: regCity,
           preciseLocation,
@@ -416,6 +418,22 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                       alignRight
                     />
                   </div>
+                </div>
+
+                <div className="field" style={{ gap: 6 }}>
+                  <label htmlFor="reg-sex" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                    Gender
+                  </label>
+                  <select
+                    id="reg-sex"
+                    className="input"
+                    style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
+                    value={regSex}
+                    onChange={(e) => setRegSex(e.target.value as 'female' | 'male')}
+                  >
+                    <option value="female">Female</option>
+                    <option value="male">Male</option>
+                  </select>
                 </div>
 
                 <div className="field" style={{ gap: 6 }}>
