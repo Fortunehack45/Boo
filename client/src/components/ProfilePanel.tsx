@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   CornerDownRight,
   Edit3,
+  Flag,
   FlaskConical,
   Heart,
   History,
@@ -32,6 +33,7 @@ import { Avatar, BANNER_PRESETS, getBannerStyle } from './Avatar';
 import { Dropdown } from './Dropdown';
 import { ImageEditorModal } from './ImageEditorModal';
 import { PostCard } from './PostCard';
+import type { ReportTarget } from './ReportUserModal';
 import { RichPostText } from './RichPostText';
 import type { SubscribeTarget } from './SubscribeModal';
 
@@ -50,6 +52,7 @@ interface ProfilePanelProps {
   onProfileUpdated: () => Promise<void>;
   refreshKey?: number;
   onRequestSubscribe?: (target: SubscribeTarget) => void;
+  onReportUser?: (target: ReportTarget) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -74,6 +77,7 @@ export function ProfilePanel({
   onProfileUpdated,
   refreshKey = 0,
   onRequestSubscribe,
+  onReportUser,
   onToast,
 }: ProfilePanelProps) {
   const [data, setData] = useState<FullProfileResponse | null>(null);
@@ -533,16 +537,6 @@ export function ProfilePanel({
       {/* Full-Bleed Profile Banner */}
       <div className="profile-banner-wrap">
         <div className="profile-banner" style={getBannerStyle(profile.banner_url)} />
-        {isMe && (
-          <button
-            type="button"
-            className="profile-camera-chip"
-            onClick={openEditModal}
-            aria-label="Change banner"
-          >
-            <Camera size={13} /> Banner
-          </button>
-        )}
       </div>
 
       {/* Profile Info Block */}
@@ -550,16 +544,6 @@ export function ProfilePanel({
         <div className="profile-avatar-row">
           <div className="profile-avatar-edit-wrap">
             <Avatar name={profile.display_alias} avatarUrl={profile.avatar_url} size={78} />
-            {isMe && (
-              <button
-                type="button"
-                className="profile-avatar-camera-btn"
-                onClick={openEditModal}
-                aria-label="Change profile photo"
-              >
-                <Camera size={13} />
-              </button>
-            )}
           </div>
           <div className="row" style={{ gap: 6 }}>
             {isMe ? (
@@ -607,6 +591,23 @@ export function ProfilePanel({
                 <button className="btn btn-safe btn-icon" title="Book Safe Appointment" onClick={() => onBookWithUser(profile.id)}>
                   <CalendarCheck size={15} />
                 </button>
+                {onReportUser && (
+                  <button
+                    id="btn-report-profile"
+                    className="btn btn-secondary btn-icon"
+                    title={`Report @${profile.username}`}
+                    aria-label={`Report @${profile.username}`}
+                    onClick={() =>
+                      onReportUser({
+                        id: profile.id,
+                        display_alias: profile.display_alias,
+                        username: profile.username,
+                      })
+                    }
+                  >
+                    <Flag size={14} color="var(--sos-crimson)" />
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -894,6 +895,7 @@ export function ProfilePanel({
           <PostCard
             key={post.id}
             post={post}
+            currentUserId={currentUser.id}
             onOpenProfile={onOpenProfile}
             onOpenPost={onOpenPost}
             onSharePost={onSharePost}
@@ -901,6 +903,16 @@ export function ProfilePanel({
             onLike={handleLike}
             onRepost={handleRepost}
             onBookmark={handleBookmark}
+            onDelete={async (postId) => {
+              try {
+                await apiRequest(`/api/posts/${postId}`, { method: 'DELETE' });
+                await loadProfile(true);
+                onToast('Post deleted.');
+              } catch (err) {
+                onToast(err instanceof Error ? err.message : 'Unable to delete post.', true);
+              }
+            }}
+            onReportUser={onReportUser}
             onRequestSubscribe={onRequestSubscribe}
           />
         ))

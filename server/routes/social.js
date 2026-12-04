@@ -437,6 +437,17 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.status(201).json({ reposted: true, id });
   });
 
+  // Delete own post (cascades likes, comments, bookmarks, tags, hashtags, reposts)
+  app.delete('/api/posts/:id', requireAuth, (req, res) => {
+    const post = db.prepare('SELECT id, author_id FROM posts WHERE id = ?').get(req.params.id);
+    if (!post) return res.status(404).json({ error: 'Post not found.' });
+    if (post.author_id !== req.user.id) {
+      return res.status(403).json({ error: 'You can only delete your own posts.' });
+    }
+    db.prepare('DELETE FROM posts WHERE id = ?').run(post.id);
+    res.json({ deleted: true, id: post.id });
+  });
+
   // Single Post Detail (X-style thread view) + Impression/View Counter
   app.get('/api/posts/:id', requireAuth, (req, res) => {
     const raw = db.prepare('SELECT id, post_type, original_post_id FROM posts WHERE id = ?').get(req.params.id);
@@ -1697,6 +1708,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
   app.post('/api/users/:id/report', requireAuth, (req, res) => {
     const targetId = req.params.id;
+    if (targetId === req.user.id) {
+      return res.status(400).json({ error: 'You cannot report your own account.' });
+    }
+    const target = db.prepare('SELECT id FROM users WHERE id = ?').get(targetId);
+    if (!target) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
     const reason = String(req.body?.reason || '').trim();
     const details = String(req.body?.details || '').trim().slice(0, 500);
     if (!reason) {

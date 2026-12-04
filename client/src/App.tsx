@@ -56,6 +56,7 @@ import { MessagesPanel } from './components/MessagesPanel';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { PostDetailView } from './components/PostDetailView';
 import { ProfilePanel } from './components/ProfilePanel';
+import { ReportUserModal, type ReportTarget } from './components/ReportUserModal';
 import { SearchPanel } from './components/SearchPanel';
 import { SettingsPanel } from './components/SettingsPanel';
 import { SharePostModal } from './components/SharePostModal';
@@ -101,6 +102,7 @@ export default function App() {
   };
   const [sharingPost, setSharingPost] = useState<FeedPost | null>(null);
   const [subscribeTarget, setSubscribeTarget] = useState<SubscribeTarget | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [subRefreshKey, setSubRefreshKey] = useState(0);
   const [searchInitialQuery, setSearchInitialQuery] = useState('');
   const [chatPeerId, setChatPeerId] = useState<string | null>(null);
@@ -811,6 +813,7 @@ export default function App() {
               setTab('search');
             }}
             onRequestSubscribe={setSubscribeTarget}
+            onReportUser={setReportTarget}
             onToast={showToast}
           />
         ) : (
@@ -828,6 +831,7 @@ export default function App() {
                   setTab('search');
                 }}
                 onRequestSubscribe={setSubscribeTarget}
+                onReportUser={setReportTarget}
                 onToast={showToast}
               />
             )}
@@ -921,6 +925,7 @@ export default function App() {
                 onOpenWallet={() => setTab('wallet')}
                 onProfileUpdated={refreshAll}
                 onRequestSubscribe={setSubscribeTarget}
+                onReportUser={setReportTarget}
                 onToast={showToast}
               />
             )}
@@ -1241,6 +1246,12 @@ export default function App() {
           setActiveReplyId(null);
           setTab('wallet');
         }}
+        onToast={showToast}
+      />
+      {/* Modal: Confidential Safety Report */}
+      <ReportUserModal
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
         onToast={showToast}
       />
     </div>

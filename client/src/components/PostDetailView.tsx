@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, AtSign, BarChart2, Bookmark, Heart, Lock, MapPin, MessageCircle, Repeat2, Share2, ShieldCheck, Users } from 'lucide-react';
+import { ArrowLeft, AtSign, BarChart2, Bookmark, Flag, Heart, Lock, MapPin, MessageCircle, Repeat2, Share2, ShieldCheck, Trash2, Users } from 'lucide-react';
 import {
   apiRequest,
   formatCompactNumber,
@@ -15,6 +15,7 @@ import {
   type ActiveTrigger,
 } from './MentionHashtagSuggest';
 import { PostMediaGrid } from './PostMediaGrid';
+import type { ReportTarget } from './ReportUserModal';
 import { RichPostText } from './RichPostText';
 import type { SubscribeTarget } from './SubscribeModal';
 
@@ -302,6 +303,7 @@ interface PostDetailViewProps {
   onSharePost: (post: FeedPost) => void;
   onClickHashtag?: (tag: string) => void;
   onRequestSubscribe?: (target: SubscribeTarget) => void;
+  onReportUser?: (target: ReportTarget) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -315,11 +317,13 @@ export function PostDetailView({
   onSharePost,
   onClickHashtag,
   onRequestSubscribe,
+  onReportUser,
   onToast,
 }: PostDetailViewProps) {
   const [post, setPost] = useState<FeedPost | null>(null);
   const [comments, setComments] = useState<PostComment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [confirmDeletePost, setConfirmDeletePost] = useState(false);
   const [replyDraft, setReplyDraft] = useState('');
   const [replyTrigger, setReplyTrigger] = useState<ActiveTrigger | null>(null);
   const replyInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -759,17 +763,65 @@ export function PostDetailView({
         <>
           {/* Focal X-style Post */}
           <article style={{ padding: '16px 16px 12px', borderBottom: '1px solid var(--border-hairline)' }}>
-            <div className="row" style={{ gap: 11 }}>
-              <Avatar name={post.author_alias} avatarUrl={post.author_avatar} size={44} onClick={() => onOpenProfile(post.author_username)} />
-              <div style={{ minWidth: 0 }}>
-                <div className="row" style={{ gap: 5 }}>
-                  <button type="button" className="author-name-btn" style={{ fontSize: 15 }} onClick={() => onOpenProfile(post.author_username)}>
-                    {post.author_alias}
-                  </button>
-                  {post.author_kyc === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" />}
+            <div className="row-between" style={{ gap: 10 }}>
+              <div className="row" style={{ gap: 11, minWidth: 0 }}>
+                <Avatar name={post.author_alias} avatarUrl={post.author_avatar} size={44} onClick={() => onOpenProfile(post.author_username)} />
+                <div style={{ minWidth: 0 }}>
+                  <div className="row" style={{ gap: 5 }}>
+                    <button type="button" className="author-name-btn" style={{ fontSize: 15 }} onClick={() => onOpenProfile(post.author_username)}>
+                      {post.author_alias}
+                    </button>
+                    {post.author_kyc === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" />}
+                  </div>
+                  <div className="muted" style={{ fontSize: 13.5 }}>@{post.author_username}</div>
                 </div>
-                <div className="muted" style={{ fontSize: 13.5 }}>@{post.author_username}</div>
               </div>
+              {post.author_id === currentUser.id ? (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{
+                    color: 'var(--sos-crimson)',
+                    background: confirmDeletePost ? 'var(--sos-crimson-bg)' : 'transparent',
+                    border: '1px solid var(--border-hairline)',
+                    flexShrink: 0,
+                  }}
+                  onClick={async () => {
+                    if (!confirmDeletePost) {
+                      setConfirmDeletePost(true);
+                      return;
+                    }
+                    try {
+                      await apiRequest(`/api/posts/${post.id}`, { method: 'DELETE' });
+                      onToast('Post deleted.');
+                      onBack();
+                    } catch (err) {
+                      onToast(err instanceof Error ? err.message : 'Unable to delete post.', true);
+                    }
+                  }}
+                >
+                  <Trash2 size={13} /> {confirmDeletePost ? 'Confirm' : 'Delete'}
+                </button>
+              ) : (
+                onReportUser && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    title={`Report @${post.author_username}`}
+                    aria-label={`Report @${post.author_username}`}
+                    onClick={() =>
+                      onReportUser({
+                        id: post.author_id,
+                        display_alias: post.author_alias,
+                        username: post.author_username,
+                        postId: post.id,
+                      })
+                    }
+                  >
+                    <Flag size={14} color="var(--sos-crimson)" />
+                  </button>
+                )
+              )}
             </div>
 
             {post.post_type === 'COLLAB' && post.collab_alias && (

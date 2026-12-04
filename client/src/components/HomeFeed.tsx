@@ -14,6 +14,7 @@ import {
   type ActiveTrigger,
 } from './MentionHashtagSuggest';
 import { PostCard } from './PostCard';
+import type { ReportTarget } from './ReportUserModal';
 import type { SubscribeTarget } from './SubscribeModal';
 
 interface HomeFeedProps {
@@ -25,6 +26,7 @@ interface HomeFeedProps {
   onSharePost: (post: FeedPost) => void;
   onClickHashtag: (tag: string) => void;
   onRequestSubscribe?: (target: SubscribeTarget) => void;
+  onReportUser?: (target: ReportTarget) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -44,6 +46,7 @@ export function HomeFeed({
   onSharePost,
   onClickHashtag,
   onRequestSubscribe,
+  onReportUser,
   onToast,
 }: HomeFeedProps) {
   const [feedTab, setFeedTab] = useState<'for_you' | 'subscribers'>('for_you');
@@ -558,6 +561,7 @@ export function HomeFeed({
           <PostCard
             key={post.id}
             post={post}
+            currentUserId={user.id}
             onOpenProfile={onOpenProfile}
             onOpenPost={onOpenPost}
             onSharePost={onSharePost}
@@ -565,6 +569,16 @@ export function HomeFeed({
             onLike={handleLike}
             onRepost={handleRepost}
             onBookmark={handleBookmark}
+            onDelete={async (postId) => {
+              try {
+                await apiRequest(`/api/posts/${postId}`, { method: 'DELETE' });
+                await loadFeed(feedTab, true);
+                onToast('Post deleted.');
+              } catch (err) {
+                onToast(err instanceof Error ? err.message : 'Unable to delete post.', true);
+              }
+            }}
+            onReportUser={onReportUser}
             onRequestSubscribe={onRequestSubscribe}
           />
         ))

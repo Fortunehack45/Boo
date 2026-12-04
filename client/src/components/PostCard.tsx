@@ -1,12 +1,15 @@
-import { AtSign, BarChart2, Bookmark, Heart, Lock, MapPin, MessageCircle, Repeat2, Share2, ShieldCheck, Users } from 'lucide-react';
+import { useState } from 'react';
+import { AtSign, BarChart2, Bookmark, Flag, Heart, Lock, MapPin, MessageCircle, MoreHorizontal, Repeat2, Share2, ShieldCheck, Trash2, Users } from 'lucide-react';
 import { formatCompactNumber, formatRelativeTime, type FeedPost } from '../api';
 import { Avatar } from './Avatar';
 import { PostMediaGrid } from './PostMediaGrid';
+import type { ReportTarget } from './ReportUserModal';
 import { RichPostText } from './RichPostText';
 import type { SubscribeTarget } from './SubscribeModal';
 
 interface PostCardProps {
   post: FeedPost;
+  currentUserId?: string;
   onOpenProfile: (usernameOrId: string) => void;
   onOpenPost: (postId: string) => void;
   onSharePost: (post: FeedPost) => void;
@@ -14,11 +17,14 @@ interface PostCardProps {
   onLike: (postId: string) => void;
   onRepost: (postId: string) => void;
   onBookmark?: (postId: string) => void;
+  onDelete?: (postId: string) => void;
+  onReportUser?: (target: ReportTarget) => void;
   onRequestSubscribe?: (target: SubscribeTarget) => void;
 }
 
 export function PostCard({
   post,
+  currentUserId,
   onOpenProfile,
   onOpenPost,
   onSharePost,
@@ -26,8 +32,13 @@ export function PostCard({
   onLike,
   onRepost,
   onBookmark,
+  onDelete,
+  onReportUser,
   onRequestSubscribe,
 }: PostCardProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
   const isRepost = post.post_type === 'REPOST' && post.original_post;
   const display = isRepost && post.original_post ? post.original_post : post;
   const targetId = display.id;
@@ -35,6 +46,9 @@ export function PostCard({
   const taggedUsers = display.tagged_users || post.tagged_users || [];
   const isLocked = Boolean(display.is_locked);
   const unlockPrice = display.unlock_price_ngn ?? 5000;
+  const isMyPost = Boolean(currentUserId && display.author_id === currentUserId);
+  const canDelete = isMyPost && Boolean(onDelete);
+  const canReport = Boolean(currentUserId && display.author_id !== currentUserId && onReportUser);
 
   const mediaSummaryParts: string[] = [];
   if (display.locked_media_summary?.photos) {
@@ -49,7 +63,18 @@ export function PostCard({
   }
 
   return (
-    <article className="feed-item" style={{ cursor: 'pointer' }} onClick={() => onOpenPost(targetId)}>
+    <article
+      className="feed-item"
+      style={{ cursor: 'pointer' }}
+      onClick={() => {
+        if (menuOpen) {
+          setMenuOpen(false);
+          setConfirmDelete(false);
+          return;
+        }
+        onOpenPost(targetId);
+      }}
+    >
       {isRepost && (
         <div
           className="repost-header"
@@ -113,9 +138,118 @@ export function PostCard({
                 @{display.author_username}
               </span>
             </div>
-            <span className="muted" style={{ fontSize: 12, flexShrink: 0, whiteSpace: 'nowrap' }}>
-              {formatRelativeTime(display.created_at)}
-            </span>
+            <div className="row" style={{ gap: 4, flexShrink: 0, position: 'relative' }} onClick={(e) => e.stopPropagation()}>
+              <span className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                {formatRelativeTime(display.created_at)}
+              </span>
+              {(canDelete || canReport) && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Post options"
+                    onClick={() => {
+                      setMenuOpen((v) => !v);
+                      setConfirmDelete(false);
+                    }}
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--ink-muted)',
+                      padding: 4,
+                      borderRadius: '50%',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <MoreHorizontal size={15} />
+                  </button>
+                  {menuOpen && (
+                    <div
+                      role="menu"
+                      style={{
+                        position: 'absolute',
+                        top: 26,
+                        right: 0,
+                        zIndex: 25,
+                        minWidth: 170,
+                        background: 'var(--bg-canvas)',
+                        border: '1px solid var(--border-strong)',
+                        borderRadius: 'var(--radius-md)',
+                        boxShadow: 'var(--shadow-popover)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      {canDelete && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            if (!confirmDelete) {
+                              setConfirmDelete(true);
+                              return;
+                            }
+                            setMenuOpen(false);
+                            setConfirmDelete(false);
+                            onDelete?.(targetId);
+                          }}
+                          style={{
+                            width: '100%',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '10px 12px',
+                            border: 'none',
+                            background: confirmDelete ? 'var(--sos-crimson-bg)' : 'transparent',
+                            color: 'var(--sos-crimson)',
+                            fontSize: 13,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <Trash2 size={14} />
+                          <span>{confirmDelete ? 'Tap again to delete' : 'Delete post'}</span>
+                        </button>
+                      )}
+                      {canReport && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            onReportUser?.({
+                              id: display.author_id,
+                              display_alias: display.author_alias,
+                              username: display.author_username,
+                              postId: targetId,
+                            });
+                          }}
+                          style={{
+                            width: '100%',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '10px 12px',
+                            border: 'none',
+                            background: 'transparent',
+                            color: 'var(--sos-crimson)',
+                            fontSize: 13,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <Flag size={14} />
+                          <span>Report @{display.author_username}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </div>
 
           {display.subscribers_only && !isLocked && (
