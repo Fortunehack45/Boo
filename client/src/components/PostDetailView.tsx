@@ -1223,7 +1223,9 @@ export function PostDetailView({
                 replyInputRef.current = el;
                 if (el) {
                   el.style.height = 'auto';
-                  el.style.height = `${Math.min(el.scrollHeight, 108)}px`;
+                  const next = Math.min(el.scrollHeight, 120);
+                  el.style.height = `${next}px`;
+                  el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden';
                 }
               }}
               id="input-x-reply"
@@ -1231,13 +1233,12 @@ export function PostDetailView({
               rows={1}
               style={{
                 minHeight: 38,
-                maxHeight: 108,
+                maxHeight: 120,
                 padding: '8px 14px',
                 fontSize: 15.5,
                 lineHeight: 1.4,
                 borderRadius: 20,
                 resize: 'none',
-                overflowY: 'auto',
               }}
               placeholder="Post your reply"
               autoComplete="off"
@@ -1246,7 +1247,9 @@ export function PostDetailView({
               onChange={(e) => {
                 const el = e.currentTarget;
                 el.style.height = 'auto';
-                el.style.height = `${Math.min(el.scrollHeight, 108)}px`;
+                const next = Math.min(el.scrollHeight, 120);
+                el.style.height = `${next}px`;
+                el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden';
                 const nextVal = el.value;
                 setReplyDraft(nextVal);
                 setReplyTrigger(detectTriggerToken(nextVal, el.selectionStart ?? nextVal.length));

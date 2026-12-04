@@ -1224,13 +1224,28 @@ export function MessagesPanel({
                   </button>
                 )}
                 <textarea
-                  ref={textareaRef}
+                  ref={(el) => {
+                    textareaRef.current = el;
+                    if (el) {
+                      el.style.height = 'auto';
+                      const next = Math.min(el.scrollHeight, 120);
+                      el.style.height = `${next}px`;
+                      el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden';
+                    }
+                  }}
                   id="input-chat-message"
                   className="chat-textarea"
                   rows={1}
                   placeholder={editingMsg ? 'Edit your message…' : 'Message…'}
                   value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onChange={(e) => {
+                    const el = e.currentTarget;
+                    el.style.height = 'auto';
+                    const next = Math.min(el.scrollHeight, 120);
+                    el.style.height = `${next}px`;
+                    el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden';
+                    setDraft(el.value);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape' && editingMsg) {
                       e.preventDefault();

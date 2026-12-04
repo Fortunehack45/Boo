@@ -1246,23 +1246,31 @@ h1, h2, h3 {
   background: var(--bg-canvas);
   border-top: 1px solid var(--border-hairline);
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
 }
 
 .chat-textarea {
   flex: 1;
-  min-height: 42px;
-  max-height: 100px;
-  padding: 10px 14px;
-  border-radius: 21px;
+  min-height: 40px;
+  max-height: 120px;
+  padding: 9px 14px;
+  border-radius: 20px;
   border: 1px solid var(--border-strong);
   background: var(--bg-subtle);
   color: var(--ink-primary);
   font-size: 16px;
-  line-height: 1.35;
+  line-height: 1.38;
+  box-sizing: border-box;
   resize: none;
   outline: none;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.chat-textarea::-webkit-scrollbar {
+  display: none;
 }
 
 .chat-textarea:focus {
