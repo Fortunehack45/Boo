@@ -23,13 +23,15 @@ export function SettingsPanel({
 }: SettingsPanelProps) {
   const [detecting, setDetecting] = useState(false);
   const [togglingLoc, setTogglingLoc] = useState(false);
-  const [togglingSubs, setTogglingSubs] = useState(false);
+  const [togglingSubscribers, setTogglingSubscribers] = useState(false);
+  const [togglingSubscribing, setTogglingSubscribing] = useState(false);
   const [safePin, setSafePin] = useState('');
   const [duressPin, setDuressPin] = useState('');
   const [savingPins, setSavingPins] = useState(false);
 
   const showLocOnPosts = user.show_location_on_posts !== 0;
-  const showSubsPublic = user.show_subscriptions_public !== 0;
+  const showSubscribersPublic = (user.show_subscribers_public ?? user.show_subscriptions_public) !== 0;
+  const showSubscribingPublic = (user.show_subscribing_public ?? user.show_subscriptions_public) !== 0;
 
   const handleDetectLocation = async () => {
     setDetecting(true);
@@ -65,24 +67,45 @@ export function SettingsPanel({
     }
   };
 
-  const handleToggleSubsPublic = async () => {
-    setTogglingSubs(true);
+  const handleToggleSubscribersPublic = async () => {
+    setTogglingSubscribers(true);
     try {
-      const next = !showSubsPublic;
+      const next = !showSubscribersPublic;
       await apiRequest('/api/settings', {
         method: 'PATCH',
-        body: { showSubscriptionsPublic: next },
+        body: { showSubscribersPublic: next },
       });
       await onRefresh();
       onToast(
         next
-          ? 'Your Subscribers & Subscribing lists are now visible to everyone.'
-          : 'Your Subscribers & Subscribing lists are now hidden from other users.'
+          ? 'Your Subscribers list is now visible to everyone.'
+          : 'Your Subscribers list is now hidden from other users.'
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to update privacy setting.', true);
     } finally {
-      setTogglingSubs(false);
+      setTogglingSubscribers(false);
+    }
+  };
+
+  const handleToggleSubscribingPublic = async () => {
+    setTogglingSubscribing(true);
+    try {
+      const next = !showSubscribingPublic;
+      await apiRequest('/api/settings', {
+        method: 'PATCH',
+        body: { showSubscribingPublic: next },
+      });
+      await onRefresh();
+      onToast(
+        next
+          ? 'Your Subscribing list is now visible to everyone.'
+          : 'Your Subscribing list is now hidden from other users.'
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update privacy setting.', true);
+    } finally {
+      setTogglingSubscribing(false);
     }
   };
 
@@ -191,31 +214,76 @@ export function SettingsPanel({
       <div className="list-row">
         <div className="row-between" style={{ gap: 12 }}>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 500, fontSize: 14 }}>Public Subscribers &amp; Subscribing</div>
+            <div style={{ fontWeight: 500, fontSize: 14 }}>Public Subscribers</div>
             <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
-              {showSubsPublic
-                ? 'Everyone can view your Subscribers and Subscribing lists.'
-                : 'Hidden from other users — only you can view your lists.'}
+              {showSubscribersPublic
+                ? 'Everyone can view who subscribes to you.'
+                : 'Hidden from other users — only you can view your Subscribers.'}
             </div>
           </div>
           <button
-            id="toggle-subs-public"
+            id="toggle-subscribers-public"
             type="button"
             role="switch"
-            aria-checked={showSubsPublic}
-            disabled={togglingSubs}
-            onClick={handleToggleSubsPublic}
+            aria-checked={showSubscribersPublic}
+            disabled={togglingSubscribers}
+            onClick={handleToggleSubscribersPublic}
             style={{
               width: 44,
               height: 26,
               borderRadius: 999,
               border: 'none',
               padding: 2,
-              background: showSubsPublic ? 'var(--safe-emerald)' : 'var(--border-strong)',
+              background: showSubscribersPublic ? 'var(--safe-emerald)' : 'var(--border-strong)',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: showSubsPublic ? 'flex-end' : 'flex-start',
+              justifyContent: showSubscribersPublic ? 'flex-end' : 'flex-start',
+              transition: 'background-color 0.16s ease',
+              flexShrink: 0,
+            }}
+          >
+            <span
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: '50%',
+                background: '#FFFFFF',
+                boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+              }}
+            />
+          </button>
+        </div>
+      </div>
+
+      <div className="list-row">
+        <div className="row-between" style={{ gap: 12 }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 500, fontSize: 14 }}>Public Subscribing</div>
+            <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+              {showSubscribingPublic
+                ? 'Everyone can view who you subscribe to.'
+                : 'Hidden from other users — only you can view who you subscribe to.'}
+            </div>
+          </div>
+          <button
+            id="toggle-subscribing-public"
+            type="button"
+            role="switch"
+            aria-checked={showSubscribingPublic}
+            disabled={togglingSubscribing}
+            onClick={handleToggleSubscribingPublic}
+            style={{
+              width: 44,
+              height: 26,
+              borderRadius: 999,
+              border: 'none',
+              padding: 2,
+              background: showSubscribingPublic ? 'var(--safe-emerald)' : 'var(--border-strong)',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: showSubscribingPublic ? 'flex-end' : 'flex-start',
               transition: 'background-color 0.16s ease',
               flexShrink: 0,
             }}

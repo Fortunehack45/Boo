@@ -90,6 +90,14 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return params.get('post');
   });
+  const [activeReplyId, setActiveReplyId] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('reply');
+  });
+  const openPost = (postId: string, replyId?: string) => {
+    setActiveReplyId(replyId || null);
+    setActivePostId(postId);
+  };
   const [sharingPost, setSharingPost] = useState<FeedPost | null>(null);
   const [searchInitialQuery, setSearchInitialQuery] = useState('');
   const [chatPeerId, setChatPeerId] = useState<string | null>(null);
@@ -780,15 +788,21 @@ export default function App() {
         {activePostId ? (
           <PostDetailView
             postId={activePostId}
+            initialReplyId={activeReplyId}
             currentUser={user}
-            onBack={() => setActivePostId(null)}
+            onBack={() => {
+              setActivePostId(null);
+              setActiveReplyId(null);
+            }}
             onOpenProfile={(id) => {
               setActivePostId(null);
+              setActiveReplyId(null);
               openProfile(id);
             }}
             onSharePost={setSharingPost}
             onClickHashtag={(tag) => {
               setActivePostId(null);
+              setActiveReplyId(null);
               setSearchInitialQuery(`#${tag}`);
               setTab('search');
             }}
@@ -801,7 +815,7 @@ export default function App() {
                 user={user}
                 profiles={profiles}
                 onOpenProfile={openProfile}
-                onOpenPost={setActivePostId}
+                onOpenPost={openPost}
                 onSharePost={setSharingPost}
                 onClickHashtag={(tag) => {
                   setSearchInitialQuery(`#${tag}`);
@@ -815,7 +829,7 @@ export default function App() {
               <SearchPanel
                 initialQuery={searchInitialQuery}
                 onOpenProfile={openProfile}
-                onOpenPost={setActivePostId}
+                onOpenPost={openPost}
                 onSharePost={setSharingPost}
                 onToast={showToast}
               />
@@ -824,7 +838,7 @@ export default function App() {
             {tab === 'bookmarks' && (
               <BookmarksPanel
                 onOpenProfile={openProfile}
-                onOpenPost={setActivePostId}
+                onOpenPost={openPost}
                 onSharePost={setSharingPost}
                 onClickHashtag={(tag) => {
                   setSearchInitialQuery(`#${tag}`);
@@ -839,7 +853,7 @@ export default function App() {
                 items={notifications}
                 onRefresh={refreshAll}
                 onOpenProfile={openProfile}
-                onOpenPost={setActivePostId}
+                onOpenPost={openPost}
                 onOpenChat={openChatWith}
               />
             )}
@@ -851,7 +865,7 @@ export default function App() {
                 initialPeerId={chatPeerId}
                 onClearInitialPeer={() => setChatPeerId(null)}
                 onOpenProfile={openProfile}
-                onOpenPost={(id) => setActivePostId(id)}
+                onOpenPost={(id) => openPost(id)}
                 onBookWithUser={openBookingWith}
                 onToast={showToast}
               />
@@ -886,7 +900,7 @@ export default function App() {
                   setTab('home');
                 }}
                 onOpenProfile={openProfile}
-                onOpenPost={setActivePostId}
+                onOpenPost={openPost}
                 onSharePost={setSharingPost}
                 onClickHashtag={(tag) => {
                   setSearchInitialQuery(`#${tag}`);

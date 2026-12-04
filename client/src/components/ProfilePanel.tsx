@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  BarChart2,
+  Bookmark,
   Calendar,
   CalendarCheck,
   Camera,
@@ -16,19 +18,21 @@ import {
   Lock,
   MapPin,
   MessageCircle,
+  Search,
+  Share2,
   ShieldCheck,
   SlidersHorizontal,
   UserCheck,
   UserPlus,
   Wallet,
-  X,
 } from 'lucide-react';
-import { apiRequest, formatRelativeTime, type FeedPost, type FullProfileResponse, type User } from '../api';
+import { apiRequest, formatCompactNumber, formatRelativeTime, type FeedPost, type FullProfileResponse, type ProfileReplyItem, type User } from '../api';
 import { analyzeAndPrepareImage, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar, BANNER_PRESETS, getBannerStyle } from './Avatar';
 import { Dropdown } from './Dropdown';
 import { ImageEditorModal } from './ImageEditorModal';
 import { PostCard } from './PostCard';
+import { RichPostText } from './RichPostText';
 
 interface ProfilePanelProps {
   currentUser: User;
@@ -36,7 +40,7 @@ interface ProfilePanelProps {
   isViewingOther: boolean;
   onBack?: () => void;
   onOpenProfile: (usernameOrId: string) => void;
-  onOpenPost: (postId: string) => void;
+  onOpenPost: (postId: string, replyId?: string) => void;
   onSharePost: (post: FeedPost) => void;
   onClickHashtag: (tag: string) => void;
   onMessageUser: (userId: string) => void;
@@ -92,7 +96,8 @@ export function ProfilePanel({
   const [cropTarget, setCropTarget] = useState<{ mode: 'avatar' | 'banner'; src: string } | null>(null);
   const [subsModal, setSubsModal] = useState<'subscribers' | 'subscribing' | null>(null);
   const [subsLoading, setSubsLoading] = useState(false);
-  const [subsHidden, setSubsHidden] = useState(false);
+  const [subscribersHidden, setSubscribersHidden] = useState(false);
+  const [subscribingHidden, setSubscribingHidden] = useState(false);
   const [subsData, setSubsData] = useState<{
     subscribers: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; precise_location: string; city: string; is_subscribed: boolean }>;
     subscribing: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; precise_location: string; city: string; is_subscribed: boolean }>;
@@ -128,10 +133,13 @@ export function ProfilePanel({
     try {
       const res = await apiRequest<{
         hidden: boolean;
+        subscribersHidden?: boolean;
+        subscribingHidden?: boolean;
         subscribers: typeof subsData.subscribers;
         subscribing: typeof subsData.subscribing;
       }>(`/api/users/${encodeURIComponent(data.profile.id)}/subscriptions`);
-      setSubsHidden(res.hidden);
+      setSubscribersHidden(Boolean(res.subscribersHidden ?? res.hidden));
+      setSubscribingHidden(Boolean(res.subscribingHidden ?? res.hidden));
       setSubsData({ subscribers: res.subscribers || [], subscribing: res.subscribing || [] });
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to load list.', true);
@@ -264,6 +272,47 @@ export function ProfilePanel({
     onToast(res.bookmarked ? 'Saved to Bookmarks.' : 'Removed from Bookmarks.');
   };
 
+  const handleLikeReply = async (commentId: string) => {
+    await apiRequest(`/api/comments/${commentId}/like`, { method: 'POST' });
+    await loadProfile(true);
+  };
+
+  const handleBookmarkReply = async (commentId: string) => {
+    const res = await apiRequest<{ bookmarked: boolean }>(`/api/comments/${commentId}/bookmark`, { method: 'POST' });
+    await loadProfile(true);
+    onToast(res.bookmarked ? 'Reply saved to Bookmarks.' : 'Reply removed from Bookmarks.');
+  };
+
+  const handleShareReply = async (rep: ProfileReplyItem) => {
+    const url = `${window.location.origin}/?post=${encodeURIComponent(rep.post_id)}&reply=${encodeURIComponent(rep.id)}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `Reply on Aegis`,
+          text: rep.content.slice(0, 140),
+          url,
+        });
+        return;
+      } catch {
+        // fallback
+      }
+    }
+    navigator.clipboard?.writeText(url).catch(() => {});
+    onToast('Reply link copied.');
+  };
+
+  const [subsSearch, setSubsSearch] = useState('');
+
+  const handleToggleSubInList = async (targetId: string) => {
+    try {
+      await apiRequest(`/api/users/${targetId}/subscribe`, { method: 'POST' });
+      if (subsModal) await openSubsModal(subsModal);
+      await loadProfile(true);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update subscription.', true);
+    }
+  };
+
   if (loading && !data) {
     return <div className="section-pad muted" style={{ textAlign: 'center', padding: 36 }}>Loading profile…</div>;
   }
@@ -279,6 +328,176 @@ export function ProfilePanel({
     month: 'long',
     year: 'numeric',
   });
+
+  // Full-Page Subscribers / Subscribing View (Instagram / TikTok / X style)
+  if (subsModal) {
+    const rawList = subsModal === 'subscribers' ? subsData.subscribers : subsData.subscribing;
+    const q = subsSearch.trim().toLowerCase();
+    const filteredList = q
+      ? rawList.filter(
+          (u) =>
+            u.display_alias.toLowerCase().includes(q) ||
+            u.username.toLowerCase().includes(q) ||
+            (u.precise_location || u.city || '').toLowerCase().includes(q)
+        )
+      : rawList;
+
+    return (
+      <div style={{ minHeight: 'calc(100dvh - 112px)', display: 'flex', flexDirection: 'column' }}>
+        {/* Sticky Page Header */}
+        <div
+          className="row"
+          style={{
+            padding: '10px 12px',
+            borderBottom: '1px solid var(--border-hairline)',
+            background: 'var(--chat-bar-bg)',
+            backdropFilter: 'blur(24px) saturate(160%)',
+            WebkitBackdropFilter: 'blur(24px) saturate(160%)',
+            position: 'sticky',
+            top: 54,
+            zIndex: 20,
+            gap: 12,
+          }}
+        >
+          <button
+            id="btn-subs-page-back"
+            type="button"
+            className="btn btn-ghost btn-icon"
+            aria-label="Back to profile"
+            onClick={() => {
+              setSubsModal(null);
+              setSubsSearch('');
+            }}
+          >
+            <ArrowLeft size={18} />
+          </button>
+          <div style={{ minWidth: 0 }}>
+            <div className="row" style={{ gap: 5 }}>
+              <strong style={{ fontSize: 16, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {profile.display_alias}
+              </strong>
+              {profile.kyc_status === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" />}
+            </div>
+            <div className="muted" style={{ fontSize: 12.5 }}>@{profile.username}</div>
+          </div>
+        </div>
+
+        {/* Full-Width Underline Tabs */}
+        <div className="underline-tabs static-tabs" role="tablist">
+          <button
+            type="button"
+            className={`underline-tab ${subsModal === 'subscribers' ? 'active' : ''}`}
+            onClick={() => setSubsModal('subscribers')}
+          >
+            Subscribers ({profile.subscribers_count})
+          </button>
+          <button
+            type="button"
+            className={`underline-tab ${subsModal === 'subscribing' ? 'active' : ''}`}
+            onClick={() => setSubsModal('subscribing')}
+          >
+            Subscribing ({profile.subscribing_count})
+          </button>
+        </div>
+
+        {!(subsModal === 'subscribers' ? subscribersHidden : subscribingHidden) && (
+          <div style={{ padding: '10px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
+            <div
+              className="row"
+              style={{
+                background: 'var(--bg-subtle)',
+                border: '1px solid var(--border-hairline)',
+                borderRadius: 'var(--radius-pill)',
+                padding: '0 12px',
+                height: 38,
+              }}
+            >
+              <Search size={15} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
+              <input
+                type="text"
+                placeholder={`Search ${subsModal}…`}
+                value={subsSearch}
+                onChange={(e) => setSubsSearch(e.target.value)}
+                style={{
+                  flex: 1,
+                  border: 'none',
+                  background: 'transparent',
+                  outline: 'none',
+                  fontSize: 14,
+                  color: 'var(--ink-primary)',
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        <div style={{ flex: 1 }}>
+          {subsLoading ? (
+            <div className="section-pad muted" style={{ textAlign: 'center', padding: 40 }}>
+              Loading…
+            </div>
+          ) : (subsModal === 'subscribers' ? subscribersHidden : subscribingHidden) ? (
+            <div className="section-pad" style={{ textAlign: 'center', padding: 52 }}>
+              <Lock size={30} color="var(--ink-muted)" style={{ marginBottom: 10 }} />
+              <div style={{ fontWeight: 700, fontSize: 16 }}>
+                {subsModal === 'subscribers' ? 'Subscribers list is private' : 'Subscribing list is private'}
+              </div>
+              <p className="muted" style={{ margin: '6px auto 0', fontSize: 13.5, maxWidth: 280 }}>
+                @{profile.username} has chosen to hide their {subsModal === 'subscribers' ? 'Subscribers' : 'Subscribing'} list from other users.
+              </p>
+            </div>
+          ) : filteredList.length === 0 ? (
+            <div className="section-pad muted" style={{ textAlign: 'center', padding: 42, fontSize: 14 }}>
+              {q ? `No matches for "${subsSearch}".` : `No ${subsModal} yet.`}
+            </div>
+          ) : (
+            filteredList.map((u) => (
+              <div
+                key={u.id}
+                className="list-row clickable"
+                onClick={() => {
+                  setSubsModal(null);
+                  setSubsSearch('');
+                  onOpenProfile(u.username);
+                }}
+              >
+                <div className="row-between" style={{ gap: 10 }}>
+                  <div className="row" style={{ gap: 11, minWidth: 0, flex: 1 }}>
+                    <Avatar name={u.display_alias} avatarUrl={u.avatar_url} size={44} />
+                    <div style={{ minWidth: 0 }}>
+                      <div className="row" style={{ gap: 5 }}>
+                        <strong style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {u.display_alias}
+                        </strong>
+                        {u.kyc_status === 'VERIFIED' && <ShieldCheck size={14} color="#0E7C5F" style={{ flexShrink: 0 }} />}
+                      </div>
+                      <div className="muted" style={{ fontSize: 12.5 }}>@{u.username}</div>
+                      <div className="muted" style={{ fontSize: 12, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {u.precise_location || u.city}
+                      </div>
+                    </div>
+                  </div>
+                  {u.id !== currentUser.id && (
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${u.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
+                      style={{ flexShrink: 0 }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggleSubInList(u.id);
+                      }}
+                    >
+                      {u.is_subscribed ? <><UserCheck size={13} /> Subscribed</> : <><UserPlus size={13} /> Subscribe</>}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    );
+  }
 
   const effectiveTab = !isMe && subTab === 'likes' ? 'posts' : subTab;
   const activePostList =
@@ -439,6 +658,9 @@ export function ProfilePanel({
           >
             <strong>{profile.subscribers_count}</strong>
             <span className="muted">{profile.subscribers_count === 1 ? 'Subscriber' : 'Subscribers'}</span>
+            {!isMe && (profile.show_subscribers_public ?? profile.show_subscriptions_public) === 0 && (
+              <Lock size={11} color="var(--ink-muted)" />
+            )}
           </button>
           <button
             id="btn-view-subscribing"
@@ -449,12 +671,10 @@ export function ProfilePanel({
           >
             <strong>{profile.subscribing_count}</strong>
             <span className="muted">Subscribing</span>
+            {!isMe && (profile.show_subscribing_public ?? profile.show_subscriptions_public) === 0 && (
+              <Lock size={11} color="var(--ink-muted)" />
+            )}
           </button>
-          {!isMe && profile.show_subscriptions_public === 0 && (
-            <span className="muted" style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-              <Lock size={11} /> Private
-            </span>
-          )}
         </div>
       </div>
 
@@ -466,7 +686,7 @@ export function ProfilePanel({
           className={`underline-tab ${effectiveTab === 'posts' ? 'active' : ''}`}
           onClick={() => setSubTab('posts')}
         >
-          Posts ({data.posts.length})
+          Posts
         </button>
         <button
           id="profile-tab-replies"
@@ -474,7 +694,7 @@ export function ProfilePanel({
           className={`underline-tab ${effectiveTab === 'replies' ? 'active' : ''}`}
           onClick={() => setSubTab('replies')}
         >
-          Replies ({(data.replies || []).length})
+          Replies
         </button>
         <button
           id="profile-tab-reposts"
@@ -482,7 +702,7 @@ export function ProfilePanel({
           className={`underline-tab ${effectiveTab === 'reposts' ? 'active' : ''}`}
           onClick={() => setSubTab('reposts')}
         >
-          Reposts ({data.reposts.length})
+          Reposts
         </button>
         <button
           id="profile-tab-collabs"
@@ -490,7 +710,7 @@ export function ProfilePanel({
           className={`underline-tab ${effectiveTab === 'collabs' ? 'active' : ''}`}
           onClick={() => setSubTab('collabs')}
         >
-          Collabs ({data.collabs.length})
+          Collabs
         </button>
         {isMe && (
           <button
@@ -500,7 +720,7 @@ export function ProfilePanel({
             onClick={() => setSubTab('likes')}
           >
             <span className="row" style={{ gap: 4, justifyContent: 'center' }}>
-              <Lock size={11} /> Likes ({(data.likes || []).length})
+              <Lock size={11} /> Likes
             </span>
           </button>
         )}
@@ -533,35 +753,105 @@ export function ProfilePanel({
               key={rep.id}
               className="feed-item"
               style={{ cursor: 'pointer' }}
-              onClick={() => onOpenPost(rep.post_id)}
+              onClick={() => onOpenPost(rep.post_id, rep.id)}
             >
-              <div className="row muted" style={{ gap: 6, fontSize: 12.5, marginBottom: 6 }}>
-                <CornerDownRight size={13} />
-                <span>
-                  Replying to <strong style={{ color: '#1D9BF0' }}>@{rep.post_author_username}</strong>
-                </span>
-                <span>·</span>
-                <span>{formatRelativeTime(rep.created_at)}</span>
-              </div>
-              <p className="post-body" style={{ marginTop: 0 }}>{rep.content}</p>
-              <div
-                className="card-subtle muted"
-                style={{
-                  marginTop: 8,
-                  padding: '8px 10px',
-                  fontSize: 12.5,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <strong>{rep.post_author_alias}:</strong> {rep.post_content || 'Media post'}
-              </div>
-              {rep.likes_count > 0 && (
-                <div className="row muted" style={{ gap: 4, marginTop: 6, fontSize: 12 }}>
-                  <Heart size={12} /> {rep.likes_count}
+              <div className="row" style={{ alignItems: 'flex-start', gap: 11 }}>
+                <Avatar name={profile.display_alias} avatarUrl={profile.avatar_url} size={40} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="row-between" style={{ gap: 8 }}>
+                    <div className="row" style={{ gap: 5, minWidth: 0, overflow: 'hidden' }}>
+                      <strong style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {profile.display_alias}
+                      </strong>
+                      {profile.kyc_status === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" style={{ flexShrink: 0 }} />}
+                      <span className="muted" style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        @{profile.username}
+                      </span>
+                    </div>
+                    <span className="muted" style={{ fontSize: 12, flexShrink: 0 }}>
+                      {formatRelativeTime(rep.created_at)}
+                    </span>
+                  </div>
+                  <div className="row muted" style={{ gap: 4, fontSize: 12.5, marginTop: 1 }}>
+                    <CornerDownRight size={12} />
+                    <span>
+                      Replying to <strong style={{ color: '#1D9BF0' }}>@{rep.post_author_username}</strong>
+                    </span>
+                  </div>
+                  <p className="post-body" style={{ marginTop: 6 }}>
+                    <RichPostText
+                      text={rep.content}
+                      onOpenProfile={onOpenProfile}
+                      onClickHashtag={onClickHashtag}
+                    />
+                  </p>
+                  <div
+                    className="card-subtle muted"
+                    style={{
+                      marginTop: 8,
+                      padding: '8px 10px',
+                      fontSize: 12.5,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    <strong>{rep.post_author_alias}:</strong> {rep.post_content || 'Media post'}
+                  </div>
+
+                  {/* Full X/Twitter-style Action Bar: Reply · Like · Views · Bookmark · Share */}
+                  <div
+                    className="post-actions"
+                    style={{ justifyContent: 'space-between', maxWidth: 380 }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      className="post-action-btn"
+                      aria-label="Reply"
+                      onClick={() => onOpenPost(rep.post_id, rep.id)}
+                    >
+                      <MessageCircle size={15} />
+                      <span>{rep.replies_count ?? 0}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`post-action-btn ${rep.liked_by_me ? 'active-like' : ''}`}
+                      aria-label="Like reply"
+                      onClick={() => handleLikeReply(rep.id)}
+                    >
+                      <Heart size={15} fill={rep.liked_by_me ? 'currentColor' : 'none'} />
+                      <span>{rep.likes_count}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="post-action-btn"
+                      aria-label="Views"
+                      onClick={() => onOpenPost(rep.post_id, rep.id)}
+                    >
+                      <BarChart2 size={15} />
+                      <span>{formatCompactNumber(rep.views_count ?? 1)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="post-action-btn"
+                      aria-label={rep.bookmarked_by_me ? 'Remove reply bookmark' : 'Bookmark reply'}
+                      style={rep.bookmarked_by_me ? { color: '#1D9BF0' } : undefined}
+                      onClick={() => handleBookmarkReply(rep.id)}
+                    >
+                      <Bookmark size={15} fill={rep.bookmarked_by_me ? 'currentColor' : 'none'} />
+                    </button>
+                    <button
+                      type="button"
+                      className="post-action-btn"
+                      aria-label="Share reply"
+                      onClick={() => handleShareReply(rep)}
+                    >
+                      <Share2 size={14} />
+                    </button>
+                  </div>
                 </div>
-              )}
+              </div>
             </article>
           ))
         )
@@ -779,85 +1069,6 @@ export function ProfilePanel({
             setCropTarget(null);
           }}
         />
-      )}
-
-      {/* Subscribers / Subscribing Modal (Respects Public/Private Visibility Setting) */}
-      {subsModal && (
-        <div className="modal-backdrop" onClick={() => setSubsModal(null)}>
-          <div
-            className="modal-sheet"
-            style={{ maxHeight: '82dvh', display: 'flex', flexDirection: 'column', padding: 0, overflow: 'hidden' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="row-between" style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
-              <div style={{ fontWeight: 700, fontSize: 16 }}>@{profile.username}</div>
-              <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={() => setSubsModal(null)}>
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="underline-tabs static-tabs" role="tablist">
-              <button
-                type="button"
-                className={`underline-tab ${subsModal === 'subscribers' ? 'active' : ''}`}
-                onClick={() => setSubsModal('subscribers')}
-              >
-                Subscribers ({profile.subscribers_count})
-              </button>
-              <button
-                type="button"
-                className={`underline-tab ${subsModal === 'subscribing' ? 'active' : ''}`}
-                onClick={() => setSubsModal('subscribing')}
-              >
-                Subscribing ({profile.subscribing_count})
-              </button>
-            </div>
-
-            <div style={{ flex: 1, overflowY: 'auto' }}>
-              {subsLoading ? (
-                <div className="section-pad muted" style={{ textAlign: 'center', padding: 32 }}>
-                  Loading…
-                </div>
-              ) : subsHidden ? (
-                <div className="section-pad" style={{ textAlign: 'center', padding: 38 }}>
-                  <Lock size={26} color="var(--ink-muted)" style={{ marginBottom: 8 }} />
-                  <div style={{ fontWeight: 600 }}>List is private</div>
-                  <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
-                    @{profile.username} chose to hide their Subscribers and Subscribing lists from the public.
-                  </p>
-                </div>
-              ) : (subsModal === 'subscribers' ? subsData.subscribers : subsData.subscribing).length === 0 ? (
-                <div className="section-pad muted" style={{ textAlign: 'center', padding: 32, fontSize: 13.5 }}>
-                  No {subsModal} yet.
-                </div>
-              ) : (
-                (subsModal === 'subscribers' ? subsData.subscribers : subsData.subscribing).map((u) => (
-                  <div
-                    key={u.id}
-                    className="list-row clickable"
-                    onClick={() => {
-                      setSubsModal(null);
-                      onOpenProfile(u.username);
-                    }}
-                  >
-                    <div className="row" style={{ gap: 11 }}>
-                      <Avatar name={u.display_alias} avatarUrl={u.avatar_url} size={40} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div className="row" style={{ gap: 5 }}>
-                          <strong style={{ fontSize: 14 }}>{u.display_alias}</strong>
-                          {u.kyc_status === 'VERIFIED' && <ShieldCheck size={13} color="#0E7C5F" />}
-                        </div>
-                        <div className="muted" style={{ fontSize: 12.5 }}>
-                          @{u.username} · {u.city}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
       )}
     </div>
   );

@@ -13,6 +13,8 @@ export interface User {
   banner_url: string;
   show_location_on_posts?: number;
   show_subscriptions_public?: number;
+  show_subscribers_public?: number;
+  show_subscribing_public?: number;
   dob: string;
   kyc_status: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
   created_at: string;
@@ -98,11 +100,15 @@ export interface ProfileReplyItem {
   post_id: string;
   parent_comment_id: string | null;
   content: string;
+  views_count?: number;
+  replies_count?: number;
   created_at: string;
   post_content: string;
   post_author_alias: string;
   post_author_username: string;
   likes_count: number;
+  liked_by_me?: boolean;
+  bookmarked_by_me?: boolean;
 }
 
 export interface PostComment {
@@ -138,6 +144,8 @@ export interface FullProfileResponse {
     avatar_url: string;
     banner_url: string;
     show_subscriptions_public?: number;
+    show_subscribers_public?: number;
+    show_subscribing_public?: number;
     kyc_status: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
     created_at: string;
     subscribers_count: number;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, AtSign, BarChart2, Bookmark, Heart, MapPin, MessageCircle, Repeat2, Share2, ShieldCheck, Users } from 'lucide-react';
 import {
   apiRequest,
@@ -288,6 +288,7 @@ function XReplyRow({
 
 interface PostDetailViewProps {
   postId: string;
+  initialReplyId?: string | null;
   currentUser: User;
   onBack: () => void;
   onOpenProfile: (usernameOrId: string) => void;
@@ -298,6 +299,7 @@ interface PostDetailViewProps {
 
 export function PostDetailView({
   postId,
+  initialReplyId = null,
   currentUser,
   onBack,
   onOpenProfile,
@@ -312,9 +314,11 @@ export function PostDetailView({
   const [submitting, setSubmitting] = useState(false);
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const [focusedReplyId, setFocusedReplyId] = useState<string | null>(() => {
+    if (initialReplyId) return initialReplyId;
     const params = new URLSearchParams(window.location.search);
     return params.get('reply');
   });
+  const focusedReplyRef = useRef<HTMLElement | null>(null);
 
   const loadAll = async () => {
     try {
@@ -333,13 +337,22 @@ export function PostDetailView({
 
   useEffect(() => {
     setLoading(true);
-    setFocusedReplyId(null);
+    setFocusedReplyId(initialReplyId || null);
     loadAll();
-  }, [postId]);
+  }, [postId, initialReplyId]);
 
   const { map: commentMap, roots: tree } = useMemo(() => buildCommentIndex(comments), [comments]);
 
   const focusedNode = focusedReplyId ? commentMap.get(focusedReplyId) || null : null;
+
+  // Pin the expanded reply right to the top of the viewport (X/Twitter behavior: parent sits cleanly above on scroll-up)
+  useEffect(() => {
+    if (focusedNode && focusedReplyRef.current) {
+      requestAnimationFrame(() => {
+        focusedReplyRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' });
+      });
+    }
+  }, [focusedNode?.id]);
 
   // Compute ancestor reply chain above focusedNode (from top-level comment down to immediate parent)
   const ancestorReplies = useMemo(() => {
@@ -368,7 +381,6 @@ export function PostDetailView({
     setFocusedReplyId(id);
     setReplyingToId(null);
     setReplyDraft('');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleReplyFocal = async () => {
@@ -540,8 +552,15 @@ export function PostDetailView({
             </div>
           ))}
 
-          {/* Expanded Focal Reply Card (Full X/Twitter Post Style) */}
-          <article style={{ padding: '12px 16px 12px', borderBottom: '1px solid var(--border-hairline)' }}>
+          {/* Expanded Focal Reply Card (Full X/Twitter Post Style — pinned to top of viewport) */}
+          <article
+            ref={focusedReplyRef}
+            style={{
+              padding: '14px 16px 12px',
+              borderBottom: '1px solid var(--border-hairline)',
+              scrollMarginTop: 108,
+            }}
+          >
             <div className="row" style={{ gap: 11 }}>
               <Avatar
                 name={focusedNode.author_alias}

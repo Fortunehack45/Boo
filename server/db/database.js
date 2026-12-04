@@ -15,6 +15,15 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   const db = new DatabaseSync(dbPath);
   const schema = fs.readFileSync(SCHEMA_PATH, 'utf8');
   db.exec(schema);
+  const cols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!cols.includes('show_subscribers_public')) {
+    db.exec('ALTER TABLE users ADD COLUMN show_subscribers_public INTEGER NOT NULL DEFAULT 1');
+    db.exec('UPDATE users SET show_subscribers_public = show_subscriptions_public');
+  }
+  if (!cols.includes('show_subscribing_public')) {
+    db.exec('ALTER TABLE users ADD COLUMN show_subscribing_public INTEGER NOT NULL DEFAULT 1');
+    db.exec('UPDATE users SET show_subscribing_public = show_subscriptions_public');
+  }
   return db;
 }
 

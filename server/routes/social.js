@@ -624,39 +624,43 @@ export function registerSocialRoutes(app, db, requireAuth) {
   // ---------------------------------------------------------------------------
   app.get('/api/users/:id/subscriptions', requireAuth, (req, res) => {
     const target = db.prepare(`
-      SELECT id, display_alias, username, show_subscriptions_public
+      SELECT id, display_alias, username, show_subscriptions_public, show_subscribers_public, show_subscribing_public
       FROM users WHERE id = ? OR lower(username) = lower(?)
     `).get(req.params.id, req.params.id);
     if (!target) return res.status(404).json({ error: 'User not found.' });
 
     const isMe = target.id === req.user.id;
-    const isPublic = Boolean(target.show_subscriptions_public);
-    if (!isMe && !isPublic) {
-      return res.json({ hidden: true, subscribers: [], subscribing: [] });
-    }
+    const subscribersHidden = !isMe && target.show_subscribers_public === 0;
+    const subscribingHidden = !isMe && target.show_subscribing_public === 0;
 
-    const subscribers = db.prepare(`
-      SELECT
-        u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.precise_location, u.city,
-        EXISTS(SELECT 1 FROM subscriptions s2 WHERE s2.subscriber_id = ? AND s2.target_user_id = u.id) as is_subscribed
-      FROM subscriptions s
-      JOIN users u ON u.id = s.subscriber_id
-      WHERE s.target_user_id = ?
-      ORDER BY s.created_at DESC
-    `).all(req.user.id, target.id);
+    const subscribers = subscribersHidden
+      ? []
+      : db.prepare(`
+          SELECT
+            u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.precise_location, u.city,
+            EXISTS(SELECT 1 FROM subscriptions s2 WHERE s2.subscriber_id = ? AND s2.target_user_id = u.id) as is_subscribed
+          FROM subscriptions s
+          JOIN users u ON u.id = s.subscriber_id
+          WHERE s.target_user_id = ?
+          ORDER BY s.created_at DESC
+        `).all(req.user.id, target.id);
 
-    const subscribing = db.prepare(`
-      SELECT
-        u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.precise_location, u.city,
-        EXISTS(SELECT 1 FROM subscriptions s2 WHERE s2.subscriber_id = ? AND s2.target_user_id = u.id) as is_subscribed
-      FROM subscriptions s
-      JOIN users u ON u.id = s.target_user_id
-      WHERE s.subscriber_id = ?
-      ORDER BY s.created_at DESC
-    `).all(req.user.id, target.id);
+    const subscribing = subscribingHidden
+      ? []
+      : db.prepare(`
+          SELECT
+            u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.precise_location, u.city,
+            EXISTS(SELECT 1 FROM subscriptions s2 WHERE s2.subscriber_id = ? AND s2.target_user_id = u.id) as is_subscribed
+          FROM subscriptions s
+          JOIN users u ON u.id = s.target_user_id
+          WHERE s.subscriber_id = ?
+          ORDER BY s.created_at DESC
+        `).all(req.user.id, target.id);
 
     res.json({
-      hidden: false,
+      hidden: subscribersHidden && subscribingHidden,
+      subscribersHidden,
+      subscribingHidden,
       subscribers: subscribers.map((u) => ({ ...u, is_subscribed: Boolean(u.is_subscribed) })),
       subscribing: subscribing.map((u) => ({ ...u, is_subscribed: Boolean(u.is_subscribed) })),
     });
@@ -667,7 +671,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const profile = db.prepare(`
       SELECT
         id, role, display_alias, username, username_change_count,
-        city, precise_location, bio, avatar_url, banner_url, show_subscriptions_public, kyc_status, created_at
+        city, precise_location, bio, avatar_url, banner_url,
+        show_subscriptions_public, show_subscribers_public, show_subscribing_public,
+        kyc_status, created_at
       FROM users
       WHERE id = ? OR lower(username) = lower(?)
     `).get(identifier, identifier);
@@ -713,18 +719,26 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const replies = db.prepare(`
       SELECT
-        c.id, c.post_id, c.parent_comment_id, c.content, c.created_at,
+        c.id, c.post_id, c.parent_comment_id, c.content, c.views_count, c.created_at,
         p.content as post_content,
         pu.display_alias as post_author_alias,
         pu.username as post_author_username,
-        (SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id) as likes_count
+        (SELECT COUNT(*) FROM post_comments c2 WHERE c2.parent_comment_id = c.id) as replies_count,
+        (SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id) as likes_count,
+        EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = ?) as liked_by_me,
+        EXISTS(SELECT 1 FROM comment_bookmarks cb WHERE cb.comment_id = c.id AND cb.user_id = ?) as bookmarked_by_me
       FROM post_comments c
       JOIN posts p ON p.id = c.post_id
       JOIN users pu ON pu.id = p.author_id
       WHERE c.author_id = ?
       ORDER BY c.created_at DESC
       LIMIT 40
-    `).all(profile.id);
+    `).all(req.user.id, req.user.id, profile.id).map((r) => ({
+      ...r,
+      views_count: r.views_count ?? 1,
+      liked_by_me: Boolean(r.liked_by_me),
+      bookmarked_by_me: Boolean(r.bookmarked_by_me),
+    }));
 
     // Strictly private: Liked posts are ONLY returned when viewing your own profile
     const isMe = profile.id === req.user.id;
@@ -840,7 +854,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const updated = db.prepare(`
       SELECT id, email, phone, role, display_alias, username, username_change_count,
-             city, precise_location, bio, avatar_url, banner_url, show_location_on_posts, show_subscriptions_public, dob, kyc_status, created_at
+             city, precise_location, bio, avatar_url, banner_url, show_location_on_posts, show_subscriptions_public, show_subscribers_public, show_subscribing_public, dob, kyc_status, created_at
       FROM users WHERE id = ?
     `).get(req.user.id);
 
@@ -880,7 +894,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
   // 3. SEARCH (Users by name, @username, Nigeria location + Posts)
   // ---------------------------------------------------------------------------
   app.get('/api/search', requireAuth, (req, res) => {
-    const q = String(req.query.q || '').trim().toLowerCase();
+    const rawQ = String(req.query.q || '').trim().toLowerCase();
+    const q = rawQ.startsWith('@') ? rawQ.slice(1).trim() : rawQ;
     const location = String(req.query.location || '').trim().toLowerCase();
     const verifiedOnly = req.query.verifiedOnly === 'true';
 
@@ -925,9 +940,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
       WHERE p.post_type != 'REPOST'
     `;
     const postParams = [];
-    if (q) {
-      if (q.startsWith('#') && q.length > 1) {
-        const cleanTag = q.slice(1).replace(/[^a-z0-9_]/g, '');
+    if (rawQ) {
+      if (rawQ.startsWith('#') && rawQ.length > 1) {
+        const cleanTag = rawQ.slice(1).replace(/[^a-z0-9_]/g, '');
         postsSql += ` AND (EXISTS (SELECT 1 FROM post_hashtags ph WHERE ph.post_id = p.id AND ph.tag = ?) OR lower(p.content) LIKE ?)`;
         postParams.push(cleanTag, `%#${cleanTag}%`);
       } else {
@@ -948,13 +963,116 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const posts = hydratePosts(db, db.prepare(postsSql).all(...postParams), req.user.id);
     const trendingHashtags = db.prepare(`
-      SELECT tag, COUNT(*) as count
-      FROM post_hashtags
-      GROUP BY tag
-      ORDER BY count DESC, MAX(created_at) DESC
-      LIMIT 10
+      SELECT
+        ph.tag,
+        COUNT(*) as count,
+        COALESCE(SUM(p.views_count), 0) as views,
+        MAX(CASE WHEN p.location_tag IS NOT NULL AND trim(p.location_tag) != '' THEN p.location_tag ELSE NULL END) as top_location
+      FROM post_hashtags ph
+      LEFT JOIN posts p ON p.id = ph.post_id
+      GROUP BY ph.tag
+      ORDER BY count DESC, views DESC, MAX(ph.created_at) DESC
+      LIMIT 12
     `).all();
-    res.json({ users, posts, trendingHashtags });
+    const trendingLocations = db.prepare(`
+      SELECT
+        p.location_tag as location,
+        COUNT(*) as count,
+        COALESCE(SUM(p.views_count), 0) as views
+      FROM posts p
+      WHERE p.post_type != 'REPOST' AND p.location_tag IS NOT NULL AND trim(p.location_tag) != ''
+      GROUP BY p.location_tag
+      ORDER BY count DESC, views DESC, MAX(p.created_at) DESC
+      LIMIT 8
+    `).all();
+    res.json({ users, posts, trendingHashtags, trendingLocations });
+  });
+
+  app.get('/api/search/suggestions', requireAuth, (req, res) => {
+    const rawQ = String(req.query.q || '').trim().toLowerCase();
+    const isHashtag = rawQ.startsWith('#');
+    const isMention = rawQ.startsWith('@');
+    const cleanQ = (isHashtag || isMention ? rawQ.slice(1) : rawQ).trim();
+
+    let users = [];
+    if (!isHashtag) {
+      if (cleanQ) {
+        const prefix = `${cleanQ}%`;
+        const contains = `%${cleanQ}%`;
+        users = db.prepare(`
+          SELECT
+            u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status,
+            u.city, u.precise_location,
+            (SELECT COUNT(*) FROM subscriptions s WHERE s.target_user_id = u.id) as subscribers_count
+          FROM users u
+          WHERE lower(u.username) LIKE ? OR lower(u.display_alias) LIKE ? OR lower(u.precise_location) LIKE ?
+          ORDER BY
+            CASE
+              WHEN lower(u.username) LIKE ? THEN 0
+              WHEN lower(u.display_alias) LIKE ? THEN 1
+              ELSE 2
+            END,
+            CASE WHEN u.kyc_status = 'VERIFIED' THEN 0 ELSE 1 END,
+            subscribers_count DESC
+          LIMIT 5
+        `).all(contains, contains, contains, prefix, prefix);
+      } else {
+        users = db.prepare(`
+          SELECT
+            u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status,
+            u.city, u.precise_location,
+            (SELECT COUNT(*) FROM subscriptions s WHERE s.target_user_id = u.id) as subscribers_count
+          FROM users u
+          WHERE u.id != ?
+          ORDER BY CASE WHEN u.kyc_status = 'VERIFIED' THEN 0 ELSE 1 END, subscribers_count DESC
+          LIMIT 5
+        `).all(req.user.id);
+      }
+    }
+
+    let hashtags = [];
+    if (!isMention) {
+      if (cleanQ) {
+        const cleanTag = cleanQ.replace(/[^a-z0-9_]/g, '');
+        if (cleanTag) {
+          hashtags = db.prepare(`
+            SELECT tag, COUNT(*) as count
+            FROM post_hashtags
+            WHERE tag LIKE ?
+            GROUP BY tag
+            ORDER BY CASE WHEN tag LIKE ? THEN 0 ELSE 1 END, count DESC
+            LIMIT 5
+          `).all(`%${cleanTag}%`, `${cleanTag}%`);
+        }
+      } else {
+        hashtags = db.prepare(`
+          SELECT tag, COUNT(*) as count
+          FROM post_hashtags
+          GROUP BY tag
+          ORDER BY count DESC, MAX(created_at) DESC
+          LIMIT 6
+        `).all();
+      }
+    }
+
+    let locations = [];
+    if (cleanQ && !isHashtag && !isMention) {
+      const contains = `%${cleanQ}%`;
+      const rows = db.prepare(`
+        SELECT DISTINCT loc FROM (
+          SELECT precise_location as loc FROM users WHERE precise_location IS NOT NULL AND trim(precise_location) != ''
+          UNION
+          SELECT city as loc FROM users WHERE city IS NOT NULL AND trim(city) != ''
+          UNION
+          SELECT location_tag as loc FROM posts WHERE location_tag IS NOT NULL AND trim(location_tag) != ''
+        )
+        WHERE lower(loc) LIKE ?
+        LIMIT 4
+      `).all(contains);
+      locations = rows.map((r) => r.loc);
+    }
+
+    res.json({ users, hashtags, locations });
   });
 
   // ---------------------------------------------------------------------------
@@ -1359,15 +1477,26 @@ export function registerSocialRoutes(app, db, requireAuth) {
     );
     const updated = db.prepare(`
       SELECT id, email, phone, role, display_alias, username, username_change_count,
-             city, precise_location, bio, avatar_url, banner_url, show_location_on_posts, show_subscriptions_public, dob, kyc_status, created_at
+             city, precise_location, bio, avatar_url, banner_url, show_location_on_posts,
+             show_subscriptions_public, show_subscribers_public, show_subscribing_public, dob, kyc_status, created_at
       FROM users WHERE id = ?
     `).get(req.user.id);
     res.json({ user: updated, detected: matched });
   });
 
   app.patch('/api/settings', requireAuth, (req, res) => {
-    const { showLocationOnPosts, showSubscriptionsPublic } = req.body || {};
-    if (typeof showLocationOnPosts !== 'boolean' && typeof showSubscriptionsPublic !== 'boolean') {
+    const {
+      showLocationOnPosts,
+      showSubscriptionsPublic,
+      showSubscribersPublic,
+      showSubscribingPublic,
+    } = req.body || {};
+    if (
+      typeof showLocationOnPosts !== 'boolean' &&
+      typeof showSubscriptionsPublic !== 'boolean' &&
+      typeof showSubscribersPublic !== 'boolean' &&
+      typeof showSubscribingPublic !== 'boolean'
+    ) {
       return res.status(400).json({ error: 'Provide at least one setting to update.' });
     }
     if (typeof showLocationOnPosts === 'boolean') {
@@ -1377,14 +1506,37 @@ export function registerSocialRoutes(app, db, requireAuth) {
       );
     }
     if (typeof showSubscriptionsPublic === 'boolean') {
-      db.prepare('UPDATE users SET show_subscriptions_public = ? WHERE id = ?').run(
-        showSubscriptionsPublic ? 1 : 0,
+      const val = showSubscriptionsPublic ? 1 : 0;
+      db.prepare(
+        'UPDATE users SET show_subscriptions_public = ?, show_subscribers_public = ?, show_subscribing_public = ? WHERE id = ?'
+      ).run(val, val, val, req.user.id);
+    }
+    if (typeof showSubscribersPublic === 'boolean') {
+      db.prepare('UPDATE users SET show_subscribers_public = ? WHERE id = ?').run(
+        showSubscribersPublic ? 1 : 0,
         req.user.id
       );
     }
+    if (typeof showSubscribingPublic === 'boolean') {
+      db.prepare('UPDATE users SET show_subscribing_public = ? WHERE id = ?').run(
+        showSubscribingPublic ? 1 : 0,
+        req.user.id
+      );
+    }
+    if (typeof showSubscribersPublic === 'boolean' || typeof showSubscribingPublic === 'boolean') {
+      db.prepare(`
+        UPDATE users
+        SET show_subscriptions_public = CASE
+          WHEN show_subscribers_public = 1 OR show_subscribing_public = 1 THEN 1
+          ELSE 0
+        END
+        WHERE id = ?
+      `).run(req.user.id);
+    }
     const updated = db.prepare(`
       SELECT id, email, phone, role, display_alias, username, username_change_count,
-             city, precise_location, bio, avatar_url, banner_url, show_location_on_posts, show_subscriptions_public, dob, kyc_status, created_at
+             city, precise_location, bio, avatar_url, banner_url, show_location_on_posts,
+             show_subscriptions_public, show_subscribers_public, show_subscribing_public, dob, kyc_status, created_at
       FROM users WHERE id = ?
     `).get(req.user.id);
     res.json({ user: updated });
