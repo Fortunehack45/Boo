@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { PullToRefresh } from './components/PullToRefresh';
 import {
   AlertTriangle,
   Bell,
@@ -181,6 +182,7 @@ export default function App() {
     localStorage.setItem('aegis_theme', theme);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'dark' ? '#0E1116' : '#FFFFFF');
+    (window as { AndroidTheme?: { setTheme: (t: string) => void } }).AndroidTheme?.setTheme(theme);
   }, [theme]);
 
   useEffect(() => {
@@ -857,7 +859,13 @@ export default function App() {
         ) : (
           <>
             {tab === 'home' && (
-              <HomeFeed
+              <PullToRefresh
+                onRefresh={async () => {
+                  setSubRefreshKey((k) => k + 1);
+                  await new Promise((r) => setTimeout(r, 450));
+                }}
+              >
+                <HomeFeed
                 user={user}
                 profiles={profiles}
                 refreshKey={subRefreshKey}
@@ -873,6 +881,7 @@ export default function App() {
                 onReportUser={setReportTarget}
                 onToast={showToast}
               />
+              </PullToRefresh>
             )}
 
             {tab === 'search' && (

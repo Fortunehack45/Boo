@@ -28,6 +28,9 @@
   --glass-shadow-bottom: 0 -4px 20px rgba(17, 19, 23, 0.06);
   --chat-bar-bg: rgba(252, 252, 253, 0.96);
   --unread-bg: #FAFBFD;
+  --fader-edge: rgba(255, 255, 255, 0.85);
+  --fader-mid: rgba(255, 255, 255, 0.42);
+  --bottom-nav-bg: rgba(255, 255, 255, 0.84);
 
   --btn-primary-bg: #111317;
   --btn-primary-fg: #FFFFFF;
@@ -54,6 +57,9 @@
   --bg-subtle: #161B23;
   --bg-hover: #1E2531;
   --bg-dark: #E8ECF2;
+  --fader-edge: rgba(14, 17, 22, 0.85);
+  --fader-mid: rgba(14, 17, 22, 0.42);
+  --bottom-nav-bg: rgba(14, 17, 22, 0.84);
 
   --ink-primary: #F3F5F8;
   --ink-secondary: #A1AAB8;
@@ -1386,6 +1392,18 @@ h1, h2, h3 {
   grid-template-columns: repeat(5, 1fr);
   padding: 4px 4px env(safe-area-inset-bottom);
   z-index: 30;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(env(safe-area-inset-top) + 14px);
+  background: linear-gradient(to bottom, var(--fader-edge) 0%, var(--fader-mid) 55%, transparent 100%);
+  pointer-events: none;
+  z-index: 45;
 }
 
 .nav-item {
