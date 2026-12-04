@@ -24,6 +24,7 @@ interface HomeFeedProps {
   onOpenProfile: (usernameOrId: string) => void;
   onOpenPost: (postId: string) => void;
   onSharePost: (post: FeedPost) => void;
+  onQuotePost?: (post: FeedPost) => void;
   onClickHashtag: (tag: string) => void;
   onRequestSubscribe?: (target: SubscribeTarget) => void;
   onReportUser?: (target: ReportTarget) => void;
@@ -44,6 +45,7 @@ export function HomeFeed({
   onOpenProfile,
   onOpenPost,
   onSharePost,
+  onQuotePost,
   onClickHashtag,
   onRequestSubscribe,
   onReportUser,
@@ -568,6 +570,7 @@ export function HomeFeed({
             onClickHashtag={onClickHashtag}
             onLike={handleLike}
             onRepost={handleRepost}
+            onQuotePost={onQuotePost}
             onBookmark={handleBookmark}
             onEdit={async (postId, nextContent) => {
               try {

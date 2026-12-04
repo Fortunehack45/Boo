@@ -25,6 +25,7 @@ interface SearchPanelProps {
   onOpenProfile: (usernameOrId: string) => void;
   onOpenPost: (postId: string) => void;
   onSharePost: (post: FeedPost) => void;
+  onQuotePost?: (post: FeedPost) => void;
   onRequestSubscribe?: (target: SubscribeTarget) => void;
   onReportUser?: (target: ReportTarget) => void;
   onToast: (msg: string, isError?: boolean) => void;
@@ -123,6 +124,7 @@ export function SearchPanel({
   onOpenProfile,
   onOpenPost,
   onSharePost,
+  onQuotePost,
   onRequestSubscribe,
   onReportUser,
   onToast,
@@ -1132,6 +1134,7 @@ export function SearchPanel({
                   onClickHashtag={handleHashtagClick}
                   onLike={handleLike}
                   onRepost={handleRepost}
+                  onQuotePost={onQuotePost}
                   onBookmark={handleBookmark}
                   currentUserId={currentUserId}
                   onEdit={async (postId, nextContent) => {

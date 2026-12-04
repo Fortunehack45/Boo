@@ -78,6 +78,7 @@ export interface FeedPost {
   media_items?: PostMediaItem[];
   post_type: 'POST' | 'REPOST' | 'COLLAB';
   original_post_id: string | null;
+  quoted_post_id?: string | null;
   collab_user_id: string | null;
   collab_alias: string | null;
   collab_username: string | null;
@@ -89,6 +90,7 @@ export interface FeedPost {
   created_at: string;
   likes_count: number;
   reposts_count: number;
+  quotes_count?: number;
   comments_count: number;
   liked_by_me: boolean;
   reposted_by_me: boolean;
@@ -99,7 +101,8 @@ export interface FeedPost {
   is_locked?: boolean;
   unlock_price_ngn?: number;
   locked_media_summary?: { photos: number; videos: number } | null;
-  original_post: Omit<FeedPost, 'original_post' | 'likes_count' | 'reposts_count' | 'comments_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
+  quoted_post?: Omit<FeedPost, 'original_post' | 'quoted_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
+  original_post: Omit<FeedPost, 'original_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
 }
 
 export interface ProfileReplyItem {

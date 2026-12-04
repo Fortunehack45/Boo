@@ -44,6 +44,7 @@ function hydratePosts(db, rawPosts, viewerId) {
 
   const countLikes = db.prepare('SELECT COUNT(*) as c FROM post_likes WHERE post_id = ?');
   const countReposts = db.prepare(`SELECT COUNT(*) as c FROM posts WHERE post_type = 'REPOST' AND original_post_id = ?`);
+  const countQuotes = db.prepare(`SELECT COUNT(*) as c FROM posts WHERE quoted_post_id = ?`);
   const countComments = db.prepare('SELECT COUNT(*) as c FROM post_comments WHERE post_id = ?');
   const hasLiked = db.prepare('SELECT 1 as ok FROM post_likes WHERE user_id = ? AND post_id = ?');
   const hasReposted = db.prepare(`SELECT 1 as ok FROM posts WHERE author_id = ? AND post_type = 'REPOST' AND original_post_id = ?`);
@@ -95,6 +96,17 @@ function hydratePosts(db, rawPosts, viewerId) {
     };
   };
 
+  const hydrateQuoted = (quotedId) => {
+    if (!quotedId) return null;
+    const rawQuoted = getPostById.get(quotedId);
+    if (!rawQuoted) return null;
+    const resolved =
+      rawQuoted.post_type === 'REPOST' && rawQuoted.original_post_id
+        ? getPostById.get(rawQuoted.original_post_id) || rawQuoted
+        : rawQuoted;
+    return applyPaywall(resolved, parseMediaItems(resolved.media_items, resolved.media_url));
+  };
+
   return rawPosts.map((p) => {
     const targetId = p.post_type === 'REPOST' && p.original_post_id ? p.original_post_id : p.id;
     const rawOriginal = p.post_type === 'REPOST' && p.original_post_id ? getPostById.get(p.original_post_id) : null;
@@ -104,20 +116,24 @@ function hydratePosts(db, rawPosts, viewerId) {
     const originalPost = rawOriginal
       ? {
           ...applyPaywall(rawOriginal, parseMediaItems(rawOriginal.media_items, rawOriginal.media_url)),
+          quoted_post: hydrateQuoted(rawOriginal.quoted_post_id),
           tagged_users: tagged,
           hashtags,
         }
       : null;
 
     const hydratedSelf = applyPaywall(p, parseMediaItems(p.media_items, p.media_url));
+    const quotedPost = originalPost ? originalPost.quoted_post : hydrateQuoted(p.quoted_post_id);
 
     return {
       ...hydratedSelf,
+      quoted_post: quotedPost || null,
       tagged_users: tagged,
       hashtags,
       views_count: originalPost ? originalPost.views_count : p.views_count ?? 0,
       likes_count: countLikes.get(targetId).c,
       reposts_count: countReposts.get(targetId).c,
+      quotes_count: countQuotes.get(targetId).c,
       comments_count: countComments.get(targetId).c,
       liked_by_me: Boolean(hasLiked.get(viewerId, targetId)),
       reposted_by_me: Boolean(hasReposted.get(viewerId, targetId)),
@@ -181,6 +197,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     mediaUrl: z.string().max(400).optional().default(''),
     mediaItems: z.array(mediaItemSchema).max(4, 'You can attach up to 4 media items per post.').optional().default([]),
     collabUserId: z.string().nullable().optional(),
+    quotedPostId: z.string().nullable().optional(),
     taggedUserIds: z.array(z.string()).max(10).optional().default([]),
     hideLocation: z.boolean().optional(),
     subscribersOnly: z.boolean().optional().default(false),
@@ -191,10 +208,19 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid post' });
     }
-    const { content, mediaUrl, mediaItems, collabUserId, taggedUserIds, hideLocation, subscribersOnly } = parsed.data;
+    const { content, mediaUrl, mediaItems, collabUserId, quotedPostId, taggedUserIds, hideLocation, subscribersOnly } = parsed.data;
     const trimmedContent = content.trim();
-    if (!trimmedContent && mediaItems.length === 0 && !mediaUrl.trim()) {
+    if (!trimmedContent && mediaItems.length === 0 && !mediaUrl.trim() && !quotedPostId) {
       return res.status(400).json({ error: 'Add text, photo(s), or video(s) to post.' });
+    }
+
+    let resolvedQuotedId = null;
+    let quotedTarget = null;
+    if (quotedPostId) {
+      const qPost = db.prepare('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?').get(quotedPostId);
+      if (!qPost) return res.status(404).json({ error: 'Quoted post not found.' });
+      resolvedQuotedId = qPost.post_type === 'REPOST' && qPost.original_post_id ? qPost.original_post_id : qPost.id;
+      quotedTarget = db.prepare('SELECT id, author_id FROM posts WHERE id = ?').get(resolvedQuotedId);
     }
 
     // Validate & scan every attached image/video
@@ -245,8 +271,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const id = generateId();
     const now = new Date().toISOString();
     db.prepare(`
-      INSERT INTO posts (id, author_id, content, media_url, media_items, post_type, original_post_id, collab_user_id, location_tag, subscribers_only, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
+      INSERT INTO posts (id, author_id, content, media_url, media_items, post_type, original_post_id, quoted_post_id, collab_user_id, location_tag, subscribers_only, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
     `).run(
       id,
       req.user.id,
@@ -254,11 +280,23 @@ export function registerSocialRoutes(app, db, requireAuth) {
       primaryMediaUrl,
       JSON.stringify(cleanMedia),
       isCollab ? 'COLLAB' : 'POST',
+      resolvedQuotedId,
       isCollab ? collabUserId : null,
       resolvedLocation,
       subscribersOnly ? 1 : 0,
       now
     );
+
+    if (quotedTarget && quotedTarget.author_id !== req.user.id) {
+      createNotification(db, {
+        userId: quotedTarget.author_id,
+        actorId: req.user.id,
+        type: 'REPOST',
+        title: 'Post Quoted',
+        body: `${req.user.display_alias} (@${req.user.username}) quoted your post.`,
+        targetId: id,
+      });
+    }
 
     // Resolve explicit tagged users + @username mentions in post body
     const taggedSet = new Set();

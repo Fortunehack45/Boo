@@ -55,6 +55,7 @@ import { LiveTrackView } from './components/LiveTrackView';
 import { MessagesPanel } from './components/MessagesPanel';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { PostDetailView } from './components/PostDetailView';
+import { ProfileComposeModal } from './components/ProfileComposeModal';
 import { ProfilePanel } from './components/ProfilePanel';
 import { ReportUserModal, type ReportTarget } from './components/ReportUserModal';
 import { SearchPanel } from './components/SearchPanel';
@@ -101,6 +102,7 @@ export default function App() {
     setActivePostId(postId);
   };
   const [sharingPost, setSharingPost] = useState<FeedPost | null>(null);
+  const [quotingPost, setQuotingPost] = useState<FeedPost | null>(null);
   const [subscribeTarget, setSubscribeTarget] = useState<SubscribeTarget | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [subRefreshKey, setSubRefreshKey] = useState(0);
@@ -498,10 +500,6 @@ export default function App() {
             onClick={() => setSidebarOpen(true)}
           >
             <Avatar name={user.display_alias} avatarUrl={user.avatar_url} size={32} />
-            <span
-              className={`header-avatar-dot ${activeSos ? 'sos' : activeAppt ? 'safe' : ''}`}
-              aria-hidden="true"
-            />
           </button>
         </div>
 
@@ -807,7 +805,9 @@ export default function App() {
               setActiveReplyId(null);
               openProfile(id);
             }}
+            onOpenPost={(id) => openPost(id)}
             onSharePost={setSharingPost}
+            onQuotePost={setQuotingPost}
             onClickHashtag={(tag) => {
               setActivePostId(null);
               setActiveReplyId(null);
@@ -828,6 +828,7 @@ export default function App() {
                 onOpenProfile={openProfile}
                 onOpenPost={openPost}
                 onSharePost={setSharingPost}
+                onQuotePost={setQuotingPost}
                 onClickHashtag={(tag) => {
                   setSearchInitialQuery(`#${tag}`);
                   setTab('search');
@@ -846,6 +847,7 @@ export default function App() {
                 onOpenProfile={openProfile}
                 onOpenPost={openPost}
                 onSharePost={setSharingPost}
+                onQuotePost={setQuotingPost}
                 onRequestSubscribe={setSubscribeTarget}
                 onReportUser={setReportTarget}
                 onToast={showToast}
@@ -920,6 +922,7 @@ export default function App() {
                 onOpenProfile={openProfile}
                 onOpenPost={openPost}
                 onSharePost={setSharingPost}
+                onQuotePost={setQuotingPost}
                 onClickHashtag={(tag) => {
                   setSearchInitialQuery(`#${tag}`);
                   setTab('search');
@@ -1256,6 +1259,18 @@ export default function App() {
       <ReportUserModal
         target={reportTarget}
         onClose={() => setReportTarget(null)}
+        onToast={showToast}
+      />
+      {/* Full-Screen X-style Quote Post Composer */}
+      <ProfileComposeModal
+        user={user}
+        open={Boolean(quotingPost)}
+        quotedPost={quotingPost}
+        onClose={() => setQuotingPost(null)}
+        onPublished={() => {
+          setSubRefreshKey((k) => k + 1);
+          refreshAll();
+        }}
         onToast={showToast}
       />
     </div>

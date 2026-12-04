@@ -50,6 +50,7 @@ interface ProfilePanelProps {
   onOpenProfile: (usernameOrId: string) => void;
   onOpenPost: (postId: string, replyId?: string) => void;
   onSharePost: (post: FeedPost) => void;
+  onQuotePost?: (post: FeedPost) => void;
   onClickHashtag: (tag: string) => void;
   onMessageUser: (userId: string) => void;
   onBookWithUser: (userId: string) => void;
@@ -75,6 +76,7 @@ export function ProfilePanel({
   onOpenProfile,
   onOpenPost,
   onSharePost,
+  onQuotePost,
   onClickHashtag,
   onMessageUser,
   onBookWithUser,
@@ -1118,6 +1120,7 @@ export function ProfilePanel({
             onClickHashtag={onClickHashtag}
             onLike={handleLike}
             onRepost={handleRepost}
+            onQuotePost={onQuotePost}
             onBookmark={handleBookmark}
             onEdit={async (postId, nextContent) => {
               try {

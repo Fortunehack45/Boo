@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { CheckCircle2, Globe, Image as ImageIcon, Loader2, Lock, MapPin, Video, X } from 'lucide-react';
-import { apiRequest, type User } from '../api';
+import { apiRequest, type FeedPost, type User } from '../api';
 import {
   analyzeAndPrepareImage,
   analyzeAndPrepareVideo,
@@ -12,6 +12,7 @@ import {
   MentionHashtagSuggest,
   type ActiveTrigger,
 } from './MentionHashtagSuggest';
+import { QuotedPostEmbed } from './QuotedPostEmbed';
 
 interface PendingMediaItem {
   id: string;
@@ -23,6 +24,7 @@ interface PendingMediaItem {
 interface ProfileComposeModalProps {
   user: User;
   open: boolean;
+  quotedPost?: FeedPost | null;
   onClose: () => void;
   onPublished: () => Promise<void> | void;
   onToast: (msg: string, isError?: boolean) => void;
@@ -31,6 +33,7 @@ interface ProfileComposeModalProps {
 export function ProfileComposeModal({
   user,
   open,
+  quotedPost = null,
   onClose,
   onPublished,
   onToast,
@@ -123,9 +126,15 @@ export function ProfileComposeModal({
     setScanningMedia(false);
   };
 
+  const resolvedQuoted = quotedPost
+    ? quotedPost.post_type === 'REPOST' && quotedPost.original_post
+      ? quotedPost.original_post
+      : quotedPost
+    : null;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if ((!content.trim() && pendingMedia.length === 0) || scanningMedia || posting) return;
+    if ((!content.trim() && pendingMedia.length === 0 && !resolvedQuoted) || scanningMedia || posting) return;
     setPosting(true);
     try {
       await apiRequest('/api/posts', {
@@ -137,6 +146,7 @@ export function ProfileComposeModal({
             url: m.url,
             audit: m.audit,
           })),
+          quotedPostId: resolvedQuoted ? resolvedQuoted.id : null,
           hideLocation,
           subscribersOnly,
         },
@@ -146,7 +156,13 @@ export function ProfileComposeModal({
       setSubscribersOnly(false);
       setActiveTrigger(null);
       await onPublished();
-      onToast(subscribersOnly ? 'Subscribers-only post published.' : 'Post published.');
+      onToast(
+        resolvedQuoted
+          ? 'Quote post published.'
+          : subscribersOnly
+            ? 'Subscribers-only post published.'
+            : 'Post published.'
+      );
       onClose();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to publish post.', true);
@@ -203,7 +219,7 @@ export function ProfileComposeModal({
             type="submit"
             className="btn btn-primary btn-sm"
             style={{ borderRadius: 999, padding: '0 18px', height: 34, fontSize: 14, fontWeight: 600 }}
-            disabled={posting || scanningMedia || (!content.trim() && pendingMedia.length === 0)}
+            disabled={posting || scanningMedia || (!content.trim() && pendingMedia.length === 0 && !resolvedQuoted)}
           >
             {posting ? 'Posting…' : 'Post'}
           </button>
@@ -337,6 +353,10 @@ export function ProfileComposeModal({
                     </div>
                   ))}
                 </div>
+              )}
+
+              {resolvedQuoted && (
+                <QuotedPostEmbed quoted={resolvedQuoted} interactive={false} />
               )}
             </div>
           </div>

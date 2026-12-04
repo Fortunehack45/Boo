@@ -41,6 +41,9 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!postCols.includes('edited_at')) {
     db.exec('ALTER TABLE posts ADD COLUMN edited_at TEXT');
   }
+  if (!postCols.includes('quoted_post_id')) {
+    db.exec('ALTER TABLE posts ADD COLUMN quoted_post_id TEXT REFERENCES posts(id) ON DELETE SET NULL');
+  }
   return db;
 }
 
