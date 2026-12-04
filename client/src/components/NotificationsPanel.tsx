@@ -28,7 +28,7 @@ export function NotificationsPanel({
       case 'LIKE': return <Heart size={14} color="#D92D20" />;
       case 'REPOST': return <Repeat2 size={14} color="#0B7A5C" />;
       case 'COLLAB': return <Users size={14} color="#0B7A5C" />;
-      case 'TAG': return <AtSign size={14} color="#1D9BF0" />;
+      case 'TAG': return <AtSign size={14} color="var(--safe-emerald)" />;
       case 'COMMENT': return <MessageCircle size={14} color="var(--ink-primary)" />;
       case 'REPLY': return <CornerDownRight size={14} color="var(--ink-primary)" />;
       case 'MESSAGE': return <MessageCircle size={14} color="var(--ink-primary)" />;

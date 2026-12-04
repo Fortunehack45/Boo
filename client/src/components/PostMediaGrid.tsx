@@ -733,7 +733,7 @@ export function PostMediaGrid({
                     <button
                       type="button"
                       className="post-action-btn"
-                      style={{ color: postMeta.bookmarked_by_me ? '#1D9BF0' : '#FFFFFF' }}
+                      style={{ color: postMeta.bookmarked_by_me ? '#10B981' : '#FFFFFF' }}
                       onClick={() => postMeta.onBookmark?.()}
                     >
                       <Bookmark size={16} fill={postMeta.bookmarked_by_me ? 'currentColor' : 'none'} />

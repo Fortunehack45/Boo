@@ -1059,7 +1059,7 @@ export function ProfilePanel({
                   <div className="row muted" style={{ gap: 4, fontSize: 12.5, marginTop: 1 }}>
                     <CornerDownRight size={12} />
                     <span>
-                      Replying to <strong style={{ color: '#1D9BF0' }}>@{rep.post_author_username}</strong>
+                      Replying to <strong style={{ color: 'var(--safe-emerald)' }}>@{rep.post_author_username}</strong>
                     </span>
                   </div>
                   <p className="post-body" style={{ marginTop: 6 }}>
@@ -1120,7 +1120,7 @@ export function ProfilePanel({
                       type="button"
                       className="post-action-btn"
                       aria-label={rep.bookmarked_by_me ? 'Remove reply bookmark' : 'Bookmark reply'}
-                      style={rep.bookmarked_by_me ? { color: '#1D9BF0' } : undefined}
+                      style={rep.bookmarked_by_me ? { color: 'var(--safe-emerald)' } : undefined}
                       onClick={() => handleBookmarkReply(rep.id)}
                     >
                       <Bookmark size={15} fill={rep.bookmarked_by_me ? 'currentColor' : 'none'} />

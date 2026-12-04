@@ -189,7 +189,7 @@ button, a, [role='button'] {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #1D9BF0;
+  background: var(--safe-emerald);
   border: 2px solid #FFFFFF;
 }
 
@@ -1180,7 +1180,7 @@ h1, h2, h3 {
 }
 
 .chat-bubble.selected {
-  box-shadow: 0 0 0 2px #1D9BF0;
+  box-shadow: 0 0 0 2px var(--safe-emerald);
 }
 
 .chat-bubble.mine {

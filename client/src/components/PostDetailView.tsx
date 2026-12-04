@@ -148,7 +148,7 @@ function XReplyRow({
             <button
               type="button"
               className="link-inline"
-              style={{ color: '#1D9BF0', fontSize: 12.5 }}
+              style={{ color: 'var(--safe-emerald)', fontSize: 12.5 }}
               onClick={(e) => {
                 e.stopPropagation();
                 onOpenProfile(parentUsername);
@@ -203,7 +203,7 @@ function XReplyRow({
               type="button"
               className="post-action-btn"
               aria-label={node.bookmarked_by_me ? 'Remove reply bookmark' : 'Bookmark reply'}
-              style={node.bookmarked_by_me ? { color: '#1D9BF0' } : undefined}
+              style={node.bookmarked_by_me ? { color: 'var(--safe-emerald)' } : undefined}
               onClick={() => onBookmarkComment(node.id)}
             >
               <Bookmark size={15} fill={node.bookmarked_by_me ? 'currentColor' : 'none'} />
@@ -223,7 +223,7 @@ function XReplyRow({
               <button
                 type="button"
                 className="link-inline"
-                style={{ fontSize: 12, color: '#1D9BF0' }}
+                style={{ fontSize: 12, color: 'var(--safe-emerald)' }}
                 onClick={() => setCollapsed((v) => !v)}
               >
                 {collapsed ? `Show ${node.children.length} ${node.children.length === 1 ? 'reply' : 'replies'}` : 'Hide thread'}
@@ -623,7 +623,7 @@ export function PostDetailView({
             {focusedParentUsername && (
               <div className="muted" style={{ fontSize: 13, marginTop: 10 }}>
                 Replying to{' '}
-                <button type="button" className="link-inline" style={{ color: '#1D9BF0' }} onClick={() => onOpenProfile(focusedParentUsername)}>
+                <button type="button" className="link-inline" style={{ color: 'var(--safe-emerald)' }} onClick={() => onOpenProfile(focusedParentUsername)}>
                   @{focusedParentUsername}
                 </button>
               </div>
@@ -666,7 +666,7 @@ export function PostDetailView({
               <button
                 type="button"
                 className="post-action-btn"
-                style={focusedNode.bookmarked_by_me ? { color: '#1D9BF0' } : undefined}
+                style={focusedNode.bookmarked_by_me ? { color: 'var(--safe-emerald)' } : undefined}
                 onClick={() => handleBookmarkComment(focusedNode.id)}
               >
                 <Bookmark size={17} fill={focusedNode.bookmarked_by_me ? 'currentColor' : 'none'} />
@@ -680,7 +680,7 @@ export function PostDetailView({
           {/* Reply Composer targeting this expanded Reply */}
           <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
             <div className="muted" style={{ fontSize: 12.5, marginLeft: 48, marginBottom: 5 }}>
-              Replying to <span style={{ color: '#1D9BF0' }}>@{focusedNode.author_username}</span>
+              Replying to <span style={{ color: 'var(--safe-emerald)' }}>@{focusedNode.author_username}</span>
             </div>
             <div className="row" style={{ alignItems: 'center', gap: 10 }}>
               <Avatar name={currentUser.display_alias} avatarUrl={currentUser.avatar_url} size={38} />
@@ -1075,14 +1075,14 @@ export function PostDetailView({
 
                 {post.tagged_users && post.tagged_users.length > 0 && (
                   <div className="row-wrap muted" style={{ gap: 6, marginBottom: 10, fontSize: 13 }}>
-                    <AtSign size={13} style={{ color: '#1D9BF0' }} />
+                    <AtSign size={13} style={{ color: 'var(--safe-emerald)' }} />
                     <span>Tagged:</span>
                     {post.tagged_users.map((u) => (
                       <button
                         key={u.id}
                         type="button"
                         className="link-inline"
-                        style={{ color: '#1D9BF0', fontWeight: 500, fontSize: 13 }}
+                        style={{ color: 'var(--safe-emerald)', fontWeight: 500, fontSize: 13 }}
                         onClick={() => onOpenProfile(u.username)}
                       >
                         @{u.username}
@@ -1201,7 +1201,7 @@ export function PostDetailView({
                 type="button"
                 className="post-action-btn"
                 aria-label={post.bookmarked_by_me ? 'Remove bookmark' : 'Save post'}
-                style={post.bookmarked_by_me ? { color: '#1D9BF0' } : undefined}
+                style={post.bookmarked_by_me ? { color: 'var(--safe-emerald)' } : undefined}
                 onClick={handleBookmark}
               >
                 <Bookmark size={17} fill={post.bookmarked_by_me ? 'currentColor' : 'none'} />
@@ -1215,7 +1215,7 @@ export function PostDetailView({
           {/* X-style Inline "Post your reply" Composer */}
           <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
             <div className="muted" style={{ fontSize: 12.5, marginLeft: 48, marginBottom: 5 }}>
-              Replying to <span style={{ color: '#1D9BF0' }}>@{post.author_username}</span>
+              Replying to <span style={{ color: 'var(--safe-emerald)' }}>@{post.author_username}</span>
             </div>
             <div className="row" style={{ alignItems: 'center', gap: 10 }}>
               <Avatar name={currentUser.display_alias} avatarUrl={currentUser.avatar_url} size={38} />

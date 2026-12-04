@@ -168,7 +168,7 @@ export function BookmarksPanel({
                   <button
                     type="button"
                     className="post-action-btn"
-                    style={{ color: '#1D9BF0' }}
+                    style={{ color: 'var(--safe-emerald)' }}
                     aria-label="Remove saved reply"
                     onClick={() => handleUnbookmarkReply(c.id)}
                   >

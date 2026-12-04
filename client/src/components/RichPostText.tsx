@@ -20,7 +20,7 @@ export function RichPostText({ text, onOpenProfile, onClickHashtag }: RichPostTe
               key={idx}
               type="button"
               className="link-inline"
-              style={{ color: '#1D9BF0', fontWeight: 500 }}
+              style={{ color: 'var(--safe-emerald)', fontWeight: 500 }}
               onClick={(e) => {
                 e.stopPropagation();
                 onOpenProfile(username);

@@ -655,14 +655,14 @@ export function PostCard({
                   style={{ gap: 6, marginTop: 6, fontSize: 12.5 }}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <AtSign size={12} style={{ color: '#1D9BF0' }} />
+                  <AtSign size={12} style={{ color: 'var(--safe-emerald)' }} />
                   <span>Tagged:</span>
                   {taggedUsers.map((u) => (
                     <button
                       key={u.id}
                       type="button"
                       className="link-inline"
-                      style={{ color: '#1D9BF0', fontWeight: 500, fontSize: 12.5 }}
+                      style={{ color: 'var(--safe-emerald)', fontWeight: 500, fontSize: 12.5 }}
                       onClick={() => onOpenProfile(u.username)}
                     >
                       @{u.username}
@@ -776,7 +776,7 @@ export function PostCard({
                 type="button"
                 className="post-action-btn"
                 aria-label={post.bookmarked_by_me ? 'Remove bookmark' : 'Save post'}
-                style={post.bookmarked_by_me ? { color: '#1D9BF0' } : undefined}
+                style={post.bookmarked_by_me ? { color: 'var(--safe-emerald)' } : undefined}
                 onClick={() => onBookmark(targetId)}
               >
                 <Bookmark size={15} fill={post.bookmarked_by_me ? 'currentColor' : 'none'} />
