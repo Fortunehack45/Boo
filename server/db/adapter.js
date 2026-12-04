@@ -19,27 +19,47 @@ export function createPostgresAdapter(connectionString) {
     max: 10,
   });
 
-  pool.on('connect', (client) => {
-    client.query('SET search_path TO boo, public').catch(() => {});
-  });
+  const initializedClients = new WeakSet();
+
+  async function runQuery(sql, params = []) {
+    const client = await pool.connect();
+    try {
+      if (!initializedClients.has(client)) {
+        await client.query('SET search_path TO boo, public');
+        initializedClients.add(client);
+      }
+      return await client.query(toPgPlaceholders(sql), params);
+    } finally {
+      client.release();
+    }
+  }
 
   return {
     dialect: 'postgres',
     pool,
     async get(sql, ...params) {
-      const res = await pool.query(toPgPlaceholders(sql), params);
+      const res = await runQuery(sql, params);
       return res.rows[0];
     },
     async all(sql, ...params) {
-      const res = await pool.query(toPgPlaceholders(sql), params);
+      const res = await runQuery(sql, params);
       return res.rows;
     },
     async run(sql, ...params) {
-      const res = await pool.query(toPgPlaceholders(sql), params);
+      const res = await runQuery(sql, params);
       return { changes: res.rowCount ?? 0 };
     },
     async exec(sql) {
-      await pool.query(sql);
+      const client = await pool.connect();
+      try {
+        if (!initializedClients.has(client)) {
+          await client.query('SET search_path TO boo, public');
+          initializedClients.add(client);
+        }
+        await client.query(sql);
+      } finally {
+        client.release();
+      }
     },
     async close() {
       await pool.end();
