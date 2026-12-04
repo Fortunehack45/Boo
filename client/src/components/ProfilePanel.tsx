@@ -537,156 +537,162 @@ export function ProfilePanel({
 
   return (
     <div>
-      {isViewingOther && onBack && (
-        <div
-          className="row-between"
-          style={{ padding: '8px 12px', borderBottom: '1px solid var(--border-hairline)', position: 'relative' }}
-        >
-          <button id="btn-profile-back" className="btn btn-ghost btn-sm" onClick={onBack}>
-            <ArrowLeft size={16} /> Back
+      {/* Full-Bleed Profile Banner with Floating Circular Back & ⋮ Controls */}
+      <div className="profile-banner-wrap" style={{ position: 'relative' }}>
+        <div className="profile-banner" style={getBannerStyle(profile.banner_url)} />
+
+        {/* Floating Top-Left Back Button */}
+        {onBack && (
+          <button
+            id="btn-profile-back"
+            type="button"
+            aria-label="Back"
+            onClick={onBack}
+            style={{
+              position: 'absolute',
+              top: 12,
+              left: 12,
+              zIndex: 15,
+              width: 34,
+              height: 34,
+              borderRadius: '50%',
+              border: 'none',
+              background: 'rgba(14, 17, 22, 0.56)',
+              color: '#FFFFFF',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+            }}
+          >
+            <ArrowLeft size={18} />
           </button>
-          <div style={{ position: 'relative' }}>
-            <button
-              id="btn-profile-more"
-              type="button"
-              className="btn btn-ghost btn-icon"
-              aria-label="Profile options"
-              aria-expanded={profileMenuOpen}
-              onClick={() => setProfileMenuOpen((v) => !v)}
+        )}
+
+        {/* Floating Top-Right ⋮ Options Button (Own & Other Profiles) */}
+        <div style={{ position: 'absolute', top: 12, right: 12, zIndex: 20 }}>
+          <button
+            id="btn-profile-more"
+            type="button"
+            aria-label="Profile options"
+            aria-expanded={profileMenuOpen}
+            onClick={() => setProfileMenuOpen((v) => !v)}
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: '50%',
+              border: 'none',
+              background: 'rgba(14, 17, 22, 0.56)',
+              color: '#FFFFFF',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+            }}
+          >
+            <MoreVertical size={18} />
+          </button>
+
+          {profileMenuOpen && (
+            <div
+              role="menu"
+              style={{
+                position: 'absolute',
+                top: 40,
+                right: 0,
+                zIndex: 40,
+                minWidth: 196,
+                background: 'var(--bg-canvas)',
+                border: '1px solid var(--border-strong)',
+                borderRadius: 'var(--radius-md)',
+                boxShadow: 'var(--shadow-popover)',
+                overflow: 'hidden',
+              }}
             >
-              <MoreVertical size={18} />
-            </button>
-            {profileMenuOpen && (
-              <div
-                role="menu"
+              <button
+                type="button"
+                role="menuitem"
+                onClick={async () => {
+                  setProfileMenuOpen(false);
+                  const url = `${window.location.origin}/?profile=${encodeURIComponent(profile.username)}`;
+                  try {
+                    if (navigator.share) {
+                      await navigator.share({
+                        title: `${profile.display_alias} (@${profile.username}) on AegisNG`,
+                        url,
+                      });
+                      return;
+                    }
+                    await navigator.clipboard.writeText(url);
+                    onToast('Profile link copied.');
+                  } catch {
+                    onToast('Profile link ready to share.');
+                  }
+                }}
                 style={{
-                  position: 'absolute',
-                  top: 38,
-                  right: 0,
-                  zIndex: 40,
-                  minWidth: 196,
-                  background: 'var(--bg-canvas)',
-                  border: '1px solid var(--border-strong)',
-                  borderRadius: 'var(--radius-md)',
-                  boxShadow: 'var(--shadow-popover)',
-                  overflow: 'hidden',
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 9,
+                  padding: '11px 14px',
+                  border: 'none',
+                  borderBottom: '1px solid var(--border-hairline)',
+                  background: 'transparent',
+                  color: 'var(--ink-primary)',
+                  fontSize: 13.5,
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                  textAlign: 'left',
                 }}
               >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={async () => {
-                    setProfileMenuOpen(false);
-                    const url = `${window.location.origin}/?profile=${encodeURIComponent(profile.username)}`;
-                    try {
-                      if (navigator.share) {
-                        await navigator.share({
-                          title: `${profile.display_alias} (@${profile.username}) on AegisNG`,
-                          url,
-                        });
-                        return;
-                      }
-                      await navigator.clipboard.writeText(url);
-                      onToast('Profile link copied.');
-                    } catch {
-                      onToast('Profile link ready to share.');
-                    }
-                  }}
-                  style={{
-                    width: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 9,
-                    padding: '11px 14px',
-                    border: 'none',
-                    borderBottom: '1px solid var(--border-hairline)',
-                    background: 'transparent',
-                    color: 'var(--ink-primary)',
-                    fontSize: 13.5,
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                  }}
-                >
-                  <Share2 size={15} />
-                  <span>Share profile</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={async () => {
-                    setProfileMenuOpen(false);
-                    try {
-                      await navigator.clipboard.writeText(`@${profile.username}`);
-                      onToast(`Copied @${profile.username}`);
-                    } catch {
-                      onToast(`@${profile.username}`);
-                    }
-                  }}
-                  style={{
-                    width: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 9,
-                    padding: '11px 14px',
-                    border: 'none',
-                    borderBottom: '1px solid var(--border-hairline)',
-                    background: 'transparent',
-                    color: 'var(--ink-primary)',
-                    fontSize: 13.5,
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                  }}
-                >
-                  <Copy size={15} />
-                  <span>Copy @username</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={async () => {
-                    setProfileMenuOpen(false);
-                    try {
-                      await apiRequest(`/api/users/${encodeURIComponent(profile.id)}/block`, { method: 'POST' });
-                      onToast(`Blocked @${profile.username}.`);
-                      onBack();
-                    } catch (err) {
-                      onToast(err instanceof Error ? err.message : 'Unable to block user.', true);
-                    }
-                  }}
-                  style={{
-                    width: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 9,
-                    padding: '11px 14px',
-                    border: 'none',
-                    borderBottom: '1px solid var(--border-hairline)',
-                    background: 'transparent',
-                    color: 'var(--ink-primary)',
-                    fontSize: 13.5,
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                  }}
-                >
-                  <Ban size={15} />
-                  <span>Block @{profile.username}</span>
-                </button>
-                {onReportUser && (
+                <Share2 size={15} />
+                <span>Share profile</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={async () => {
+                  setProfileMenuOpen(false);
+                  try {
+                    await navigator.clipboard.writeText(`@${profile.username}`);
+                    onToast(`Copied @${profile.username}`);
+                  } catch {
+                    onToast(`@${profile.username}`);
+                  }
+                }}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 9,
+                  padding: '11px 14px',
+                  border: 'none',
+                  borderBottom: !isMe ? '1px solid var(--border-hairline)' : 'none',
+                  background: 'transparent',
+                  color: 'var(--ink-primary)',
+                  fontSize: 13.5,
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                <Copy size={15} />
+                <span>Copy @username</span>
+              </button>
+              {!isMe && (
+                <>
                   <button
-                    id="btn-report-profile"
                     type="button"
                     role="menuitem"
-                    onClick={() => {
+                    onClick={async () => {
                       setProfileMenuOpen(false);
-                      onReportUser({
-                        id: profile.id,
-                        display_alias: profile.display_alias,
-                        username: profile.username,
-                        kind: 'user',
-                      });
+                      try {
+                        await apiRequest(`/api/users/${encodeURIComponent(profile.id)}/block`, { method: 'POST' });
+                        onToast(`Blocked @${profile.username}.`);
+                        onBack?.();
+                      } catch (err) {
+                        onToast(err instanceof Error ? err.message : 'Unable to block user.', true);
+                      }
                     }}
                     style={{
                       width: '100%',
@@ -695,27 +701,56 @@ export function ProfilePanel({
                       gap: 9,
                       padding: '11px 14px',
                       border: 'none',
+                      borderBottom: '1px solid var(--border-hairline)',
                       background: 'transparent',
-                      color: 'var(--sos-crimson)',
+                      color: 'var(--ink-primary)',
                       fontSize: 13.5,
-                      fontWeight: 600,
+                      fontWeight: 500,
                       cursor: 'pointer',
                       textAlign: 'left',
                     }}
                   >
-                    <Flag size={15} />
-                    <span>Report @{profile.username}</span>
+                    <Ban size={15} />
+                    <span>Block @{profile.username}</span>
                   </button>
-                )}
-              </div>
-            )}
-          </div>
+                  {onReportUser && (
+                    <button
+                      id="btn-report-profile"
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        onReportUser({
+                          id: profile.id,
+                          display_alias: profile.display_alias,
+                          username: profile.username,
+                          kind: 'user',
+                        });
+                      }}
+                      style={{
+                        width: '100%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 9,
+                        padding: '11px 14px',
+                        border: 'none',
+                        background: 'transparent',
+                        color: 'var(--sos-crimson)',
+                        fontSize: 13.5,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <Flag size={15} />
+                      <span>Report @{profile.username}</span>
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
-      )}
-
-      {/* Full-Bleed Profile Banner */}
-      <div className="profile-banner-wrap">
-        <div className="profile-banner" style={getBannerStyle(profile.banner_url)} />
       </div>
 
       {/* Profile Info Block */}

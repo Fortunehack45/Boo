@@ -4,6 +4,7 @@ import { formatCompactNumber, formatRelativeTime, type FeedPost } from '../api';
 import { Avatar } from './Avatar';
 import { PostMediaGrid } from './PostMediaGrid';
 import { QuotedPostEmbed } from './QuotedPostEmbed';
+import { RepostSheet } from './RepostSheet';
 import type { ReportTarget } from './ReportUserModal';
 import { RichPostText } from './RichPostText';
 import type { SubscribeTarget } from './SubscribeModal';
@@ -541,93 +542,29 @@ export function PostCard({
               <MessageCircle size={16} />
               <span>{post.comments_count ?? 0}</span>
             </button>
-            <div style={{ position: 'relative' }}>
-              <button
-                type="button"
-                className={`post-action-btn ${post.reposted_by_me ? 'active-repost' : ''}`}
-                aria-label="Repost or Quote"
-                onClick={() => {
-                  if (onQuotePost) {
-                    setRepostMenuOpen((v) => !v);
-                    setMenuOpen(false);
-                  } else {
-                    onRepost(targetId);
-                  }
-                }}
-              >
-                <Repeat2 size={17} />
-                <span>{post.reposts_count + (post.quotes_count ?? 0)}</span>
-              </button>
-              {repostMenuOpen && (
-                <div
-                  role="menu"
-                  style={{
-                    position: 'absolute',
-                    bottom: 34,
-                    left: -12,
-                    zIndex: 30,
-                    minWidth: 156,
-                    background: 'var(--bg-canvas)',
-                    border: '1px solid var(--border-strong)',
-                    borderRadius: 'var(--radius-md)',
-                    boxShadow: 'var(--shadow-popover)',
-                    overflow: 'hidden',
-                  }}
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setRepostMenuOpen(false);
-                      onRepost(targetId);
-                    }}
-                    style={{
-                      width: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 9,
-                      padding: '10px 12px',
-                      border: 'none',
-                      borderBottom: '1px solid var(--border-hairline)',
-                      background: 'transparent',
-                      color: post.reposted_by_me ? 'var(--safe-emerald)' : 'var(--ink-primary)',
-                      fontSize: 13.5,
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                    }}
-                  >
-                    <Repeat2 size={15} />
-                    <span>{post.reposted_by_me ? 'Undo Repost' : 'Repost'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setRepostMenuOpen(false);
-                      onQuotePost?.(post);
-                    }}
-                    style={{
-                      width: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 9,
-                      padding: '10px 12px',
-                      border: 'none',
-                      background: 'transparent',
-                      color: 'var(--ink-primary)',
-                      fontSize: 13.5,
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                    }}
-                  >
-                    <Edit3 size={14} />
-                    <span>Quote</span>
-                  </button>
-                </div>
-              )}
-            </div>
+            <button
+              type="button"
+              className={`post-action-btn ${post.reposted_by_me ? 'active-repost' : ''}`}
+              aria-label="Repost or Quote"
+              onClick={() => {
+                if (onQuotePost) {
+                  setRepostMenuOpen(true);
+                  setMenuOpen(false);
+                } else {
+                  onRepost(targetId);
+                }
+              }}
+            >
+              <Repeat2 size={17} />
+              <span>{post.reposts_count + (post.quotes_count ?? 0)}</span>
+            </button>
+            <RepostSheet
+              open={repostMenuOpen}
+              reposted={Boolean(post.reposted_by_me)}
+              onClose={() => setRepostMenuOpen(false)}
+              onRepost={() => onRepost(targetId)}
+              onQuote={() => onQuotePost?.(post)}
+            />
             <button
               type="button"
               className={`post-action-btn ${post.liked_by_me ? 'active-like' : ''}`}

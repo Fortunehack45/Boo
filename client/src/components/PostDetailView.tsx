@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, AtSign, BarChart2, Bookmark, Edit3, Flag, Heart, Lock, MapPin, MessageCircle, Repeat2, Share2, ShieldCheck, Trash2, Users } from 'lucide-react';
+import { ArrowLeft, AtSign, BarChart2, Bookmark, Flag, Heart, Lock, MapPin, MessageCircle, Repeat2, Share2, ShieldCheck, Trash2, Users } from 'lucide-react';
 import {
   apiRequest,
   formatCompactNumber,
@@ -16,6 +16,7 @@ import {
 } from './MentionHashtagSuggest';
 import { PostMediaGrid } from './PostMediaGrid';
 import { QuotedPostEmbed } from './QuotedPostEmbed';
+import { RepostSheet } from './RepostSheet';
 import type { ReportTarget } from './ReportUserModal';
 import { RichPostText } from './RichPostText';
 import type { SubscribeTarget } from './SubscribeModal';
@@ -1025,90 +1026,26 @@ export function PostDetailView({
               <button type="button" className="post-action-btn" onClick={() => document.getElementById('input-x-reply')?.focus()}>
                 <MessageCircle size={18} />
               </button>
-              <div style={{ position: 'relative' }}>
-                <button
-                  type="button"
-                  className={`post-action-btn ${post.reposted_by_me ? 'active-repost' : ''}`}
-                  onClick={() => {
-                    if (onQuotePost) {
-                      setRepostMenuOpen((v) => !v);
-                    } else {
-                      handleRepost();
-                    }
-                  }}
-                >
-                  <Repeat2 size={19} />
-                </button>
-                {repostMenuOpen && (
-                  <div
-                    role="menu"
-                    style={{
-                      position: 'absolute',
-                      bottom: 36,
-                      left: -24,
-                      zIndex: 30,
-                      minWidth: 156,
-                      background: 'var(--bg-canvas)',
-                      border: '1px solid var(--border-strong)',
-                      borderRadius: 'var(--radius-md)',
-                      boxShadow: 'var(--shadow-popover)',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setRepostMenuOpen(false);
-                        handleRepost();
-                      }}
-                      style={{
-                        width: '100%',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 9,
-                        padding: '10px 12px',
-                        border: 'none',
-                        borderBottom: '1px solid var(--border-hairline)',
-                        background: 'transparent',
-                        color: post.reposted_by_me ? 'var(--safe-emerald)' : 'var(--ink-primary)',
-                        fontSize: 13.5,
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                      }}
-                    >
-                      <Repeat2 size={15} />
-                      <span>{post.reposted_by_me ? 'Undo Repost' : 'Repost'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setRepostMenuOpen(false);
-                        onQuotePost?.(post);
-                      }}
-                      style={{
-                        width: '100%',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 9,
-                        padding: '10px 12px',
-                        border: 'none',
-                        background: 'transparent',
-                        color: 'var(--ink-primary)',
-                        fontSize: 13.5,
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                      }}
-                    >
-                      <Edit3 size={14} />
-                      <span>Quote</span>
-                    </button>
-                  </div>
-                )}
-              </div>
+              <button
+                type="button"
+                className={`post-action-btn ${post.reposted_by_me ? 'active-repost' : ''}`}
+                onClick={() => {
+                  if (onQuotePost) {
+                    setRepostMenuOpen(true);
+                  } else {
+                    handleRepost();
+                  }
+                }}
+              >
+                <Repeat2 size={19} />
+              </button>
+              <RepostSheet
+                open={repostMenuOpen}
+                reposted={Boolean(post.reposted_by_me)}
+                onClose={() => setRepostMenuOpen(false)}
+                onRepost={handleRepost}
+                onQuote={() => onQuotePost?.(post)}
+              />
               <button type="button" className={`post-action-btn ${post.liked_by_me ? 'active-like' : ''}`} onClick={handleLikePost}>
                 <Heart size={18} fill={post.liked_by_me ? 'currentColor' : 'none'} />
               </button>
