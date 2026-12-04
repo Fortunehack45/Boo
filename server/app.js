@@ -683,11 +683,8 @@ export function createApp(db, options = {}) {
   // Mount social feed, profile, search, notifications & messaging routes
   registerSocialRoutes(app, db, requireAuth);
 
-  // Mount Admin API & serve separate root admin/index.html
+  // Mount Admin API
   registerAdminRoutes(app, db, requireAuth);
-  app.get('/admin', (_req, res) => {
-    res.sendFile(path.resolve(__dirname, '../../admin/index.html'));
-  });
 
   return app;
 }
