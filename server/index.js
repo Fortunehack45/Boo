@@ -9,7 +9,11 @@ const CLIENT_URL =
   (vercelUrl ? `https://${vercelUrl}` : 'http://localhost:5173');
 
 const db = createDatabase();
-await seedDemoData(db);
+try {
+  await seedDemoData(db);
+} catch (err) {
+  console.error('[Boo DB Init Error]', err?.message || err);
+}
 
 const app = createApp(db, { clientBaseUrl: CLIENT_URL });
 

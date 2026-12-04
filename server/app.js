@@ -72,10 +72,20 @@ export function createApp(db, options = {}) {
 
   // Healthcheck
   app.get('/api/health', async (_req, res) => {
+    let dbConnected = false;
+    let dbError = null;
+    try {
+      await db.get('SELECT 1 as ok');
+      dbConnected = true;
+    } catch (err) {
+      dbError = err?.message || String(err);
+    }
     res.json({
-      status: 'ok',
+      status: dbConnected ? 'ok' : 'degraded',
       service: 'aegis-ng-api',
       dbDialect: db.dialect || 'sqlite',
+      dbConnected,
+      ...(dbError ? { dbError } : {}),
       timestamp: new Date().toISOString(),
     });
   });
