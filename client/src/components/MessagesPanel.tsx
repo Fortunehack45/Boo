@@ -6,10 +6,12 @@ import {
   Check,
   CheckCircle2,
   CheckSquare,
+  ChevronRight,
   Copy,
   Edit3,
   Flag,
   Image as ImageIcon,
+  Lock,
   MapPin,
   Mic,
   Send,
@@ -38,6 +40,20 @@ import {
 } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
 import { Dropdown } from './Dropdown';
+import { RichPostText } from './RichPostText';
+import { XVideoPlayer } from './XVideoPlayer';
+
+function formatChatDateLabel(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  const sameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (sameDay(d, now)) return 'Today';
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(d, yesterday)) return 'Yesterday';
+  return d.toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' });
+}
 
 interface MessagesPanelProps {
   user: User;
@@ -88,6 +104,7 @@ export function MessagesPanel({
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [vpStyle, setVpStyle] = useState<{ height?: number; top?: number }>({});
+  const [lightboxImg, setLightboxImg] = useState<string | null>(null);
 
   // Conversation Info Drawer (Shared Media, Report, Block, View Profile, Pay)
   const [showDetails, setShowDetails] = useState(false);
@@ -565,7 +582,7 @@ export function MessagesPanel({
     }
   };
 
-  const renderPaymentReceipt = (m: DirectMessage, mine: boolean) => {
+  const renderPaymentReceipt = (m: DirectMessage, isSelected: boolean) => {
     let meta: { amountNgn?: number; mode?: string; reference?: string; note?: string; escrowId?: string } = {};
     try {
       meta = JSON.parse(m.media_data || '{}');
@@ -579,194 +596,282 @@ export function MessagesPanel({
     const isRecipient = escrow ? escrow.recipient_id === user.id : m.recipient_id === user.id;
     const busy = Boolean(escrow && escrowBusyId === escrow.id);
 
-    const statusMeta: Record<string, { label: string; color: string; bg: string }> = {
-      HELD: { label: 'Pending in Escrow', color: '#F59E0B', bg: 'rgba(245, 158, 11, 0.16)' },
-      DELIVERED: { label: 'Service Done · Confirm Release', color: '#38BDF8', bg: 'rgba(56, 189, 248, 0.16)' },
-      RELEASED: { label: 'Confirmed & Released', color: '#10B981', bg: 'rgba(16, 185, 129, 0.16)' },
-      DISPUTED: { label: 'Frozen · Under Dispute', color: '#F04438', bg: 'rgba(240, 68, 56, 0.18)' },
-      REFUNDED: { label: 'Refunded to Payer', color: '#9CA3AF', bg: 'rgba(156, 163, 175, 0.18)' },
+    const statusMeta: Record<string, { label: string; dot: string }> = {
+      HELD: { label: 'Held in Escrow', dot: '#F59E0B' },
+      DELIVERED: { label: 'Delivered · Confirm Release', dot: '#0EA5E9' },
+      RELEASED: { label: isEscrow ? 'Released' : 'Completed', dot: '#10B981' },
+      DISPUTED: { label: 'Under Dispute', dot: '#F04438' },
+      REFUNDED: { label: 'Refunded', dot: '#9CA3AF' },
     };
     const st = statusMeta[status] || statusMeta.HELD;
 
     return (
       <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          padding: '11px 12px',
-          borderRadius: 12,
-          background: mine ? 'rgba(255,255,255,0.12)' : 'var(--bg-canvas)',
-          border: mine ? '1px solid rgba(255,255,255,0.18)' : '1px solid var(--border-hairline)',
-          minWidth: 235,
+        className={`chat-card-shell ${isSelected ? 'selected' : ''}`}
+        onClick={(e) => {
+          if (selectMode) return;
+          e.stopPropagation();
         }}
       >
-        <div className="row-between" style={{ gap: 8 }}>
-          <div className="row" style={{ gap: 6, fontSize: 12, opacity: 0.9 }}>
-            <ShieldCheck size={14} color={mine ? '#6EE7B7' : 'var(--safe-emerald)'} />
-            <span style={{ fontWeight: 600 }}>{isEscrow ? 'Anti-Scam Escrow' : 'Instant Payment'}</span>
-          </div>
-          {isEscrow && (
-            <span
-              style={{
-                fontSize: 10.5,
-                fontWeight: 700,
-                padding: '2px 7px',
-                borderRadius: 999,
-                color: st.color,
-                background: st.bg,
-                whiteSpace: 'nowrap',
-              }}
-            >
+        <div style={{ height: 3, background: st.dot }} />
+        <div style={{ padding: '12px 14px' }}>
+          <div className="row-between" style={{ gap: 8 }}>
+            <span className="row" style={{ gap: 5, fontSize: 12, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+              <ShieldCheck size={14} color="var(--safe-emerald)" />
+              {isEscrow ? 'Safety Escrow' : 'Wallet Transfer'}
+            </span>
+            <span className="row" style={{ gap: 5, fontSize: 11.5, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+              <span style={{ width: 6, height: 6, borderRadius: '50%', background: st.dot }} />
               {st.label}
             </span>
+          </div>
+
+          <div
+            className="tabular"
+            style={{ fontSize: 23, fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--ink-primary)', marginTop: 8 }}
+          >
+            {formatNgn(meta.amountNgn || escrow?.amount_ngn || 0)}
+          </div>
+
+          {meta.note && (
+            <div style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 4, lineHeight: 1.4 }}>
+              {meta.note}
+            </div>
+          )}
+
+          {isEscrow && (status === 'HELD' || status === 'DELIVERED') && (
+            <div className="muted" style={{ fontSize: 11.5, marginTop: 6, lineHeight: 1.4 }}>
+              {isPayer
+                ? status === 'DELIVERED'
+                  ? 'Marked done by provider. Confirm to release funds.'
+                  : 'Locked safely in escrow until service is confirmed.'
+                : status === 'DELIVERED'
+                  ? 'Awaiting payer confirmation to release to your wallet.'
+                  : 'Secured in escrow. Mark done once service is rendered.'}
+            </div>
+          )}
+
+          {escrow && isPayer && (status === 'HELD' || status === 'DELIVERED') && (
+            <div className="row" style={{ gap: 6, marginTop: 10 }}>
+              <button
+                type="button"
+                className="btn btn-safe btn-sm"
+                style={{ height: 32, fontSize: 12, flex: 1, borderRadius: 999 }}
+                disabled={busy}
+                onClick={() => handleEscrowAction(escrow.id, 'release')}
+              >
+                <CheckCircle2 size={13} /> Release
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ height: 32, fontSize: 12, borderRadius: 999, color: 'var(--sos-crimson)' }}
+                disabled={busy}
+                onClick={() => handleEscrowAction(escrow.id, 'dispute')}
+              >
+                Dispute
+              </button>
+            </div>
+          )}
+
+          {escrow && isRecipient && status === 'HELD' && (
+            <div className="row" style={{ gap: 6, marginTop: 10 }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                style={{ height: 32, fontSize: 12, flex: 1, borderRadius: 999 }}
+                disabled={busy}
+                onClick={() => handleEscrowAction(escrow.id, 'deliver')}
+              >
+                <Check size={13} /> Mark Done
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ height: 32, fontSize: 12, borderRadius: 999 }}
+                disabled={busy}
+                onClick={() => handleEscrowAction(escrow.id, 'refund')}
+              >
+                Refund
+              </button>
+            </div>
+          )}
+
+          {escrow && isRecipient && status === 'DELIVERED' && (
+            <div className="row" style={{ gap: 6, marginTop: 10 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ height: 30, fontSize: 11.5, flex: 1, borderRadius: 999 }}
+                disabled={busy}
+                onClick={() => handleEscrowAction(escrow.id, 'refund')}
+              >
+                Refund Payer
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ height: 30, fontSize: 11.5, borderRadius: 999, color: 'var(--sos-crimson)' }}
+                disabled={busy}
+                onClick={() => handleEscrowAction(escrow.id, 'dispute')}
+              >
+                Dispute
+              </button>
+            </div>
+          )}
+
+          {meta.reference && (
+            <div
+              className="tabular muted"
+              style={{
+                fontSize: 10.5,
+                marginTop: 8,
+                paddingTop: 7,
+                borderTop: '1px solid var(--border-hairline)',
+                display: 'flex',
+                justifyContent: 'space-between',
+              }}
+            >
+              <span>Ref {meta.reference}</span>
+              <span>AegisNG Pay</span>
+            </div>
           )}
         </div>
-
-        <div className="tabular" style={{ fontSize: 22, fontWeight: 700, marginTop: 5 }}>
-          {formatNgn(meta.amountNgn || escrow?.amount_ngn || 0)}
-        </div>
-        {meta.note && <div style={{ fontSize: 13, marginTop: 3, opacity: 0.92 }}>{meta.note}</div>}
-
-        {isEscrow && (status === 'HELD' || status === 'DELIVERED') && (
-          <div style={{ fontSize: 11.5, opacity: 0.8, marginTop: 5, lineHeight: 1.4 }}>
-            {isPayer
-              ? status === 'DELIVERED'
-                ? 'Provider marked service as rendered. Confirm below to release funds.'
-                : 'Funds are locked pending until you confirm the service has been rendered.'
-              : status === 'DELIVERED'
-                ? 'Waiting for payer to confirm service & release funds to your available balance.'
-                : 'Funds are secured in pending escrow. Mark done once service is rendered.'}
-          </div>
-        )}
-
-        {/* Interactive Anti-Scam Escrow Controls */}
-        {escrow && isPayer && (status === 'HELD' || status === 'DELIVERED') && (
-          <div className="row-wrap" style={{ gap: 6, marginTop: 9 }}>
-            <button
-              type="button"
-              className="btn btn-safe btn-sm"
-              style={{ height: 30, fontSize: 12, padding: '0 10px', flex: 1 }}
-              disabled={busy}
-              onClick={() => handleEscrowAction(escrow.id, 'release')}
-            >
-              <CheckCircle2 size={13} /> Confirm &amp; Release
-            </button>
-            <button
-              type="button"
-              className="btn btn-danger btn-sm"
-              style={{ height: 30, fontSize: 12, padding: '0 10px' }}
-              disabled={busy}
-              onClick={() => handleEscrowAction(escrow.id, 'dispute')}
-            >
-              Dispute
-            </button>
-          </div>
-        )}
-
-        {escrow && isRecipient && status === 'HELD' && (
-          <div className="row-wrap" style={{ gap: 6, marginTop: 9 }}>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              style={{ height: 30, fontSize: 12, padding: '0 10px', flex: 1 }}
-              disabled={busy}
-              onClick={() => handleEscrowAction(escrow.id, 'deliver')}
-            >
-              <Check size={13} /> Mark Service Done
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              style={{ height: 30, fontSize: 12, padding: '0 10px' }}
-              disabled={busy}
-              onClick={() => handleEscrowAction(escrow.id, 'refund')}
-            >
-              Refund
-            </button>
-          </div>
-        )}
-
-        {escrow && isRecipient && status === 'DELIVERED' && (
-          <div className="row-wrap" style={{ gap: 6, marginTop: 9 }}>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              style={{ height: 28, fontSize: 11.5, padding: '0 9px' }}
-              disabled={busy}
-              onClick={() => handleEscrowAction(escrow.id, 'refund')}
-            >
-              Refund Payer
-            </button>
-            <button
-              type="button"
-              className="btn btn-danger btn-sm"
-              style={{ height: 28, fontSize: 11.5, padding: '0 9px' }}
-              disabled={busy}
-              onClick={() => handleEscrowAction(escrow.id, 'dispute')}
-            >
-              Dispute
-            </button>
-          </div>
-        )}
-
-        {meta.reference && (
-          <div className="tabular" style={{ fontSize: 11, opacity: 0.65, marginTop: 6 }}>
-            Ref · {meta.reference}
-          </div>
-        )}
       </div>
     );
   };
 
-  const renderSharedPost = (m: DirectMessage, mine: boolean) => {
-    let snap: { postId?: string; authorAlias?: string; authorUsername?: string; authorKyc?: string; content?: string } = {};
+  const renderSharedPost = (m: DirectMessage, mine: boolean, isSelected: boolean) => {
+    let snap: {
+      postId?: string;
+      authorAlias?: string;
+      authorUsername?: string;
+      authorAvatar?: string;
+      authorKyc?: string;
+      content?: string;
+      subscribersOnly?: boolean;
+      mediaUrl?: string;
+      mediaType?: 'image' | 'video' | '';
+      mediaCount?: number;
+    } = {};
     try {
       snap = JSON.parse(m.media_data || '{}');
     } catch {
       snap = {};
     }
     return (
-      <div>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: mine ? 'flex-end' : 'flex-start', gap: 4 }}>
         <div
+          className={`chat-card-shell ${isSelected ? 'selected' : ''}`}
           role="button"
           tabIndex={0}
           onClick={(e) => {
+            if (selectMode) return;
             e.stopPropagation();
             if (snap.postId) onOpenPost(snap.postId);
           }}
-          style={{
-            padding: '10px 12px',
-            borderRadius: 12,
-            background: mine ? 'rgba(255,255,255,0.12)' : 'var(--bg-canvas)',
-            border: mine ? '1px solid rgba(255,255,255,0.18)' : '1px solid var(--border-hairline)',
-            cursor: 'pointer',
-            marginBottom: m.body ? 6 : 0,
-            minWidth: 210,
-          }}
+          style={{ cursor: 'pointer' }}
         >
-          <div className="row" style={{ gap: 5, fontSize: 12.5 }}>
-            <strong>{snap.authorAlias || 'Post'}</strong>
-            {snap.authorKyc === 'VERIFIED' && <ShieldCheck size={12} color={mine ? '#6EE7B7' : '#0E7C5F'} />}
-            <span style={{ opacity: 0.72 }}>@{snap.authorUsername}</span>
-          </div>
-          <div
-            style={{
-              fontSize: 13,
-              marginTop: 4,
-              opacity: 0.92,
-              display: '-webkit-box',
-              WebkitLineClamp: 3,
-              WebkitBoxOrient: 'vertical',
-              overflow: 'hidden',
-              wordBreak: 'break-word',
-            }}
-          >
-            {snap.content}
-          </div>
-          <div style={{ fontSize: 11.5, marginTop: 6, fontWeight: 600, opacity: 0.8 }}>
-            Tap to view post →
+          {/* Optional full-bleed top media thumbnail */}
+          {snap.mediaUrl && !snap.subscribersOnly && (
+            <div style={{ position: 'relative', width: '100%', height: 152, background: '#000000', overflow: 'hidden' }}>
+              {snap.mediaType === 'video' ? (
+                <XVideoPlayer src={snap.mediaUrl} mode="inline" />
+              ) : (
+                <img
+                  src={snap.mediaUrl}
+                  alt="Shared post media"
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                />
+              )}
+              {(snap.mediaCount ?? 0) > 1 && (
+                <span
+                  className="tabular"
+                  style={{
+                    position: 'absolute',
+                    top: 8,
+                    right: 8,
+                    padding: '2px 7px',
+                    borderRadius: 999,
+                    background: 'rgba(0,0,0,0.68)',
+                    color: '#FFFFFF',
+                    fontSize: 11,
+                    fontWeight: 600,
+                  }}
+                >
+                  1 / {snap.mediaCount}
+                </span>
+              )}
+            </div>
+          )}
+
+          <div style={{ padding: '10px 12px' }}>
+            <div
+              className="row"
+              style={{ gap: 7, minWidth: 0, cursor: snap.authorUsername ? 'pointer' : 'default' }}
+              onClick={(e) => {
+                if (!snap.authorUsername) return;
+                e.stopPropagation();
+                onOpenProfile(snap.authorUsername);
+              }}
+            >
+              <Avatar name={snap.authorAlias || 'User'} avatarUrl={snap.authorAvatar} size={22} />
+              <strong style={{ fontSize: 13, color: 'var(--ink-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {snap.authorAlias || 'Post'}
+              </strong>
+              {snap.authorKyc === 'VERIFIED' && <ShieldCheck size={12} color="var(--safe-emerald)" style={{ flexShrink: 0 }} />}
+              {snap.authorUsername && (
+                <span className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  @{snap.authorUsername}
+                </span>
+              )}
+            </div>
+
+            {snap.subscribersOnly ? (
+              <div className="row muted" style={{ gap: 5, fontSize: 12.5, marginTop: 7 }}>
+                <Lock size={12} /> Subscribers-only post
+              </div>
+            ) : snap.content ? (
+              <div
+                style={{
+                  fontSize: 13.5,
+                  lineHeight: 1.42,
+                  color: 'var(--ink-primary)',
+                  marginTop: 6,
+                  display: '-webkit-box',
+                  WebkitLineClamp: 3,
+                  WebkitBoxOrient: 'vertical',
+                  overflow: 'hidden',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {snap.content}
+              </div>
+            ) : null}
+
+            <div
+              className="row-between muted"
+              style={{
+                fontSize: 11.5,
+                fontWeight: 500,
+                marginTop: 8,
+                paddingTop: 7,
+                borderTop: '1px solid var(--border-hairline)',
+              }}
+            >
+              <span>Shared post</span>
+              <ChevronRight size={13} />
+            </div>
           </div>
         </div>
-        {m.body && <div style={{ wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{m.body}</div>}
+
+        {m.body && (
+          <div className={`chat-bubble ${mine ? 'mine' : 'theirs'}`} style={{ marginTop: 2 }}>
+            <div style={{ wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>
+              <RichPostText text={m.body} onOpenProfile={onOpenProfile} />
+            </div>
+          </div>
+        )}
       </div>
     );
   };
@@ -1049,66 +1154,152 @@ export function MessagesPanel({
             {/* Message Stream */}
             <div className="chat-list">
               {messages.length === 0 ? (
-                <div className="muted" style={{ textAlign: 'center', padding: '48px 16px', fontSize: 13.5 }}>
-                  Say hi to {peerInfo.display_alias}. Tap their name above for media, payment, or safety options.
+                <div className="muted" style={{ textAlign: 'center', padding: '52px 20px', fontSize: 13.5, lineHeight: 1.5 }}>
+                  <div style={{ fontWeight: 600, color: 'var(--ink-primary)', marginBottom: 4 }}>
+                    {peerInfo.display_alias}
+                  </div>
+                  Say hi to start the conversation. Tap their name above for media, payment, or safety options.
                 </div>
               ) : (
-                messages.map((m) => {
+                messages.map((m, idx) => {
                   const mine = m.sender_id === user.id;
                   const isSelected = selectedIds.includes(m.id);
                   const isEditingThis = editingMsg?.id === m.id;
+                  const isStandaloneCard = m.media_type === 'payment' || m.media_type === 'shared_post';
+
+                  const prev = idx > 0 ? messages[idx - 1] : null;
+                  const next = idx < messages.length - 1 ? messages[idx + 1] : null;
+                  const prevDate = prev ? formatChatDateLabel(prev.created_at) : '';
+                  const currDate = formatChatDateLabel(m.created_at);
+                  const showDateDivider = !prev || prevDate !== currDate;
+
+                  const sameAsPrev =
+                    Boolean(prev) &&
+                    !showDateDivider &&
+                    !isStandaloneCard &&
+                    prev!.media_type !== 'payment' &&
+                    prev!.media_type !== 'shared_post' &&
+                    prev!.sender_id === m.sender_id &&
+                    new Date(m.created_at).getTime() - new Date(prev!.created_at).getTime() < 3 * 60 * 1000;
+
+                  const sameAsNext =
+                    Boolean(next) &&
+                    formatChatDateLabel(next!.created_at) === currDate &&
+                    !isStandaloneCard &&
+                    next!.media_type !== 'payment' &&
+                    next!.media_type !== 'shared_post' &&
+                    next!.sender_id === m.sender_id &&
+                    new Date(next!.created_at).getTime() - new Date(m.created_at).getTime() < 3 * 60 * 1000;
+
+                  const grpClass =
+                    sameAsPrev && sameAsNext
+                      ? 'grp-mid'
+                      : sameAsPrev
+                        ? 'grp-last'
+                        : sameAsNext
+                          ? 'grp-first'
+                          : '';
+
+                  const isMediaOnly =
+                    (m.media_type === 'image' || m.media_type === 'video') &&
+                    Boolean(m.media_data) &&
+                    !m.body;
+
+                  const showTimestamp = !sameAsNext || Boolean(m.edited_at) || isStandaloneCard;
+
                   return (
-                    <div
-                      key={m.id}
-                      className={`chat-bubble ${mine ? 'mine' : 'theirs'} ${isSelected ? 'selected' : ''}`}
-                      style={isEditingThis ? { boxShadow: '0 0 0 2px var(--safe-emerald)' } : undefined}
-                      onTouchStart={() => startLongPress(m)}
-                      onTouchEnd={clearLongPress}
-                      onTouchMove={clearLongPress}
-                      onMouseDown={() => startLongPress(m)}
-                      onMouseUp={clearLongPress}
-                      onMouseLeave={clearLongPress}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        setMenuMsg(m);
-                      }}
-                      onClick={() => {
-                        if (selectMode) toggleSelectId(m.id);
-                      }}
-                    >
-                      {m.media_type === 'payment' ? (
-                        renderPaymentReceipt(m, mine)
-                      ) : m.media_type === 'shared_post' ? (
-                        renderSharedPost(m, mine)
-                      ) : (
-                        <>
-                          {m.media_type === 'image' && m.media_data && (
-                            <img src={m.media_data} alt="Sent photo" className="chat-media-img" />
-                          )}
-                          {m.media_type === 'video' && m.media_data && (
-                            <video src={m.media_data} controls playsInline className="chat-media-video" />
-                          )}
-                          {m.media_type === 'voice' && m.media_data && (
-                            <div style={{ marginBottom: m.body ? 6 : 0 }}>
-                              <audio src={m.media_data} controls className="chat-audio" />
-                              {m.duration_sec ? (
-                                <div style={{ fontSize: 11, opacity: 0.72, marginTop: 2 }}>
-                                  Voice note · {formatTimer(m.duration_sec)}
-                                </div>
-                              ) : null}
-                            </div>
-                          )}
-                          {m.body && (
-                            <div style={{ wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{m.body}</div>
-                          )}
-                        </>
-                      )}
+                    <div key={m.id} style={{ display: 'contents' }}>
+                      {showDateDivider && <div className="chat-date-divider">{currDate}</div>}
                       <div
-                        className="tabular"
-                        style={{ fontSize: 11, opacity: 0.72, marginTop: 4, textAlign: 'right', whiteSpace: 'nowrap' }}
+                        className={`chat-row ${mine ? 'mine' : 'theirs'} ${sameAsPrev ? 'grouped' : ''}`}
+                        onTouchStart={() => startLongPress(m)}
+                        onTouchEnd={clearLongPress}
+                        onTouchMove={clearLongPress}
+                        onMouseDown={() => startLongPress(m)}
+                        onMouseUp={clearLongPress}
+                        onMouseLeave={clearLongPress}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setMenuMsg(m);
+                        }}
+                        onClick={() => {
+                          if (selectMode) toggleSelectId(m.id);
+                        }}
                       >
-                        {m.edited_at ? <span style={{ fontStyle: 'italic' }}>Edited · </span> : ''}
-                        {formatMessageTime(m.created_at)}
+                        {m.media_type === 'payment' ? (
+                          renderPaymentReceipt(m, isSelected)
+                        ) : m.media_type === 'shared_post' ? (
+                          renderSharedPost(m, mine, isSelected)
+                        ) : (
+                          <div
+                            className={`chat-bubble ${mine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly ? 'media-only' : ''} ${isSelected ? 'selected' : ''}`}
+                            style={isEditingThis ? { boxShadow: '0 0 0 2px var(--safe-emerald)' } : undefined}
+                          >
+                            {m.media_type === 'image' && m.media_data && (
+                              <img
+                                src={m.media_data}
+                                alt="Sent photo"
+                                className="chat-media-img"
+                                style={{
+                                  cursor: 'zoom-in',
+                                  marginBottom: m.body ? 6 : 0,
+                                }}
+                                onClick={(e) => {
+                                  if (selectMode) return;
+                                  e.stopPropagation();
+                                  setLightboxImg(m.media_data || null);
+                                }}
+                              />
+                            )}
+                            {m.media_type === 'video' && m.media_data && (
+                              <div
+                                style={{
+                                  width: 248,
+                                  maxWidth: '100%',
+                                  height: 220,
+                                  borderRadius: 13,
+                                  overflow: 'hidden',
+                                  marginBottom: m.body ? 6 : 0,
+                                  background: '#000000',
+                                }}
+                              >
+                                <XVideoPlayer src={m.media_data} mode="inline" />
+                              </div>
+                            )}
+                            {m.media_type === 'voice' && m.media_data && (
+                              <div style={{ marginBottom: m.body ? 6 : 0 }}>
+                                <audio src={m.media_data} controls className="chat-audio" />
+                                {m.duration_sec ? (
+                                  <div style={{ fontSize: 11, opacity: 0.72, marginTop: 2 }}>
+                                    Voice note · {formatTimer(m.duration_sec)}
+                                  </div>
+                                ) : null}
+                              </div>
+                            )}
+                            {m.body && (
+                              <div
+                                style={{
+                                  wordBreak: 'break-word',
+                                  whiteSpace: 'pre-wrap',
+                                  padding: m.media_type === 'image' || m.media_type === 'video' ? '2px 4px 1px' : 0,
+                                }}
+                              >
+                                {mine ? (
+                                  m.body
+                                ) : (
+                                  <RichPostText text={m.body} onOpenProfile={onOpenProfile} />
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {showTimestamp && (
+                          <div className="chat-meta-row tabular">
+                            {m.edited_at ? <span style={{ fontStyle: 'italic' }}>Edited · </span> : ''}
+                            {formatMessageTime(m.created_at)}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -1116,6 +1307,47 @@ export function MessagesPanel({
               )}
               <div ref={endRef} />
             </div>
+
+            {/* Clean Full-Screen Chat Photo Lightbox */}
+            {lightboxImg && (
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Full-screen chat photo"
+                onClick={() => setLightboxImg(null)}
+                style={{
+                  position: 'fixed',
+                  inset: 0,
+                  zIndex: 200,
+                  background: 'rgba(0, 0, 0, 0.96)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: 16,
+                }}
+              >
+                <button
+                  type="button"
+                  aria-label="Close photo"
+                  className="x-vid-clean-btn"
+                  style={{ position: 'absolute', top: 14, left: 14, width: 36, height: 36 }}
+                  onClick={() => setLightboxImg(null)}
+                >
+                  <X size={24} />
+                </button>
+                <img
+                  src={lightboxImg}
+                  alt="Full-size chat photo"
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    maxWidth: '100vw',
+                    maxHeight: '92dvh',
+                    objectFit: 'contain',
+                    borderRadius: 8,
+                  }}
+                />
+              </div>
+            )}
 
             {editingMsg && (
               <div

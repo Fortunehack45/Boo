@@ -650,19 +650,27 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const targetId = raw.post_type === 'REPOST' && raw.original_post_id ? raw.original_post_id : raw.id;
 
     const post = db.prepare(`
-      SELECT p.id, p.content, p.location_tag, u.display_alias, u.username, u.kyc_status
+      SELECT p.id, p.content, p.location_tag, p.media_items, p.media_url, p.subscribers_only,
+             u.display_alias, u.username, u.avatar_url, u.kyc_status
       FROM posts p
       JOIN users u ON u.id = p.author_id
       WHERE p.id = ?
     `).get(targetId);
     if (!post) return res.status(404).json({ error: 'Original post not found.' });
 
+    const mediaList = post.subscribers_only ? [] : parseMediaItems(post.media_items, post.media_url);
+    const firstMedia = mediaList[0] || null;
     const snapshot = JSON.stringify({
       postId: post.id,
       authorAlias: post.display_alias,
       authorUsername: post.username,
+      authorAvatar: post.avatar_url || '',
       authorKyc: post.kyc_status,
-      content: post.content,
+      content: post.subscribers_only ? '' : post.content,
+      subscribersOnly: Boolean(post.subscribers_only),
+      mediaUrl: firstMedia ? firstMedia.url : '',
+      mediaType: firstMedia ? firstMedia.type : '',
+      mediaCount: mediaList.length,
       locationTag: post.location_tag || '',
     });
 
