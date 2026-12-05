@@ -324,59 +324,93 @@ export function ReelsView({
   }, [posts.length]);
 
   async function handleLike(postId: string) {
+    const target = posts.find((p) => p.id === postId);
+    if (!target) return;
+    const nextLiked = !target.liked_by_me;
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === postId
+          ? { ...p, liked_by_me: nextLiked, likes_count: Math.max(0, (p.likes_count || 0) + (nextLiked ? 1 : -1)) }
+          : p
+      )
+    );
     try {
-      const res = await apiRequest<{ liked: boolean }>(`/api/posts/${postId}/like`, { method: 'POST' });
+      await apiRequest<{ liked: boolean }>(`/api/posts/${postId}/like`, { method: 'POST' });
+    } catch (err) {
       setPosts((prev) =>
         prev.map((p) =>
           p.id === postId
-            ? {
-                ...p,
-                liked_by_me: res.liked,
-                likes_count: Math.max(0, (p.likes_count || 0) + (res.liked ? 1 : -1)),
-              }
+            ? { ...p, liked_by_me: !nextLiked, likes_count: Math.max(0, (p.likes_count || 0) + (nextLiked ? -1 : 1)) }
             : p
         )
       );
-    } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to like', true);
     }
   }
 
   async function handleBookmark(postId: string) {
+    const target = posts.find((p) => p.id === postId);
+    if (!target) return;
+    const nextSaved = !target.bookmarked_by_me;
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === postId
+          ? {
+              ...p,
+              bookmarked_by_me: nextSaved,
+              bookmarks_count: Math.max(0, (p.bookmarks_count || 0) + (nextSaved ? 1 : -1)),
+            }
+          : p
+      )
+    );
+    onToast(nextSaved ? 'Saved to Bookmarks' : 'Removed from Bookmarks');
     try {
-      const res = await apiRequest<{ bookmarked: boolean }>(`/api/posts/${postId}/bookmark`, { method: 'POST' });
+      await apiRequest<{ bookmarked: boolean }>(`/api/posts/${postId}/bookmark`, { method: 'POST' });
+    } catch (err) {
       setPosts((prev) =>
         prev.map((p) =>
           p.id === postId
             ? {
                 ...p,
-                bookmarked_by_me: res.bookmarked,
-                bookmarks_count: Math.max(0, (p.bookmarks_count || 0) + (res.bookmarked ? 1 : -1)),
+                bookmarked_by_me: !nextSaved,
+                bookmarks_count: Math.max(0, (p.bookmarks_count || 0) + (nextSaved ? -1 : 1)),
               }
             : p
         )
       );
-      onToast(res.bookmarked ? 'Saved to Bookmarks' : 'Removed from Bookmarks');
-    } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to bookmark', true);
     }
   }
 
   async function handleRepost(postId: string) {
+    const target = posts.find((p) => p.id === postId);
+    if (!target) return;
+    const nextReposted = !target.reposted_by_me;
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === postId
+          ? {
+              ...p,
+              reposted_by_me: nextReposted,
+              reposts_count: Math.max(0, (p.reposts_count || 0) + (nextReposted ? 1 : -1)),
+            }
+          : p
+      )
+    );
     try {
-      const res = await apiRequest<{ reposted: boolean }>(`/api/posts/${postId}/repost`, { method: 'POST' });
+      await apiRequest<{ reposted: boolean }>(`/api/posts/${postId}/repost`, { method: 'POST' });
+    } catch (err) {
       setPosts((prev) =>
         prev.map((p) =>
           p.id === postId
             ? {
                 ...p,
-                reposted_by_me: res.reposted,
-                reposts_count: Math.max(0, (p.reposts_count || 0) + (res.reposted ? 1 : -1)),
+                reposted_by_me: !nextReposted,
+                reposts_count: Math.max(0, (p.reposts_count || 0) + (nextReposted ? -1 : 1)),
               }
             : p
         )
       );
-    } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to repost', true);
     }
   }

@@ -70,31 +70,58 @@ export function HomeFeed({
     if (refreshKey > 0) loadFeed(feedTab, true);
   }, [refreshKey]);
 
+  const patchPostInFeed = (postId: string, updater: (p: FeedPost) => FeedPost) => {
+    setPosts((prev) =>
+      prev.map((item) =>
+        item.id === postId || item.original_post?.id === postId ? updater(item) : item
+      )
+    );
+  };
+
   const handleLike = async (postId: string) => {
+    const toggle = (p: FeedPost): FeedPost => {
+      const next = !p.liked_by_me;
+      return { ...p, liked_by_me: next, likes_count: Math.max(0, (p.likes_count || 0) + (next ? 1 : -1)) };
+    };
+    patchPostInFeed(postId, toggle);
     try {
       await apiRequest(`/api/posts/${postId}/like`, { method: 'POST' });
-      await loadFeed(feedTab, true);
     } catch (err) {
+      patchPostInFeed(postId, toggle);
       onToast(err instanceof Error ? err.message : 'Could not update like.', true);
     }
   };
 
   const handleRepost = async (postId: string) => {
+    let nextState = true;
+    const toggle = (p: FeedPost): FeedPost => {
+      const next = !p.reposted_by_me;
+      nextState = next;
+      return { ...p, reposted_by_me: next, reposts_count: Math.max(0, (p.reposts_count || 0) + (next ? 1 : -1)) };
+    };
+    patchPostInFeed(postId, toggle);
+    onToast(nextState ? 'Reposted to your profile.' : 'Repost removed.');
     try {
-      const res = await apiRequest<{ reposted: boolean }>(`/api/posts/${postId}/repost`, { method: 'POST' });
-      await loadFeed(feedTab, true);
-      onToast(res.reposted ? 'Reposted to your profile.' : 'Repost removed.');
+      await apiRequest<{ reposted: boolean }>(`/api/posts/${postId}/repost`, { method: 'POST' });
     } catch (err) {
+      patchPostInFeed(postId, toggle);
       onToast(err instanceof Error ? err.message : 'Could not repost.', true);
     }
   };
 
   const handleBookmark = async (postId: string) => {
+    let nextState = true;
+    const toggle = (p: FeedPost): FeedPost => {
+      const next = !p.bookmarked_by_me;
+      nextState = next;
+      return { ...p, bookmarked_by_me: next, bookmarks_count: Math.max(0, (p.bookmarks_count || 0) + (next ? 1 : -1)) };
+    };
+    patchPostInFeed(postId, toggle);
+    onToast(nextState ? 'Saved to Bookmarks.' : 'Removed from Bookmarks.');
     try {
-      const res = await apiRequest<{ bookmarked: boolean }>(`/api/posts/${postId}/bookmark`, { method: 'POST' });
-      await loadFeed(feedTab, true);
-      onToast(res.bookmarked ? 'Saved to Bookmarks.' : 'Removed from Bookmarks.');
+      await apiRequest<{ bookmarked: boolean }>(`/api/posts/${postId}/bookmark`, { method: 'POST' });
     } catch (err) {
+      patchPostInFeed(postId, toggle);
       onToast(err instanceof Error ? err.message : 'Could not update bookmark.', true);
     }
   };
