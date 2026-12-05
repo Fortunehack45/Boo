@@ -68,7 +68,7 @@ export function ProfileComposeModal({
     handledInitialFileRef.current = initialVideoFile;
     let cancelled = false;
     setScanningMedia(true);
-    analyzeAndPrepareVideo(initialVideoFile, 12 * 1024 * 1024)
+    analyzeAndPrepareVideo(initialVideoFile, 75 * 1024 * 1024)
       .then((res) => {
         if (cancelled) return;
         if (!res.ok || !res.dataUrl) {
@@ -158,7 +158,7 @@ export function ProfileComposeModal({
     const accepted: PendingMediaItem[] = [];
     for (const file of files.slice(0, remaining)) {
       try {
-        const res = await analyzeAndPrepareVideo(file, 12 * 1024 * 1024);
+        const res = await analyzeAndPrepareVideo(file, 75 * 1024 * 1024);
         if (!res.ok || !res.dataUrl) {
           onToast(res.error || 'Video blocked by SynthID/AI detector.', true);
           continue;
@@ -207,7 +207,7 @@ export function ProfileComposeModal({
         );
         onToast(targetEditId ? 'Photo updated.' : 'Photo ready to post.');
       } else {
-        const res = await analyzeAndPrepareVideo(result.file, 12 * 1024 * 1024);
+        const res = await analyzeAndPrepareVideo(result.file, 75 * 1024 * 1024);
         if (!res.ok || !res.dataUrl) {
           onToast(res.error || 'Video blocked by SynthID/AI detector.', true);
           return;

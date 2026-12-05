@@ -635,7 +635,7 @@ export function PostCard({
                       const added: Array<PostMediaItem & { audit?: MediaAudit }> = [];
                       for (const f of files.slice(0, remaining)) {
                         try {
-                          const res = await analyzeAndPrepareVideo(f, 12 * 1024 * 1024);
+                          const res = await analyzeAndPrepareVideo(f, 75 * 1024 * 1024);
                           if (!res.ok || !res.dataUrl) {
                             setEditError(res.error || 'Video blocked by SynthID/AI detector.');
                             continue;

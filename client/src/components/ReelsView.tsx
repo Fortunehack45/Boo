@@ -1026,17 +1026,13 @@ export function ReelsView({
                             }
                           }}
                           style={{
-                            padding: '4px 12px',
-                            borderRadius: 8,
-                            border: isFollowing
-                              ? '1px solid rgba(255,255,255,0.35)'
-                              : '1px solid rgba(16, 185, 129, 0.8)',
-                            background: isFollowing
-                              ? 'rgba(255,255,255,0.12)'
-                              : 'rgba(16, 185, 129, 0.25)',
-                            color: '#fff',
+                            padding: '5px 14px',
+                            borderRadius: 999,
+                            border: isFollowing ? '1px solid #334155' : 'none',
+                            background: isFollowing ? '#1e242e' : '#10b981',
+                            color: isFollowing ? '#ffffff' : '#04120c',
                             fontSize: 12,
-                            fontWeight: 700,
+                            fontWeight: 800,
                             cursor: 'pointer',
                           }}
                         >
