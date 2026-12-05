@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Link2, Search, Send, Share2, X } from 'lucide-react';
 import { VerifiedBadge } from './VerifiedBadge';
-import { apiRequest, type FeedPost, type ProfileSummary } from '../api';
+import { apiRequest, getPublicOrigin, type FeedPost, type ProfileSummary } from '../api';
 import { Avatar } from './Avatar';
 
 interface SharePostModalProps {
@@ -29,7 +29,7 @@ export function SharePostModal({ post, profiles, onClose, onToast }: SharePostMo
     );
   }, [profiles, query]);
 
-  const postUrl = `${window.location.origin}/p/${encodeURIComponent(target.id)}`;
+  const postUrl = `${getPublicOrigin()}/p/${encodeURIComponent(target.id)}`;
 
   const handleSendDm = async (recipient: ProfileSummary) => {
     if (sendingId || sentIds.includes(recipient.id)) return;

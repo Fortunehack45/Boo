@@ -31,6 +31,7 @@ import {
   ApiError,
   apiRequest,
   GeoPositionError,
+  getPublicOrigin,
   getRealDevicePosition,
   getStoredToken,
   setStoredToken,
@@ -944,7 +945,7 @@ export default function App() {
   };
 
   const copyShareLink = (shareToken: string) => {
-    const url = `${window.location.origin}/track/${shareToken}`;
+    const url = `${getPublicOrigin()}/track/${shareToken}`;
     navigator.clipboard?.writeText(url).catch(() => {});
     showToast('Live Safety Link copied.');
   };

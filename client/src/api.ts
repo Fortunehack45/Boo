@@ -528,3 +528,15 @@ export function formatRelativeTime(iso: string): string {
   if (days < 30) return `${days}d`;
   return new Date(iso).toLocaleDateString('en-NG', { month: 'short', day: 'numeric', year: 'numeric' });
 }
+
+export function getPublicOrigin(): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  if (
+    !origin ||
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin) ||
+    origin.startsWith('capacitor://')
+  ) {
+    return (import.meta.env.VITE_PUBLIC_ORIGIN || 'https://os-two-hazel.vercel.app').replace(/\/+$/, '');
+  }
+  return origin;
+}

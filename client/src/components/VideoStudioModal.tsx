@@ -894,7 +894,8 @@ export function VideoStudioModal({
             renderVideo.muted = true;
           }
 
-          if (selectedTrack && musicVolume > 0) {
+          const isAlreadyBaked = Boolean(selectedTrack && selectedTrack.id === bakedTrackIdRef.current);
+          if (selectedTrack && !isAlreadyBaked && musicVolume > 0) {
             try {
               musicEl = new Audio();
               musicEl.crossOrigin = 'anonymous';

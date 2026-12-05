@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Bookmark,
+  ExternalLink,
   Heart,
   MessageCircle,
+  Music,
   Play,
   Plus,
   Repeat2,
@@ -16,7 +19,7 @@ import {
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
-import { apiRequest, type FeedPost, type PostComment, type User } from '../api';
+import { apiRequest, getPublicOrigin, type FeedPost, type PostComment, type User } from '../api';
 import type { SubscribeTarget } from './SubscribeModal';
 import { VideoStudioModal, type VideoStudioResult } from './VideoStudioModal';
 import { ProfileComposeModal } from './ProfileComposeModal';
@@ -27,6 +30,46 @@ interface ReelsViewProps {
   onSharePost: (post: FeedPost) => void;
   onRequestSubscribe: (target: SubscribeTarget) => void;
   onToast: (msg: string, isError?: boolean) => void;
+}
+
+interface ReelAudioInfo {
+  key: string;
+  isOriginal: boolean;
+  title: string;
+  artist: string;
+  label: string;
+  artworkUrl?: string;
+  authorId: string;
+  authorUsername: string;
+}
+
+function parseReelAudio(post: FeedPost): ReelAudioInfo {
+  const raw = String(post.content || '');
+  const match = raw.match(/♪\s*([^\n—–-]+?)(?:\s*[—–-]\s*([^\n#]+))?(?:\n|$)/);
+  if (match && match[1]?.trim()) {
+    const title = match[1].trim();
+    const artist = (match[2] || '').trim() || `@${post.author_username}`;
+    return {
+      key: `track:${title.toLowerCase()}::${artist.toLowerCase()}`,
+      isOriginal: false,
+      title,
+      artist,
+      label: `${title} — ${artist}`,
+      artworkUrl: post.author_avatar || '',
+      authorId: post.author_id,
+      authorUsername: post.author_username,
+    };
+  }
+  return {
+    key: `orig:${post.author_id}`,
+    isOriginal: true,
+    title: 'Original audio',
+    artist: `@${post.author_username}`,
+    label: `Original audio — @${post.author_username}`,
+    artworkUrl: post.author_avatar || '',
+    authorId: post.author_id,
+    authorUsername: post.author_username,
+  };
 }
 
 function extractVideoUrl(post: FeedPost): string | null {
@@ -60,6 +103,8 @@ export function ReelsView({
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
   const [readyMap, setReadyMap] = useState<Record<string, boolean>>({});
   const [activeCommentPost, setActiveCommentPost] = useState<FeedPost | null>(null);
+  const [activeAudio, setActiveAudio] = useState<ReelAudioInfo | null>(null);
+  const [savedAudioKeys, setSavedAudioKeys] = useState<Record<string, boolean>>({});
   const [comments, setComments] = useState<PostComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
   const [commentText, setCommentText] = useState('');
@@ -559,17 +604,17 @@ export function ReelsView({
                   }}
                 />
 
-                {/* Right-side Instagram/TikTok Action Rail */}
+                {/* Right-side Instagram/TikTok Action Rail (shifted up above audio disc) */}
                 <div
                   onClick={(e) => e.stopPropagation()}
                   style={{
                     position: 'absolute',
                     right: 12,
-                    bottom: 20,
+                    bottom: 76,
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
-                    gap: 18,
+                    gap: 15,
                     zIndex: 6,
                   }}
                 >
@@ -587,7 +632,7 @@ export function ReelsView({
                       cursor: 'pointer',
                     }}
                   >
-                    <Heart size={28} fill={post.liked_by_me ? '#ff2d55' : 'none'} />
+                    <Heart size={27} fill={post.liked_by_me ? '#ff2d55' : 'none'} />
                     <span style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>
                       {formatCompactCount(post.likes_count || 0)}
                     </span>
@@ -607,7 +652,7 @@ export function ReelsView({
                       cursor: 'pointer',
                     }}
                   >
-                    <MessageCircle size={28} />
+                    <MessageCircle size={27} />
                     <span style={{ fontSize: 12, fontWeight: 600 }}>
                       {formatCompactCount(post.comments_count || 0)}
                     </span>
@@ -627,7 +672,7 @@ export function ReelsView({
                       cursor: 'pointer',
                     }}
                   >
-                    <Repeat2 size={26} />
+                    <Repeat2 size={25} />
                     <span style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>
                       {formatCompactCount(post.reposts_count || 0)}
                     </span>
@@ -647,7 +692,7 @@ export function ReelsView({
                       cursor: 'pointer',
                     }}
                   >
-                    <Share2 size={25} />
+                    <Share2 size={24} />
                   </button>
 
                   <button
@@ -664,18 +709,60 @@ export function ReelsView({
                       cursor: 'pointer',
                     }}
                   >
-                    <Bookmark size={26} fill={post.bookmarked_by_me ? '#facc15' : 'none'} />
+                    <Bookmark size={25} fill={post.bookmarked_by_me ? '#facc15' : 'none'} />
                   </button>
                 </div>
 
-                {/* Bottom-left Creator, Subscribe Pill & Caption */}
+                {/* Bottom-right Audio Disc */}
+                {(() => {
+                  const audioInfo = parseReelAudio(post);
+                  return (
+                    <button
+                      type="button"
+                      aria-label={audioInfo.label}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveAudio(audioInfo);
+                      }}
+                      style={{
+                        position: 'absolute',
+                        right: 12,
+                        bottom: 18,
+                        width: 40,
+                        height: 40,
+                        borderRadius: '50%',
+                        border: '2px solid rgba(255,255,255,0.6)',
+                        background: '#11141a',
+                        padding: 0,
+                        overflow: 'hidden',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        zIndex: 6,
+                      }}
+                    >
+                      {audioInfo.artworkUrl ? (
+                        <img
+                          src={audioInfo.artworkUrl}
+                          alt={audioInfo.title}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                      ) : (
+                        <Music size={18} color="#10b981" />
+                      )}
+                    </button>
+                  );
+                })()}
+
+                {/* Bottom-left Creator, Subscribe Pill, Caption & Audio Row */}
                 <div
                   onClick={(e) => e.stopPropagation()}
                   style={{
                     position: 'absolute',
                     left: 14,
                     right: 76,
-                    bottom: 20,
+                    bottom: 18,
                     color: '#fff',
                     zIndex: 6,
                   }}
@@ -758,7 +845,7 @@ export function ReelsView({
                       style={{
                         fontSize: 14,
                         lineHeight: 1.38,
-                        margin: 0,
+                        margin: '0 0 8px',
                         maxHeight: 58,
                         overflow: 'hidden',
                         textShadow: '0 1px 4px rgba(0,0,0,0.8)',
@@ -767,10 +854,326 @@ export function ReelsView({
                       {post.content}
                     </p>
                   )}
+
+                  {(() => {
+                    const audioInfo = parseReelAudio(post);
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setActiveAudio(audioInfo)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          maxWidth: '100%',
+                          padding: 0,
+                          border: 'none',
+                          background: 'none',
+                          color: '#fff',
+                          fontSize: 13,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          textShadow: '0 1px 4px rgba(0,0,0,0.85)',
+                        }}
+                      >
+                        <Music size={13} color="#10b981" style={{ flexShrink: 0 }} />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {audioInfo.label}
+                        </span>
+                      </button>
+                    );
+                  })()}
                 </div>
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Boo Sound Page (TikTok-style audio page in Boo style + Spotify redirect) */}
+      {activeAudio && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 30,
+            background: '#050608',
+            color: '#ffffff',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+          }}
+        >
+          {/* Top Bar */}
+          <div
+            style={{
+              padding: 'calc(var(--safe-top, 10px) + 10px) 14px 12px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              borderBottom: '1px solid rgba(255,255,255,0.08)',
+              flexShrink: 0,
+            }}
+          >
+            <button
+              type="button"
+              aria-label="Back to reels"
+              onClick={() => setActiveAudio(null)}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: '50%',
+                border: 'none',
+                background: 'rgba(255,255,255,0.08)',
+                color: '#fff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <ArrowLeft size={18} />
+            </button>
+            <span style={{ fontSize: 14, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {activeAudio.isOriginal ? 'Original audio' : activeAudio.title}
+            </span>
+            <button
+              type="button"
+              aria-label="Share sound"
+              onClick={() => {
+                const url = `${getPublicOrigin()}/?tab=reels`;
+                if (navigator.share) {
+                  navigator.share({ title: activeAudio.label, url }).catch(() => {});
+                } else {
+                  navigator.clipboard?.writeText(url).catch(() => {});
+                  onToast('Sound link copied.');
+                }
+              }}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: '50%',
+                border: 'none',
+                background: 'rgba(255,255,255,0.08)',
+                color: '#fff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <Share2 size={16} />
+            </button>
+          </div>
+
+          {/* Sound Info + Actions + Reels Grid */}
+          <div style={{ flex: 1, overflowY: 'auto', padding: '18px 16px 90px' }}>
+            {(() => {
+              const matchingReels = posts.filter((p) => parseReelAudio(p).key === activeAudio.key);
+              const isSaved = Boolean(savedAudioKeys[activeAudio.key]);
+              const spotifyUrl = `https://open.spotify.com/search/${encodeURIComponent(`${activeAudio.title} ${activeAudio.artist}`)}`;
+              return (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
+                    <div
+                      style={{
+                        width: 76,
+                        height: 76,
+                        borderRadius: 16,
+                        overflow: 'hidden',
+                        background: '#11141a',
+                        border: '1px solid rgba(255,255,255,0.1)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {activeAudio.artworkUrl ? (
+                        <img src={activeAudio.artworkUrl} alt={activeAudio.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      ) : (
+                        <Music size={28} color="#10b981" />
+                      )}
+                    </div>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.25 }}>
+                        {activeAudio.title}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (activeAudio.isOriginal) {
+                            setActiveAudio(null);
+                            onOpenProfile(activeAudio.authorId);
+                          }
+                        }}
+                        style={{
+                          marginTop: 4,
+                          padding: 0,
+                          border: 'none',
+                          background: 'none',
+                          color: activeAudio.isOriginal ? '#10b981' : 'rgba(255,255,255,0.72)',
+                          fontSize: 13.5,
+                          fontWeight: 600,
+                          cursor: activeAudio.isOriginal ? 'pointer' : 'default',
+                        }}
+                      >
+                        {activeAudio.artist}
+                      </button>
+                      <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.55)', marginTop: 4 }}>
+                        {matchingReels.length} {matchingReels.length === 1 ? 'reel' : 'reels'} on Boo
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Spotify + Save Buttons */}
+                  <div style={{ display: 'grid', gridTemplateColumns: activeAudio.isOriginal ? '1fr' : '1fr 1fr', gap: 10, marginBottom: 20 }}>
+                    {!activeAudio.isOriginal && (
+                      <a
+                        href={spotifyUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          height: 40,
+                          borderRadius: 12,
+                          background: '#11141a',
+                          border: '1px solid rgba(255,255,255,0.12)',
+                          color: '#fff',
+                          fontSize: 13.5,
+                          fontWeight: 700,
+                          textDecoration: 'none',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 7,
+                        }}
+                      >
+                        <ExternalLink size={15} color="#1DB954" />
+                        <span>Open in Spotify</span>
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSavedAudioKeys((prev) => ({ ...prev, [activeAudio.key]: !prev[activeAudio.key] }));
+                        onToast(isSaved ? 'Removed from saved sounds.' : 'Sound saved.');
+                      }}
+                      style={{
+                        height: 40,
+                        borderRadius: 12,
+                        background: isSaved ? 'rgba(16,185,129,0.16)' : '#11141a',
+                        border: isSaved ? '1px solid #10b981' : '1px solid rgba(255,255,255,0.12)',
+                        color: isSaved ? '#10b981' : '#fff',
+                        fontSize: 13.5,
+                        fontWeight: 700,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 7,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Bookmark size={15} fill={isSaved ? '#10b981' : 'none'} />
+                      <span>{isSaved ? 'Saved' : 'Save'}</span>
+                    </button>
+                  </div>
+
+                  {/* 3-Column Reels Grid */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 3 }}>
+                    {matchingReels.map((rp) => {
+                      const vUrl = extractVideoUrl(rp);
+                      return (
+                        <button
+                          key={rp.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveAudio(null);
+                            const el = videoRefs.current[rp.id];
+                            if (el) el.scrollIntoView({ behavior: 'smooth' });
+                          }}
+                          style={{
+                            position: 'relative',
+                            aspectRatio: '9 / 14',
+                            background: '#11141a',
+                            border: 'none',
+                            padding: 0,
+                            overflow: 'hidden',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {vUrl && (
+                            <video
+                              src={vUrl}
+                              muted
+                              playsInline
+                              preload="metadata"
+                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                            />
+                          )}
+                          <span
+                            style={{
+                              position: 'absolute',
+                              left: 6,
+                              bottom: 6,
+                              fontSize: 11,
+                              fontWeight: 700,
+                              color: '#fff',
+                              textShadow: '0 1px 4px rgba(0,0,0,0.9)',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 3,
+                            }}
+                          >
+                            <Play size={10} fill="#fff" /> {formatCompactCount(rp.views_count || 0)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+
+          {/* Bottom Use Sound CTA */}
+          <div
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              padding: '12px 16px calc(16px + var(--safe-bottom, 0px))',
+              background: 'linear-gradient(to top, #050608 65%, transparent)',
+              display: 'flex',
+              justifyContent: 'center',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setActiveAudio(null);
+                setStudioOpen(true);
+              }}
+              style={{
+                height: 44,
+                padding: '0 28px',
+                borderRadius: 999,
+                border: 'none',
+                background: '#10b981',
+                color: '#04120c',
+                fontSize: 14.5,
+                fontWeight: 800,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                cursor: 'pointer',
+              }}
+            >
+              <Music size={16} />
+              <span>Use sound</span>
+            </button>
+          </div>
         </div>
       )}
 

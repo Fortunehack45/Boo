@@ -688,9 +688,12 @@ export function PostCard({
                           if (!onEdit) return;
                           setSavingEdit(true);
                           try {
+                            const mediaChanged =
+                              editMedia.length !== mediaItems.length ||
+                              editMedia.some((item, i) => item.url !== mediaItems[i]?.url || item.type !== mediaItems[i]?.type);
                             await onEdit(targetId, {
                               content: editDraft.trim(),
-                              mediaItems: editMedia,
+                              ...(mediaChanged ? { mediaItems: editMedia } : {}),
                               mediaLayout: editLayout,
                             });
                             setEditing(false);

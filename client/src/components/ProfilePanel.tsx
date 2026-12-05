@@ -32,7 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
-import { apiRequest, formatCompactNumber, formatRelativeTime, getCached, setCached, type FeedPost, type FullProfileResponse, type ProfileReplyItem, type User } from '../api';
+import { apiRequest, formatCompactNumber, formatRelativeTime, getCached, getPublicOrigin, setCached, type FeedPost, type FullProfileResponse, type ProfileReplyItem, type User } from '../api';
 import { analyzeAndPrepareImage, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar, BANNER_PRESETS, getBannerStyle } from './Avatar';
 import { Dropdown } from './Dropdown';
@@ -446,7 +446,7 @@ export function ProfilePanel({
   };
 
   const handleShareReply = async (rep: ProfileReplyItem) => {
-    const url = `${window.location.origin}/?post=${encodeURIComponent(rep.post_id)}&reply=${encodeURIComponent(rep.id)}`;
+    const url = `${getPublicOrigin()}/?post=${encodeURIComponent(rep.post_id)}&reply=${encodeURIComponent(rep.id)}`;
     if (navigator.share) {
       try {
         await navigator.share({
@@ -999,7 +999,7 @@ export function ProfilePanel({
                 role="menuitem"
                 onClick={async () => {
                   setProfileMenuOpen(false);
-                  const url = `${window.location.origin}/?profile=${encodeURIComponent(profile.username)}`;
+                  const url = `${getPublicOrigin()}/?profile=${encodeURIComponent(profile.username)}`;
                   try {
                     if (navigator.share) {
                       await navigator.share({

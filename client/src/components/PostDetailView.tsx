@@ -5,6 +5,7 @@ import {
   apiRequest,
   formatCompactNumber,
   formatRelativeTime,
+  getPublicOrigin,
   type FeedPost,
   type PostComment,
   type PostMediaItem,
@@ -699,7 +700,7 @@ export function PostDetailView({
   };
 
   const handleShareComment = async (node: CommentTreeNode) => {
-    const url = `${window.location.origin}/?post=${encodeURIComponent(postId)}&reply=${encodeURIComponent(node.id)}`;
+    const url = `${getPublicOrigin()}/?post=${encodeURIComponent(postId)}&reply=${encodeURIComponent(node.id)}`;
     if (navigator.share) {
       try {
         await navigator.share({
