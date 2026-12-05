@@ -1014,7 +1014,8 @@ export function ProfilePanel({
           gap: 10,
           overflow: 'hidden',
           pointerEvents: 'none',
-          boxShadow: stickyPinned ? '0 1px 0 rgba(255, 255, 255, 0.08)' : 'none',
+          boxShadow: stickyPinned ? '0 2px 0 #10b981' : '0 2px 0 rgba(16, 185, 129, 0)',
+          transition: 'box-shadow 160ms ease',
         }}
       >
         {/* Blurred banner backdrop inside collapsed sticky header */}
@@ -1022,10 +1023,9 @@ export function ProfilePanel({
           aria-hidden="true"
           style={{
             position: 'absolute',
-            inset: -14,
+            inset: 0,
             ...getBannerStyle(profile.banner_url),
-            filter: `blur(${(bannerCollapseP * 14).toFixed(1)}px)`,
-            transform: 'scale(1.12) translateZ(0)',
+            transform: 'translateZ(0)',
             opacity: bannerCollapseP,
             willChange: 'opacity',
             zIndex: 0,
@@ -1036,7 +1036,7 @@ export function ProfilePanel({
           style={{
             position: 'absolute',
             inset: 0,
-            background: 'rgba(11, 14, 19, 0.72)',
+            background: 'linear-gradient(90deg, rgba(8, 20, 16, 0.86) 0%, rgba(11, 14, 19, 0.82) 100%)',
             opacity: bannerCollapseP,
             zIndex: 1,
           }}
@@ -1046,12 +1046,17 @@ export function ProfilePanel({
         <div style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
           <div
             style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 9,
               minWidth: 0,
               opacity: titleSlideP,
               transform: `translateY(${Math.round((1 - titleSlideP) * 16)}px)`,
               transition: 'opacity 90ms linear, transform 90ms linear',
             }}
           >
+            <Avatar name={profile.display_alias} avatarUrl={profile.avatar_url} size={30} shape={profileAvatarShape} />
+            <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
               <span
                 style={{
@@ -1071,7 +1076,8 @@ export function ProfilePanel({
               {profile.affiliated_org && <AffiliateBadge org={profile.affiliated_org} size={13} />}
             </div>
             <div style={{ fontSize: 12, color: 'rgba(255, 255, 255, 0.68)', lineHeight: 1.2 }}>
-              {formatCompactNumber(data.posts?.length ?? 0)} {(data.posts?.length ?? 0) === 1 ? 'Post' : 'Posts'}
+              @{profile.username} · {formatCompactNumber(data.posts?.length ?? 0)} {(data.posts?.length ?? 0) === 1 ? 'Post' : 'Posts'}
+            </div>
             </div>
           </div>
         </div>
@@ -1177,9 +1183,7 @@ export function ProfilePanel({
               height: 36,
               borderRadius: '50%',
               border: '1px solid rgba(255,255,255,0.08)',
-              background: 'rgba(12,14,18,0.52)',
-              backdropFilter: 'blur(12px)',
-              WebkitBackdropFilter: 'blur(12px)',
+              background: '#12161C',
               color: '#FFFFFF',
               display: 'inline-flex',
               alignItems: 'center',
@@ -1204,9 +1208,7 @@ export function ProfilePanel({
               height: 36,
               borderRadius: '50%',
               border: '1px solid rgba(255,255,255,0.08)',
-              background: 'rgba(12,14,18,0.52)',
-              backdropFilter: 'blur(12px)',
-              WebkitBackdropFilter: 'blur(12px)',
+              background: '#12161C',
               color: '#FFFFFF',
               display: 'inline-flex',
               alignItems: 'center',
