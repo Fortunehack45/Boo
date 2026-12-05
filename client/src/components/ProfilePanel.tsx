@@ -396,9 +396,7 @@ export function ProfilePanel({
           displayAlias: editAlias,
           username: editUsername.toLowerCase().trim(),
           bio: editBio,
-          websiteUrl: editWebsite,
-          profileLinks: editLinks,
-          ...(isOrgProfile ? { avatarShape: editShape } : {}),
+          ...(isOrgProfile ? { websiteUrl: editWebsite, profileLinks: editLinks, avatarShape: editShape } : {}),
           avatarUrl: editAvatar,
           bannerUrl: editBanner,
           avatarAudit: avatarAudit || undefined,
@@ -2447,6 +2445,7 @@ export function ProfilePanel({
                     />
                   </div>
 
+                  {isOrgProfile && (<>
                   <div className="field" style={{ gap: 6 }}>
                     <label htmlFor="edit-website" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
                       Website
@@ -2520,6 +2519,7 @@ export function ProfilePanel({
                       </div>
                     </div>
                   )}
+                  </>)}
 
                   <div className="field" style={{ gap: 6 }}>
                     <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>

@@ -1413,8 +1413,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
         following_count: followingCount,
         is_following: isFollowing,
         follows_me: Boolean(followsMeRow),
-        website_url: profile.website_url || '',
-        profile_links: profileLinks,
+        website_url: (profile.is_organization || profile.org_verified) ? (profile.website_url || '') : '',
+        profile_links: (profile.is_organization || profile.org_verified) ? profileLinks : [],
         avatar_shape: profile.avatar_shape || 'auto',
         known_followers_count: knownFollowerRows.length,
         known_followers: knownFollowerRows.slice(0, 3),
@@ -1548,14 +1548,18 @@ export function registerSocialRoutes(app, db, requireAuth) {
         return null;
       }
     };
+    const isOrgAccountForLinks = Boolean(current.is_organization) || Boolean(current.org_verified);
+    if ((d.websiteUrl || (d.profileLinks && d.profileLinks.some((l) => String(l.url || '').trim()))) && !isOrgAccountForLinks) {
+      return res.status(403).json({ error: 'Website and profile links are available to organization accounts only.' });
+    }
     let nextWebsite = current.website_url || '';
-    if (d.websiteUrl !== undefined) {
+    if (d.websiteUrl !== undefined && isOrgAccountForLinks) {
       const n = normalizeUrl(d.websiteUrl);
       if (n === null) return res.status(400).json({ error: 'Enter a valid website link (e.g. boo.ng).' });
       nextWebsite = n;
     }
     let nextLinks = current.profile_links || '[]';
-    if (d.profileLinks !== undefined) {
+    if (d.profileLinks !== undefined && isOrgAccountForLinks) {
       const clean = [];
       for (const l of d.profileLinks) {
         if (!String(l.url || '').trim()) continue;

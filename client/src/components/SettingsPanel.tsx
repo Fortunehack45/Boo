@@ -161,7 +161,7 @@ export function SettingsPanel({
         body: {
           websiteUrl: linksWebsite,
           profileLinks: linksList,
-          ...(isOrgAccount ? { avatarShape: linksShape } : {}),
+          avatarShape: linksShape,
         },
       });
       await onRefresh();
@@ -778,7 +778,7 @@ export function SettingsPanel({
   }
 
   // Subpage: Profile links (+ photo shape for organizations)
-  if (section === 'links') {
+  if (section === 'links' && isOrgAccount) {
     return (
       <div>
         {renderSubHeader(isOrgAccount ? 'Links & Photo Shape' : 'Profile Links')}
@@ -1085,6 +1085,7 @@ export function SettingsPanel({
         <ChevronRight size={16} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
       </button>
 
+      {isOrgAccount && (
       <button type="button" className="list-row clickable row-between" style={rowStyle} onClick={() => setSection('links')}>
         <span className="row" style={{ gap: 12, minWidth: 0 }}>
           <Link2 size={18} color="var(--ink-secondary)" style={{ flexShrink: 0 }} />
@@ -1099,6 +1100,7 @@ export function SettingsPanel({
         </span>
         <ChevronRight size={16} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
       </button>
+      )}
 
       <div className="uh-section-label">Safety &amp; Identity</div>
 
