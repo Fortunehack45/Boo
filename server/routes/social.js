@@ -1492,6 +1492,17 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
   // Organization Registration (grants Shiny Diamond-Green Organization Verification Badge)
   app.post('/api/organization/register', requireAuth, async (req, res) => {
+    const existing = await db.get(
+      'SELECT is_organization, org_verified, org_status FROM users WHERE id = ?',
+      req.user.id
+    );
+    if (existing && (existing.org_verified || existing.org_status === 'APPROVED')) {
+      return res.status(400).json({ error: 'This account is already a verified organization and cannot re-apply.' });
+    }
+    if (existing && existing.org_status === 'PENDING') {
+      return res.status(400).json({ error: 'Your organization verification request is already pending review.' });
+    }
+
     const orgName = String(req.body?.orgName || '').trim();
     const registrationNumber = String(req.body?.registrationNumber || '').trim();
     if (orgName.length < 2 || orgName.length > 80) {

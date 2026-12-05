@@ -425,7 +425,14 @@ export function SettingsPanel({
             </p>
           </div>
 
-          {!isOrgVerified ? (
+          {!isOrgVerified && user.org_status === 'PENDING' ? (
+            <div className="card-subtle" style={{ padding: 14 }}>
+              <strong style={{ fontSize: 14, display: 'block', marginBottom: 4 }}>Application Pending Review</strong>
+              <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>
+                Your verification request for <strong>{user.org_name || user.display_alias}</strong> ({user.org_registration_number}) is currently being reviewed by an admin.
+              </p>
+            </div>
+          ) : !isOrgVerified && user.org_status !== 'APPROVED' ? (
             <form onSubmit={handleRegisterOrg} className="form-stack">
               <div className="field">
                 <label htmlFor="input-org-name">Organization name</label>
