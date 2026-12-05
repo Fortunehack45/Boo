@@ -1357,14 +1357,35 @@ export function ProfilePanel({
         </div>
         <div className="muted mono" style={{ fontSize: 13, marginTop: 2 }}>@{profile.username}</div>
 
-        {/* X-Style Verified Account Info Sheet (Boo way) */}
-        {showKycInfo && (
-          <div className="modal-backdrop" onClick={() => setShowKycInfo(false)}>
+        {/* X-Style Verified Account Info Sheet (Boo bottom-docked sheet) */}
+        {showKycInfo && createPortal(
+          <div
+            onClick={() => setShowKycInfo(false)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 1200,
+              background: 'rgba(0, 0, 0, 0.58)',
+              display: 'flex',
+              alignItems: 'flex-end',
+              justifyContent: 'center',
+            }}
+          >
             <div
-              className="modal-sheet"
-              style={{ padding: '20px 18px 24px' }}
+              style={{
+                width: '100%',
+                maxWidth: 520,
+                background: 'var(--bg-card, #11141a)',
+                color: 'var(--text-primary)',
+                borderTopLeftRadius: 22,
+                borderTopRightRadius: 22,
+                padding: '12px 20px calc(26px + var(--safe-bottom, 0px))',
+                borderTop: '1px solid var(--border-subtle)',
+                boxShadow: '0 -14px 44px rgba(0, 0, 0, 0.55)',
+              }}
               onClick={(e) => e.stopPropagation()}
             >
+              <div style={{ width: 40, height: 4, borderRadius: 999, background: 'var(--border-subtle)', margin: '0 auto 14px' }} />
               <div className="row-between" style={{ marginBottom: 16 }}>
                 <h2 style={{ fontSize: 19, fontWeight: 800, margin: 0 }}>
                   {profile.kyc_status === 'VERIFIED' || profile.org_verified
@@ -1457,7 +1478,8 @@ export function ProfilePanel({
                 )}
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         )}
 
         {/* Bio (supports clickable @username mentions with zero notifications) */}
@@ -2360,7 +2382,7 @@ export function ProfilePanel({
                       width: 22,
                       height: 22,
                       borderRadius: '50%',
-                      border: active ? '2px solid var(--safe-emerald)' : '2px solid var(--text-tertiary)',
+                      border: active ? '2px solid var(--safe-emerald)' : '2px solid rgba(148, 163, 184, 0.55)',
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',

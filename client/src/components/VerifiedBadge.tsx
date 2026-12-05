@@ -35,6 +35,7 @@ export function VerifiedBadge({ size = 14, isOrg = false, className }: VerifiedB
           display: 'inline-block',
           verticalAlign: 'middle',
           flexShrink: 0,
+          filter: 'drop-shadow(0 0 4px rgba(110, 231, 183, 0.65))',
         }}
       >
         <defs>
