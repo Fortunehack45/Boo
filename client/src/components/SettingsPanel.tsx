@@ -409,7 +409,7 @@ export function SettingsPanel({
 
     return (
       <div>
-        {renderSubHeader('Organization Verification')}
+        {renderSubHeader(isOrgVerified ? 'Affiliated Accounts' : 'Organization Verification')}
         <div style={{ padding: '18px 16px', display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div className="card-subtle" style={{ padding: 14 }}>
             <div className="row" style={{ gap: 8, marginBottom: 6 }}>
@@ -860,10 +860,14 @@ export function SettingsPanel({
           <Building2 size={18} color={isOrgVerified ? 'var(--safe-emerald)' : 'var(--ink-secondary)'} style={{ flexShrink: 0 }} />
           <span>
             <span style={{ display: 'block', fontWeight: 500, fontSize: 15, color: 'var(--ink-primary)' }}>
-              Organization &amp; Affiliates
+              {isOrgVerified ? 'Affiliated Accounts' : 'Organization Verification'}
             </span>
             <span className="muted" style={{ display: 'block', fontSize: 12.5, marginTop: 1 }}>
-              {isOrgVerified ? `${user.org_name || 'Verified Organization'} · Manage affiliates` : 'Register for diamond-green org badge'}
+              {isOrgVerified
+                ? `${user.org_name || 'Verified Organization'} · ${affiliates.length} / 20 affiliates`
+                : user.org_status === 'PENDING'
+                  ? 'Application pending admin review'
+                  : 'Apply for verified organization badge'}
             </span>
           </span>
         </span>
