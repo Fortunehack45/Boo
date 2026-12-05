@@ -132,6 +132,25 @@ export function ProfilePanel({
   });
   const [saving, setSaving] = useState(false);
   const [cropTarget, setCropTarget] = useState<{ mode: 'avatar' | 'banner'; src: string } | null>(null);
+  const [scrollY, setScrollY] = useState(0);
+
+  useEffect(() => {
+    let rafId = 0;
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        setScrollY(Math.max(0, window.scrollY || document.documentElement.scrollTop || 0));
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [profileIdentifier]);
+
   const [subsModal, setSubsModal] = useState<'followers' | 'following' | 'subscribers' | 'subscribing' | null>(null);
   const [subsLoading, setSubsLoading] = useState(false);
   const [subscribersHidden, setSubscribersHidden] = useState(false);
@@ -933,11 +952,192 @@ export function ProfilePanel({
             ? data.likes || []
             : [];
 
+  const bannerCollapseP = Math.min(1, Math.max(0, (scrollY - 24) / 72));
+  const titleSlideP = Math.min(1, Math.max(0, (scrollY - 84) / 44));
+  const ctaSlideP = Math.min(1, Math.max(0, (scrollY - 118) / 38));
+  const avatarScale = 1 - Math.min(1, scrollY / 96) * 0.42;
+  const stickyPinned = scrollY > 62;
+
   return (
     <PullToRefresh safeTop onRefresh={() => loadProfile(true)}>
     <div>
+      {/* Boo Collapsing Sticky Profile Header (smoothly reveals on scroll like X, in Boo style) */}
+      <div
+        style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          margin: '0 auto',
+          width: '100%',
+          maxWidth: 580,
+          height: 'calc(56px + var(--safe-top))',
+          paddingTop: 'var(--safe-top)',
+          paddingLeft: 12,
+          paddingRight: 12,
+          zIndex: 28,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          overflow: 'hidden',
+          pointerEvents: stickyPinned ? 'auto' : 'none',
+          opacity: stickyPinned ? 1 : 0,
+          transition: 'opacity 140ms ease',
+          borderBottom: stickyPinned ? '1px solid rgba(255, 255, 255, 0.08)' : 'none',
+        }}
+      >
+        {/* Blurred banner backdrop inside collapsed sticky header */}
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            inset: -14,
+            ...getBannerStyle(profile.banner_url),
+            filter: `blur(${Math.round(12 + bannerCollapseP * 10)}px)`,
+            transform: 'scale(1.12)',
+            zIndex: 0,
+          }}
+        />
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: 'rgba(11, 14, 19, 0.72)',
+            zIndex: 1,
+          }}
+        />
+
+        {/* Left: Back + Sliding Name & Post Count */}
+        <div style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
+          {onBack && (
+            <button
+              type="button"
+              aria-label="Back"
+              onClick={onBack}
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: '50%',
+                border: '1px solid rgba(255,255,255,0.1)',
+                background: 'rgba(12,14,18,0.48)',
+                color: '#FFFFFF',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            >
+              <ArrowLeft size={18} />
+            </button>
+          )}
+          <div
+            style={{
+              minWidth: 0,
+              opacity: titleSlideP,
+              transform: `translateY(${Math.round((1 - titleSlideP) * 16)}px)`,
+              transition: 'opacity 90ms linear, transform 90ms linear',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+              <span
+                style={{
+                  fontSize: 15.5,
+                  fontWeight: 800,
+                  color: '#FFFFFF',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {profile.display_alias}
+              </span>
+              {(profile.kyc_status === 'VERIFIED' || profile.org_verified) && (
+                <VerifiedBadge size={14} isOrg={Boolean(profile.org_verified)} />
+              )}
+              {profile.affiliated_org && <AffiliateBadge org={profile.affiliated_org} size={13} />}
+            </div>
+            <div style={{ fontSize: 12, color: 'rgba(255, 255, 255, 0.68)', lineHeight: 1.2 }}>
+              {formatCompactNumber(data.posts.length)} {data.posts.length === 1 ? 'Post' : 'Posts'}
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Sliding Follow / Edit Pill + More */}
+        <div style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          {!isMe ? (
+            <button
+              type="button"
+              onClick={handleFollow}
+              style={{
+                height: 32,
+                padding: '0 14px',
+                borderRadius: 999,
+                border: profile.is_following ? '1px solid rgba(255,255,255,0.28)' : 'none',
+                background: profile.is_following ? 'rgba(17, 20, 26, 0.72)' : '#10b981',
+                color: profile.is_following ? '#FFFFFF' : '#04120c',
+                fontSize: 12.5,
+                fontWeight: 800,
+                whiteSpace: 'nowrap',
+                cursor: 'pointer',
+                opacity: ctaSlideP,
+                transform: `translateY(${Math.round((1 - ctaSlideP) * 12)}px)`,
+                pointerEvents: ctaSlideP > 0.2 ? 'auto' : 'none',
+                transition: 'opacity 90ms linear, transform 90ms linear',
+              }}
+            >
+              {profile.is_following ? 'Following' : profile.follows_me ? 'Follow back' : 'Follow'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={openEditModal}
+              style={{
+                height: 32,
+                padding: '0 13px',
+                borderRadius: 999,
+                border: '1px solid rgba(255,255,255,0.28)',
+                background: 'rgba(17, 20, 26, 0.72)',
+                color: '#FFFFFF',
+                fontSize: 12.5,
+                fontWeight: 700,
+                whiteSpace: 'nowrap',
+                cursor: 'pointer',
+                opacity: ctaSlideP,
+                transform: `translateY(${Math.round((1 - ctaSlideP) * 12)}px)`,
+                pointerEvents: ctaSlideP > 0.2 ? 'auto' : 'none',
+                transition: 'opacity 90ms linear, transform 90ms linear',
+              }}
+            >
+              Edit Profile
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="Profile options"
+            onClick={() => setProfileMenuOpen((v) => !v)}
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: '50%',
+              border: '1px solid rgba(255,255,255,0.1)',
+              background: 'rgba(12,14,18,0.48)',
+              color: '#FFFFFF',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+            }}
+          >
+            <MoreVertical size={17} />
+          </button>
+        </div>
+      </div>
+
       {/* Full-Bleed Profile Banner with Floating Circular Back & ⋮ Controls */}
-      <div className="profile-banner-wrap" style={{ position: 'relative' }}>
+      <div className="profile-banner-wrap" style={{ position: 'relative', overflow: 'hidden' }}>
         {(() => {
           const isBannerImg = Boolean(
             profile.banner_url &&
@@ -952,6 +1152,8 @@ export function ProfilePanel({
               style={{
                 ...getBannerStyle(profile.banner_url),
                 cursor: isBannerImg ? 'pointer' : 'default',
+                filter: bannerCollapseP > 0.02 ? `blur(${(bannerCollapseP * 8).toFixed(1)}px) brightness(${(1 - bannerCollapseP * 0.25).toFixed(2)})` : undefined,
+                transform: bannerCollapseP > 0.02 ? `scale(${(1 + bannerCollapseP * 0.08).toFixed(3)})` : undefined,
               }}
               onClick={() => {
                 if (isBannerImg) {
@@ -1227,7 +1429,14 @@ export function ProfilePanel({
                   role={isAvatarImg ? 'button' : undefined}
                   tabIndex={isAvatarImg ? 0 : undefined}
                   aria-label={isAvatarImg ? `View ${profile.display_alias}'s profile picture` : undefined}
-                  style={{ cursor: isAvatarImg ? 'pointer' : 'default', borderRadius: '50%', display: 'inline-flex' }}
+                  style={{
+                    cursor: isAvatarImg ? 'pointer' : 'default',
+                    borderRadius: '50%',
+                    display: 'inline-flex',
+                    transform: `scale(${avatarScale.toFixed(3)})`,
+                    transformOrigin: 'bottom left',
+                    willChange: 'transform',
+                  }}
                   onClick={() => {
                     if (isAvatarImg) {
                       setMediaPreview({
@@ -1570,8 +1779,18 @@ export function ProfilePanel({
         </div>
       </div>
 
-      {/* X-style Icon Tabs: icon only when inactive, icon + label when active */}
-      <div className="underline-tabs static-tabs" role="tablist" aria-label="Profile content tabs">
+      {/* X-style Icon Tabs: icon only when inactive, icon + label when active (pins below collapsed header) */}
+      <div
+        className="underline-tabs static-tabs"
+        role="tablist"
+        aria-label="Profile content tabs"
+        style={{
+          position: 'sticky',
+          top: 'calc(56px + var(--safe-top))',
+          zIndex: 24,
+          background: 'var(--bg-canvas)',
+        }}
+      >
         <button
           id="profile-tab-posts"
           type="button"
