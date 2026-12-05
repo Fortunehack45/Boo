@@ -169,6 +169,44 @@ export function ReelsView({
     };
   }, [feedMode, reloadNonce]);
 
+  const [trackArtworkByKey, setTrackArtworkByKey] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    const missing: Array<{ key: string; query: string }> = [];
+    const seen = new Set<string>();
+    for (const p of posts) {
+      const info = parseReelAudio(p);
+      if (!info.isOriginal && !info.artworkUrl && !trackArtworkByKey[info.key] && !seen.has(info.key)) {
+        seen.add(info.key);
+        missing.push({ key: info.key, query: `${info.title} ${info.artist}`.trim() });
+      }
+    }
+    if (!missing.length) return;
+
+    (async () => {
+      for (const item of missing.slice(0, 12)) {
+        if (cancelled) return;
+        try {
+          const res = await apiRequest<{ tracks?: MusicTrack[] }>(
+            `/api/music/search?q=${encodeURIComponent(item.query)}`,
+            { auth: false }
+          );
+          const art = res.tracks?.[0]?.artworkUrl;
+          if (!cancelled && art) {
+            setTrackArtworkByKey((prev) => (prev[item.key] ? prev : { ...prev, [item.key]: art }));
+          }
+        } catch {
+          // ignore
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [posts]);
+
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
@@ -745,6 +783,7 @@ export function ReelsView({
                 {/* Bottom-right Audio Disc */}
                 {(() => {
                   const audioInfo = parseReelAudio(post);
+                  const discArt = trackArtworkByKey[audioInfo.key] || audioInfo.artworkUrl;
                   return (
                     <button
                       type="button"
@@ -771,9 +810,9 @@ export function ReelsView({
                         zIndex: 6,
                       }}
                     >
-                      {audioInfo.artworkUrl ? (
+                      {discArt ? (
                         <img
-                          src={audioInfo.artworkUrl}
+                          src={discArt}
                           alt={audioInfo.title}
                           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                         />
