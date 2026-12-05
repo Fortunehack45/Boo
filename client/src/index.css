@@ -1207,7 +1207,7 @@ h1, h2, h3 {
   margin-top: -38px;
   margin-bottom: 16px;
   position: relative;
-  z-index: 2;
+  z-index: 21;
 }
 
 .profile-meta-list {
