@@ -643,7 +643,7 @@ export default function App() {
             method: 'POST',
             body: { lat, lng },
           });
-          setUser(res.user);
+          setUser((prev) => (prev ? { ...prev, ...res.user } : res.user));
         } catch {
           // Ignore transient network errors
         }
@@ -1219,7 +1219,7 @@ export default function App() {
                     method: 'POST',
                     body: { lat: pos.lat, lng: pos.lng },
                   });
-                  setUser(res.user);
+                  setUser((prev) => (prev ? { ...prev, ...res.user } : res.user));
                   showToast(`Real location verified: ${res.detected.name}`);
                 } catch (err) {
                   if (err instanceof GeoPositionError && err.code === 'DENIED') {
