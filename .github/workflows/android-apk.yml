@@ -7,12 +7,6 @@ on:
         description: 'Live Vercel backend URL (e.g. https://your-app.vercel.app)'
         required: false
         default: ''
-  push:
-    branches:
-      - main
-    paths:
-      - 'client/**'
-      - '.github/workflows/android-apk.yml'
 
 jobs:
   build-apk:
