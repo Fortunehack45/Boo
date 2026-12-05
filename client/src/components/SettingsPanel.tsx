@@ -118,7 +118,7 @@ export function SettingsPanel({
   const isOrgVerified = Boolean(user.org_verified);
 
   useEffect(() => {
-    if (section !== 'organization' || !isOrgVerified) return;
+    if ((section !== 'organization' && section !== 'affiliates') || !isOrgVerified) return;
     apiRequest<{ affiliates: typeof affiliates }>('/api/organization/affiliates')
       .then((res) => setAffiliates(res.affiliates || []))
       .catch(() => {});
