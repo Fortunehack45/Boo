@@ -137,6 +137,9 @@ export function ProfilePanel({
   const [saving, setSaving] = useState(false);
   const [cropTarget, setCropTarget] = useState<{ mode: 'avatar' | 'banner'; src: string } | null>(null);
   const [scrollY, setScrollY] = useState(0);
+  const headerBarRef = useRef<HTMLDivElement | null>(null);
+  const bannerWrapRef = useRef<HTMLDivElement | null>(null);
+  const nameRef = useRef<HTMLHeadingElement | null>(null);
 
   useEffect(() => {
     let rafId = 0;
@@ -971,17 +974,27 @@ export function ProfilePanel({
             ? data.likes
             : []) || [];
 
-  const bannerCollapseP = Math.min(1, Math.max(0, (scrollY - 24) / 72));
-  const titleSlideP = Math.min(1, Math.max(0, (scrollY - 84) / 44));
-  const ctaSlideP = Math.min(1, Math.max(0, (scrollY - 118) / 38));
-  const avatarScale = 1 - Math.min(1, scrollY / 96) * 0.42;
-  const stickyPinned = scrollY > 62;
+  // X-style collapse: the banner scrolls away until it reaches the pinned header height,
+  // cross-fading into a pinned (blurred + dimmed) banner bar; the name + post count rise into
+  // the bar once the display name has actually scrolled underneath it.
+  const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+  const headerH = headerBarRef.current?.offsetHeight || 56;
+  const bannerH = bannerWrapRef.current?.offsetHeight || 124;
+  const pinDistance = Math.max(48, bannerH - headerH);
+  const bannerCollapseP = clamp01((scrollY - pinDistance * 0.45) / (pinDistance * 0.55));
+  const nameTop = nameRef.current?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY;
+  const nameH = nameRef.current?.offsetHeight || 26;
+  const titleSlideP = scrollY > 0 ? clamp01((headerH - nameTop) / nameH) : 0;
+  const ctaSlideP = clamp01((titleSlideP - 0.35) / 0.65);
+  const avatarScale = 1 - clamp01(scrollY / Math.max(60, pinDistance)) * 0.42;
+  const stickyPinned = bannerCollapseP > 0.98;
 
   return (
     <PullToRefresh safeTop onRefresh={() => loadProfile(true)}>
     <div>
       {/* Boo Collapsing Sticky Profile Header (smoothly reveals on scroll like X, in Boo style) */}
       <div
+        ref={headerBarRef}
         style={{
           position: 'fixed',
           top: 0,
@@ -992,18 +1005,16 @@ export function ProfilePanel({
           maxWidth: 580,
           height: 'calc(56px + var(--safe-top))',
           paddingTop: 'var(--safe-top)',
-          paddingLeft: 12,
-          paddingRight: 12,
+          paddingLeft: onBack ? 58 : 16,
+          paddingRight: 58,
           zIndex: 28,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 10,
           overflow: 'hidden',
-          pointerEvents: stickyPinned ? 'auto' : 'none',
-          opacity: stickyPinned ? 1 : 0,
-          transition: 'opacity 140ms ease',
-          borderBottom: stickyPinned ? '1px solid rgba(255, 255, 255, 0.08)' : 'none',
+          pointerEvents: 'none',
+          boxShadow: stickyPinned ? '0 1px 0 rgba(255, 255, 255, 0.08)' : 'none',
         }}
       >
         {/* Blurred banner backdrop inside collapsed sticky header */}
@@ -1013,8 +1024,10 @@ export function ProfilePanel({
             position: 'absolute',
             inset: -14,
             ...getBannerStyle(profile.banner_url),
-            filter: `blur(${Math.round(12 + bannerCollapseP * 10)}px)`,
-            transform: 'scale(1.12)',
+            filter: `blur(${(bannerCollapseP * 14).toFixed(1)}px)`,
+            transform: 'scale(1.12) translateZ(0)',
+            opacity: bannerCollapseP,
+            willChange: 'opacity',
             zIndex: 0,
           }}
         />
@@ -1024,34 +1037,13 @@ export function ProfilePanel({
             position: 'absolute',
             inset: 0,
             background: 'rgba(11, 14, 19, 0.72)',
+            opacity: bannerCollapseP,
             zIndex: 1,
           }}
         />
 
         {/* Left: Back + Sliding Name & Post Count */}
         <div style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
-          {onBack && (
-            <button
-              type="button"
-              aria-label="Back"
-              onClick={onBack}
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: '50%',
-                border: '1px solid rgba(255,255,255,0.1)',
-                background: 'rgba(12,14,18,0.48)',
-                color: '#FFFFFF',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                flexShrink: 0,
-              }}
-            >
-              <ArrowLeft size={18} />
-            </button>
-          )}
           <div
             style={{
               minWidth: 0,
@@ -1133,30 +1125,11 @@ export function ProfilePanel({
               Edit Profile
             </button>
           )}
-          <button
-            type="button"
-            aria-label="Profile options"
-            onClick={() => setProfileMenuOpen((v) => !v)}
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: '50%',
-              border: '1px solid rgba(255,255,255,0.1)',
-              background: 'rgba(12,14,18,0.48)',
-              color: '#FFFFFF',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-            }}
-          >
-            <MoreVertical size={17} />
-          </button>
         </div>
       </div>
 
       {/* Full-Bleed Profile Banner with Floating Circular Back & ⋮ Controls */}
-      <div className="profile-banner-wrap" style={{ position: 'relative', overflow: 'hidden' }}>
+      <div ref={bannerWrapRef} className="profile-banner-wrap" style={{ position: 'relative', overflow: 'hidden' }}>
         {(() => {
           const isBannerImg = Boolean(
             profile.banner_url &&
@@ -1171,8 +1144,6 @@ export function ProfilePanel({
               style={{
                 ...getBannerStyle(profile.banner_url),
                 cursor: isBannerImg ? 'pointer' : 'default',
-                filter: bannerCollapseP > 0.02 ? `blur(${(bannerCollapseP * 8).toFixed(1)}px) brightness(${(1 - bannerCollapseP * 0.25).toFixed(2)})` : undefined,
-                transform: bannerCollapseP > 0.02 ? `scale(${(1 + bannerCollapseP * 0.08).toFixed(3)})` : undefined,
               }}
               onClick={() => {
                 if (isBannerImg) {
@@ -1198,10 +1169,10 @@ export function ProfilePanel({
               onBack();
             }}
             style={{
-              position: 'absolute',
-              top: 'calc(12px + var(--safe-top))',
-              left: 12,
-              zIndex: 15,
+              position: 'fixed',
+              top: 'calc(10px + var(--safe-top))',
+              left: 'max(12px, calc(50% - 278px))',
+              zIndex: 30,
               width: 36,
               height: 36,
               borderRadius: '50%',
@@ -1221,7 +1192,7 @@ export function ProfilePanel({
         )}
 
         {/* Floating Top-Right ⋮ Options Button (Own & Other Profiles) */}
-        <div style={{ position: 'absolute', top: 'calc(12px + var(--safe-top))', right: 12, zIndex: 20 }}>
+        <div style={{ position: 'fixed', top: 'calc(10px + var(--safe-top))', right: 'max(12px, calc(50% - 278px))', zIndex: 30 }}>
           <button
             id="btn-profile-more"
             type="button"
@@ -1578,7 +1549,7 @@ export function ProfilePanel({
 
         {/* Name, @username & Verification */}
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-          <h1 style={{ fontSize: 21, fontWeight: 700 }}>{profile.display_alias}</h1>
+          <h1 ref={nameRef} style={{ fontSize: 21, fontWeight: 700 }}>{profile.display_alias}</h1>
           {profile.kyc_status === 'VERIFIED' || profile.org_verified ? (
             <button
               type="button"
