@@ -447,7 +447,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
         if (!verdict.ok) {
           return res.status(422).json({ error: verdict.error, code: verdict.code });
         }
-        cleanMedia.push({ type: 'video', url: item.url });
+        cleanMedia.push({
+          type: 'video',
+          url: item.url,
+          ...(typeof item.poster === 'string' && item.poster.startsWith('data:image/')
+            ? { poster: item.poster.slice(0, 600_000) }
+            : {}),
+        });
       }
     }
 
@@ -3096,8 +3102,18 @@ export function registerSocialRoutes(app, db, requireAuth) {
       return;
     }
 
-    // 2. Media post with video (or locked subscriber post) -> render crisp portrait/rectangular SVG preview card
+    // 2. Media post with video -> serve its captured JPEG video cover poster frame first
     if (firstMedia && firstMedia.type === 'video') {
+      if (firstMedia.poster && sendDataUriOrRedirect(res, firstMedia.poster)) {
+        return;
+      }
+      const anyImg = mediaList.find((m) => m.type === 'image');
+      if (anyImg && sendDataUriOrRedirect(res, anyImg.url)) {
+        return;
+      }
+      if (sendDataUriOrRedirect(res, post.author_avatar)) {
+        return;
+      }
       const { width, height } = getMediaAspect(firstMedia);
       const handle = escapeHtml(`@${post.author_username}`);
       const alias = escapeHtml(post.author_alias || 'Boo Member');

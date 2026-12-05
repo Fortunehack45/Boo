@@ -100,7 +100,7 @@ export function ReelsView({
   currentUser,
   onOpenProfile,
   onSharePost,
-  onRequestSubscribe,
+  onRequestSubscribe: _onRequestSubscribe,
   onToast,
 }: ReelsViewProps) {
   const [feedMode, setFeedMode] = useState<'for_you' | 'subscribers'>('for_you');
@@ -114,6 +114,7 @@ export function ReelsView({
   const [resolvedAudioTrack, setResolvedAudioTrack] = useState<MusicTrack | null>(null);
   const [studioInitialTrack, setStudioInitialTrack] = useState<MusicTrack | null>(null);
   const [savedAudioKeys, setSavedAudioKeys] = useState<Record<string, boolean>>({});
+  const [followedAuthors, setFollowedAuthors] = useState<Record<string, boolean>>({});
   const [expandedCaptions, setExpandedCaptions] = useState<Record<string, boolean>>({});
   const [comments, setComments] = useState<PostComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
@@ -190,8 +191,7 @@ export function ReelsView({
         if (cancelled) return;
         try {
           const res = await apiRequest<{ tracks?: MusicTrack[] }>(
-            `/api/music/search?q=${encodeURIComponent(item.query)}`,
-            { auth: false }
+            `/api/music/search?q=${encodeURIComponent(item.query)}`
           );
           const art = res.tracks?.[0]?.artworkUrl;
           if (!cancelled && art) {
@@ -974,33 +974,42 @@ export function ReelsView({
                       )}
                     </button>
 
-                    {!isSelf && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onRequestSubscribe({
-                            id: post.author_id,
-                            display_alias: post.author_alias,
-                            username: post.author_username,
-                            avatar_url: post.author_avatar,
-                            kyc_status: post.author_kyc,
-                            price_ngn: 5000,
-                          })
-                        }
-                        style={{
-                          padding: '4px 12px',
-                          borderRadius: 8,
-                          border: '1px solid rgba(255,255,255,0.55)',
-                          background: 'rgba(16, 185, 129, 0.22)',
-                          color: '#fff',
-                          fontSize: 12,
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Subscribe
-                      </button>
-                    )}
+                    {!isSelf && (() => {
+                      const isFollowing = Boolean(followedAuthors[post.author_id]);
+                      return (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await apiRequest<{ following: boolean }>(
+                                `/api/users/${post.author_id}/follow`,
+                                { method: 'POST' }
+                              );
+                              setFollowedAuthors((prev) => ({ ...prev, [post.author_id]: res.following }));
+                              onToast(res.following ? `Following @${post.author_username}` : `Unfollowed @${post.author_username}`);
+                            } catch (err) {
+                              onToast(err instanceof Error ? err.message : 'Failed to follow', true);
+                            }
+                          }}
+                          style={{
+                            padding: '4px 12px',
+                            borderRadius: 8,
+                            border: isFollowing
+                              ? '1px solid rgba(255,255,255,0.35)'
+                              : '1px solid rgba(16, 185, 129, 0.8)',
+                            background: isFollowing
+                              ? 'rgba(255,255,255,0.12)'
+                              : 'rgba(16, 185, 129, 0.25)',
+                            color: '#fff',
+                            fontSize: 12,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {isFollowing ? 'Following' : 'Follow'}
+                        </button>
+                      );
+                    })()}
                   </div>
 
                   {post.content && (() => {

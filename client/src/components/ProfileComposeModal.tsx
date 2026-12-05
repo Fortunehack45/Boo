@@ -250,20 +250,81 @@ export function ProfileComposeModal({
       : quotedPost
     : null;
 
+  const extractVideoCover = (videoSrc: string): Promise<string | undefined> =>
+    new Promise((resolve) => {
+      try {
+        const video = document.createElement('video');
+        video.muted = true;
+        video.playsInline = true;
+        video.crossOrigin = 'anonymous';
+        video.preload = 'auto';
+        let settled = false;
+        const finish = (val?: string) => {
+          if (settled) return;
+          settled = true;
+          video.src = '';
+          resolve(val);
+        };
+        const timer = window.setTimeout(() => finish(undefined), 2500);
+        video.onloadeddata = () => {
+          try {
+            video.currentTime = Math.min(0.25, (video.duration || 1) * 0.1);
+          } catch {
+            // draw first frame directly
+          }
+        };
+        video.onseeked = () => {
+          try {
+            const vw = video.videoWidth || 720;
+            const vh = video.videoHeight || 1280;
+            const scale = Math.min(1, 720 / Math.max(vw, vh));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(vw * scale));
+            canvas.height = Math.max(1, Math.round(vh * scale));
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+              window.clearTimeout(timer);
+              finish(canvas.toDataURL('image/jpeg', 0.78));
+              return;
+            }
+          } catch {
+            // ignore
+          }
+          window.clearTimeout(timer);
+          finish(undefined);
+        };
+        video.onerror = () => {
+          window.clearTimeout(timer);
+          finish(undefined);
+        };
+        video.src = videoSrc;
+      } catch {
+        resolve(undefined);
+      }
+    });
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if ((!content.trim() && pendingMedia.length === 0 && !resolvedQuoted) || scanningMedia || posting) return;
     setPosting(true);
     try {
+      const preparedMedia = await Promise.all(
+        pendingMedia.map(async (m) => {
+          const poster = m.type === 'video' ? await extractVideoCover(m.url) : undefined;
+          return {
+            type: m.type,
+            url: m.url,
+            ...(poster ? { poster } : {}),
+            audit: m.audit,
+          };
+        })
+      );
       await apiRequest('/api/posts', {
         method: 'POST',
         body: {
           content: content.trim(),
-          mediaItems: pendingMedia.map((m) => ({
-            type: m.type,
-            url: m.url,
-            audit: m.audit,
-          })),
+          mediaItems: preparedMedia,
           mediaLayout,
           quotedPostId: resolvedQuoted ? resolvedQuoted.id : null,
           hideLocation,
