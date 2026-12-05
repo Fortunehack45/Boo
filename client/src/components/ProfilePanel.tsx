@@ -36,6 +36,7 @@ import {
   Users,
   Wallet,
   X,
+  Link2,
 } from 'lucide-react';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatCompactNumber, formatRelativeTime, getCached, getPublicOrigin, setCached, type FeedPost, type FullProfileResponse, type ProfileReplyItem, type User } from '../api';
@@ -119,6 +120,9 @@ export function ProfilePanel({
   const [editUsername, setEditUsername] = useState('');
   const [editBio, setEditBio] = useState('');
   const [editAvatar, setEditAvatar] = useState('preset:emerald');
+  const [editWebsite, setEditWebsite] = useState('');
+  const [editLinks, setEditLinks] = useState<Array<{ label: string; url: string }>>([]);
+  const [editShape, setEditShape] = useState<'auto' | 'circle' | 'square'>('auto');
   const [editBanner, setEditBanner] = useState('banner:lagos-dusk');
   const [avatarAudit, setAvatarAudit] = useState<MediaAudit | null>(null);
   const [bannerAudit, setBannerAudit] = useState<MediaAudit | null>(null);
@@ -315,6 +319,11 @@ export function ProfilePanel({
     setEditAlias(data.profile.display_alias);
     setEditUsername(data.profile.username);
     setEditBio(data.profile.bio);
+    setEditWebsite(data.profile.website_url || '');
+    setEditLinks(
+      [...(data.profile.profile_links || []).map((l) => ({ label: l.label || '', url: l.url })), { label: '', url: '' }, { label: '', url: '' }, { label: '', url: '' }].slice(0, 3)
+    );
+    setEditShape(data.profile.avatar_shape || 'auto');
     setEditAvatar(data.profile.avatar_url || 'preset:emerald');
     setEditBanner(data.profile.banner_url || 'banner:lagos-dusk');
     setAvatarAudit(null);
@@ -387,6 +396,9 @@ export function ProfilePanel({
           displayAlias: editAlias,
           username: editUsername.toLowerCase().trim(),
           bio: editBio,
+          websiteUrl: editWebsite,
+          profileLinks: editLinks,
+          ...(isOrgProfile ? { avatarShape: editShape } : {}),
           avatarUrl: editAvatar,
           bannerUrl: editBanner,
           avatarAudit: avatarAudit || undefined,
@@ -704,6 +716,13 @@ export function ProfilePanel({
 
   const { profile } = data;
   const isMe = profile.id === currentUser.id;
+  const isOrgProfile = Boolean(profile.is_organization || profile.org_verified);
+  const profileAvatarShape: 'circle' | 'square' =
+    profile.avatar_shape === 'circle'
+      ? 'circle'
+      : profile.avatar_shape === 'square' || isOrgProfile
+        ? 'square'
+        : 'circle';
   const joinedFormatted = new Date(profile.created_at).toLocaleDateString('en-NG', {
     day: 'numeric',
     month: 'long',
@@ -1431,7 +1450,7 @@ export function ProfilePanel({
                   aria-label={isAvatarImg ? `View ${profile.display_alias}'s profile picture` : undefined}
                   style={{
                     cursor: isAvatarImg ? 'pointer' : 'default',
-                    borderRadius: '50%',
+                    borderRadius: profileAvatarShape === 'square' ? '22%' : '50%',
                     display: 'inline-flex',
                     transform: `scale(${avatarScale.toFixed(3)})`,
                     transformOrigin: 'bottom left',
@@ -1447,7 +1466,7 @@ export function ProfilePanel({
                     }
                   }}
                 >
-                  <Avatar name={profile.display_alias} avatarUrl={profile.avatar_url} size={78} />
+                  <Avatar name={profile.display_alias} avatarUrl={profile.avatar_url} size={78} shape={profileAvatarShape} />
                 </div>
               );
             })()}
@@ -1726,6 +1745,28 @@ export function ProfilePanel({
           </p>
         )}
 
+        {/* Website & profile links */}
+        {(profile.website_url || (profile.profile_links && profile.profile_links.length > 0)) && (
+          <div className="profile-links">
+            {[
+              ...(profile.website_url ? [{ label: '', url: profile.website_url }] : []),
+              ...(profile.profile_links || []),
+            ].map((l, i) => (
+              <a
+                key={`pl-${i}-${l.url}`}
+                className="profile-link-chip"
+                href={l.url}
+                target="_blank"
+                rel="noopener noreferrer nofollow ugc"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <Link2 size={13} style={{ flexShrink: 0 }} />
+                <span>{l.label || l.url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '')}</span>
+              </a>
+            ))}
+          </div>
+        )}
+
         {/* Precise Nigeria Location, Account Created Date, Username Change Count */}
         <div className="profile-meta-list">
           <div className="profile-meta-item">
@@ -1777,6 +1818,34 @@ export function ProfilePanel({
             <span className="muted">{(profile.followers_count ?? 0) === 1 ? 'Follower' : 'Followers'}</span>
           </button>
         </div>
+
+        {/* Boo mutuals: people you follow who follow this profile */}
+        {!isMe && (profile.known_followers_count ?? 0) > 0 && (
+          <button
+            type="button"
+            className="profile-mutuals"
+            onClick={() => openSubsModal('followers')}
+            aria-label="View followers you know"
+          >
+            <span className="profile-mutuals-stack">
+              {(profile.known_followers || []).map((k) => (
+                <span key={`km-${k.id}`} className="profile-mutuals-av">
+                  <Avatar name={k.display_alias} avatarUrl={k.avatar_url} size={24} />
+                </span>
+              ))}
+            </span>
+            <span className="profile-mutuals-text">
+              Followed by{' '}
+              {(profile.known_followers || [])
+                .slice(0, 2)
+                .map((k) => k.display_alias)
+                .join(', ')}
+              {(profile.known_followers_count ?? 0) > 2
+                ? ` and ${(profile.known_followers_count ?? 0) - 2} other${(profile.known_followers_count ?? 0) - 2 === 1 ? '' : 's'} you follow`
+                : ' — people you follow'}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* X-style Icon Tabs: icon only when inactive, icon + label when active (pins below collapsed header) */}
@@ -2377,6 +2446,80 @@ export function ProfilePanel({
                       onChange={(e) => setEditBio(e.target.value)}
                     />
                   </div>
+
+                  <div className="field" style={{ gap: 6 }}>
+                    <label htmlFor="edit-website" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                      Website
+                    </label>
+                    <input
+                      id="edit-website"
+                      className="input"
+                      type="url"
+                      inputMode="url"
+                      autoCapitalize="none"
+                      maxLength={200}
+                      placeholder="yourwebsite.com"
+                      value={editWebsite}
+                      onChange={(e) => setEditWebsite(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="field" style={{ gap: 8 }}>
+                    <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                      More links <span className="muted" style={{ fontWeight: 400 }}>(Instagram, YouTube, store…)</span>
+                    </label>
+                    {editLinks.map((l, i) => (
+                      <div key={`el-${i}`} style={{ display: 'flex', gap: 8, minWidth: 0 }}>
+                        <input
+                          className="input"
+                          style={{ flex: '0 0 32%', minWidth: 0 }}
+                          maxLength={30}
+                          placeholder="Label"
+                          value={l.label}
+                          onChange={(e) =>
+                            setEditLinks((prev) => prev.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))
+                          }
+                        />
+                        <input
+                          className="input"
+                          style={{ flex: 1, minWidth: 0 }}
+                          inputMode="url"
+                          autoCapitalize="none"
+                          maxLength={200}
+                          placeholder="https://…"
+                          value={l.url}
+                          onChange={(e) =>
+                            setEditLinks((prev) => prev.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))
+                          }
+                        />
+                      </div>
+                    ))}
+                  </div>
+
+                  {isOrgProfile && (
+                    <div className="field" style={{ gap: 8 }}>
+                      <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                        Profile photo shape
+                      </label>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        {([
+                          ['auto', 'Default'],
+                          ['square', 'Rounded square'],
+                          ['circle', 'Circle'],
+                        ] as const).map(([val, lbl]) => (
+                          <button
+                            key={val}
+                            type="button"
+                            className={`btn btn-sm ${editShape === val ? 'btn-primary' : 'btn-secondary'}`}
+                            style={{ flex: 1, whiteSpace: 'nowrap' }}
+                            onClick={() => setEditShape(val)}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="field" style={{ gap: 6 }}>
                     <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>

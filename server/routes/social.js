@@ -1223,6 +1223,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         show_subscriptions_public, show_subscribers_public, show_subscribing_public,
         subscription_price_ngn, kyc_status,
         is_organization, org_verified, org_name, org_registration_number, org_status, verified_at,
+        website_url, profile_links, avatar_shape,
         created_at
       FROM users
       WHERE id = ? OR lower(username) = lower(?)
@@ -1363,6 +1364,27 @@ export function registerSocialRoutes(app, db, requireAuth) {
       isMe ? hydratePosts(db, likedRows, req.user.id) : Promise.resolve([]),
     ]);
 
+    // "Followed by": people I follow who also follow this profile
+    const knownFollowerRows = isMe
+      ? []
+      : await db.all(`
+          SELECT u.id, u.display_alias, u.username, u.avatar_url
+          FROM follows f_target
+          JOIN follows f_me ON f_me.target_user_id = f_target.follower_id AND f_me.follower_id = ?
+          JOIN users u ON u.id = f_target.follower_id
+          WHERE f_target.target_user_id = ? AND u.id != ?
+          ORDER BY f_target.created_at DESC
+          LIMIT 50
+        `, req.user.id, profile.id, req.user.id);
+
+    let profileLinks = [];
+    try {
+      const parsedLinks = JSON.parse(profile.profile_links || '[]');
+      if (Array.isArray(parsedLinks)) profileLinks = parsedLinks.slice(0, 5);
+    } catch {
+      profileLinks = [];
+    }
+
     const [postNotifPref, followsMeRow] = isMe
       ? [null, null]
       : await Promise.all([
@@ -1391,6 +1413,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
         following_count: followingCount,
         is_following: isFollowing,
         follows_me: Boolean(followsMeRow),
+        website_url: profile.website_url || '',
+        profile_links: profileLinks,
+        avatar_shape: profile.avatar_shape || 'auto',
+        known_followers_count: knownFollowerRows.length,
+        known_followers: knownFollowerRows.slice(0, 3),
         post_notification_mode: postNotifPref?.mode || 'off',
         affiliated_org: affiliatedOrg,
         affiliates,
@@ -1467,6 +1494,12 @@ export function registerSocialRoutes(app, db, requireAuth) {
     bio: z.string().max(300).optional(),
     avatarUrl: z.string().max(5_000_000).optional(),
     bannerUrl: z.string().max(5_000_000).optional(),
+    websiteUrl: z.string().max(200).optional(),
+    profileLinks: z.array(z.object({
+      label: z.string().max(30).optional(),
+      url: z.string().max(200),
+    })).max(4).optional(),
+    avatarShape: z.enum(['auto', 'circle', 'square']).optional(),
     avatarAudit: mediaAuditSchema,
     bannerAudit: mediaAuditSchema,
   });
@@ -1503,6 +1536,38 @@ export function registerSocialRoutes(app, db, requireAuth) {
       }
     }
 
+    const normalizeUrl = (raw) => {
+      const v = String(raw || '').trim();
+      if (!v) return '';
+      const withProto = /^https?:\/\//i.test(v) ? v : `https://${v}`;
+      try {
+        const u = new URL(withProto);
+        if (!['http:', 'https:'].includes(u.protocol) || !u.hostname.includes('.')) return null;
+        return u.toString().replace(/\/$/, '');
+      } catch {
+        return null;
+      }
+    };
+    let nextWebsite = current.website_url || '';
+    if (d.websiteUrl !== undefined) {
+      const n = normalizeUrl(d.websiteUrl);
+      if (n === null) return res.status(400).json({ error: 'Enter a valid website link (e.g. boo.ng).' });
+      nextWebsite = n;
+    }
+    let nextLinks = current.profile_links || '[]';
+    if (d.profileLinks !== undefined) {
+      const clean = [];
+      for (const l of d.profileLinks) {
+        if (!String(l.url || '').trim()) continue;
+        const n = normalizeUrl(l.url);
+        if (n === null) return res.status(400).json({ error: `"${l.url}" is not a valid link.` });
+        clean.push({ label: (l.label || '').trim().slice(0, 30), url: n });
+      }
+      nextLinks = JSON.stringify(clean);
+    }
+    const isOrgAccount = Boolean(current.is_organization) || Boolean(current.org_verified);
+    const nextShape = d.avatarShape !== undefined && isOrgAccount ? d.avatarShape : (current.avatar_shape || 'auto');
+
     let nextUsername = current.username;
     let nextChangeCount = current.username_change_count;
 
@@ -1523,7 +1588,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
     await db.run(`
       UPDATE users
       SET display_alias = ?, username = ?, username_change_count = ?,
-          bio = ?, avatar_url = ?, banner_url = ?
+          bio = ?, avatar_url = ?, banner_url = ?,
+          website_url = ?, profile_links = ?, avatar_shape = ?
       WHERE id = ?
     `, 
       d.displayAlias !== undefined ? d.displayAlias.trim() : current.display_alias,
@@ -1532,6 +1598,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
       d.bio !== undefined ? d.bio.trim() : current.bio,
       d.avatarUrl !== undefined ? d.avatarUrl.trim() : current.avatar_url,
       d.bannerUrl !== undefined ? d.bannerUrl.trim() : current.banner_url,
+      nextWebsite,
+      nextLinks,
+      nextShape,
       req.user.id
     );
 

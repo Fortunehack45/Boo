@@ -37,6 +37,15 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!cols.includes('last_active_at')) {
     db.exec('ALTER TABLE users ADD COLUMN last_active_at TEXT');
   }
+  if (!cols.includes('website_url')) {
+    db.exec("ALTER TABLE users ADD COLUMN website_url TEXT NOT NULL DEFAULT ''");
+  }
+  if (!cols.includes('profile_links')) {
+    db.exec("ALTER TABLE users ADD COLUMN profile_links TEXT NOT NULL DEFAULT '[]'");
+  }
+  if (!cols.includes('avatar_shape')) {
+    db.exec("ALTER TABLE users ADD COLUMN avatar_shape TEXT NOT NULL DEFAULT 'auto'");
+  }
   if (!cols.includes('safety_pins_configured')) {
     db.exec('ALTER TABLE users ADD COLUMN safety_pins_configured INTEGER NOT NULL DEFAULT 0');
   }

@@ -234,6 +234,12 @@ export interface FullProfileResponse {
     following_count?: number;
     is_following?: boolean;
     follows_me?: boolean;
+    is_organization_account?: boolean;
+    website_url?: string;
+    profile_links?: Array<{ label?: string; url: string }>;
+    avatar_shape?: 'auto' | 'circle' | 'square';
+    known_followers_count?: number;
+    known_followers?: Array<{ id: string; display_alias: string; username: string; avatar_url: string }>;
     post_notification_mode?: 'off' | 'all_posts' | 'posts_and_replies';
     affiliated_org?: AffiliatedOrg | null;
     affiliates?: AffiliateMember[];

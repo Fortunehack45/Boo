@@ -19,12 +19,15 @@ export function Avatar({
   avatarUrl,
   size = 40,
   onClick,
+  shape = 'circle',
 }: {
   name: string;
   avatarUrl?: string;
   size?: number;
   onClick?: () => void;
+  shape?: 'circle' | 'square';
 }) {
+  const radius = shape === 'square' ? '22%' : '50%';
   const initials = name
     .split(/\s+/)
     .filter(Boolean)
@@ -46,7 +49,7 @@ export function Avatar({
         style={{
           width: size,
           height: size,
-          borderRadius: '50%',
+          borderRadius: radius,
           objectFit: 'cover',
           flexShrink: 0,
           cursor: onClick ? 'pointer' : 'default',
@@ -63,7 +66,7 @@ export function Avatar({
       style={{
         width: size,
         height: size,
-        borderRadius: '50%',
+        borderRadius: radius,
         background: preset.bg,
         color: preset.fg,
         display: 'grid',
