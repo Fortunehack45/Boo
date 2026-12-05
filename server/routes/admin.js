@@ -177,7 +177,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
 
       await db.run(`
         INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
-        VALUES (?, ?, ?, 'TAG', 'Organization Verified', ?, ?, 0, ?)
+        VALUES (?, ?, ?, 'FOLLOW', 'Organization Verified', ?, ?, 0, ?)
       `,
         generateId(),
         target.id,

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AtSign, Bell, BellRing, CheckCheck, CornerDownRight, Heart, MessageCircle, Repeat2, ShieldAlert, UserPlus, Users } from 'lucide-react';
+import { AtSign, Bell, BellRing, Building2, CheckCheck, CornerDownRight, Heart, MessageCircle, Repeat2, ShieldAlert, UserPlus, Users } from 'lucide-react';
 import { apiRequest, formatRelativeTime, type NotificationItem } from '../api';
 import { Avatar } from './Avatar';
 
@@ -9,6 +9,7 @@ interface NotificationsPanelProps {
   onOpenProfile: (usernameOrId: string) => void;
   onOpenPost: (postId: string) => void;
   onOpenChat: (userId: string) => void;
+  onOpenOrgSettings?: () => void;
 }
 
 export function NotificationsPanel({
@@ -17,6 +18,7 @@ export function NotificationsPanel({
   onOpenProfile,
   onOpenPost,
   onOpenChat,
+  onOpenOrgSettings,
 }: NotificationsPanelProps) {
   const isAndroidBridge = Boolean((window as unknown as { AndroidNotify?: unknown }).AndroidNotify);
   const [webPerm, setWebPerm] = useState<NotificationPermission | 'unsupported'>(() => {
@@ -47,6 +49,20 @@ export function NotificationsPanel({
         .then(() => onRefresh())
         .catch(() => {});
     }
+    const titleLower = String(n.title || '').toLowerCase();
+    if (titleLower.includes('organization verified') || titleLower.includes('organization review')) {
+      if (onOpenOrgSettings) {
+        onOpenOrgSettings();
+        return;
+      }
+    }
+    if (titleLower.includes('organization affiliation')) {
+      const orgTarget = n.actor_username || n.target_id || n.actor_id;
+      if (orgTarget) {
+        onOpenProfile(orgTarget);
+        return;
+      }
+    }
     if (n.type === 'MESSAGE' && n.actor_id) {
       onOpenChat(n.actor_id);
     } else if (
@@ -61,8 +77,11 @@ export function NotificationsPanel({
     }
   };
 
-  const renderIcon = (type: NotificationItem['type']) => {
-    switch (type) {
+  const renderIcon = (n: NotificationItem) => {
+    if (String(n.title || '').toLowerCase().startsWith('organization')) {
+      return <Building2 size={14} color="var(--safe-emerald)" />;
+    }
+    switch (n.type) {
       case 'FOLLOW':
       case 'SUBSCRIBE': return <UserPlus size={14} color="#0B7A5C" />;
       case 'LIKE': return <Heart size={14} color="#D92D20" />;
@@ -120,12 +139,12 @@ export function NotificationsPanel({
               {n.actor_alias ? (
                 <Avatar name={n.actor_alias} avatarUrl={n.actor_avatar || undefined} size={38} />
               ) : (
-                <div className="brand-mark" style={{ width: 38, height: 38 }}>{renderIcon(n.type)}</div>
+                <div className="brand-mark" style={{ width: 38, height: 38 }}>{renderIcon(n)}</div>
               )}
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="row-between" style={{ gap: 8 }}>
                   <span className="row" style={{ gap: 6, fontWeight: 700, fontSize: 13.5 }}>
-                    {renderIcon(n.type)} {n.title}
+                    {renderIcon(n)} {n.title}
                   </span>
                   <span className="muted" style={{ fontSize: 12, flexShrink: 0, whiteSpace: 'nowrap' }}>
                     {formatRelativeTime(n.created_at)}

@@ -355,11 +355,34 @@ export default function App() {
   const latestUserRef = useRef(user);
   latestUserRef.current = user;
 
+  const [settingsInitialSection, setSettingsInitialSection] = useState<'organization' | null>(null);
+
+  const openOrgSettings = useCallback(() => {
+    setActivePostId(null);
+    setSettingsInitialSection('organization');
+    setTab('settings');
+  }, []);
+
   const navigateFromNotification = useCallback((n: NotificationItem) => {
     if (n.is_read === 0) {
       setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, is_read: 1 } : x)));
       setUnreadNotifs((c) => Math.max(0, c - 1));
       apiRequest(`/api/notifications/${encodeURIComponent(n.id)}/read`, { method: 'POST' }).catch(() => {});
+    }
+    const titleLower = String(n.title || '').toLowerCase();
+    if (titleLower.includes('organization verified') || titleLower.includes('organization review')) {
+      openOrgSettings();
+      return;
+    }
+    if (titleLower.includes('organization affiliation')) {
+      const target = n.actor_username || n.target_id || n.actor_id;
+      if (target) {
+        const me = latestUserRef.current;
+        setActivePostId(null);
+        setViewingProfileId(me && (target === me.username || target === me.id) ? null : target);
+        setTab('profile');
+        return;
+      }
     }
     if (n.type === 'MESSAGE' && n.actor_id) {
       setActivePostId(null);
@@ -381,7 +404,7 @@ export default function App() {
       setActivePostId(null);
       setTab('notifications');
     }
-  }, []);
+  }, [openOrgSettings]);
 
   // Real-time notification polling (powers dropdown banner + Android/Web OS notifications)
   useEffect(() => {
@@ -1420,6 +1443,7 @@ export default function App() {
                 onOpenProfile={openProfile}
                 onOpenPost={openPost}
                 onOpenChat={openChatWith}
+                onOpenOrgSettings={openOrgSettings}
               />
             )}
 
@@ -1448,6 +1472,8 @@ export default function App() {
               <SettingsPanel
                 user={user}
                 locationAccess={locationAccess}
+                initialSection={settingsInitialSection}
+                onClearInitialSection={() => setSettingsInitialSection(null)}
                 onRefresh={refreshAll}
                 onOpenSafetyTab={(sub) => {
                   setSafetySubTab(sub);

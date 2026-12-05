@@ -1571,7 +1571,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     await createNotification(db, {
       userId: target.id,
       actorId: req.user.id,
-      type: 'TAG',
+      type: 'FOLLOW',
       title: 'Organization Affiliation',
       body: `${caller.org_name || caller.display_alias} (@${caller.username}) added you as a verified affiliate.`,
       targetId: req.user.id,

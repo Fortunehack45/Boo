@@ -19,6 +19,8 @@ import { VerifiedBadge } from './VerifiedBadge';
 interface SettingsPanelProps {
   user: User;
   locationAccess: 'granted' | 'denied' | 'prompt';
+  initialSection?: SettingsSection | null;
+  onClearInitialSection?: () => void;
   onRefresh: () => Promise<void>;
   onOpenSafetyTab: (sub: 'contacts' | 'kyc') => void;
   onLogout: () => void;
@@ -77,12 +79,21 @@ function SwitchToggle({
 export function SettingsPanel({
   user,
   locationAccess,
+  initialSection = null,
+  onClearInitialSection,
   onRefresh,
   onOpenSafetyTab,
   onLogout,
   onToast,
 }: SettingsPanelProps) {
-  const [section, setSection] = useState<SettingsSection>('menu');
+  const [section, setSection] = useState<SettingsSection>(initialSection || 'menu');
+
+  useEffect(() => {
+    if (initialSection) {
+      setSection(initialSection);
+      onClearInitialSection?.();
+    }
+  }, [initialSection, onClearInitialSection]);
   const [detecting, setDetecting] = useState(false);
   const [togglingLoc, setTogglingLoc] = useState(false);
   const [togglingSubscribers, setTogglingSubscribers] = useState(false);
