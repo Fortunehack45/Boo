@@ -27,7 +27,7 @@ interface SettingsPanelProps {
   onToast: (msg: string, isError?: boolean) => void;
 }
 
-type SettingsSection = 'menu' | 'account' | 'organization' | 'privacy' | 'pricing' | 'pins';
+type SettingsSection = 'menu' | 'account' | 'organization' | 'affiliates' | 'privacy' | 'pricing' | 'pins';
 
 function SwitchToggle({
   id,
@@ -377,39 +377,9 @@ export function SettingsPanel({
       }
     };
 
-    const handleAddAffiliate = async (e: React.FormEvent) => {
-      e.preventDefault();
-      if (!affHandle.trim()) return;
-      setAddingAff(true);
-      try {
-        const res = await apiRequest<{ affiliate: (typeof affiliates)[number] }>('/api/organization/affiliates', {
-          method: 'POST',
-          body: { username: affHandle.trim(), roleLabel: affRole.trim() },
-        });
-        setAffiliates((prev) => [res.affiliate, ...prev.filter((a) => a.id !== res.affiliate.id)]);
-        setAffHandle('');
-        setAffRole('');
-        onToast(`Added @${res.affiliate.username} as a verified affiliate.`);
-      } catch (err) {
-        onToast(err instanceof Error ? err.message : 'Unable to add affiliate.', true);
-      } finally {
-        setAddingAff(false);
-      }
-    };
-
-    const handleRemoveAffiliate = async (affiliateId: string) => {
-      try {
-        await apiRequest(`/api/organization/affiliates/${encodeURIComponent(affiliateId)}`, { method: 'DELETE' });
-        setAffiliates((prev) => prev.filter((a) => a.id !== affiliateId));
-        onToast('Affiliate removed.');
-      } catch (err) {
-        onToast(err instanceof Error ? err.message : 'Unable to remove affiliate.', true);
-      }
-    };
-
     return (
       <div>
-        {renderSubHeader(isOrgVerified ? 'Affiliated Accounts' : 'Organization Verification')}
+        {renderSubHeader('Organization Verification')}
         <div style={{ padding: '18px 16px', display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div className="card-subtle" style={{ padding: 14 }}>
             <div className="row" style={{ gap: 8, marginBottom: 6 }}>
@@ -420,8 +390,8 @@ export function SettingsPanel({
             </div>
             <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>
               {isOrgVerified
-                ? `${user.org_name || user.display_alias} (${user.org_registration_number}) carries the shiny diamond-green organization badge and can link verified accounts as official affiliates.`
-                : 'Register your organization to receive the shiny diamond-green verification badge and affiliate verified team accounts under your profile.'}
+                ? `${user.org_name || user.display_alias} (${user.org_registration_number}) is a verified organization on Boo.`
+                : 'Register your organization to receive the verified organization badge.'}
             </p>
           </div>
 
@@ -466,80 +436,125 @@ export function SettingsPanel({
               </button>
             </form>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div>
-                <div className="row-between" style={{ marginBottom: 4 }}>
-                  <h2 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>Affiliated Accounts</h2>
-                  <span className="muted tabular" style={{ fontSize: 12.5, fontWeight: 600 }}>
-                    {affiliates.length} / 20
-                  </span>
-                </div>
-                <p className="muted" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.45 }}>
-                  Add up to 20 verified accounts to display your organization&apos;s badge next to their checkmark and list them under your Affiliates tab.
-                </p>
-              </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-block"
+              onClick={() => setSection('affiliates')}
+            >
+              Manage Organization Affiliates ({affiliates.length} / 20)
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
-              <form onSubmit={handleAddAffiliate} className="form-stack">
-                <div className="field">
-                  <label htmlFor="input-aff-username">Verified member @username</label>
-                  <input
-                    id="input-aff-username"
-                    className="input"
-                    placeholder="@username"
-                    value={affHandle}
-                    onChange={(e) => setAffHandle(e.target.value)}
-                    disabled={affiliates.length >= 20}
-                    required
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="input-aff-role">Role / Title (optional)</label>
-                  <input
-                    id="input-aff-role"
-                    className="input"
-                    placeholder="e.g. CEO, Community Lead"
-                    value={affRole}
-                    onChange={(e) => setAffRole(e.target.value)}
-                    disabled={affiliates.length >= 20}
-                  />
-                </div>
-                <button
-                  id="btn-add-affiliate"
-                  type="submit"
-                  className="btn btn-primary btn-block"
-                  disabled={addingAff || !affHandle.trim() || affiliates.length >= 20}
-                >
-                  {affiliates.length >= 20
-                    ? 'Limit reached (20 / 20)'
-                    : addingAff
-                      ? 'Adding…'
-                      : 'Add Verified Affiliate'}
-                </button>
-              </form>
+  if (section === 'affiliates' && isOrgVerified) {
+    const handleAddAffiliate = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!affHandle.trim()) return;
+      setAddingAff(true);
+      try {
+        const res = await apiRequest<{ affiliate: (typeof affiliates)[number] }>('/api/organization/affiliates', {
+          method: 'POST',
+          body: { username: affHandle.trim(), roleLabel: affRole.trim() },
+        });
+        setAffiliates((prev) => [res.affiliate, ...prev.filter((a) => a.id !== res.affiliate.id)]);
+        setAffHandle('');
+        setAffRole('');
+        onToast(`Added @${res.affiliate.username} as a verified affiliate.`);
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Unable to add affiliate.', true);
+      } finally {
+        setAddingAff(false);
+      }
+    };
 
-              {affiliates.length > 0 && (
-                <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 10 }}>
-                  {affiliates.map((a) => (
-                    <div key={a.id} className="list-row row-between" style={{ padding: '10px 0' }}>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: 14 }}>{a.display_alias}</div>
-                        <div className="muted" style={{ fontSize: 12.5 }}>
-                          @{a.username}{a.role_label ? ` · ${a.role_label}` : ''}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        aria-label={`Remove @${a.username}`}
-                        style={{ color: 'var(--sos-crimson)' }}
-                        onClick={() => handleRemoveAffiliate(a.id)}
-                      >
-                        <Trash2 size={16} />
-                      </button>
+    const handleRemoveAffiliate = async (affiliateId: string) => {
+      try {
+        await apiRequest(`/api/organization/affiliates/${encodeURIComponent(affiliateId)}`, { method: 'DELETE' });
+        setAffiliates((prev) => prev.filter((a) => a.id !== affiliateId));
+        onToast('Affiliate removed.');
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Unable to remove affiliate.', true);
+      }
+    };
+
+    return (
+      <div>
+        {renderSubHeader('Organization Affiliates')}
+        <div style={{ padding: '18px 16px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div>
+            <div className="row-between" style={{ marginBottom: 4 }}>
+              <h2 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>Affiliated Accounts</h2>
+              <span className="muted tabular" style={{ fontSize: 12.5, fontWeight: 600 }}>
+                {affiliates.length} / 20
+              </span>
+            </div>
+            <p className="muted" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.45 }}>
+              Add up to 20 verified accounts to display your organization&apos;s badge next to their checkmark and list them under your Affiliates tab.
+            </p>
+          </div>
+
+          <form onSubmit={handleAddAffiliate} className="form-stack">
+            <div className="field">
+              <label htmlFor="input-aff-username">Verified member @username</label>
+              <input
+                id="input-aff-username"
+                className="input"
+                placeholder="@username"
+                value={affHandle}
+                onChange={(e) => setAffHandle(e.target.value)}
+                disabled={affiliates.length >= 20}
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="input-aff-role">Role / Title (optional)</label>
+              <input
+                id="input-aff-role"
+                className="input"
+                placeholder="e.g. CEO, Community Lead"
+                value={affRole}
+                onChange={(e) => setAffRole(e.target.value)}
+                disabled={affiliates.length >= 20}
+              />
+            </div>
+            <button
+              id="btn-add-affiliate"
+              type="submit"
+              className="btn btn-primary btn-block"
+              disabled={addingAff || !affHandle.trim() || affiliates.length >= 20}
+            >
+              {affiliates.length >= 20
+                ? 'Limit reached (20 / 20)'
+                : addingAff
+                  ? 'Adding…'
+                  : 'Add Verified Affiliate'}
+            </button>
+          </form>
+
+          {affiliates.length > 0 && (
+            <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 10 }}>
+              {affiliates.map((a) => (
+                <div key={a.id} className="list-row row-between" style={{ padding: '10px 0' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: 14 }}>{a.display_alias}</div>
+                    <div className="muted" style={{ fontSize: 12.5 }}>
+                      @{a.username}{a.role_label ? ` · ${a.role_label}` : ''}
                     </div>
-                  ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    aria-label={`Remove @${a.username}`}
+                    style={{ color: 'var(--sos-crimson)' }}
+                    onClick={() => handleRemoveAffiliate(a.id)}
+                  >
+                    <Trash2 size={15} />
+                  </button>
                 </div>
-              )}
+              ))}
             </div>
           )}
         </div>
@@ -855,27 +870,42 @@ export function SettingsPanel({
         <ChevronRight size={16} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
       </button>
 
-      <button type="button" className="list-row clickable row-between" style={rowStyle} onClick={() => setSection('organization')}>
-        <span className="row" style={{ gap: 12, minWidth: 0 }}>
-          <Building2 size={18} color={isOrgVerified ? 'var(--safe-emerald)' : 'var(--ink-secondary)'} style={{ flexShrink: 0 }} />
-          <span>
-            <span style={{ display: 'block', fontWeight: 500, fontSize: 15, color: 'var(--ink-primary)' }}>
-              {isOrgVerified ? 'Affiliated Accounts' : 'Organization Verification'}
-            </span>
-            <span className="muted" style={{ display: 'block', fontSize: 12.5, marginTop: 1 }}>
-              {isOrgVerified
-                ? `${user.org_name || 'Verified Organization'} · ${affiliates.length} / 20 affiliates`
-                : user.org_status === 'PENDING'
-                  ? 'Application pending admin review'
-                  : 'Apply for verified organization badge'}
+      {isOrgVerified ? (
+        <button type="button" className="list-row clickable row-between" style={rowStyle} onClick={() => setSection('affiliates')}>
+          <span className="row" style={{ gap: 12, minWidth: 0 }}>
+            <Users size={18} color="var(--safe-emerald)" style={{ flexShrink: 0 }} />
+            <span>
+              <span style={{ display: 'block', fontWeight: 500, fontSize: 15, color: 'var(--ink-primary)' }}>
+                Organization Affiliates
+              </span>
+              <span className="muted" style={{ display: 'block', fontSize: 12.5, marginTop: 1 }}>
+                {user.org_name || 'Verified Organization'} · {affiliates.length} / 20 affiliates
+              </span>
             </span>
           </span>
-        </span>
-        <span className="row" style={{ gap: 6, flexShrink: 0 }}>
-          {isOrgVerified && <VerifiedBadge size={16} isOrg />}
-          <ChevronRight size={16} color="var(--ink-muted)" />
-        </span>
-      </button>
+          <span className="row" style={{ gap: 6, flexShrink: 0 }}>
+            <VerifiedBadge size={16} isOrg />
+            <ChevronRight size={16} color="var(--ink-muted)" />
+          </span>
+        </button>
+      ) : (
+        <button type="button" className="list-row clickable row-between" style={rowStyle} onClick={() => setSection('organization')}>
+          <span className="row" style={{ gap: 12, minWidth: 0 }}>
+            <Building2 size={18} color="var(--ink-secondary)" style={{ flexShrink: 0 }} />
+            <span>
+              <span style={{ display: 'block', fontWeight: 500, fontSize: 15, color: 'var(--ink-primary)' }}>
+                Organization Verification
+              </span>
+              <span className="muted" style={{ display: 'block', fontSize: 12.5, marginTop: 1 }}>
+                {user.org_status === 'PENDING'
+                  ? 'Application pending admin review'
+                  : 'Apply for verified organization badge'}
+              </span>
+            </span>
+          </span>
+          <ChevronRight size={16} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
+        </button>
+      )}
 
       <button
         type="button"
