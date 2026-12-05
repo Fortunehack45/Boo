@@ -1561,6 +1561,23 @@ export function registerSocialRoutes(app, db, requireAuth) {
       });
     }
 
+    const existingAff = await db.get(
+      'SELECT 1 FROM organization_affiliations WHERE org_user_id = ? AND affiliate_user_id = ?',
+      req.user.id,
+      target.id
+    );
+    if (!existingAff) {
+      const countRow = await db.get(
+        'SELECT COUNT(*) as c FROM organization_affiliations WHERE org_user_id = ?',
+        req.user.id
+      );
+      if (Number(countRow?.c || 0) >= 20) {
+        return res.status(400).json({
+          error: 'Maximum of 20 affiliated accounts reached. Remove an affiliate before adding another.',
+        });
+      }
+    }
+
     const now = new Date().toISOString();
     await db.run(`
       INSERT INTO organization_affiliations (org_user_id, affiliate_user_id, role_label, created_at)

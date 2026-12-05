@@ -461,9 +461,14 @@ export function SettingsPanel({
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div>
-                <h2 style={{ fontSize: 15, fontWeight: 700, margin: '0 0 4px' }}>Affiliated Accounts</h2>
+                <div className="row-between" style={{ marginBottom: 4 }}>
+                  <h2 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>Affiliated Accounts</h2>
+                  <span className="muted tabular" style={{ fontSize: 12.5, fontWeight: 600 }}>
+                    {affiliates.length} / 20
+                  </span>
+                </div>
                 <p className="muted" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.45 }}>
-                  Add verified accounts to display your organization&apos;s badge next to their checkmark and list them under your Affiliates tab.
+                  Add up to 20 verified accounts to display your organization&apos;s badge next to their checkmark and list them under your Affiliates tab.
                 </p>
               </div>
 
@@ -476,6 +481,7 @@ export function SettingsPanel({
                     placeholder="@username"
                     value={affHandle}
                     onChange={(e) => setAffHandle(e.target.value)}
+                    disabled={affiliates.length >= 20}
                     required
                   />
                 </div>
@@ -487,15 +493,20 @@ export function SettingsPanel({
                     placeholder="e.g. CEO, Community Lead"
                     value={affRole}
                     onChange={(e) => setAffRole(e.target.value)}
+                    disabled={affiliates.length >= 20}
                   />
                 </div>
                 <button
                   id="btn-add-affiliate"
                   type="submit"
                   className="btn btn-primary btn-block"
-                  disabled={addingAff || !affHandle.trim()}
+                  disabled={addingAff || !affHandle.trim() || affiliates.length >= 20}
                 >
-                  {addingAff ? 'Adding…' : 'Add Verified Affiliate'}
+                  {affiliates.length >= 20
+                    ? 'Limit reached (20 / 20)'
+                    : addingAff
+                      ? 'Adding…'
+                      : 'Add Verified Affiliate'}
                 </button>
               </form>
 
