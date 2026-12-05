@@ -6,6 +6,7 @@ import {
   Heart,
   MessageCircle,
   Music,
+  Pause,
   Play,
   Plus,
   Repeat2,
@@ -206,6 +207,100 @@ export function ReelsView({
       cancelled = true;
     };
   }, [posts]);
+
+  const soundAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [isSoundPlaying, setIsSoundPlaying] = useState(false);
+
+  const stopSoundPreview = () => {
+    if (soundAudioRef.current) {
+      soundAudioRef.current.pause();
+      soundAudioRef.current.currentTime = 0;
+      soundAudioRef.current = null;
+    }
+    setIsSoundPlaying(false);
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = 'none';
+    }
+  };
+
+  useEffect(() => {
+    if (!activeAudio) {
+      stopSoundPreview();
+    }
+    return () => {
+      stopSoundPreview();
+    };
+  }, [activeAudio]);
+
+  const toggleSoundPlayback = (src: string, title: string, artist: string, artworkUrl: string) => {
+    if (!src) {
+      onToast('Audio preview is still loading...', true);
+      return;
+    }
+    // Pause any playing reel videos behind the Sound Page
+    for (const el of Object.values(videoRefs.current)) {
+      if (el && !el.paused) el.pause();
+    }
+
+    if (soundAudioRef.current && soundAudioRef.current.src === src) {
+      if (soundAudioRef.current.paused) {
+        soundAudioRef.current.play().then(() => {
+          setIsSoundPlaying(true);
+          if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+        }).catch(() => {});
+      } else {
+        soundAudioRef.current.pause();
+        setIsSoundPlaying(false);
+        if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+      }
+      return;
+    }
+
+    stopSoundPreview();
+    const audio = new Audio(src);
+    audio.crossOrigin = 'anonymous';
+    audio.onended = () => {
+      setIsSoundPlaying(false);
+      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+    };
+    audio.onpause = () => {
+      setIsSoundPlaying(false);
+      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+    };
+    audio.onplay = () => {
+      setIsSoundPlaying(true);
+      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+    };
+    soundAudioRef.current = audio;
+
+    if ('mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: title || 'Boo Sound',
+          artist: artist || 'Boo',
+          album: 'Boo Sound',
+          artwork: artworkUrl
+            ? [{ src: artworkUrl, sizes: '512x512', type: 'image/jpeg' }]
+            : [{ src: `${getPublicOrigin()}/favicon-192.png`, sizes: '192x192', type: 'image/png' }],
+        });
+        navigator.mediaSession.setActionHandler('play', () => {
+          audio.play().catch(() => {});
+        });
+        navigator.mediaSession.setActionHandler('pause', () => {
+          audio.pause();
+        });
+        navigator.mediaSession.setActionHandler('stop', () => {
+          stopSoundPreview();
+        });
+      } catch {
+        // Ignore MediaSession errors on unsupported WebViews
+      }
+    }
+
+    audio.play().catch(() => {
+      onToast('Could not play audio preview.', true);
+    });
+  };
 
   useEffect(() => {
     const observer = new IntersectionObserver(
@@ -1092,26 +1187,66 @@ export function ReelsView({
               return (
                 <>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
-                    <div
-                      style={{
-                        width: 76,
-                        height: 76,
-                        borderRadius: 16,
-                        overflow: 'hidden',
-                        background: '#11141a',
-                        border: '1px solid rgba(255,255,255,0.1)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {(resolvedAudioTrack?.artworkUrl || activeAudio.artworkUrl) ? (
-                        <img src={resolvedAudioTrack?.artworkUrl || activeAudio.artworkUrl} alt={activeAudio.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      ) : (
-                        <Music size={28} color="#10b981" />
-                      )}
-                    </div>
+                    {(() => {
+                      const coverArt = resolvedAudioTrack?.artworkUrl || activeAudio.artworkUrl;
+                      const previewSrc =
+                        resolvedAudioTrack?.previewUrl ||
+                        (activeAudio.isOriginal && matchingReels[0] ? extractVideoUrl(matchingReels[0]) || '' : '');
+                      return (
+                        <button
+                          type="button"
+                          aria-label={isSoundPlaying ? 'Pause sound' : 'Play sound'}
+                          onClick={() => toggleSoundPlayback(previewSrc, activeAudio.title, activeAudio.artist, coverArt || '')}
+                          style={{
+                            position: 'relative',
+                            width: 76,
+                            height: 76,
+                            borderRadius: 16,
+                            overflow: 'hidden',
+                            background: '#11141a',
+                            border: isSoundPlaying ? '2px solid #10b981' : '1px solid rgba(255,255,255,0.12)',
+                            padding: 0,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {coverArt ? (
+                            <img src={coverArt} alt={activeAudio.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          ) : (
+                            <Music size={28} color="#10b981" />
+                          )}
+                          <span
+                            style={{
+                              position: 'absolute',
+                              inset: 0,
+                              background: isSoundPlaying ? 'rgba(0,0,0,0.45)' : 'rgba(0,0,0,0.32)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <span
+                              style={{
+                                width: 32,
+                                height: 32,
+                                borderRadius: '50%',
+                                background: 'rgba(16, 185, 129, 0.92)',
+                                color: '#04120c',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                boxShadow: '0 2px 10px rgba(0,0,0,0.45)',
+                              }}
+                            >
+                              {isSoundPlaying ? <Pause size={15} fill="#04120c" /> : <Play size={15} fill="#04120c" style={{ marginLeft: 2 }} />}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })()}
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.25 }}>
                         {activeAudio.title}
