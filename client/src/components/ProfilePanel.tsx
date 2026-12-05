@@ -990,7 +990,7 @@ export function ProfilePanel({
   const avatarScale = 1 - clamp01(scrollY / Math.max(60, pinDistance)) * 0.42;
   const stickyPinned = bannerCollapseP > 0.98;
   const avatarTop = avatarRef.current?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY;
-  const avatarClipPx = Math.max(0, headerH - avatarTop) / Math.max(0.5, avatarScale);
+  const avatarClipPx = Math.max(0, headerH * bannerCollapseP - avatarTop) / Math.max(0.5, avatarScale);
 
   return (
     <PullToRefresh safeTop onRefresh={() => loadProfile(true)}>
@@ -1021,6 +1021,29 @@ export function ProfilePanel({
           transition: 'box-shadow 160ms ease',
         }}
       >
+        {/* Opaque blurred-banner backdrop so feed content never shows through the pinned bar */}
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 0,
+            overflow: 'hidden',
+            background: '#0b0e13',
+            opacity: clamp01(bannerCollapseP * 4),
+          }}
+        >
+          <div
+            style={{
+              position: 'absolute',
+              inset: -24,
+              ...getBannerStyle(profile.banner_url),
+              filter: 'blur(14px)',
+              transform: 'scale(1.15)',
+            }}
+          />
+          <div style={{ position: 'absolute', inset: 0, background: 'rgba(6, 12, 10, 0.55)' }} />
+        </div>
         {/* Left: Back + Sliding Name & Post Count */}
         <div style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
           <div
