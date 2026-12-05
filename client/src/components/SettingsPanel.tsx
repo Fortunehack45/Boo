@@ -4,6 +4,7 @@ import {
   Building2,
   ChevronRight,
   CreditCard,
+  Link2,
   Lock,
   LogOut,
   MapPin,
@@ -27,7 +28,7 @@ interface SettingsPanelProps {
   onToast: (msg: string, isError?: boolean) => void;
 }
 
-type SettingsSection = 'menu' | 'account' | 'organization' | 'affiliates' | 'privacy' | 'pricing' | 'pins';
+type SettingsSection = 'menu' | 'account' | 'organization' | 'affiliates' | 'privacy' | 'pricing' | 'pins' | 'links';
 
 function SwitchToggle({
   id,
@@ -116,6 +117,61 @@ export function SettingsPanel({
 
   const isCreator = user.role !== 'client';
   const isOrgVerified = Boolean(user.org_verified);
+  const isOrgAccount = isOrgVerified || Boolean(user.is_organization);
+
+  const [linksWebsite, setLinksWebsite] = useState('');
+  const [linksList, setLinksList] = useState<Array<{ label: string; url: string }>>([
+    { label: '', url: '' },
+    { label: '', url: '' },
+    { label: '', url: '' },
+  ]);
+  const [linksShape, setLinksShape] = useState<'auto' | 'circle' | 'square'>('auto');
+  const [linksLoaded, setLinksLoaded] = useState(false);
+  const [savingLinks, setSavingLinks] = useState(false);
+
+  useEffect(() => {
+    if (section !== 'links') return;
+    let cancelled = false;
+    apiRequest<{
+      profile: {
+        website_url?: string;
+        profile_links?: Array<{ label?: string; url: string }>;
+        avatar_shape?: 'auto' | 'circle' | 'square';
+      };
+    }>(`/api/users/${user.id}/profile`)
+      .then((res) => {
+        if (cancelled) return;
+        setLinksWebsite(res.profile.website_url || '');
+        const existing = (res.profile.profile_links || []).map((l) => ({ label: l.label || '', url: l.url }));
+        setLinksList([...existing, { label: '', url: '' }, { label: '', url: '' }, { label: '', url: '' }].slice(0, 3));
+        setLinksShape(res.profile.avatar_shape || 'auto');
+        setLinksLoaded(true);
+      })
+      .catch(() => setLinksLoaded(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [section, user.id]);
+
+  const handleSaveLinks = async () => {
+    setSavingLinks(true);
+    try {
+      await apiRequest('/api/profile', {
+        method: 'PATCH',
+        body: {
+          websiteUrl: linksWebsite,
+          profileLinks: linksList,
+          ...(isOrgAccount ? { avatarShape: linksShape } : {}),
+        },
+      });
+      await onRefresh();
+      onToast('Profile links saved.');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to save links.', true);
+    } finally {
+      setSavingLinks(false);
+    }
+  };
 
   useEffect(() => {
     if ((section !== 'organization' && section !== 'affiliates') || !isOrgVerified) return;
@@ -721,6 +777,91 @@ export function SettingsPanel({
     );
   }
 
+  // Subpage: Profile links (+ photo shape for organizations)
+  if (section === 'links') {
+    return (
+      <div>
+        {renderSubHeader(isOrgAccount ? 'Links & Photo Shape' : 'Profile Links')}
+        <div style={{ padding: '18px 16px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="field" style={{ gap: 6 }}>
+            <label htmlFor="set-website" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+              Website
+            </label>
+            <input
+              id="set-website"
+              className="input"
+              type="url"
+              inputMode="url"
+              autoCapitalize="none"
+              maxLength={200}
+              placeholder="yourwebsite.com"
+              value={linksWebsite}
+              onChange={(e) => setLinksWebsite(e.target.value)}
+              disabled={!linksLoaded}
+            />
+          </div>
+          <div className="field" style={{ gap: 8 }}>
+            <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>More links</label>
+            {linksList.map((l, i) => (
+              <div key={`sl-${i}`} style={{ display: 'flex', gap: 8, minWidth: 0 }}>
+                <input
+                  className="input"
+                  style={{ flex: '0 0 32%', minWidth: 0 }}
+                  maxLength={30}
+                  placeholder="Label"
+                  value={l.label}
+                  onChange={(e) => setLinksList((p) => p.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
+                />
+                <input
+                  className="input"
+                  style={{ flex: 1, minWidth: 0 }}
+                  inputMode="url"
+                  autoCapitalize="none"
+                  maxLength={200}
+                  placeholder="https://…"
+                  value={l.url}
+                  onChange={(e) => setLinksList((p) => p.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))}
+                />
+              </div>
+            ))}
+          </div>
+          {isOrgAccount && (
+            <div className="field" style={{ gap: 8 }}>
+              <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                Profile photo shape <span className="muted" style={{ fontWeight: 400 }}>(organizations only)</span>
+              </label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {([
+                  ['auto', 'Default'],
+                  ['square', 'Rounded square'],
+                  ['circle', 'Circle'],
+                ] as const).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    className={`btn btn-sm ${linksShape === val ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ flex: 1, whiteSpace: 'nowrap' }}
+                    onClick={() => setLinksShape(val)}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            disabled={savingLinks || !linksLoaded}
+            onClick={handleSaveLinks}
+          >
+            {savingLinks ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // Subpage 2: Subscription Price
   if (section === 'pricing') {
     return (
@@ -938,6 +1079,21 @@ export function SettingsPanel({
             </span>
             <span className="muted" style={{ display: 'block', fontSize: 12.5, marginTop: 1 }}>
               {user.safety_pins_configured ? 'Safe & Duress PINs active' : 'Set your personal PINs'}
+            </span>
+          </span>
+        </span>
+        <ChevronRight size={16} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
+      </button>
+
+      <button type="button" className="list-row clickable row-between" style={rowStyle} onClick={() => setSection('links')}>
+        <span className="row" style={{ gap: 12, minWidth: 0 }}>
+          <Link2 size={18} color="var(--ink-secondary)" style={{ flexShrink: 0 }} />
+          <span>
+            <span style={{ display: 'block', fontWeight: 500, fontSize: 15, color: 'var(--ink-primary)' }}>
+              {isOrgAccount ? 'Links & photo shape' : 'Profile links'}
+            </span>
+            <span className="muted" style={{ display: 'block', fontSize: 12.5, marginTop: 1 }}>
+              {isOrgAccount ? 'Website, links and square or round photo' : 'Add your website and other links'}
             </span>
           </span>
         </span>
