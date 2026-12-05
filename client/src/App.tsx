@@ -62,8 +62,11 @@ import { MessagesPanel } from './components/MessagesPanel';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import {
   NotificationBanner,
+  clearAndroidNotificationSession,
   dispatchOsNotification,
+  markAndroidNotificationsSeen,
   playNotificationChime,
+  syncAndroidNotificationSession,
 } from './components/NotificationBanner';
 import { PostDetailView } from './components/PostDetailView';
 import { ProfileComposeModal } from './components/ProfileComposeModal';
@@ -412,8 +415,12 @@ export default function App() {
     if (!user) {
       seenNotifIdsRef.current = null;
       setBannerQueue([]);
+      clearAndroidNotificationSession();
       return;
     }
+
+    const bgApiBase = (import.meta.env.VITE_API_BASE_URL || getPublicOrigin()).replace(/\/+$/, '');
+    syncAndroidNotificationSession(bgApiBase, getStoredToken());
 
     let cancelled = false;
     const pollNotifications = async () => {
@@ -423,6 +430,7 @@ export default function App() {
         const incoming = res.notifications || [];
         setNotifications(incoming);
         setUnreadNotifs(res.unreadCount || 0);
+        markAndroidNotificationsSeen(incoming.map((n) => n.id));
 
         if (seenNotifIdsRef.current === null) {
           seenNotifIdsRef.current = new Set(incoming.map((n) => n.id));

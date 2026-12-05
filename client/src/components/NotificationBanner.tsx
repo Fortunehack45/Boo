@@ -18,11 +18,47 @@ import { Avatar } from './Avatar';
 interface AndroidNotifyBridge {
   showNotification: (id: string, type: string, title: string, body: string, route: string) => void;
   requestPermission?: () => void;
+  syncSession?: (apiBase: string, authToken: string) => void;
+  clearSession?: () => void;
+  markSeen?: (csvIds: string) => void;
+}
+
+export function syncAndroidNotificationSession(apiBase: string, authToken: string | null) {
+  const win = window as unknown as { AndroidNotify?: AndroidNotifyBridge };
+  if (!win.AndroidNotify) return;
+  try {
+    if (authToken && apiBase) {
+      win.AndroidNotify.syncSession?.(apiBase, authToken);
+    } else {
+      win.AndroidNotify.clearSession?.();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function clearAndroidNotificationSession() {
+  const win = window as unknown as { AndroidNotify?: AndroidNotifyBridge };
+  try {
+    win.AndroidNotify?.clearSession?.();
+  } catch {
+    // ignore
+  }
+}
+
+export function markAndroidNotificationsSeen(ids: string[]) {
+  if (!ids.length) return;
+  const win = window as unknown as { AndroidNotify?: AndroidNotifyBridge };
+  try {
+    win.AndroidNotify?.markSeen?.(ids.slice(0, 80).join(','));
+  } catch {
+    // ignore
+  }
 }
 
 export function buildNotificationRoute(n: NotificationItem): string {
   if (n.type === 'MESSAGE' && n.actor_id) return `chat:${n.actor_id}`;
-  if (['TAG', 'LIKE', 'REPOST', 'COLLAB', 'COMMENT', 'REPLY'].includes(n.type) && n.target_id) {
+  if (['TAG', 'LIKE', 'REPOST', 'COLLAB', 'COMMENT', 'REPLY', 'POST'].includes(n.type) && n.target_id) {
     return `post:${n.target_id}`;
   }
   if (n.actor_username) return `profile:${n.actor_username}`;

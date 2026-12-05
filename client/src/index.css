@@ -1191,8 +1191,7 @@ h1, h2, h3 {
 }
 
 .profile-body {
-  padding: 0 16px 16px;
-  border-bottom: 1px solid var(--border-hairline);
+  padding: 0 16px 8px;
 }
 
 .profile-avatar-row {
@@ -1786,9 +1785,13 @@ body::before {
   min-height: 0;
 }
 
+.post-media-grid.count-1 .post-media-tile {
+  max-height: 340px;
+}
+
 .post-media-grid.count-1 .post-media-tile img {
   width: 100%;
-  max-height: 400px;
+  max-height: 340px;
   object-fit: cover;
   display: block;
 }
@@ -1802,9 +1805,28 @@ body::before {
 
 .post-video {
   width: 100%;
-  max-height: 400px;
+  max-height: 340px;
   display: block;
   background: #000000;
+}
+
+.quoted-post-card .post-media-grid.count-1 .post-media-tile,
+.quoted-post-card .post-media-grid.count-1 .post-media-tile img,
+.quoted-post-card .post-video {
+  max-height: 240px;
+}
+
+@keyframes booOrgShine {
+  0% { transform: translateX(-18px) rotate(24deg); opacity: 0; }
+  18% { opacity: 0.72; }
+  45% { transform: translateX(36px) rotate(24deg); opacity: 0; }
+  100% { transform: translateX(36px) rotate(24deg); opacity: 0; }
+}
+
+.boo-org-shine-sweep {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: booOrgShine 2.8s ease-in-out infinite;
 }
 
 /* Composer Media Preview Strip */

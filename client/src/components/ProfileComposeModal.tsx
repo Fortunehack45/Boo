@@ -228,7 +228,12 @@ export function ProfileComposeModal({
         );
         if (result.musicTrack) {
           const credit = `♪ ${result.musicTrack.title} — ${result.musicTrack.artist}`;
-          setContent((prev) => (prev.trim() ? prev : credit));
+          setContent((prev) => {
+            const trimmed = prev.trim();
+            if (!trimmed) return credit;
+            if (trimmed.includes('♪')) return prev;
+            return `${trimmed}\n${credit}`.slice(0, 500);
+          });
         }
         onToast(targetEditId ? 'Video updated.' : 'Video ready to post.');
       }

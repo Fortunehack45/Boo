@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AtSign, BarChart2, Bookmark, Edit3, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Repeat2, Share2, Trash2, Users, Video, X } from 'lucide-react';
+import { BarChart2, Bookmark, Edit3, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Repeat2, Share2, Trash2, Users, Video, X } from 'lucide-react';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatCompactNumber, formatRelativeTime, type FeedPost, type PostMediaItem } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo, type MediaAudit } from '../utils/mediaAuthenticity';
@@ -116,8 +116,8 @@ export function PostCard({
     };
   }, [targetId]);
 
+  const [expandedBody, setExpandedBody] = useState(false);
   const views = liveViews;
-  const taggedUsers = display.tagged_users || post.tagged_users || [];
   const isLocked = Boolean(display.is_locked);
   const unlockPrice = display.unlock_price_ngn ?? 5000;
   const isMyPost = Boolean(currentUserId && display.author_id === currentUserId);
@@ -709,37 +709,51 @@ export function PostCard({
                   </div>
                 </div>
               ) : (
-                display.content && (
-                  <p className="post-body">
-                    <RichPostText
-                      text={display.content}
-                      onOpenProfile={onOpenProfile}
-                      onClickHashtag={onClickHashtag}
-                    />
-                  </p>
-                )
-              )}
-
-              {taggedUsers.length > 0 && (
-                <div
-                  className="row-wrap muted"
-                  style={{ gap: 6, marginTop: 6, fontSize: 12.5 }}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <AtSign size={12} style={{ color: 'var(--safe-emerald)' }} />
-                  <span>Tagged:</span>
-                  {taggedUsers.map((u) => (
-                    <button
-                      key={u.id}
-                      type="button"
-                      className="link-inline"
-                      style={{ color: 'var(--safe-emerald)', fontWeight: 500, fontSize: 12.5 }}
-                      onClick={() => onOpenProfile(u.username)}
-                    >
-                      @{u.username}
-                    </button>
-                  ))}
-                </div>
+                display.content && (() => {
+                  const isLong = display.content.length > 220 || display.content.split('\n').length > 4;
+                  const collapsed = isLong && !expandedBody;
+                  return (
+                    <div>
+                      <p
+                        className="post-body"
+                        style={
+                          collapsed
+                            ? {
+                                display: '-webkit-box',
+                                WebkitLineClamp: 4,
+                                WebkitBoxOrient: 'vertical',
+                                overflow: 'hidden',
+                              }
+                            : undefined
+                        }
+                      >
+                        <RichPostText
+                          text={display.content}
+                          onOpenProfile={onOpenProfile}
+                          onClickHashtag={onClickHashtag}
+                        />
+                      </p>
+                      {isLong && (
+                        <button
+                          type="button"
+                          className="link-inline"
+                          style={{
+                            color: 'var(--safe-emerald)',
+                            fontSize: 13,
+                            fontWeight: 600,
+                            marginTop: 2,
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setExpandedBody((v) => !v);
+                          }}
+                        >
+                          {expandedBody ? 'Show less' : 'Read more'}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()
               )}
 
               {!editing && (

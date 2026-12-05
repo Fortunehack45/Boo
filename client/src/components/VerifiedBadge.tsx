@@ -57,9 +57,19 @@ export function VerifiedBadge({ size = 14, isOrg = false, className }: VerifiedB
         <path d={sealPath} fill={`url(#${gradId})`} />
         <g clipPath={`url(#${clipId})`}>
           <polygon points="0,0 13,0 3,15 0,15" fill={`url(#${sheenId})`} />
-          <polygon points="15,0 20,0 8,22 3,22" fill="#FFFFFF" fillOpacity="0.14" />
+          <polygon points="15,0 20,0 8,22 3,22" fill="#FFFFFF" fillOpacity="0.16" />
+          <rect
+            className="boo-org-shine-sweep"
+            x="-12"
+            y="-4"
+            width="8"
+            height="30"
+            fill="#FFFFFF"
+            fillOpacity="0.48"
+            transform="rotate(24 11 11)"
+          />
         </g>
-        <path d={sealPath} stroke="#A7F3D0" strokeOpacity="0.55" strokeWidth="0.55" />
+        <path d={sealPath} stroke="#A7F3D0" strokeOpacity="0.65" strokeWidth="0.6" />
         <path
           d="M9.662 14.85l-3.429-3.428 1.293-1.302 2.072 2.072 4.4-4.794 1.347 1.246z"
           fill="#FFFFFF"

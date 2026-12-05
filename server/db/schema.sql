@@ -166,7 +166,7 @@ CREATE TABLE IF NOT EXISTS notifications (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   actor_id TEXT REFERENCES users(id) ON DELETE SET NULL,
-  type TEXT NOT NULL CHECK(type IN ('FOLLOW', 'SUBSCRIBE', 'LIKE', 'REPOST', 'COLLAB', 'TAG', 'COMMENT', 'REPLY', 'MESSAGE', 'APPOINTMENT', 'SAFETY')),
+  type TEXT NOT NULL CHECK(type IN ('FOLLOW', 'SUBSCRIBE', 'LIKE', 'REPOST', 'COLLAB', 'TAG', 'COMMENT', 'REPLY', 'MESSAGE', 'APPOINTMENT', 'SAFETY', 'POST')),
   title TEXT NOT NULL,
   body TEXT NOT NULL,
   target_id TEXT,
@@ -341,6 +341,17 @@ CREATE TABLE IF NOT EXISTS user_reports (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS post_notification_prefs (
+  id TEXT PRIMARY KEY,
+  subscriber_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  target_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mode TEXT NOT NULL DEFAULT 'off' CHECK (mode IN ('off', 'all_posts', 'posts_and_replies')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(subscriber_id, target_user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_post_notif_prefs_target ON post_notification_prefs(target_user_id, mode);
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
 CREATE INDEX IF NOT EXISTS idx_posts_author ON posts(author_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_posts_collab ON posts(collab_user_id);

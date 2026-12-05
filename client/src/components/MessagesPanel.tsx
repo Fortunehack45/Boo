@@ -1387,13 +1387,15 @@ export function MessagesPanel({
                   >
                     <Gift size={13} /> Gift
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-safe btn-sm"
-                    onClick={() => onBookWithUser(peerInfo.id)}
-                  >
-                    <CalendarCheck size={13} /> Book
-                  </button>
+                  {peerInfo.role === 'provider' && (
+                    <button
+                      type="button"
+                      className="btn btn-safe btn-sm"
+                      onClick={() => onBookWithUser(peerInfo.id)}
+                    >
+                      <CalendarCheck size={13} /> Check-In
+                    </button>
+                  )}
                 </div>
               </div>
             )}

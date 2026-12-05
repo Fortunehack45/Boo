@@ -5,7 +5,10 @@ import {
   ArrowLeft,
   Ban,
   BarChart2,
+  BellPlus,
+  BellRing,
   Bookmark,
+  Building2,
   Calendar,
   CalendarCheck,
   Camera,
@@ -17,17 +20,20 @@ import {
   Flag,
   Heart,
   History,
+  LayoutGrid,
   Loader2,
   Lock,
   MapPin,
   MessageCircle,
   MoreVertical,
   Plus,
+  Repeat2,
   Search,
   Share2,
   SlidersHorizontal,
   UserCheck,
   UserPlus,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -390,6 +396,43 @@ export function ProfilePanel({
       await loadProfile(true);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to subscribe.', true);
+    }
+  };
+
+  const [postNotifSheetOpen, setPostNotifSheetOpen] = useState(false);
+  const [savingPostNotif, setSavingPostNotif] = useState(false);
+
+  const handleSetPostNotifMode = async (mode: 'off' | 'all_posts' | 'posts_and_replies') => {
+    if (!data || savingPostNotif) return;
+    setSavingPostNotif(true);
+    try {
+      await apiRequest<{ mode: string }>(`/api/users/${data.profile.id}/post-notifications`, {
+        method: 'PUT',
+        body: { mode },
+      });
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              profile: {
+                ...prev.profile,
+                post_notification_mode: mode,
+              },
+            }
+          : prev
+      );
+      setPostNotifSheetOpen(false);
+      onToast(
+        mode === 'all_posts'
+          ? `Post notifications turned on for @${data.profile.username}.`
+          : mode === 'posts_and_replies'
+            ? `Posts & replies notifications turned on for @${data.profile.username}.`
+            : `Post notifications turned off for @${data.profile.username}.`
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to update post notifications.');
+    } finally {
+      setSavingPostNotif(false);
     }
   };
 
@@ -1066,32 +1109,34 @@ export function ProfilePanel({
               </button>
               {!isMe && (
                 <>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      onBookWithUser(profile.id);
-                    }}
-                    style={{
-                      width: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 9,
-                      padding: '11px 14px',
-                      border: 'none',
-                      borderBottom: '1px solid var(--border-hairline)',
-                      background: 'transparent',
-                      color: 'var(--safe-emerald)',
-                      fontSize: 13.5,
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                    }}
-                  >
-                    <CalendarCheck size={15} />
-                    <span>Schedule Safety Check-In</span>
-                  </button>
+                  {profile.role === 'provider' && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        onBookWithUser(profile.id);
+                      }}
+                      style={{
+                        width: '100%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 9,
+                        padding: '11px 14px',
+                        border: 'none',
+                        borderBottom: '1px solid var(--border-hairline)',
+                        background: 'transparent',
+                        color: 'var(--safe-emerald)',
+                        fontSize: 13.5,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <CalendarCheck size={15} />
+                      <span>Meetup Check-In</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     role="menuitem"
@@ -1243,6 +1288,24 @@ export function ProfilePanel({
                     )}
                   </button>
                 )}
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-icon"
+                  title="Post notifications"
+                  aria-label="Post notifications"
+                  style={
+                    profile.post_notification_mode && profile.post_notification_mode !== 'off'
+                      ? { color: 'var(--safe-emerald)', borderColor: 'rgba(16, 185, 129, 0.45)' }
+                      : undefined
+                  }
+                  onClick={() => setPostNotifSheetOpen(true)}
+                >
+                  {profile.post_notification_mode && profile.post_notification_mode !== 'off' ? (
+                    <BellRing size={15} />
+                  ) : (
+                    <BellPlus size={15} />
+                  )}
+                </button>
                 <button className="btn btn-secondary btn-icon" title="Message" onClick={() => onMessageUser(profile.id)}>
                   <MessageCircle size={15} />
                 </button>
@@ -1451,59 +1514,81 @@ export function ProfilePanel({
         </div>
       </div>
 
-      {/* Native Underline Tabs: Posts | Affiliates (only if org has affiliates) | Replies | Reposts | Collabs | Likes */}
-      <div className="underline-tabs static-tabs scrollable-tabs" role="tablist" aria-label="Profile content tabs">
+      {/* X-style Icon Tabs: icon only when inactive, icon + label when active */}
+      <div className="underline-tabs static-tabs" role="tablist" aria-label="Profile content tabs">
         <button
           id="profile-tab-posts"
           type="button"
+          aria-label="Posts"
           className={`underline-tab ${effectiveTab === 'posts' ? 'active' : ''}`}
           onClick={() => setSubTab('posts')}
         >
-          Posts
+          <span className="row" style={{ gap: 6, justifyContent: 'center' }}>
+            <LayoutGrid size={16} />
+            {effectiveTab === 'posts' && <span>Posts</span>}
+          </span>
         </button>
         {(profile.affiliates?.length ?? 0) > 0 && (
           <button
             id="profile-tab-affiliates"
             type="button"
+            aria-label="Affiliates"
             className={`underline-tab ${effectiveTab === 'affiliates' ? 'active' : ''}`}
             onClick={() => setSubTab('affiliates')}
           >
-            Affiliates
+            <span className="row" style={{ gap: 6, justifyContent: 'center' }}>
+              <Building2 size={16} />
+              {effectiveTab === 'affiliates' && <span>Affiliates</span>}
+            </span>
           </button>
         )}
         <button
           id="profile-tab-replies"
           type="button"
+          aria-label="Replies"
           className={`underline-tab ${effectiveTab === 'replies' ? 'active' : ''}`}
           onClick={() => setSubTab('replies')}
         >
-          Replies
+          <span className="row" style={{ gap: 6, justifyContent: 'center' }}>
+            <MessageCircle size={16} />
+            {effectiveTab === 'replies' && <span>Replies</span>}
+          </span>
         </button>
         <button
           id="profile-tab-reposts"
           type="button"
+          aria-label="Reposts"
           className={`underline-tab ${effectiveTab === 'reposts' ? 'active' : ''}`}
           onClick={() => setSubTab('reposts')}
         >
-          Reposts
+          <span className="row" style={{ gap: 6, justifyContent: 'center' }}>
+            <Repeat2 size={17} />
+            {effectiveTab === 'reposts' && <span>Reposts</span>}
+          </span>
         </button>
         <button
           id="profile-tab-collabs"
           type="button"
+          aria-label="Collabs"
           className={`underline-tab ${effectiveTab === 'collabs' ? 'active' : ''}`}
           onClick={() => setSubTab('collabs')}
         >
-          Collabs
+          <span className="row" style={{ gap: 6, justifyContent: 'center' }}>
+            <Users size={16} />
+            {effectiveTab === 'collabs' && <span>Collabs</span>}
+          </span>
         </button>
         {isMe && (
           <button
             id="profile-tab-likes"
             type="button"
+            aria-label="Likes"
             className={`underline-tab ${effectiveTab === 'likes' ? 'active' : ''}`}
             onClick={() => setSubTab('likes')}
           >
-            <span className="row" style={{ gap: 4, justifyContent: 'center' }}>
-              <Lock size={11} /> Likes
+            <span className="row" style={{ gap: 6, justifyContent: 'center' }}>
+              <Heart size={16} />
+              {effectiveTab === 'likes' && <span>Likes</span>}
             </span>
           </button>
         )}
@@ -2181,6 +2266,116 @@ export function ProfilePanel({
               boxShadow: '0 20px 60px rgba(0, 0, 0, 0.55)',
             }}
           />
+        </div>,
+        document.body
+      )}
+
+      {postNotifSheetOpen && !isMe && createPortal(
+        <div
+          onClick={() => setPostNotifSheetOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1200,
+            background: 'rgba(0, 0, 0, 0.58)',
+            display: 'flex',
+            alignItems: 'flex-end',
+            justifyContent: 'center',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: 520,
+              background: 'var(--bg-surface)',
+              color: 'var(--text-primary)',
+              borderTopLeftRadius: 20,
+              borderTopRightRadius: 20,
+              padding: '12px 20px calc(22px + var(--safe-bottom, 0px))',
+              borderTop: '1px solid var(--border-subtle)',
+              boxShadow: '0 -12px 40px rgba(0, 0, 0, 0.35)',
+            }}
+          >
+            <div style={{ width: 40, height: 4, borderRadius: 999, background: 'var(--border-subtle)', margin: '0 auto 14px' }} />
+            <div style={{ fontSize: 20, fontWeight: 800, lineHeight: 1.2 }}>Don't miss a thing</div>
+            <div style={{ fontSize: 13.5, color: 'var(--text-secondary)', marginTop: 4, marginBottom: 16 }}>
+              @{profile.username}
+            </div>
+
+            {(
+              [
+                {
+                  mode: 'all_posts' as const,
+                  title: 'All Posts',
+                  desc: "Get notifications for all of this account's Posts.",
+                },
+                {
+                  mode: 'posts_and_replies' as const,
+                  title: 'All Posts & Replies',
+                  desc: "Get notifications for this account's Posts & replies.",
+                },
+                {
+                  mode: 'off' as const,
+                  title: 'Off',
+                  desc: "Turn off notifications for this account's Posts.",
+                },
+              ]
+            ).map((opt) => {
+              const currentMode = profile.post_notification_mode || 'off';
+              const active = currentMode === opt.mode;
+              return (
+                <button
+                  key={opt.mode}
+                  type="button"
+                  disabled={savingPostNotif}
+                  onClick={() => handleSetPostNotifMode(opt.mode)}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 14,
+                    padding: '14px 0',
+                    background: 'none',
+                    border: 'none',
+                    borderTop: '1px solid var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                    textAlign: 'left',
+                    cursor: savingPostNotif ? 'wait' : 'pointer',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 15, fontWeight: 700 }}>{opt.title}</div>
+                    <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>{opt.desc}</div>
+                  </div>
+                  <span
+                    style={{
+                      width: 22,
+                      height: 22,
+                      borderRadius: '50%',
+                      border: active ? '2px solid var(--safe-emerald)' : '2px solid var(--text-tertiary)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {active && (
+                      <span
+                        style={{
+                          width: 11,
+                          height: 11,
+                          borderRadius: '50%',
+                          background: 'var(--safe-emerald)',
+                        }}
+                      />
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>,
         document.body
       )}

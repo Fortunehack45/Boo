@@ -167,6 +167,8 @@ public class MainActivity extends BridgeActivity {
           .setAutoCancel(true)
           .setContentIntent(pendingIntent);
 
+        BooNotificationActionReceiver.attachActions(MainActivity.this, builder, notifId, id, type, route);
+
         try {
           NotificationManagerCompat.from(MainActivity.this).notify(notifId, builder.build());
         } catch (SecurityException ignored) {
@@ -189,6 +191,36 @@ public class MainActivity extends BridgeActivity {
           );
         }
       }
+    }
+
+    @JavascriptInterface
+    public void syncSession(String apiBase, String authToken) {
+      if (apiBase == null || apiBase.isEmpty() || authToken == null || authToken.isEmpty()) return;
+      getSharedPreferences(BooNotificationJobService.PREFS_NAME, MODE_PRIVATE)
+        .edit()
+        .putString(BooNotificationJobService.KEY_API_BASE, apiBase)
+        .putString(BooNotificationJobService.KEY_AUTH_TOKEN, authToken)
+        .apply();
+      BooNotificationJobService.schedule(MainActivity.this);
+    }
+
+    @JavascriptInterface
+    public void clearSession() {
+      getSharedPreferences(BooNotificationJobService.PREFS_NAME, MODE_PRIVATE)
+        .edit()
+        .remove(BooNotificationJobService.KEY_AUTH_TOKEN)
+        .apply();
+      BooNotificationJobService.cancel(MainActivity.this);
+    }
+
+    @JavascriptInterface
+    public void markSeen(String csvIds) {
+      if (csvIds == null || csvIds.isEmpty()) return;
+      List<String> list = new ArrayList<>();
+      for (String id : csvIds.split(",")) {
+        if (!id.isEmpty()) list.add(id);
+      }
+      BooNotificationJobService.markSeenIds(MainActivity.this, list);
     }
   }
 

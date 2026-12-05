@@ -26,3 +26,43 @@ self.addEventListener('fetch', (event) => {
     fetch(event.request).catch(() => caches.match(event.request).then((res) => res || caches.match('/')))
   );
 });
+
+self.addEventListener('push', (event) => {
+  let payload = { title: 'Boo', body: 'You have a new notification', route: 'notifications', id: '' };
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      payload = { ...payload, ...parsed };
+    }
+  } catch {
+    if (event.data) payload.body = event.data.text();
+  }
+  event.waitUntil(
+    self.registration.showNotification(payload.title || 'Boo', {
+      body: payload.body || '',
+      icon: '/favicon-192.png',
+      badge: '/favicon-192.png',
+      tag: payload.id || 'boo-notif',
+      data: { route: payload.route || 'notifications' },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const route = (event.notification.data && event.notification.data.route) || 'notifications';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ('focus' in client) {
+          client.focus();
+          client.postMessage({ type: 'BOO_NOTIFICATION_ROUTE', route });
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow('/');
+      }
+    })
+  );
+});

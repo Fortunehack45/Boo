@@ -21,7 +21,7 @@ import { Avatar } from './Avatar';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, getPublicOrigin, type FeedPost, type PostComment, type User } from '../api';
 import type { SubscribeTarget } from './SubscribeModal';
-import { VideoStudioModal, type VideoStudioResult } from './VideoStudioModal';
+import { VideoStudioModal, type MusicTrack, type VideoStudioResult } from './VideoStudioModal';
 import { ProfileComposeModal } from './ProfileComposeModal';
 
 interface ReelsViewProps {
@@ -55,7 +55,7 @@ function parseReelAudio(post: FeedPost): ReelAudioInfo {
       title,
       artist,
       label: `${title} — ${artist}`,
-      artworkUrl: post.author_avatar || '',
+      artworkUrl: '',
       authorId: post.author_id,
       authorUsername: post.author_username,
     };
@@ -70,6 +70,12 @@ function parseReelAudio(post: FeedPost): ReelAudioInfo {
     authorId: post.author_id,
     authorUsername: post.author_username,
   };
+}
+
+function stripMusicLine(content: string): string {
+  return String(content || '')
+    .replace(/(?:^|\n)♪\s*[^\n]+/g, '')
+    .trim();
 }
 
 function extractVideoUrl(post: FeedPost): string | null {
@@ -104,10 +110,33 @@ export function ReelsView({
   const [readyMap, setReadyMap] = useState<Record<string, boolean>>({});
   const [activeCommentPost, setActiveCommentPost] = useState<FeedPost | null>(null);
   const [activeAudio, setActiveAudio] = useState<ReelAudioInfo | null>(null);
+  const [resolvedAudioTrack, setResolvedAudioTrack] = useState<MusicTrack | null>(null);
+  const [studioInitialTrack, setStudioInitialTrack] = useState<MusicTrack | null>(null);
   const [savedAudioKeys, setSavedAudioKeys] = useState<Record<string, boolean>>({});
+  const [expandedCaptions, setExpandedCaptions] = useState<Record<string, boolean>>({});
   const [comments, setComments] = useState<PostComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
   const [commentText, setCommentText] = useState('');
+
+  useEffect(() => {
+    if (!activeAudio || activeAudio.isOriginal) {
+      setResolvedAudioTrack(null);
+      return;
+    }
+    let cancelled = false;
+    apiRequest<{ tracks: MusicTrack[] }>(
+      `/api/music/search?q=${encodeURIComponent(`${activeAudio.title} ${activeAudio.artist}`)}`
+    )
+      .then((res) => {
+        if (!cancelled && res.tracks?.length) {
+          setResolvedAudioTrack(res.tracks[0]);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeAudio]);
   const [replyTo, setReplyTo] = useState<PostComment | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [expandedReplies, setExpandedReplies] = useState<Record<string, boolean>>({});
@@ -840,20 +869,68 @@ export function ReelsView({
                     )}
                   </div>
 
-                  {post.content && (
-                    <p
-                      style={{
-                        fontSize: 14,
-                        lineHeight: 1.38,
-                        margin: '0 0 8px',
-                        maxHeight: 58,
-                        overflow: 'hidden',
-                        textShadow: '0 1px 4px rgba(0,0,0,0.8)',
-                      }}
-                    >
-                      {post.content}
-                    </p>
-                  )}
+                  {post.content && (() => {
+                    const cleanCaption = stripMusicLine(post.content);
+                    if (!cleanCaption) return null;
+                    const isLong = cleanCaption.length > 75 || cleanCaption.includes('\n');
+                    const isExpanded = Boolean(expandedCaptions[post.id]);
+                    return (
+                      <div
+                        style={{
+                          margin: '0 0 8px',
+                          ...(isExpanded
+                            ? {
+                                background: 'rgba(5,6,8,0.74)',
+                                padding: '8px 10px',
+                                borderRadius: 10,
+                                maxHeight: '36vh',
+                                overflowY: 'auto',
+                              }
+                            : {}),
+                        }}
+                      >
+                        <p
+                          style={{
+                            fontSize: 14,
+                            lineHeight: 1.4,
+                            margin: 0,
+                            textShadow: '0 1px 4px rgba(0,0,0,0.85)',
+                            whiteSpace: 'pre-wrap',
+                            ...(isLong && !isExpanded
+                              ? {
+                                  display: '-webkit-box',
+                                  WebkitLineClamp: 2,
+                                  WebkitBoxOrient: 'vertical',
+                                  overflow: 'hidden',
+                                }
+                              : {}),
+                          }}
+                        >
+                          {cleanCaption}
+                        </p>
+                        {isLong && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedCaptions((prev) => ({ ...prev, [post.id]: !prev[post.id] }))
+                            }
+                            style={{
+                              marginTop: 2,
+                              padding: 0,
+                              border: 'none',
+                              background: 'none',
+                              color: '#10b981',
+                              fontSize: 12.5,
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {isExpanded ? 'less' : '...more'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {(() => {
                     const audioInfo = parseReelAudio(post);
@@ -990,8 +1067,8 @@ export function ReelsView({
                         flexShrink: 0,
                       }}
                     >
-                      {activeAudio.artworkUrl ? (
-                        <img src={activeAudio.artworkUrl} alt={activeAudio.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      {(resolvedAudioTrack?.artworkUrl || activeAudio.artworkUrl) ? (
+                        <img src={resolvedAudioTrack?.artworkUrl || activeAudio.artworkUrl} alt={activeAudio.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       ) : (
                         <Music size={28} color="#10b981" />
                       )}
@@ -1152,6 +1229,20 @@ export function ReelsView({
             <button
               type="button"
               onClick={() => {
+                if (!activeAudio.isOriginal) {
+                  setStudioInitialTrack(
+                    resolvedAudioTrack || {
+                      id: activeAudio.key,
+                      title: activeAudio.title,
+                      artist: activeAudio.artist,
+                      artworkUrl: '',
+                      previewUrl: '',
+                      durationSec: 30,
+                    }
+                  );
+                } else {
+                  setStudioInitialTrack(null);
+                }
                 setActiveAudio(null);
                 setStudioOpen(true);
               }}
@@ -1506,14 +1597,20 @@ export function ReelsView({
 
       <VideoStudioModal
         open={studioOpen}
-        onClose={() => setStudioOpen(false)}
+        initialMusicTrack={studioInitialTrack}
+        onClose={() => {
+          setStudioOpen(false);
+          setStudioInitialTrack(null);
+        }}
         onSwitchToPost={() => {
           setStudioOpen(false);
+          setStudioInitialTrack(null);
           setStudioResult(null);
           setComposeOpen(true);
         }}
         onComplete={(result) => {
           setStudioOpen(false);
+          setStudioInitialTrack(null);
           setStudioResult(result);
           setComposeOpen(true);
         }}

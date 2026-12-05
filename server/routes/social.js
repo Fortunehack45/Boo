@@ -557,6 +557,29 @@ export function registerSocialRoutes(app, db, requireAuth) {
       });
     }
 
+    // Dispatch post notifications to users who turned on the bell for this author
+    const postNotifSubs = await db.all(
+      "SELECT subscriber_id FROM post_notification_prefs WHERE target_user_id = ? AND mode IN ('all_posts', 'posts_and_replies')",
+      req.user.id
+    );
+    const previewText = trimmedContent
+      ? trimmedContent.replace(/\s+/g, ' ').slice(0, 120)
+      : cleanMedia.length > 0
+        ? 'Shared new media on Boo.'
+        : 'Shared a new post on Boo.';
+    for (const sub of postNotifSubs) {
+      if (sub.subscriber_id === req.user.id) continue;
+      if (taggedSet.has(sub.subscriber_id) || (isCollab && sub.subscriber_id === collabUserId)) continue;
+      await createNotification(db, {
+        userId: sub.subscriber_id,
+        actorId: req.user.id,
+        type: 'POST',
+        title: `New post from ${req.user.display_alias}`,
+        body: previewText,
+        targetId: id,
+      });
+    }
+
     res.status(201).json({
       id,
       post_type: isCollab ? 'COLLAB' : 'POST',
@@ -1007,6 +1030,22 @@ export function registerSocialRoutes(app, db, requireAuth) {
       WHERE c.id = ?
     `, id);
 
+    const replyNotifSubs = await db.all(
+      "SELECT subscriber_id FROM post_notification_prefs WHERE target_user_id = ? AND mode = 'posts_and_replies'",
+      req.user.id
+    );
+    for (const sub of replyNotifSubs) {
+      if (sub.subscriber_id === req.user.id || sub.subscriber_id === post.author_id) continue;
+      await createNotification(db, {
+        userId: sub.subscriber_id,
+        actorId: req.user.id,
+        type: 'REPLY',
+        title: `New reply from ${req.user.display_alias}`,
+        body: (created?.content || 'Replied to a post on Boo.').slice(0, 120),
+        targetId: post.id,
+      });
+    }
+
     res.status(201).json({
       comment: {
         ...created,
@@ -1280,6 +1319,14 @@ export function registerSocialRoutes(app, db, requireAuth) {
       isMe ? hydratePosts(db, likedRows, req.user.id) : Promise.resolve([]),
     ]);
 
+    const postNotifPref = isMe
+      ? null
+      : await db.get(
+          'SELECT mode FROM post_notification_prefs WHERE subscriber_id = ? AND target_user_id = ?',
+          req.user.id,
+          profile.id
+        );
+
     res.json({
       profile: {
         ...profile,
@@ -1292,6 +1339,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         followers_count: followersCount,
         following_count: followingCount,
         is_following: isFollowing,
+        post_notification_mode: postNotifPref?.mode || 'off',
         affiliated_org: affiliatedOrg,
         affiliates,
         health_pass: healthPass || null,
@@ -1303,6 +1351,53 @@ export function registerSocialRoutes(app, db, requireAuth) {
       collabs: hydratedCollabs,
       likes,
     });
+  });
+
+  app.put('/api/users/:id/post-notifications', requireAuth, async (req, res) => {
+    const targetId = req.params.id;
+    if (targetId === req.user.id) {
+      return res.status(400).json({ error: 'Cannot set post notifications for yourself.' });
+    }
+    const mode = String(req.body?.mode || 'off');
+    if (!['off', 'all_posts', 'posts_and_replies'].includes(mode)) {
+      return res.status(400).json({ error: 'Invalid notification mode.' });
+    }
+    const target = await db.get('SELECT id FROM users WHERE id = ?', targetId);
+    if (!target) return res.status(404).json({ error: 'User not found.' });
+
+    const now = new Date().toISOString();
+    if (mode === 'off') {
+      await db.run(
+        'DELETE FROM post_notification_prefs WHERE subscriber_id = ? AND target_user_id = ?',
+        req.user.id,
+        targetId
+      );
+    } else {
+      const existing = await db.get(
+        'SELECT id FROM post_notification_prefs WHERE subscriber_id = ? AND target_user_id = ?',
+        req.user.id,
+        targetId
+      );
+      if (existing) {
+        await db.run(
+          'UPDATE post_notification_prefs SET mode = ?, updated_at = ? WHERE id = ?',
+          mode,
+          now,
+          existing.id
+        );
+      } else {
+        await db.run(
+          'INSERT INTO post_notification_prefs (id, subscriber_id, target_user_id, mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+          generateId(),
+          req.user.id,
+          targetId,
+          mode,
+          now,
+          now
+        );
+      }
+    }
+    res.json({ mode });
   });
 
   const mediaAuditSchema = z.object({
@@ -2059,7 +2154,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
   app.get('/api/messages/:peerId', requireAuth, async (req, res) => {
     const peer = await db.get(`
-      SELECT id, display_alias, username, avatar_url, kyc_status, org_verified, precise_location, bio, last_active_at, created_at
+      SELECT id, role, display_alias, username, avatar_url, kyc_status, org_verified, precise_location, bio, last_active_at, created_at
       FROM users WHERE id = ?
     `, req.params.peerId);
     if (!peer) return res.status(404).json({ error: 'Member not found.' });

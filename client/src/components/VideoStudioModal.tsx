@@ -304,7 +304,8 @@ export function VideoStudioModal({
       typeof initialDurationSec === 'number' && Number.isFinite(initialDurationSec) && initialDurationSec > 0
         ? initialDurationSec
         : 0;
-    bakedTrackIdRef.current = initialMusicTrack?.id || null;
+    const hasInitialMedia = Boolean(initialFile || initialVideoUrl);
+    bakedTrackIdRef.current = hasInitialMedia ? (initialMusicTrack?.id || null) : null;
     setSelectedTrack(initialMusicTrack || null);
     setDuration(validInitialDur);
     setTrimStart(0);

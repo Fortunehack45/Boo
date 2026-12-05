@@ -20,6 +20,7 @@ const BOO_TABLES = [
   'post_comments',
   'post_hashtags',
   'post_likes',
+  'post_notification_prefs',
   'post_tags',
   'posts',
   'sos_alerts',

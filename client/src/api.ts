@@ -225,6 +225,7 @@ export interface FullProfileResponse {
     followers_count?: number;
     following_count?: number;
     is_following?: boolean;
+    post_notification_mode?: 'off' | 'all_posts' | 'posts_and_replies';
     affiliated_org?: AffiliatedOrg | null;
     affiliates?: AffiliateMember[];
     health_pass: HealthPass | null;
@@ -255,6 +256,7 @@ export interface NotificationItem {
 export interface MessageThread {
   peer: {
     id: string;
+    role?: string;
     display_alias: string;
     username: string;
     avatar_url: string;
