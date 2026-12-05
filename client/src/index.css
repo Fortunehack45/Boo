@@ -168,15 +168,15 @@ button, a, [role='button'] {
   }
 }
 
-/* X-style 3-Column Minimal Header — Frosted Glass */
+/* X-style 3-Column Minimal Header — Studio Frosted Glass */
 .top-bar {
   position: sticky;
   top: 0;
   z-index: 30;
   height: calc(54px + var(--safe-top));
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  background: rgba(248, 250, 252, 0.82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid rgba(15, 23, 42, 0.08);
   padding: var(--safe-top) 16px 0;
   display: grid;
@@ -185,8 +185,10 @@ button, a, [role='button'] {
 }
 
 [data-theme='dark'] .top-bar {
-  background: rgba(12, 15, 20, 0.62);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(15, 17, 21, 0.76);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .header-left {
@@ -1534,7 +1536,7 @@ h1, h2, h3 {
   border-color: var(--ink-primary);
 }
 
-/* Bottom Navigation — Frosted Glass */
+/* Bottom Navigation — Studio Frosted Glass */
 .bottom-nav {
   position: fixed;
   bottom: 0;
@@ -1544,9 +1546,9 @@ h1, h2, h3 {
   width: 100%;
   max-width: 580px;
   height: calc(58px + var(--safe-bottom));
-  background: rgba(255, 255, 255, 0.74);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  background: rgba(248, 250, 252, 0.82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border-top: 1px solid rgba(15, 23, 42, 0.08);
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -1555,8 +1557,10 @@ h1, h2, h3 {
 }
 
 [data-theme='dark'] .bottom-nav {
-  background: rgba(12, 15, 20, 0.62);
-  border-top: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(15, 17, 21, 0.76);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 body::before {
