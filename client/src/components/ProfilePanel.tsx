@@ -942,15 +942,15 @@ export function ProfilePanel({
 
   const effectiveTab = !isMe && subTab === 'likes' ? 'posts' : subTab;
   const activePostList =
-    effectiveTab === 'posts'
+    (effectiveTab === 'posts'
       ? data.posts
       : effectiveTab === 'reposts'
         ? data.reposts
         : effectiveTab === 'collabs'
           ? data.collabs
           : effectiveTab === 'likes' && isMe
-            ? data.likes || []
-            : [];
+            ? data.likes
+            : []) || [];
 
   const bannerCollapseP = Math.min(1, Math.max(0, (scrollY - 24) / 72));
   const titleSlideP = Math.min(1, Math.max(0, (scrollY - 84) / 44));
@@ -1060,7 +1060,7 @@ export function ProfilePanel({
               {profile.affiliated_org && <AffiliateBadge org={profile.affiliated_org} size={13} />}
             </div>
             <div style={{ fontSize: 12, color: 'rgba(255, 255, 255, 0.68)', lineHeight: 1.2 }}>
-              {formatCompactNumber(data.posts.length)} {data.posts.length === 1 ? 'Post' : 'Posts'}
+              {formatCompactNumber(data.posts?.length ?? 0)} {(data.posts?.length ?? 0) === 1 ? 'Post' : 'Posts'}
             </div>
           </div>
         </div>
@@ -1612,17 +1612,17 @@ export function ProfilePanel({
               style={{
                 width: '100%',
                 maxWidth: 520,
-                background: 'var(--bg-card, #11141a)',
-                color: 'var(--text-primary)',
+                background: 'var(--bg-canvas)',
+                color: 'var(--ink-primary)',
                 borderTopLeftRadius: 22,
                 borderTopRightRadius: 22,
                 padding: '12px 20px calc(26px + var(--safe-bottom, 0px))',
-                borderTop: '1px solid var(--border-subtle)',
-                boxShadow: '0 -14px 44px rgba(0, 0, 0, 0.55)',
+                borderTop: '1px solid var(--border-hairline)',
+                boxShadow: '0 -14px 44px rgba(0, 0, 0, 0.28)',
               }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div style={{ width: 40, height: 4, borderRadius: 999, background: 'var(--border-subtle)', margin: '0 auto 14px' }} />
+              <div style={{ width: 40, height: 4, borderRadius: 999, background: 'var(--border-strong, rgba(148,163,184,0.4))', margin: '0 auto 14px' }} />
               <div className="row-between" style={{ marginBottom: 16 }}>
                 <h2 style={{ fontSize: 19, fontWeight: 800, margin: 0 }}>
                   {profile.kyc_status === 'VERIFIED' || profile.org_verified
@@ -2563,18 +2563,18 @@ export function ProfilePanel({
             style={{
               width: '100%',
               maxWidth: 520,
-              background: 'var(--bg-card, #11141a)',
-              color: 'var(--text-primary)',
+              background: 'var(--bg-canvas)',
+              color: 'var(--ink-primary)',
               borderTopLeftRadius: 22,
               borderTopRightRadius: 22,
               padding: '12px 20px calc(26px + var(--safe-bottom, 0px))',
-              borderTop: '1px solid var(--border-subtle)',
-              boxShadow: '0 -14px 44px rgba(0, 0, 0, 0.55)',
+              borderTop: '1px solid var(--border-hairline)',
+              boxShadow: '0 -14px 44px rgba(0, 0, 0, 0.28)',
             }}
           >
-            <div style={{ width: 40, height: 4, borderRadius: 999, background: 'var(--border-subtle)', margin: '0 auto 14px' }} />
+            <div style={{ width: 40, height: 4, borderRadius: 999, background: 'var(--border-strong, rgba(148,163,184,0.4))', margin: '0 auto 14px' }} />
             <div style={{ fontSize: 20, fontWeight: 800, lineHeight: 1.2 }}>Don't miss a thing</div>
-            <div style={{ fontSize: 13.5, color: 'var(--text-secondary)', marginTop: 4, marginBottom: 16 }}>
+            <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', marginTop: 4, marginBottom: 16 }}>
               @{profile.username}
             </div>
 
@@ -2614,15 +2614,15 @@ export function ProfilePanel({
                     padding: '14px 0',
                     background: 'none',
                     border: 'none',
-                    borderTop: '1px solid var(--border-subtle)',
-                    color: 'var(--text-primary)',
+                    borderTop: '1px solid var(--border-hairline)',
+                    color: 'var(--ink-primary)',
                     textAlign: 'left',
                     cursor: savingPostNotif ? 'wait' : 'pointer',
                   }}
                 >
                   <div>
                     <div style={{ fontSize: 15, fontWeight: 700 }}>{opt.title}</div>
-                    <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>{opt.desc}</div>
+                    <div style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 2 }}>{opt.desc}</div>
                   </div>
                   <span
                     style={{

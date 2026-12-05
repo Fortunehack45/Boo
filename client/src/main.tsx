@@ -2,6 +2,7 @@ import { Component, StrictMode, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App.tsx';
+import { BooLogo } from './components/BooLogo';
 
 // Auto-recover once if a stale JS/CSS chunk fails to load after a new deployment
 window.addEventListener('vite:preloadError', () => {
@@ -9,6 +10,12 @@ window.addEventListener('vite:preloadError', () => {
     sessionStorage.setItem('boo_chunk_reload', '1');
     window.location.reload();
   }
+});
+
+// Prevent stray unhandled promise rejections from destabilizing mobile WebView
+window.addEventListener('unhandledrejection', (event) => {
+  console.warn('[Boo UnhandledRejection]', event.reason);
+  event.preventDefault();
 });
 
 // Auto-recover if returning from background leaves an empty root (e.g. WebView renderer reclaimed)
@@ -31,71 +38,133 @@ window.addEventListener('pageshow', (e) => {
 
 class BooErrorBoundary extends Component<
   { children: ReactNode },
-  { hasError: boolean; message: string }
+  { hasError: boolean; resetKey: number }
 > {
+  private lastErrorAt = 0;
+  private consecutiveErrors = 0;
+
   constructor(props: { children: ReactNode }) {
     super(props);
-    this.state = { hasError: false, message: '' };
+    this.state = { hasError: false, resetKey: 0 };
   }
 
-  static getDerivedStateFromError(error: Error) {
-    return { hasError: true, message: error?.message || 'Something went wrong.' };
+  static getDerivedStateFromError() {
+    return { hasError: true };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('[Boo ErrorBoundary]', error, info);
+    const now = Date.now();
+    if (now - this.lastErrorAt > 8000) {
+      this.consecutiveErrors = 0;
+    }
+    this.lastErrorAt = now;
+    this.consecutiveErrors += 1;
+
+    // Silently self-recover on transient render glitches so users rarely ever see an error screen
+    if (this.consecutiveErrors <= 2) {
+      window.setTimeout(() => {
+        this.setState((prev) => ({ hasError: false, resetKey: prev.resetKey + 1 }));
+      }, 60);
+    }
   }
 
   render() {
     if (this.state.hasError) {
+      if (this.consecutiveErrors <= 2) {
+        return (
+          <div
+            style={{
+              minHeight: '100dvh',
+              background: 'var(--bg-canvas, #0e1116)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <BooLogo height={34} />
+          </div>
+        );
+      }
+
       return (
         <div
           style={{
             minHeight: '100dvh',
-            background: '#0e1116',
-            color: '#f3f5f8',
+            background: 'var(--bg-canvas, #0e1116)',
+            color: 'var(--ink-primary, #f3f5f8)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: 24,
+            padding: 28,
             textAlign: 'center',
             fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
           }}
         >
-          <div style={{ fontSize: 28, fontWeight: 900, color: '#10b981', letterSpacing: '-0.04em', marginBottom: 10 }}>
-            BOO
+          <div style={{ marginBottom: 18 }}>
+            <BooLogo height={38} />
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>
-            Boo hit a quick hiccup
+          <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>
+            Let's get you right back
           </div>
-          <p style={{ fontSize: 13.5, color: '#9ca3af', maxWidth: 320, margin: '0 0 20px', lineHeight: 1.45 }}>
-            {this.state.message}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              sessionStorage.removeItem('boo_chunk_reload');
-              window.location.reload();
-            }}
+          <p
             style={{
-              height: 42,
-              padding: '0 24px',
-              borderRadius: 999,
-              border: 'none',
-              background: '#10b981',
-              color: '#04120c',
               fontSize: 14,
-              fontWeight: 800,
-              cursor: 'pointer',
+              color: 'var(--ink-secondary, #9ca3af)',
+              maxWidth: 300,
+              margin: '0 0 24px',
+              lineHeight: 1.5,
             }}
           >
-            Reload Boo
-          </button>
+            Something paused briefly while loading this view. Tap below to continue right where you left off.
+          </p>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <button
+              type="button"
+              onClick={() => {
+                this.consecutiveErrors = 0;
+                this.setState((prev) => ({ hasError: false, resetKey: prev.resetKey + 1 }));
+              }}
+              style={{
+                height: 42,
+                padding: '0 24px',
+                borderRadius: 999,
+                border: 'none',
+                background: '#10b981',
+                color: '#04120c',
+                fontSize: 14,
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              Continue
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                sessionStorage.removeItem('boo_chunk_reload');
+                window.location.reload();
+              }}
+              style={{
+                height: 42,
+                padding: '0 20px',
+                borderRadius: 999,
+                border: '1px solid var(--border-strong, rgba(148,163,184,0.35))',
+                background: 'transparent',
+                color: 'var(--ink-primary, #f3f5f8)',
+                fontSize: 14,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Reload
+            </button>
+          </div>
         </div>
       );
     }
-    return this.props.children;
+    return <div key={this.state.resetKey}>{this.props.children}</div>;
   }
 }
 
