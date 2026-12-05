@@ -157,7 +157,12 @@ function XReplyRow({
               >
                 {node.author_alias}
               </button>
-              {node.author_kyc === 'VERIFIED' && <VerifiedBadge size={13} />}
+              {(node.author_kyc === 'VERIFIED' || node.author_org_verified) && (
+                <VerifiedBadge size={13} isOrg={Boolean(node.author_org_verified)} />
+              )}
+              {node.author_affiliated_org && (
+                <AffiliateBadge org={node.author_affiliated_org} size={13} />
+              )}
               <button
                 type="button"
                 className="link-inline muted"
@@ -836,7 +841,12 @@ export function PostDetailView({
               <div style={{ flex: 1, minWidth: 0, paddingBottom: 10 }}>
                 <div className="row" style={{ gap: 5 }}>
                   <strong style={{ fontSize: 14.5 }}>{anc.author_alias}</strong>
-                  {anc.author_kyc === 'VERIFIED' && <VerifiedBadge size={13} />}
+                  {(anc.author_kyc === 'VERIFIED' || anc.author_org_verified) && (
+                    <VerifiedBadge size={13} isOrg={Boolean(anc.author_org_verified)} />
+                  )}
+                  {anc.author_affiliated_org && (
+                    <AffiliateBadge org={anc.author_affiliated_org} size={13} />
+                  )}
                   <span className="muted" style={{ fontSize: 13 }}>
                     @{anc.author_username} · {formatRelativeTime(anc.created_at)}
                   </span>
@@ -870,7 +880,12 @@ export function PostDetailView({
                     <button type="button" className="author-name-btn" style={{ fontSize: 15 }} onClick={() => onOpenProfile(focusedNode.author_username)}>
                       {focusedNode.author_alias}
                     </button>
-                    {focusedNode.author_kyc === 'VERIFIED' && <VerifiedBadge size={14} />}
+                    {(focusedNode.author_kyc === 'VERIFIED' || focusedNode.author_org_verified) && (
+                      <VerifiedBadge size={14} isOrg={Boolean(focusedNode.author_org_verified)} />
+                    )}
+                    {focusedNode.author_affiliated_org && (
+                      <AffiliateBadge org={focusedNode.author_affiliated_org} size={14} />
+                    )}
                   </div>
                   <button
                     type="button"

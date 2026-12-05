@@ -1586,7 +1586,12 @@ export function ReelsView({
                               }}
                             >
                               @{c.author_username}
-                              {c.author_kyc === 'VERIFIED' && <VerifiedBadge size={12} />}
+                              {(c.author_kyc === 'VERIFIED' || c.author_org_verified) && (
+                                <VerifiedBadge size={12} isOrg={Boolean(c.author_org_verified)} />
+                              )}
+                              {c.author_affiliated_org && (
+                                <AffiliateBadge org={c.author_affiliated_org} size={12} />
+                              )}
                             </button>
                             <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.45)' }}>
                               · {new Date(c.created_at).toLocaleDateString()}

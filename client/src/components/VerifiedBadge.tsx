@@ -50,6 +50,13 @@ export function VerifiedBadge({ size = 14, isOrg = false, className }: VerifiedB
             <stop offset="65%" stopColor="#FFFFFF" stopOpacity="0" />
             <stop offset="100%" stopColor="#A7F3D0" stopOpacity="0.28" />
           </linearGradient>
+          <linearGradient id={`${sheenId}-flash`} x1="0" y1="0" x2="1" y2="0.35">
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
+            <stop offset="38%" stopColor="#FFFFFF" stopOpacity="0.25" />
+            <stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.96" />
+            <stop offset="62%" stopColor="#A7F3D0" stopOpacity="0.35" />
+            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+          </linearGradient>
           <clipPath id={clipId}>
             <path d={sealPath} />
           </clipPath>
@@ -57,7 +64,23 @@ export function VerifiedBadge({ size = 14, isOrg = false, className }: VerifiedB
         <path d={sealPath} fill={`url(#${gradId})`} />
         <g clipPath={`url(#${clipId})`}>
           <polygon points="0,0 13,0 3,15 0,15" fill={`url(#${sheenId})`} />
-          <polygon points="15,0 20,0 8,22 3,22" fill="#FFFFFF" fillOpacity="0.16" />
+          <polygon points="15,0 20,0 8,22 3,22" fill="#FFFFFF" fillOpacity="0.22" />
+          {/* Continuous high-gloss glass reflection light sweep */}
+          <g>
+            <polygon points="-8,0 -1,0 -10,22 -17,22" fill={`url(#${sheenId}-flash)`} />
+            <animateTransform
+              attributeName="transform"
+              type="translate"
+              from="0 0"
+              to="38 0"
+              dur="1.9s"
+              repeatCount="indefinite"
+            />
+          </g>
+          {/* Specular glass star glint on upper-left facet */}
+          <path d="M6.2 3.8 L6.8 5.4 L8.4 6.0 L6.8 6.6 L6.2 8.2 L5.6 6.6 L4.0 6.0 L5.6 5.4 Z" fill="#FFFFFF">
+            <animate attributeName="opacity" values="0.15;1;0.15" dur="1.9s" repeatCount="indefinite" />
+          </path>
           <rect
             className="boo-org-shine-sweep"
             x="-12"

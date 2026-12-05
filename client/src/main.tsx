@@ -11,6 +11,24 @@ window.addEventListener('vite:preloadError', () => {
   }
 });
 
+// Auto-recover if returning from background leaves an empty root (e.g. WebView renderer reclaimed)
+const checkRootAlive = () => {
+  const root = document.getElementById('root');
+  if (root && root.childElementCount === 0) {
+    window.location.reload();
+  }
+};
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    window.setTimeout(checkRootAlive, 250);
+  }
+});
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) {
+    window.setTimeout(checkRootAlive, 250);
+  }
+});
+
 class BooErrorBoundary extends Component<
   { children: ReactNode },
   { hasError: boolean; message: string }

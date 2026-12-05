@@ -182,6 +182,8 @@ export interface PostComment {
   author_username: string;
   author_avatar: string;
   author_kyc: string;
+  author_org_verified?: boolean;
+  author_affiliated_org?: AffiliatedOrg | null;
   content: string;
   media_items?: PostMediaItem[];
   views_count?: number;

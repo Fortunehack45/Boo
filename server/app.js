@@ -69,7 +69,7 @@ export function createApp(db, options = {}) {
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     })
   );
-  app.use(express.json({ limit: '20mb' }));
+  app.use(express.json({ limit: '110mb' }));
 
   // Healthcheck
   app.get('/api/health', async (_req, res) => {

@@ -552,7 +552,7 @@ export async function analyzeAndPrepareImage(
   };
 }
 
-export function readVideoFileAsDataUrl(file: File, maxBytes = 12 * 1024 * 1024): Promise<string> {
+export function readVideoFileAsDataUrl(file: File, maxBytes = 75 * 1024 * 1024): Promise<string> {
   return new Promise((resolve, reject) => {
     if (!file.type.startsWith('video/')) {
       reject(new Error('Please select a valid video file (MP4, WebM, or MOV).'));
@@ -576,7 +576,7 @@ export function readVideoFileAsDataUrl(file: File, maxBytes = 12 * 1024 * 1024):
  */
 export async function analyzeAndPrepareVideo(
   file: File,
-  maxBytes = 12 * 1024 * 1024
+  maxBytes = 75 * 1024 * 1024
 ): Promise<ImageAnalysisResult> {
   if (!file.type.startsWith('video/')) {
     return {

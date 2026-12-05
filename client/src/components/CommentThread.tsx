@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CornerDownRight, Heart, Send } from 'lucide-react';
-import { VerifiedBadge } from './VerifiedBadge';
+import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatRelativeTime, type PostComment } from '../api';
 import { Avatar } from './Avatar';
 
@@ -86,7 +86,12 @@ function CommentNode({
             >
               {node.author_alias}
             </button>
-            {node.author_kyc === 'VERIFIED' && <VerifiedBadge size={12} />}
+            {(node.author_kyc === 'VERIFIED' || node.author_org_verified) && (
+              <VerifiedBadge size={12} isOrg={Boolean(node.author_org_verified)} />
+            )}
+            {node.author_affiliated_org && (
+              <AffiliateBadge org={node.author_affiliated_org} size={12} />
+            )}
             <span className="muted" style={{ fontSize: 12 }}>
               @{node.author_username} · {formatRelativeTime(node.created_at)}
             </span>

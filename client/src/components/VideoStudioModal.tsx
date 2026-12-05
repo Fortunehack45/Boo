@@ -838,9 +838,12 @@ export function VideoStudioModal({
         renderVideo.onerror = () => reject(new Error('Failed to load video for export.'));
       });
 
-      const rawW = renderVideo.videoWidth || 720;
-      const rawH = renderVideo.videoHeight || 1280;
-      const maxDim = 720;
+      const naturalW = renderVideo.videoWidth || 1080;
+      const naturalH = renderVideo.videoHeight || 1920;
+      const isQuarterTurn = rotation === 90 || rotation === 270;
+      const rawW = isQuarterTurn ? naturalH : naturalW;
+      const rawH = isQuarterTurn ? naturalW : naturalH;
+      const maxDim = 1080;
       const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
       const canvasW = Math.max(2, Math.round((rawW * scale) / 2) * 2);
       const canvasH = Math.max(2, Math.round((rawH * scale) / 2) * 2);

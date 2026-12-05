@@ -938,7 +938,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       SELECT
         c.id, c.post_id, c.parent_comment_id, c.author_id, c.content, c.media_items, c.views_count, c.created_at,
         u.display_alias as author_alias, u.username as author_username,
-        u.avatar_url as author_avatar, u.kyc_status as author_kyc,
+        u.avatar_url as author_avatar, u.kyc_status as author_kyc, u.org_verified as author_org_verified,
         (SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id) as likes_count,
         (SELECT COUNT(*) FROM comment_bookmarks cb WHERE cb.comment_id = c.id) as bookmarks_count,
         EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = ?) as liked_by_me,
@@ -949,8 +949,34 @@ export function registerSocialRoutes(app, db, requireAuth) {
       ORDER BY c.created_at ASC
     `, req.user.id, req.user.id, targetId);
 
+    const uniqueAuthorIds = [...new Set(rows.map((r) => r.author_id).filter(Boolean))];
+    const affMap = new Map();
+    if (uniqueAuthorIds.length > 0) {
+      const ph = uniqueAuthorIds.map(() => '?').join(',');
+      const affRows = await db.all(
+        `SELECT oa.affiliate_user_id, oa.role_label, o.id, o.display_alias, o.username, o.avatar_url
+         FROM organization_affiliations oa
+         JOIN users o ON o.id = oa.org_user_id
+         WHERE oa.affiliate_user_id IN (${ph}) AND o.org_verified = 1`,
+        ...uniqueAuthorIds
+      );
+      for (const a of affRows) {
+        if (!affMap.has(a.affiliate_user_id)) {
+          affMap.set(a.affiliate_user_id, {
+            id: a.id,
+            display_alias: a.display_alias,
+            username: a.username,
+            avatar_url: a.avatar_url,
+            role_label: a.role_label || '',
+          });
+        }
+      }
+    }
+
     const comments = rows.map((r) => ({
       ...r,
+      author_org_verified: Boolean(r.author_org_verified),
+      author_affiliated_org: affMap.get(r.author_id) || null,
       media_items: parseMediaItems(r.media_items, ''),
       views_count: r.views_count ?? 1,
       bookmarks_count: r.bookmarks_count ?? 0,

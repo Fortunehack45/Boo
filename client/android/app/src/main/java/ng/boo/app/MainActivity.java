@@ -101,6 +101,30 @@ public class MainActivity extends BridgeActivity {
     handleDeepLinkIntent(intent);
   }
 
+  @Override
+  public void onResume() {
+    super.onResume();
+    if (getBridge() != null && getBridge().getWebView() != null) {
+      final WebView webView = getBridge().getWebView();
+      final String url = webView.getUrl();
+      if (url == null || url.isEmpty() || "about:blank".equals(url)) {
+        webView.loadUrl(getBridge().getLocalUrl());
+      } else {
+        webView.postDelayed(() ->
+          webView.evaluateJavascript(
+            "(function(){ var r = document.getElementById('root'); return r ? r.childElementCount : 0; })()",
+            val -> {
+              if (val == null || "0".equals(val.trim()) || "null".equals(val.trim())) {
+                webView.reload();
+              }
+            }
+          ),
+          400
+        );
+      }
+    }
+  }
+
   private void applySystemBarTheme(boolean isLight) {
     WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
     if (controller != null) {
