@@ -27,7 +27,7 @@ export function hashDocumentNumber(docType, rawNumber) {
   return crypto.createHmac('sha256', KYC_PEPPER).update(normalized).digest('hex');
 }
 
-export function signToken(payload, ttlSeconds = 60 * 60 * 24 * 7) {
+export function signToken(payload, ttlSeconds = 60 * 60 * 24 * 90) {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
   const body = Buffer.from(JSON.stringify({ ...payload, exp })).toString('base64url');

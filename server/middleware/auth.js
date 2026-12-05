@@ -1,4 +1,4 @@
-import { verifyToken } from '../utils/crypto.js';
+import { verifyToken, signToken } from '../utils/crypto.js';
 
 const lastActiveTouch = new Map();
 const TOUCH_INTERVAL_MS = 60_000;
@@ -36,6 +36,14 @@ export function createAuthMiddleware(db) {
     if (nowMs - lastTouch > TOUCH_INTERVAL_MS) {
       lastActiveTouch.set(user.id, nowMs);
       db.run('UPDATE users SET last_active_at = ? WHERE id = ?', new Date(nowMs).toISOString(), user.id).catch(() => {});
+    }
+
+    // Sliding session: quietly re-issue the token once it is more than a day old so active
+    // users are never signed out by a fixed expiry.
+    const ageSeconds = payload.exp ? 60 * 60 * 24 * 90 - (payload.exp - Math.floor(nowMs / 1000)) : 0;
+    if (ageSeconds > 60 * 60 * 24) {
+      const { exp, ...claims } = payload;
+      res.setHeader('X-Refresh-Token', signToken(claims));
     }
 
     req.user = user;

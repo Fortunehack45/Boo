@@ -3300,7 +3300,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const hasMedia = Boolean(firstMedia);
     const isVideo = firstMedia?.type === 'video';
 
-    const title = `${post.author_alias} (@${post.author_username}) on Boo`;
+    const captionLine = isLocked ? '' : String(post.content || '').trim().split(/\n/)[0].trim();
+    const title = captionLine
+      ? `${captionLine.length > 90 ? `${captionLine.slice(0, 87)}…` : captionLine} · ${post.author_alias} on Boo`
+      : `${post.author_alias} (@${post.author_username}) on Boo`;
     const rawText = isLocked
       ? `Subscriber-only post by ${post.author_alias} on Boo. Sign in or create an account to view.`
       : (post.content || '').trim() || (isVideo ? `Watch ${post.author_alias}'s video on Boo.` : `View ${post.author_alias}'s post on Boo.`);

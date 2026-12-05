@@ -427,6 +427,9 @@ export async function apiRequest<T>(path: string, options: { method?: string; bo
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
 
+  const refreshed = res.headers.get('X-Refresh-Token');
+  if (refreshed && auth) setStoredToken(refreshed);
+
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new ApiError(res.status, data.error || `Request failed (${res.status})`);

@@ -66,6 +66,7 @@ export function createApp(db, options = {}) {
       },
       credentials: true,
       allowedHeaders: ['Content-Type', 'Authorization'],
+      exposedHeaders: ['X-Refresh-Token'],
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     })
   );

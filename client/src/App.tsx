@@ -615,9 +615,20 @@ export default function App() {
       return;
     }
     const timer = window.setTimeout(() => setMinSplashDone(true), 950);
+    // Retry once before treating a 401 as a real sign-out (guards against transient hiccups).
     refreshAll()
-      .catch((err) => {
+      .catch(async (err) => {
         if (err instanceof ApiError && err.status === 401) {
+          await new Promise((r) => window.setTimeout(r, 900));
+          try {
+            await refreshAll();
+            return;
+          } catch (err2) {
+            if (!(err2 instanceof ApiError && err2.status === 401)) {
+              showToast('Unable to reach server. Please retry.', true);
+              return;
+            }
+          }
           setStoredToken(null);
           setUser(null);
         } else {

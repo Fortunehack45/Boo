@@ -6,8 +6,6 @@ import {
   MapPin,
   Search,
   TrendingUp,
-  UserCheck,
-  UserPlus,
   X,
 } from 'lucide-react';
 import { apiRequest, type FeedPost, type ProfileSummary } from '../api';
@@ -320,27 +318,6 @@ export function SearchPanel({
     } catch (err) {
       setUsers((list) => list.map((u) => (u.id === userId ? { ...u, is_following: prev.is_following } : u)));
       onToast(err instanceof Error ? err.message : 'Unable to update follow.', true);
-    }
-  };
-
-  const handleToggleSubscribe = async (userId: string) => {
-    const targetUser = users.find((u) => u.id === userId);
-    if (targetUser && !targetUser.is_subscribed && onRequestSubscribe) {
-      onRequestSubscribe({
-        id: targetUser.id,
-        display_alias: targetUser.display_alias,
-        username: targetUser.username,
-        avatar_url: targetUser.avatar_url,
-        kyc_status: targetUser.kyc_status,
-        price_ngn: targetUser.subscription_price_ngn ?? 5000,
-      });
-      return;
-    }
-    try {
-      await apiRequest(`/api/users/${userId}/subscribe`, { method: 'POST' });
-      await runSearch();
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Unable to update subscription.', true);
     }
   };
 
@@ -965,7 +942,7 @@ export function SearchPanel({
                 </div>
               )}
 
-              {users.filter((u) => u.id !== currentUserId && u.role !== 'client').length > 0 && (
+              {users.filter((u) => u.id !== currentUserId && u.role !== 'client' && !u.is_following).length > 0 && (
                 <div>
                   <div className="row-between" style={{ padding: '12px 16px 8px' }}>
                     <span style={{ fontSize: 12.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--ink-muted)' }}>
@@ -980,7 +957,7 @@ export function SearchPanel({
                       See all
                     </button>
                   </div>
-                  {users.filter((u) => u.id !== currentUserId && u.role !== 'client').slice(0, 3).map((u) => (
+                  {users.filter((u) => u.id !== currentUserId && u.role !== 'client' && !u.is_following).slice(0, 3).map((u) => (
                     <div
                       key={`fy-user-${u.id}`}
                       className="list-row clickable"
@@ -1246,7 +1223,7 @@ export function SearchPanel({
           {/* EXPLORE: PEOPLE */}
           {exploreTab === 'people' && (
             <div>
-              <div className="section-pad row-between" style={{ borderBottom: '1px solid var(--border-hairline)' }}>
+              <div className="section-pad" style={{ borderBottom: '1px solid var(--border-hairline)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'nowrap' }}>
                 <span className="muted" style={{ fontSize: 13 }}>Discover verified members</span>
                 <button
                   type="button"
@@ -1276,7 +1253,7 @@ export function SearchPanel({
                             {u.kyc_status === 'VERIFIED' && <VerifiedBadge size={15} />}
                           </div>
                           <div className="muted" style={{ fontSize: 12.5 }}>
-                            @{u.username} · {u.subscribers_count} {u.subscribers_count === 1 ? 'subscriber' : 'subscribers'}
+                            @{u.username} · {formatCompactCount(u.followers_count ?? 0)} {(u.followers_count ?? 0) === 1 ? 'follower' : 'followers'}
                           </div>
                           <div className="row muted" style={{ gap: 4, fontSize: 12, marginTop: 2 }}>
                             <MapPin size={11} style={{ flexShrink: 0 }} />
@@ -1289,13 +1266,14 @@ export function SearchPanel({
                       {u.id !== currentUserId && (
                         <button
                           type="button"
-                          className={`btn btn-sm ${u.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
+                          className={`btn btn-sm ${u.is_following ? 'btn-secondary' : 'btn-primary'}`}
+                          style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleToggleSubscribe(u.id);
+                            handleToggleFollow(u.id);
                           }}
                         >
-                          {u.is_subscribed ? <><UserCheck size={13} /> Subscribed</> : <><UserPlus size={13} /> Subscribe</>}
+                          {u.is_following ? 'Following' : u.follows_me ? 'Follow back' : 'Follow'}
                         </button>
                       )}
                     </div>
@@ -1333,7 +1311,7 @@ export function SearchPanel({
                             {u.kyc_status === 'VERIFIED' && <VerifiedBadge size={15} />}
                           </div>
                           <div className="muted" style={{ fontSize: 12.5 }}>
-                            @{u.username} · {u.subscribers_count} {u.subscribers_count === 1 ? 'subscriber' : 'subscribers'}
+                            @{u.username} · {formatCompactCount(u.followers_count ?? 0)} {(u.followers_count ?? 0) === 1 ? 'follower' : 'followers'}
                           </div>
                           <div className="row muted" style={{ gap: 4, fontSize: 12, marginTop: 2 }}>
                             <MapPin size={11} style={{ flexShrink: 0 }} />
@@ -1346,13 +1324,14 @@ export function SearchPanel({
                       {u.id !== currentUserId && (
                         <button
                           type="button"
-                          className={`btn btn-sm ${u.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
+                          className={`btn btn-sm ${u.is_following ? 'btn-secondary' : 'btn-primary'}`}
+                          style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleToggleSubscribe(u.id);
+                            handleToggleFollow(u.id);
                           }}
                         >
-                          {u.is_subscribed ? <><UserCheck size={13} /> Subscribed</> : <><UserPlus size={13} /> Subscribe</>}
+                          {u.is_following ? 'Following' : u.follows_me ? 'Follow back' : 'Follow'}
                         </button>
                       )}
                     </div>
