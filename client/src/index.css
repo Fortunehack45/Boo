@@ -155,7 +155,6 @@ button, a, [role='button'] {
   display: flex;
   flex-direction: column;
   position: relative;
-  overflow-x: clip;
 }
 
 @media (min-width: 600px) {
