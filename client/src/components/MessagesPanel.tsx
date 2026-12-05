@@ -98,6 +98,7 @@ export function MessagesPanel({
   onToast,
 }: MessagesPanelProps) {
   const [threads, setThreads] = useState<MessageThread[]>([]);
+  const [loadingThreads, setLoadingThreads] = useState(true);
   const [mutualSuggestions, setMutualSuggestions] = useState<
     Array<{
       id: string;
@@ -225,20 +226,24 @@ export function MessagesPanel({
   }, [activePeerId, showDetails]);
 
   const loadThreads = async () => {
-    const res = await apiRequest<{
-      threads: MessageThread[];
-      mutualSuggestions?: Array<{
-        id: string;
-        display_alias: string;
-        username: string;
-        avatar_url: string;
-        kyc_status: string;
-        city?: string;
-        precise_location?: string;
-      }>;
-    }>('/api/messages/threads');
-    setThreads(res.threads || []);
-    setMutualSuggestions(res.mutualSuggestions || []);
+    try {
+      const res = await apiRequest<{
+        threads: MessageThread[];
+        mutualSuggestions?: Array<{
+          id: string;
+          display_alias: string;
+          username: string;
+          avatar_url: string;
+          kyc_status: string;
+          city?: string;
+          precise_location?: string;
+        }>;
+      }>('/api/messages/threads');
+      setThreads(res.threads || []);
+      setMutualSuggestions(res.mutualSuggestions || []);
+    } finally {
+      setLoadingThreads(false);
+    }
   };
 
   const loadChat = async (peerId: string) => {
@@ -2247,6 +2252,20 @@ export function MessagesPanel({
       <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
         <h1 className="page-title">Messages</h1>
       </div>
+
+      {loadingThreads && threads.length === 0 && (
+        <div aria-busy="true">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={`sk-${i}`} className="list-row" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div className="skeleton" style={{ width: 46, height: 46, borderRadius: '50%', flexShrink: 0, background: 'var(--bg-subtle)' }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ width: '40%', height: 12, borderRadius: 6, background: 'var(--bg-subtle)', marginBottom: 8 }} />
+                <div style={{ width: '70%', height: 10, borderRadius: 6, background: 'var(--bg-subtle)' }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {threads.length > 0 && (
         <div>

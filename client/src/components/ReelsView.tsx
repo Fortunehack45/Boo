@@ -106,7 +106,7 @@ export function ReelsView({
   const [feedMode, setFeedMode] = useState<'for_you' | 'subscribers'>('for_you');
   const [posts, setPosts] = useState<FeedPost[]>([]);
   const [loading, setLoading] = useState(true);
-  const [muted, setMuted] = useState(true);
+  const [muted, setMuted] = useState(false);
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
   const [readyMap, setReadyMap] = useState<Record<string, boolean>>({});
   const [activeCommentPost, setActiveCommentPost] = useState<FeedPost | null>(null);
@@ -1009,11 +1009,17 @@ export function ReelsView({
                     </button>
 
                     {!isSelf && (() => {
-                      const isFollowing = Boolean(followedAuthors[post.author_id]);
+                      const isFollowing =
+                        post.author_id in followedAuthors
+                          ? Boolean(followedAuthors[post.author_id])
+                          : Boolean(post.author_is_following);
+                      const followsMe = Boolean(post.author_follows_me);
                       return (
                         <button
                           type="button"
                           onClick={async () => {
+                            const nextVal = !isFollowing;
+                            setFollowedAuthors((prev) => ({ ...prev, [post.author_id]: nextVal }));
                             try {
                               const res = await apiRequest<{ following: boolean }>(
                                 `/api/users/${post.author_id}/follow`,
@@ -1022,6 +1028,7 @@ export function ReelsView({
                               setFollowedAuthors((prev) => ({ ...prev, [post.author_id]: res.following }));
                               onToast(res.following ? `Following @${post.author_username}` : `Unfollowed @${post.author_username}`);
                             } catch (err) {
+                              setFollowedAuthors((prev) => ({ ...prev, [post.author_id]: isFollowing }));
                               onToast(err instanceof Error ? err.message : 'Failed to follow', true);
                             }
                           }}
@@ -1033,10 +1040,11 @@ export function ReelsView({
                             color: isFollowing ? '#ffffff' : '#04120c',
                             fontSize: 12,
                             fontWeight: 800,
+                            whiteSpace: 'nowrap',
                             cursor: 'pointer',
                           }}
                         >
-                          {isFollowing ? 'Following' : 'Follow'}
+                          {isFollowing ? 'Following' : followsMe ? 'Follow back' : 'Follow'}
                         </button>
                       );
                     })()}

@@ -149,6 +149,19 @@ public class MainActivity extends BridgeActivity {
     public int getSafeBottom() {
       return lastBottomPx;
     }
+
+    @JavascriptInterface
+    public String getAppVersion() {
+      try {
+        android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+        long code = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+          ? info.getLongVersionCode()
+          : info.versionCode;
+        return "v" + info.versionName + " (Build " + code + ")";
+      } catch (Exception e) {
+        return "";
+      }
+    }
   }
 
   public class NotifyBridge {

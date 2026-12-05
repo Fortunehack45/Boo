@@ -13,6 +13,7 @@ const MAX_PULL = 112;
 export function PullToRefresh({ onRefresh, safeTop = false, children }: PullToRefreshProps) {
   const [pullDistance, setPullDistance] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [isPulling, setIsPulling] = useState(false);
   const startYRef = useRef<number | null>(null);
   const pullingRef = useRef(false);
 
@@ -36,11 +37,17 @@ export function PullToRefresh({ onRefresh, safeTop = false, children }: PullToRe
     if (refreshing || startYRef.current === null) return;
     const delta = e.touches[0].clientY - startYRef.current;
     if (delta > 6 && isAtTop()) {
-      pullingRef.current = true;
+      if (!pullingRef.current) {
+        pullingRef.current = true;
+        setIsPulling(true);
+      }
       const damped = Math.min(MAX_PULL, delta * 0.48);
       setPullDistance(damped);
     } else if (delta <= 0) {
-      pullingRef.current = false;
+      if (pullingRef.current) {
+        pullingRef.current = false;
+        setIsPulling(false);
+      }
       setPullDistance(0);
     }
   };
@@ -51,10 +58,11 @@ export function PullToRefresh({ onRefresh, safeTop = false, children }: PullToRe
     const dist = pullDistance;
     startYRef.current = null;
     pullingRef.current = false;
+    setIsPulling(false);
 
     if (wasPulling && dist >= THRESHOLD) {
       setRefreshing(true);
-      setPullDistance(52);
+      setPullDistance(56);
       try {
         await onRefresh();
       } finally {
@@ -67,8 +75,13 @@ export function PullToRefresh({ onRefresh, safeTop = false, children }: PullToRe
   };
 
   const progress = Math.min(1, pullDistance / THRESHOLD);
-  const visible = pullDistance > 4 || refreshing;
-  const rawHeight = refreshing ? 46 : Math.max(0, pullDistance * 0.72);
+  const active = pullDistance > 2 || refreshing;
+  const rawHeight = refreshing ? 50 : Math.max(0, pullDistance * 0.72);
+  const heightCss = active
+    ? safeTop
+      ? `calc(${rawHeight}px + var(--safe-top, 0px))`
+      : `${rawHeight}px`
+    : '0px';
 
   return (
     <div
@@ -78,24 +91,34 @@ export function PullToRefresh({ onRefresh, safeTop = false, children }: PullToRe
       onTouchCancel={handleTouchEnd}
       style={{ minHeight: '100%' }}
     >
-      {visible && (
+      <div
+        aria-hidden="true"
+        style={{
+          height: heightCss,
+          paddingTop: active && safeTop ? 'var(--safe-top, 0px)' : 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+          opacity: refreshing ? 1 : active ? Math.min(1, progress * 1.15) : 0,
+          transition: isPulling
+            ? 'none'
+            : 'height 320ms cubic-bezier(0.22, 1, 0.36, 1), padding-top 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease',
+          willChange: 'height, opacity',
+        }}
+      >
         <div
-          aria-hidden="true"
           style={{
-            height: safeTop ? `calc(${rawHeight}px + var(--safe-top, 0px))` : rawHeight,
-            paddingTop: safeTop ? 'var(--safe-top, 0px)' : 0,
-            display: 'flex',
+            transform: `scale(${refreshing ? 1 : active ? 0.72 + progress * 0.28 : 0.6})`,
+            transition: isPulling ? 'none' : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+            display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            overflow: 'hidden',
-            opacity: refreshing ? 1 : Math.min(1, progress * 1.15),
-            transform: `scale(${refreshing ? 1 : 0.76 + progress * 0.24})`,
-            transition: pullingRef.current ? 'none' : 'height 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease',
           }}
         >
           <BooLogo height={22} loop={refreshing} />
         </div>
-      )}
+      </div>
       <div>
         {children}
       </div>

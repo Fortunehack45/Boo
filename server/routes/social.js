@@ -115,6 +115,8 @@ async function hydratePosts(db, rawPosts, viewerId) {
     authorPrices,
     authorOrgRows,
     authorAffilRows,
+    viewerFollowingRows,
+    followsMeRows,
   ] = await Promise.all([
     db.all(`SELECT post_id, COUNT(*) as c FROM post_likes WHERE post_id IN (${tIn}) GROUP BY post_id`, ...targetIds),
     db.all(`SELECT original_post_id as post_id, COUNT(*) as c FROM posts WHERE post_type = 'REPOST' AND original_post_id IN (${tIn}) GROUP BY original_post_id`, ...targetIds),
@@ -148,6 +150,12 @@ async function hydratePosts(db, rawPosts, viewerId) {
           WHERE oa.affiliate_user_id IN (${makeIn(allAuthorIds)}) AND o.org_verified = 1
         `, ...allAuthorIds)
       : Promise.resolve([]),
+    allAuthorIds.length > 0
+      ? db.all(`SELECT target_user_id FROM follows WHERE follower_id = ? AND target_user_id IN (${makeIn(allAuthorIds)})`, viewerId, ...allAuthorIds)
+      : Promise.resolve([]),
+    allAuthorIds.length > 0
+      ? db.all(`SELECT follower_id FROM follows WHERE target_user_id = ? AND follower_id IN (${makeIn(allAuthorIds)})`, viewerId, ...allAuthorIds)
+      : Promise.resolve([]),
   ]);
 
   const toCountMap = (rows) => {
@@ -165,6 +173,8 @@ async function hydratePosts(db, rawPosts, viewerId) {
   const repostedSet = new Set(viewerReposts.map((r) => r.post_id));
   const bookmarkedSet = new Set(viewerBookmarks.map((r) => r.post_id));
   const subscribedSet = new Set(viewerSubs.map((r) => r.target_user_id));
+  const followingSet = new Set(viewerFollowingRows.map((r) => r.target_user_id));
+  const followsMeSet = new Set(followsMeRows.map((r) => r.follower_id));
 
   const priceMap = new Map();
   for (const r of authorPrices) priceMap.set(r.id, r.subscription_price_ngn ?? 5000);
@@ -211,6 +221,8 @@ async function hydratePosts(db, rawPosts, viewerId) {
     const orgFields = {
       author_org_verified: orgVerifiedSet.has(row.author_id),
       author_affiliated_org: affiliatedOrgMap.get(row.author_id) || null,
+      author_is_following: followingSet.has(row.author_id),
+      author_follows_me: followsMeSet.has(row.author_id),
     };
 
     if (canView) {
@@ -1871,13 +1883,16 @@ export function registerSocialRoutes(app, db, requireAuth) {
     let usersSql = `
       SELECT
         u.id, u.role, u.display_alias, u.username, u.username_change_count,
-        u.city, u.precise_location, u.bio, u.avatar_url, u.kyc_status, u.subscription_price_ngn, u.created_at,
+        u.city, u.precise_location, u.bio, u.avatar_url, u.kyc_status, u.org_verified, u.subscription_price_ngn, u.created_at,
         (SELECT COUNT(*) FROM subscriptions s WHERE s.target_user_id = u.id) as subscribers_count,
-        EXISTS(SELECT 1 FROM subscriptions s WHERE s.subscriber_id = ? AND s.target_user_id = u.id) as is_subscribed
+        EXISTS(SELECT 1 FROM subscriptions s WHERE s.subscriber_id = ? AND s.target_user_id = u.id) as is_subscribed,
+        (SELECT COUNT(*) FROM follows f WHERE f.target_user_id = u.id) as followers_count,
+        EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.target_user_id = u.id) as is_following,
+        EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = u.id AND f.target_user_id = ?) as follows_me
       FROM users u
       WHERE 1=1
     `;
-    const userParams = [req.user.id];
+    const userParams = [req.user.id, req.user.id, req.user.id];
 
     if (q) {
       usersSql += ` AND (lower(u.display_alias) LIKE ? OR lower(u.username) LIKE ? OR lower(u.bio) LIKE ? OR lower(u.precise_location) LIKE ?)`;

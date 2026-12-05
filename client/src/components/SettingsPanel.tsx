@@ -976,6 +976,9 @@ export function SettingsPanel({
       <div style={{ padding: '20px 16px 8px' }}>
         <div className="muted" style={{ fontSize: 12.5, marginBottom: 14, textAlign: 'center' }}>
           Signed in as <strong style={{ color: 'var(--ink-primary)' }}>@{user.username}</strong> · {user.email}
+          <div style={{ marginTop: 6, fontSize: 12 }}>
+            Boo {(window as any).AndroidTheme?.getAppVersion?.() || (import.meta as any).env?.VITE_APP_VERSION || 'v1.0 (Web)'}
+          </div>
         </div>
         <button
           type="button"

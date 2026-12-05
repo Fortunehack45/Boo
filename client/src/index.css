@@ -174,7 +174,6 @@ button, a, [role='button'] {
   z-index: 30;
   height: calc(54px + var(--safe-top));
   background: var(--bg-canvas);
-  border-bottom: 1px solid var(--border-hairline);
   padding: var(--safe-top) 16px 0;
   display: grid;
   grid-template-columns: 1fr auto 1fr;

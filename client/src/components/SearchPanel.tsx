@@ -243,7 +243,13 @@ export function SearchPanel({
     }
   };
 
+  const firstLoadRef = useRef(true);
   useEffect(() => {
+    if (firstLoadRef.current) {
+      firstLoadRef.current = false;
+      runSearch();
+      return;
+    }
     const t = window.setTimeout(() => runSearch(), 180);
     return () => window.clearTimeout(t);
   }, [query, location, verifiedOnly]);
@@ -302,6 +308,20 @@ export function SearchPanel({
   useEffect(() => {
     if (refreshKey > 0) runSearch();
   }, [refreshKey]);
+
+  const handleToggleFollow = async (userId: string) => {
+    const prev = users.find((u) => u.id === userId);
+    if (!prev) return;
+    const nextFollowing = !prev.is_following;
+    setUsers((list) => list.map((u) => (u.id === userId ? { ...u, is_following: nextFollowing } : u)));
+    try {
+      const res = await apiRequest<{ following: boolean }>(`/api/users/${userId}/follow`, { method: 'POST' });
+      setUsers((list) => list.map((u) => (u.id === userId ? { ...u, is_following: res.following } : u)));
+    } catch (err) {
+      setUsers((list) => list.map((u) => (u.id === userId ? { ...u, is_following: prev.is_following } : u)));
+      onToast(err instanceof Error ? err.message : 'Unable to update follow.', true);
+    }
+  };
 
   const handleToggleSubscribe = async (userId: string) => {
     const targetUser = users.find((u) => u.id === userId);
@@ -949,7 +969,7 @@ export function SearchPanel({
                 <div>
                   <div className="row-between" style={{ padding: '12px 16px 8px' }}>
                     <span style={{ fontSize: 12.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--ink-muted)' }}>
-                      Who to subscribe to
+                      Who to follow
                     </span>
                     <button
                       type="button"
@@ -977,19 +997,20 @@ export function SearchPanel({
                               {u.kyc_status === 'VERIFIED' && <VerifiedBadge size={15} />}
                             </div>
                             <div className="muted" style={{ fontSize: 12.5 }}>
-                              @{u.username} · {u.subscribers_count} {u.subscribers_count === 1 ? 'subscriber' : 'subscribers'}
+                              @{u.username} · {formatCompactCount(u.followers_count ?? 0)} {(u.followers_count ?? 0) === 1 ? 'follower' : 'followers'}
                             </div>
                           </div>
                         </div>
                         <button
                           type="button"
-                          className={`btn btn-sm ${u.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
+                          className={`btn btn-sm ${u.is_following ? 'btn-secondary' : 'btn-primary'}`}
+                          style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleToggleSubscribe(u.id);
+                            handleToggleFollow(u.id);
                           }}
                         >
-                          {u.is_subscribed ? <><UserCheck size={13} /> Subscribed</> : <><UserPlus size={13} /> Subscribe</>}
+                          {u.is_following ? 'Following' : u.follows_me ? 'Follow back' : 'Follow'}
                         </button>
                       </div>
                     </div>
@@ -1019,6 +1040,19 @@ export function SearchPanel({
           )}
 
           {/* EXPLORE: TRENDING */}
+          {!hasLoaded && (
+            <div aria-busy="true">
+              {[0, 1, 2, 3, 4].map((i) => (
+                <div key={`sk-${i}`} className="list-row" style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+                  <div style={{ width: 42, height: 42, borderRadius: '50%', background: 'var(--bg-subtle)', flexShrink: 0 }} />
+                  <div style={{ flex: 1 }}>
+                    <div style={{ width: '45%', height: 12, borderRadius: 6, background: 'var(--bg-subtle)', marginBottom: 8 }} />
+                    <div style={{ width: '80%', height: 10, borderRadius: 6, background: 'var(--bg-subtle)' }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           {exploreTab === 'trending' && (
             <div>
               <div className="list-section-label">Nigeria trends</div>
@@ -1050,6 +1084,31 @@ export function SearchPanel({
                     </div>
                   </div>
                 ))
+              )}
+
+              {posts.length > 0 && (
+                <>
+                  <div className="list-section-label">Trending posts</div>
+                  {[...posts]
+                    .sort(
+                      (a, b) =>
+                        (b.views_count ?? 0) + b.likes_count * 3 - ((a.views_count ?? 0) + a.likes_count * 3)
+                    )
+                    .slice(0, 15)
+                    .map((post) => (
+                      <PostCard
+                        key={`trend-post-${post.id}`}
+                        post={post}
+                        onOpenProfile={onOpenProfile}
+                        onOpenPost={onOpenPost}
+                        onSharePost={onSharePost}
+                        onClickHashtag={handleHashtagClick}
+                        onLike={handleLike}
+                        onRepost={handleRepost}
+                        onBookmark={handleBookmark}
+                      />
+                    ))}
+                </>
               )}
 
               {trendingLocations.length > 0 && (
@@ -1086,19 +1145,32 @@ export function SearchPanel({
           {/* EXPLORE: NIGERIA */}
           {exploreTab === 'nigeria' && (
             <div>
-              <div className="section-pad row-between" style={{ borderBottom: '1px solid var(--border-hairline)', flexWrap: 'wrap', gap: 10 }}>
-                <Dropdown
-                  id="dd-explore-location"
-                  value={location}
-                  options={NG_LOCATION_OPTIONS}
-                  onChange={setLocation}
-                  compact
-                  inline
-                  ariaLabel="Filter by Nigerian location"
-                />
+              <div
+                className="section-pad"
+                style={{
+                  borderBottom: '1px solid var(--border-hairline)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  flexWrap: 'nowrap',
+                }}
+              >
+                <div style={{ flex: '1 1 auto', minWidth: 0 }}>
+                  <Dropdown
+                    id="dd-explore-location"
+                    value={location}
+                    options={NG_LOCATION_OPTIONS}
+                    onChange={setLocation}
+                    compact
+                    inline
+                    ariaLabel="Filter by Nigerian location"
+                  />
+                </div>
                 <button
                   type="button"
                   className={`btn btn-sm ${verifiedOnly ? 'btn-safe' : 'btn-secondary'}`}
+                  style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                   onClick={() => setVerifiedOnly((v) => !v)}
                 >
                   <VerifiedBadge size={14} /> Verified 18+

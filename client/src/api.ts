@@ -105,6 +105,10 @@ export interface ProfileSummary {
   subscribers_count?: number;
   subscription_price_ngn?: number;
   is_subscribed?: number | boolean;
+  org_verified?: boolean;
+  followers_count?: number;
+  is_following?: boolean;
+  follows_me?: boolean;
   created_at?: string;
 }
 
@@ -152,6 +156,8 @@ export interface FeedPost {
   unlock_price_ngn?: number;
   locked_media_summary?: { photos: number; videos: number } | null;
   author_org_verified?: boolean;
+  author_is_following?: boolean;
+  author_follows_me?: boolean;
   author_affiliated_org?: AffiliatedOrg | null;
   quoted_post?: Omit<FeedPost, 'original_post' | 'quoted_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'bookmarks_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
   original_post: Omit<FeedPost, 'original_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'bookmarks_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
