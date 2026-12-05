@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { CheckCircle2, Globe, Image as ImageIcon, Loader2, Lock, MapPin, Video, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Clapperboard, Globe, Image as ImageIcon, Loader2, Lock, MapPin, Scissors, Video, X } from 'lucide-react';
 import { apiRequest, type FeedPost, type User } from '../api';
 import {
   analyzeAndPrepareImage,
@@ -14,18 +14,22 @@ import {
 } from './MentionHashtagSuggest';
 import { QuotedPostEmbed } from './QuotedPostEmbed';
 import { XVideoPlayer } from './XVideoPlayer';
+import { VideoStudioModal, type VideoStudioResult } from './VideoStudioModal';
 
 interface PendingMediaItem {
   id: string;
   type: 'image' | 'video';
   url: string;
   audit: MediaAudit;
+  sourceFile?: File;
 }
 
 interface ProfileComposeModalProps {
   user: User;
   open: boolean;
   quotedPost?: FeedPost | null;
+  initialVideoFile?: File | null;
+  initialSoundCredit?: string | null;
   onClose: () => void;
   onPublished: () => Promise<void> | void;
   onToast: (msg: string, isError?: boolean) => void;
@@ -35,6 +39,8 @@ export function ProfileComposeModal({
   user,
   open,
   quotedPost = null,
+  initialVideoFile = null,
+  initialSoundCredit = null,
   onClose,
   onPublished,
   onToast,
@@ -47,10 +53,52 @@ export function ProfileComposeModal({
   const [hideLocation, setHideLocation] = useState(user.show_location_on_posts === 0);
   const [posting, setPosting] = useState(false);
   const [activeTrigger, setActiveTrigger] = useState<ActiveTrigger | null>(null);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [editingMediaItem, setEditingMediaItem] = useState<PendingMediaItem | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const handledInitialFileRef = useRef<File | null>(null);
+
+  useEffect(() => {
+    if (!open || !initialVideoFile || handledInitialFileRef.current === initialVideoFile) return;
+    handledInitialFileRef.current = initialVideoFile;
+    let cancelled = false;
+    setScanningMedia(true);
+    analyzeAndPrepareVideo(initialVideoFile, 12 * 1024 * 1024)
+      .then((res) => {
+        if (cancelled) return;
+        if (!res.ok || !res.dataUrl) {
+          onToast(res.error || 'Video blocked by SynthID/AI detector.', true);
+          return;
+        }
+        setPendingMedia((prev) => [
+          ...prev,
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            type: 'video' as const,
+            url: res.dataUrl!,
+            audit: res.audit,
+            sourceFile: initialVideoFile,
+          },
+        ].slice(0, 6));
+        if (initialSoundCredit) {
+          setContent((prev) => (prev.trim() ? prev : `♪ ${initialSoundCredit}`));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          onToast(err instanceof Error ? err.message : 'Unable to process video.', true);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setScanningMedia(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, initialVideoFile, initialSoundCredit, onToast]);
 
   if (!open) return null;
 
@@ -81,6 +129,7 @@ export function ProfileComposeModal({
           type: 'image',
           url: res.dataUrl,
           audit: res.audit,
+          sourceFile: file,
         });
       } catch (err) {
         onToast(err instanceof Error ? err.message : 'Unable to process image.', true);
@@ -117,6 +166,7 @@ export function ProfileComposeModal({
           type: 'video',
           url: res.dataUrl,
           audit: res.audit,
+          sourceFile: file,
         });
       } catch (err) {
         onToast(err instanceof Error ? err.message : 'Unable to process video.', true);
@@ -126,6 +176,63 @@ export function ProfileComposeModal({
       setPendingMedia((prev) => [...prev, ...accepted].slice(0, 6));
     }
     setScanningMedia(false);
+  };
+
+  const handleStudioComplete = async (result: VideoStudioResult) => {
+    const targetEditId = editingMediaItem?.id || null;
+    setStudioOpen(false);
+    setEditingMediaItem(null);
+    setScanningMedia(true);
+    const isImage = result.file.type.startsWith('image/');
+    try {
+      if (isImage) {
+        const res = await analyzeAndPrepareImage(result.file, { requireFace: false, maxDim: 1280 });
+        if (!res.ok || !res.dataUrl) {
+          onToast(res.error || 'Image blocked by SynthID/AI detector.', true);
+          return;
+        }
+        const nextItem: PendingMediaItem = {
+          id: targetEditId || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          type: 'image',
+          url: res.dataUrl,
+          audit: res.audit,
+          sourceFile: result.file,
+        };
+        setPendingMedia((prev) =>
+          targetEditId
+            ? prev.map((x) => (x.id === targetEditId ? nextItem : x))
+            : [...prev, nextItem].slice(0, 6)
+        );
+        onToast(targetEditId ? 'Photo updated.' : 'Photo ready to post.');
+      } else {
+        const res = await analyzeAndPrepareVideo(result.file, 12 * 1024 * 1024);
+        if (!res.ok || !res.dataUrl) {
+          onToast(res.error || 'Video blocked by SynthID/AI detector.', true);
+          return;
+        }
+        const nextItem: PendingMediaItem = {
+          id: targetEditId || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          type: 'video',
+          url: res.dataUrl,
+          audit: res.audit,
+          sourceFile: result.file,
+        };
+        setPendingMedia((prev) =>
+          targetEditId
+            ? prev.map((x) => (x.id === targetEditId ? nextItem : x))
+            : [...prev, nextItem].slice(0, 6)
+        );
+        if (result.musicTrack) {
+          const credit = `♪ ${result.musicTrack.title} — ${result.musicTrack.artist}`;
+          setContent((prev) => (prev.trim() ? prev : credit));
+        }
+        onToast(targetEditId ? 'Video updated.' : 'Video ready to post.');
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to process media.', true);
+    } finally {
+      setScanningMedia(false);
+    }
   };
 
   const resolvedQuoted = quotedPost
@@ -256,7 +363,13 @@ export function ProfileComposeModal({
                     padding: '0 10px',
                     borderRadius: 999,
                   }}
-                  onClick={() => setSubscribersOnly((v) => !v)}
+                  onClick={() => {
+                    if (user.role === 'client') {
+                      onToast('Switch to a Creator account in Settings to post for subscribers only.');
+                      return;
+                    }
+                    setSubscribersOnly((v) => !v);
+                  }}
                 >
                   {subscribersOnly ? (
                     <>
@@ -382,6 +495,35 @@ export function ProfileComposeModal({
                       )}
                       <button
                         type="button"
+                        onClick={() => {
+                          setEditingMediaItem(item);
+                          setStudioOpen(true);
+                        }}
+                        style={{
+                          position: 'absolute',
+                          top: 8,
+                          left: 8,
+                          height: 28,
+                          padding: '0 10px',
+                          borderRadius: 999,
+                          border: '1px solid rgba(255,255,255,0.2)',
+                          background: 'rgba(5,6,8,0.72)',
+                          backdropFilter: 'blur(8px)',
+                          color: '#fff',
+                          fontSize: 12,
+                          fontWeight: 700,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          cursor: 'pointer',
+                          zIndex: 4,
+                        }}
+                      >
+                        <Scissors size={12} style={{ color: '#10b981' }} />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
                         className="composer-media-remove"
                         aria-label="Remove media"
                         onClick={() => setPendingMedia((prev) => prev.filter((x) => x.id !== item.id))}
@@ -451,11 +593,24 @@ export function ProfileComposeModal({
             </button>
             <button
               type="button"
+              className="btn btn-ghost btn-icon"
+              title="Boo Video Studio"
+              style={{ color: 'var(--safe-emerald)' }}
+              disabled={scanningMedia || pendingMedia.length >= 6}
+              onClick={() => {
+                setEditingMediaItem(null);
+                setStudioOpen(true);
+              }}
+            >
+              <Clapperboard size={19} />
+            </button>
+            <button
+              type="button"
               className="btn btn-ghost btn-sm"
               style={{
                 fontSize: 12.5,
                 color: hideLocation ? 'var(--ink-muted)' : 'var(--safe-emerald)',
-                maxWidth: 180,
+                maxWidth: 160,
                 overflow: 'hidden',
               }}
               onClick={() => setHideLocation((v) => !v)}
@@ -478,6 +633,22 @@ export function ProfileComposeModal({
           </span>
         </div>
       </form>
+
+      <VideoStudioModal
+        open={studioOpen}
+        initialFile={editingMediaItem?.sourceFile || null}
+        initialVideoUrl={!editingMediaItem?.sourceFile ? editingMediaItem?.url || null : null}
+        onClose={() => {
+          setStudioOpen(false);
+          setEditingMediaItem(null);
+        }}
+        onSwitchToPost={() => {
+          setStudioOpen(false);
+          setEditingMediaItem(null);
+        }}
+        onComplete={handleStudioComplete}
+        onToast={onToast}
+      />
     </div>
   );
 }

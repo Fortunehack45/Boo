@@ -4,6 +4,7 @@ import {
   Heart,
   MessageCircle,
   Play,
+  Plus,
   Repeat2,
   Send,
   Share2,
@@ -17,6 +18,8 @@ import { Avatar } from './Avatar';
 import { VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, type FeedPost, type PostComment, type User } from '../api';
 import type { SubscribeTarget } from './SubscribeModal';
+import { VideoStudioModal, type VideoStudioResult } from './VideoStudioModal';
+import { ProfileComposeModal } from './ProfileComposeModal';
 
 interface ReelsViewProps {
   currentUser: User;
@@ -55,6 +58,7 @@ export function ReelsView({
   const [loading, setLoading] = useState(true);
   const [muted, setMuted] = useState(true);
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
+  const [readyMap, setReadyMap] = useState<Record<string, boolean>>({});
   const [activeCommentPost, setActiveCommentPost] = useState<FeedPost | null>(null);
   const [comments, setComments] = useState<PostComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
@@ -62,6 +66,10 @@ export function ReelsView({
   const [replyTo, setReplyTo] = useState<PostComment | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [expandedReplies, setExpandedReplies] = useState<Record<string, boolean>>({});
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [studioResult, setStudioResult] = useState<VideoStudioResult | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
   const commentInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -85,7 +93,7 @@ export function ReelsView({
     return () => {
       cancelled = true;
     };
-  }, [feedMode]);
+  }, [feedMode, reloadNonce]);
 
   useEffect(() => {
     const observer = new IntersectionObserver(
@@ -321,7 +329,26 @@ export function ReelsView({
           pointerEvents: 'none',
         }}
       >
-        <div style={{ width: 36 }} />
+        <button
+          type="button"
+          aria-label="Create reel"
+          onClick={() => setStudioOpen(true)}
+          style={{
+            pointerEvents: 'auto',
+            width: 36,
+            height: 36,
+            borderRadius: '50%',
+            border: 'none',
+            background: 'rgba(0,0,0,0.45)',
+            color: '#fff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+          }}
+        >
+          <Plus size={20} />
+        </button>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 18, pointerEvents: 'auto' }}>
           <button
@@ -384,16 +411,15 @@ export function ReelsView({
 
       {loading ? (
         <div
+          className="boo-skeleton-dark"
           style={{
             height: '100%',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: 'rgba(255,255,255,0.7)',
-            fontSize: 14,
           }}
         >
-          Loading Reels...
+          <div className="x-vid-loading-spinner" />
         </div>
       ) : posts.length === 0 ? (
         <div
@@ -442,6 +468,7 @@ export function ReelsView({
           {posts.map((post) => {
             const videoUrl = extractVideoUrl(post)!;
             const isPaused = !!pausedMap[post.id];
+            const isReady = !!readyMap[post.id];
             const isSelf = post.author_id === currentUser.id;
 
             return (
@@ -452,7 +479,7 @@ export function ReelsView({
                   height: '100%',
                   width: '100%',
                   scrollSnapAlign: 'start',
-                  background: '#000',
+                  background: '#050608',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -464,13 +491,33 @@ export function ReelsView({
                     videoRefs.current[post.id] = el;
                   }}
                   src={videoUrl}
+                  poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
                   loop
                   playsInline
                   muted={muted}
+                  onLoadedData={() => setReadyMap((prev) => (prev[post.id] ? prev : { ...prev, [post.id]: true }))}
+                  onCanPlay={() => setReadyMap((prev) => (prev[post.id] ? prev : { ...prev, [post.id]: true }))}
                   style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 />
 
-                {isPaused && (
+                {!isReady && (
+                  <div
+                    className="boo-skeleton-dark"
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      pointerEvents: 'none',
+                      zIndex: 2,
+                    }}
+                  >
+                    <div className="x-vid-loading-spinner" />
+                  </div>
+                )}
+
+                {isPaused && isReady && (
                   <div
                     style={{
                       position: 'absolute',
@@ -1048,6 +1095,42 @@ export function ReelsView({
           </div>
         </div>
       )}
+
+      <VideoStudioModal
+        open={studioOpen}
+        onClose={() => setStudioOpen(false)}
+        onSwitchToPost={() => {
+          setStudioOpen(false);
+          setStudioResult(null);
+          setComposeOpen(true);
+        }}
+        onComplete={(result) => {
+          setStudioOpen(false);
+          setStudioResult(result);
+          setComposeOpen(true);
+        }}
+        onToast={onToast}
+      />
+
+      <ProfileComposeModal
+        user={currentUser}
+        open={composeOpen}
+        initialVideoFile={studioResult?.file || null}
+        initialSoundCredit={
+          studioResult?.musicTrack
+            ? `${studioResult.musicTrack.title} — ${studioResult.musicTrack.artist}`
+            : null
+        }
+        onClose={() => {
+          setComposeOpen(false);
+          setStudioResult(null);
+        }}
+        onPublished={() => {
+          setStudioResult(null);
+          setReloadNonce((n) => n + 1);
+        }}
+        onToast={onToast}
+      />
     </div>
   );
 }

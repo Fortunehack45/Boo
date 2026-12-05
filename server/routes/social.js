@@ -95,10 +95,11 @@ async function hydratePosts(db, rawPosts, viewerId) {
       .map((r) => r.author_id)
   )];
 
+  const allAuthorIds = [...new Set(allRowsForPaywall.map((r) => r.author_id).filter(Boolean))];
   const targetIds = [...targetIdsSet];
   const tIn = makeIn(targetIds);
 
-  // Step 2: Single parallel Promise.all batch for ALL counts, viewer flags, tags, hashtags & paywall checks
+  // Step 2: Single parallel Promise.all batch for ALL counts, viewer flags, tags, hashtags, paywall & org badges
   const [
     likesCounts,
     repostsCounts,
@@ -112,6 +113,8 @@ async function hydratePosts(db, rawPosts, viewerId) {
     hashtagRows,
     viewerSubs,
     authorPrices,
+    authorOrgRows,
+    authorAffilRows,
   ] = await Promise.all([
     db.all(`SELECT post_id, COUNT(*) as c FROM post_likes WHERE post_id IN (${tIn}) GROUP BY post_id`, ...targetIds),
     db.all(`SELECT original_post_id as post_id, COUNT(*) as c FROM posts WHERE post_type = 'REPOST' AND original_post_id IN (${tIn}) GROUP BY original_post_id`, ...targetIds),
@@ -134,6 +137,17 @@ async function hydratePosts(db, rawPosts, viewerId) {
     priceAuthorIds.length > 0
       ? db.all(`SELECT id, subscription_price_ngn FROM users WHERE id IN (${makeIn(priceAuthorIds)})`, ...priceAuthorIds)
       : Promise.resolve([]),
+    allAuthorIds.length > 0
+      ? db.all(`SELECT id, org_verified FROM users WHERE id IN (${makeIn(allAuthorIds)})`, ...allAuthorIds)
+      : Promise.resolve([]),
+    allAuthorIds.length > 0
+      ? db.all(`
+          SELECT oa.affiliate_user_id, o.id as org_id, o.display_alias, o.org_name, o.username, o.avatar_url
+          FROM organization_affiliations oa
+          JOIN users o ON o.id = oa.org_user_id
+          WHERE oa.affiliate_user_id IN (${makeIn(allAuthorIds)}) AND o.org_verified = 1
+        `, ...allAuthorIds)
+      : Promise.resolve([]),
   ]);
 
   const toCountMap = (rows) => {
@@ -154,6 +168,19 @@ async function hydratePosts(db, rawPosts, viewerId) {
 
   const priceMap = new Map();
   for (const r of authorPrices) priceMap.set(r.id, r.subscription_price_ngn ?? 5000);
+
+  const orgVerifiedSet = new Set(authorOrgRows.filter((r) => Boolean(r.org_verified)).map((r) => r.id));
+  const affiliatedOrgMap = new Map();
+  for (const r of authorAffilRows) {
+    if (!affiliatedOrgMap.has(r.affiliate_user_id)) {
+      affiliatedOrgMap.set(r.affiliate_user_id, {
+        id: r.org_id,
+        display_alias: r.org_name || r.display_alias,
+        username: r.username,
+        avatar_url: r.avatar_url || '',
+      });
+    }
+  }
 
   const taggedMap = new Map();
   for (const r of taggedRows) {
@@ -181,9 +208,15 @@ async function hydratePosts(db, rawPosts, viewerId) {
       row.collab_user_id === viewerId ||
       subscribedSet.has(row.author_id);
 
+    const orgFields = {
+      author_org_verified: orgVerifiedSet.has(row.author_id),
+      author_affiliated_org: affiliatedOrgMap.get(row.author_id) || null,
+    };
+
     if (canView) {
       return {
         ...row,
+        ...orgFields,
         subscribers_only: isSubsOnly,
         is_locked: false,
         unlock_price_ngn: authorPrice,
@@ -196,6 +229,7 @@ async function hydratePosts(db, rawPosts, viewerId) {
     const videos = mediaList.filter((m) => m.type === 'video').length;
     return {
       ...row,
+      ...orgFields,
       content: '',
       media_url: '',
       media_items: [],
@@ -471,19 +505,19 @@ export function registerSocialRoutes(app, db, requireAuth) {
       });
     }
 
-    // Resolve explicit tagged users + @username mentions in post body
+    // Resolve explicit tagged users + @username mentions in post body (respects allow_tags privacy)
     const taggedSet = new Set();
     for (const uid of taggedUserIds) {
       if (uid && uid !== req.user.id) {
-        const u = await db.get('SELECT id FROM users WHERE id = ?', uid);
-        if (u) taggedSet.add(u.id);
+        const u = await db.get('SELECT id, allow_tags FROM users WHERE id = ?', uid);
+        if (u && u.allow_tags !== 0) taggedSet.add(u.id);
       }
     }
     const mentionMatches = trimmedContent.matchAll(/(?:^|[\s(])@([a-z0-9_]{3,24})/gi);
     for (const m of mentionMatches) {
       const uname = m[1].toLowerCase();
-      const u = await db.get('SELECT id FROM users WHERE lower(username) = ?', uname);
-      if (u && u.id !== req.user.id) taggedSet.add(u.id);
+      const u = await db.get('SELECT id, allow_tags FROM users WHERE lower(username) = ?', uname);
+      if (u && u.id !== req.user.id && u.allow_tags !== 0) taggedSet.add(u.id);
     }
 
     const insertTag = { get: (...a) => db.get('INSERT INTO post_tags (post_id, tagged_user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', ...a), all: (...a) => db.all('INSERT INTO post_tags (post_id, tagged_user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', ...a), run: (...a) => db.run('INSERT INTO post_tags (post_id, tagged_user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', ...a) };
@@ -1104,7 +1138,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
         id, role, display_alias, username, username_change_count,
         city, precise_location, bio, avatar_url, banner_url,
         show_subscriptions_public, show_subscribers_public, show_subscribing_public,
-        subscription_price_ngn, kyc_status, created_at
+        subscription_price_ngn, kyc_status,
+        is_organization, org_verified, org_name, org_registration_number, org_status, verified_at,
+        created_at
       FROM users
       WHERE id = ? OR lower(username) = lower(?)
     `, identifier, identifier);
@@ -1129,6 +1165,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
       subCountRow,
       subscribingCountRow,
       isSubscribedRow,
+      followersCountRow,
+      followingCountRow,
+      isFollowingRow,
+      affiliatedOrgRow,
+      affiliateRows,
       healthPass,
       usernameHistory,
       ownPosts,
@@ -1140,6 +1181,27 @@ export function registerSocialRoutes(app, db, requireAuth) {
       db.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', profile.id),
       db.get('SELECT COUNT(*) as c FROM subscriptions WHERE subscriber_id = ?', profile.id),
       db.get('SELECT 1 FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', req.user.id, profile.id),
+      db.get('SELECT COUNT(*) as c FROM follows WHERE target_user_id = ?', profile.id),
+      db.get('SELECT COUNT(*) as c FROM follows WHERE follower_id = ?', profile.id),
+      db.get('SELECT 1 FROM follows WHERE follower_id = ? AND target_user_id = ?', req.user.id, profile.id),
+      db.get(`
+        SELECT o.id, o.display_alias, o.org_name, o.username, o.avatar_url, oa.role_label
+        FROM organization_affiliations oa
+        JOIN users o ON o.id = oa.org_user_id
+        WHERE oa.affiliate_user_id = ? AND o.org_verified = 1
+        LIMIT 1
+      `, profile.id),
+      db.all(`
+        SELECT
+          u.id, u.display_alias, u.username, u.avatar_url, u.bio, u.kyc_status,
+          u.org_verified, u.role, oa.role_label,
+          EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.target_user_id = u.id) as is_following
+        FROM organization_affiliations oa
+        JOIN users u ON u.id = oa.affiliate_user_id
+        WHERE oa.org_user_id = ? AND u.kyc_status = 'VERIFIED'
+        ORDER BY oa.created_at ASC
+        LIMIT 60
+      `, req.user.id, profile.id),
       db.get(`
         SELECT hp.pass_token, hp.status, hp.screened_at, hp.expires_at, l.name as lab_name
         FROM health_passes hp
@@ -1187,6 +1249,23 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const subscribersCount = Number(subCountRow?.c || 0);
     const subscribingCount = Number(subscribingCountRow?.c || 0);
     const isSubscribed = Boolean(isSubscribedRow);
+    const followersCount = Number(followersCountRow?.c || 0);
+    const followingCount = Number(followingCountRow?.c || 0);
+    const isFollowing = Boolean(isFollowingRow);
+    const affiliatedOrg = affiliatedOrgRow
+      ? {
+          id: affiliatedOrgRow.id,
+          display_alias: affiliatedOrgRow.org_name || affiliatedOrgRow.display_alias,
+          username: affiliatedOrgRow.username,
+          avatar_url: affiliatedOrgRow.avatar_url || '',
+          role_label: affiliatedOrgRow.role_label || '',
+        }
+      : null;
+    const affiliates = (affiliateRows || []).map((a) => ({
+      ...a,
+      org_verified: Boolean(a.org_verified),
+      is_following: Boolean(a.is_following),
+    }));
     const replies = replyRows.map((r) => ({
       ...r,
       views_count: r.views_count ?? 1,
@@ -1204,9 +1283,17 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.json({
       profile: {
         ...profile,
+        is_organization: Boolean(profile.is_organization),
+        org_verified: Boolean(profile.org_verified),
+        verified_at: profile.verified_at || (profile.kyc_status === 'VERIFIED' ? profile.created_at : null),
         subscribers_count: subscribersCount,
         subscribing_count: subscribingCount,
         is_subscribed: isSubscribed,
+        followers_count: followersCount,
+        following_count: followingCount,
+        is_following: isFollowing,
+        affiliated_org: affiliatedOrg,
+        affiliates,
         health_pass: healthPass || null,
         username_history: usernameHistory,
       },
@@ -1245,11 +1332,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const d = parsed.data;
     const current = await db.get('SELECT * FROM users WHERE id = ?', req.user.id);
 
-    // Inspect new profile picture for AI generation & mandatory real face
+    // Inspect new profile picture for AI generation (any picture allowed as PFP)
     if (d.avatarUrl !== undefined && d.avatarUrl.trim() !== current.avatar_url) {
       const verdict = inspectImagePayload(d.avatarUrl.trim(), {
         context: 'avatar',
-        requireFace: true,
+        requireFace: false,
         clientAudit: d.avatarAudit || null,
       });
       if (!verdict.ok) {
@@ -1310,13 +1397,214 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.json({ user: updated });
   });
 
-  // Paid Subscribe / Unsubscribe toggle (Wallet-backed monthly subscription)
+  // Free Follow / Unfollow toggle (Works for both Members & Creators)
+  app.post('/api/users/:id/follow', requireAuth, async (req, res) => {
+    const targetId = req.params.id;
+    if (targetId === req.user.id) {
+      return res.status(400).json({ error: 'You cannot follow your own profile.' });
+    }
+    const target = await db.get('SELECT id, display_alias, username FROM users WHERE id = ?', targetId);
+    if (!target) return res.status(404).json({ error: 'User not found.' });
+
+    const existing = await db.get(
+      'SELECT 1 FROM follows WHERE follower_id = ? AND target_user_id = ?',
+      req.user.id,
+      targetId
+    );
+    if (existing) {
+      await db.run(
+        'DELETE FROM follows WHERE follower_id = ? AND target_user_id = ?',
+        req.user.id,
+        targetId
+      );
+      const count = Number((await db.get('SELECT COUNT(*) as c FROM follows WHERE target_user_id = ?', targetId))?.c || 0);
+      return res.json({ following: false, followers_count: count });
+    }
+
+    const now = new Date().toISOString();
+    await db.run(
+      'INSERT INTO follows (follower_id, target_user_id, created_at) VALUES (?, ?, ?)',
+      req.user.id,
+      targetId,
+      now
+    );
+
+    await createNotification(db, {
+      userId: targetId,
+      actorId: req.user.id,
+      type: 'FOLLOW',
+      title: 'New Follower',
+      body: `${req.user.display_alias} (@${req.user.username}) started following you.`,
+      targetId: req.user.id,
+    });
+
+    const count = Number((await db.get('SELECT COUNT(*) as c FROM follows WHERE target_user_id = ?', targetId))?.c || 0);
+    res.json({ following: true, followers_count: count });
+  });
+
+  // Full Followers & Following lists for the Connections page
+  app.get('/api/users/:id/follows', requireAuth, async (req, res) => {
+    const target = await db.get('SELECT id FROM users WHERE id = ? OR lower(username) = lower(?)', req.params.id, req.params.id);
+    if (!target) return res.status(404).json({ error: 'User not found.' });
+
+    const [followers, following] = await Promise.all([
+      db.all(`
+        SELECT
+          u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.org_verified,
+          u.precise_location, u.city, u.bio, u.role, u.subscription_price_ngn,
+          EXISTS(SELECT 1 FROM follows f2 WHERE f2.follower_id = ? AND f2.target_user_id = u.id) as is_following,
+          EXISTS(SELECT 1 FROM subscriptions s2 WHERE s2.subscriber_id = ? AND s2.target_user_id = u.id) as is_subscribed
+        FROM follows f
+        JOIN users u ON u.id = f.follower_id
+        WHERE f.target_user_id = ?
+        ORDER BY f.created_at DESC
+        LIMIT 100
+      `, req.user.id, req.user.id, target.id),
+      db.all(`
+        SELECT
+          u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.org_verified,
+          u.precise_location, u.city, u.bio, u.role, u.subscription_price_ngn,
+          EXISTS(SELECT 1 FROM follows f2 WHERE f2.follower_id = ? AND f2.target_user_id = u.id) as is_following,
+          EXISTS(SELECT 1 FROM subscriptions s2 WHERE s2.subscriber_id = ? AND s2.target_user_id = u.id) as is_subscribed
+        FROM follows f
+        JOIN users u ON u.id = f.target_user_id
+        WHERE f.follower_id = ?
+        ORDER BY f.created_at DESC
+        LIMIT 100
+      `, req.user.id, req.user.id, target.id),
+    ]);
+
+    res.json({
+      followers: followers.map((u) => ({
+        ...u,
+        org_verified: Boolean(u.org_verified),
+        is_following: Boolean(u.is_following),
+        is_subscribed: Boolean(u.is_subscribed),
+      })),
+      following: following.map((u) => ({
+        ...u,
+        org_verified: Boolean(u.org_verified),
+        is_following: Boolean(u.is_following),
+        is_subscribed: Boolean(u.is_subscribed),
+      })),
+    });
+  });
+
+  // Organization Registration (grants Shiny Diamond-Green Organization Verification Badge)
+  app.post('/api/organization/register', requireAuth, async (req, res) => {
+    const orgName = String(req.body?.orgName || '').trim();
+    const registrationNumber = String(req.body?.registrationNumber || '').trim();
+    if (orgName.length < 2 || orgName.length > 80) {
+      return res.status(400).json({ error: 'Enter an organization name (2–80 characters).' });
+    }
+    if (registrationNumber.length < 3 || registrationNumber.length > 40) {
+      return res.status(400).json({ error: 'Enter a valid registration / CAC number.' });
+    }
+
+    await db.run(`
+      UPDATE users
+      SET is_organization = 1,
+          org_name = ?,
+          org_registration_number = ?,
+          org_status = 'PENDING',
+          org_verified = 0
+      WHERE id = ?
+    `, orgName, registrationNumber, req.user.id);
+
+    const updated = await db.get(`
+      SELECT id, email, phone, role, display_alias, username, kyc_status,
+             is_organization, org_verified, org_name, org_registration_number, org_status, verified_at, created_at
+      FROM users WHERE id = ?
+    `, req.user.id);
+
+    res.json({
+      user: updated,
+      message: 'Organization verification request submitted. An admin will review and approve your diamond-green badge shortly.',
+    });
+  });
+
+  // Manage Affiliates for Verified Organizations (target account MUST be verified first)
+  app.get('/api/organization/affiliates', requireAuth, async (req, res) => {
+    const rows = await db.all(`
+      SELECT u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.bio, oa.role_label, oa.created_at
+      FROM organization_affiliations oa
+      JOIN users u ON u.id = oa.affiliate_user_id
+      WHERE oa.org_user_id = ?
+      ORDER BY oa.created_at DESC
+    `, req.user.id);
+    res.json({ affiliates: rows });
+  });
+
+  app.post('/api/organization/affiliates', requireAuth, async (req, res) => {
+    const caller = await db.get('SELECT id, org_verified, org_name, display_alias, username FROM users WHERE id = ?', req.user.id);
+    if (!caller || !caller.org_verified) {
+      return res.status(403).json({ error: 'Only verified organizations can add affiliated accounts.' });
+    }
+    const rawHandle = String(req.body?.username || '').trim().replace(/^@/, '').toLowerCase();
+    const roleLabel = String(req.body?.roleLabel || '').trim().slice(0, 60);
+    if (!rawHandle) {
+      return res.status(400).json({ error: 'Enter the @username of the account to affiliate.' });
+    }
+    const target = await db.get(
+      'SELECT id, display_alias, username, avatar_url, kyc_status FROM users WHERE lower(username) = ?',
+      rawHandle
+    );
+    if (!target) {
+      return res.status(404).json({ error: `No account found with @${rawHandle}.` });
+    }
+    if (target.id === req.user.id) {
+      return res.status(400).json({ error: 'You cannot affiliate your own organization account.' });
+    }
+    if (target.kyc_status !== 'VERIFIED') {
+      return res.status(400).json({
+        error: `@${target.username} must be verified first before they can be affiliated with your organization.`,
+      });
+    }
+
+    const now = new Date().toISOString();
+    await db.run(`
+      INSERT INTO organization_affiliations (org_user_id, affiliate_user_id, role_label, created_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT (org_user_id, affiliate_user_id) DO UPDATE SET role_label = excluded.role_label
+    `, req.user.id, target.id, roleLabel, now);
+
+    await createNotification(db, {
+      userId: target.id,
+      actorId: req.user.id,
+      type: 'TAG',
+      title: 'Organization Affiliation',
+      body: `${caller.org_name || caller.display_alias} (@${caller.username}) added you as a verified affiliate.`,
+      targetId: req.user.id,
+    });
+
+    res.status(201).json({
+      affiliate: {
+        id: target.id,
+        display_alias: target.display_alias,
+        username: target.username,
+        avatar_url: target.avatar_url,
+        kyc_status: target.kyc_status,
+        role_label: roleLabel,
+      },
+    });
+  });
+
+  app.delete('/api/organization/affiliates/:userId', requireAuth, async (req, res) => {
+    await db.run(
+      'DELETE FROM organization_affiliations WHERE org_user_id = ? AND affiliate_user_id = ?',
+      req.user.id,
+      req.params.userId
+    );
+    res.json({ ok: true });
+  });
+
+  // Paid Subscribe / Unsubscribe toggle (Wallet-backed monthly subscription — Creators only)
   app.post('/api/users/:id/subscribe', requireAuth, async (req, res) => {
     const targetId = req.params.id;
     if (targetId === req.user.id) {
       return res.status(400).json({ error: 'You cannot subscribe to your own profile.' });
     }
-    const target = await db.get('SELECT id, display_alias, username, subscription_price_ngn FROM users WHERE id = ?', targetId);
+    const target = await db.get('SELECT id, role, display_alias, username, subscription_price_ngn FROM users WHERE id = ?', targetId);
     if (!target) return res.status(404).json({ error: 'User not found.' });
 
     const existing = await db.get('SELECT 1 FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', req.user.id, targetId);
@@ -1324,6 +1612,12 @@ export function registerSocialRoutes(app, db, requireAuth) {
       await db.run('DELETE FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', req.user.id, targetId);
       const count = Number((await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', targetId))?.c || 0);
       return res.json({ subscribed: false, subscribers_count: count });
+    }
+
+    if (target.role === 'client') {
+      return res.status(400).json({
+        error: `@${target.username} has a Member account and has not enabled subscriptions yet. You can follow them for free instead.`,
+      });
     }
 
     const priceNgn = Math.max(500, Number(target.subscription_price_ngn || 5000));
@@ -1612,6 +1906,15 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.json({ ok: true });
   });
 
+  app.post('/api/notifications/:id/read', requireAuth, async (req, res) => {
+    await db.run(
+      'UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?',
+      req.params.id,
+      req.user.id
+    );
+    res.json({ ok: true });
+  });
+
   // ---------------------------------------------------------------------------
   // 5. DIRECT MESSAGES
   // ---------------------------------------------------------------------------
@@ -1633,9 +1936,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
           FROM users WHERE id = ?
         `, r.peer_id);
         if (!peer) continue;
-        const unread = await db.get(`
+        const unreadRow = await db.get(`
           SELECT COUNT(*) as c FROM messages WHERE sender_id = ? AND recipient_id = ? AND is_read = 0
-        `, r.peer_id, req.user.id).c;
+        `, r.peer_id, req.user.id);
+        const unread = Number(unreadRow?.c || 0);
         const previewText =
           r.media_type === 'payment'
             ? `₦ Payment: ${r.body || 'Sent payment'}`
@@ -1658,12 +1962,52 @@ export function registerSocialRoutes(app, db, requireAuth) {
       }
     }
 
-    res.json({ threads: Array.from(threadMap.values()) });
+    const nowIso = new Date().toISOString();
+    const mutualRows = await db.all(`
+      SELECT DISTINCT u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.city, u.precise_location
+      FROM users u
+      WHERE u.id != ?
+        AND (
+          (
+            EXISTS (
+              SELECT 1 FROM subscriptions s1
+              WHERE s1.subscriber_id = ? AND s1.target_user_id = u.id
+                AND (s1.expires_at IS NULL OR s1.expires_at > ?)
+            )
+            AND EXISTS (
+              SELECT 1 FROM subscriptions s2
+              WHERE s2.subscriber_id = u.id AND s2.target_user_id = ?
+                AND (s2.expires_at IS NULL OR s2.expires_at > ?)
+            )
+          )
+          OR (
+            EXISTS (
+              SELECT 1 FROM follows f1
+              WHERE f1.follower_id = ? AND f1.target_user_id = u.id
+            )
+            AND EXISTS (
+              SELECT 1 FROM follows f2
+              WHERE f2.follower_id = u.id AND f2.target_user_id = ?
+            )
+          )
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM user_blocks b
+          WHERE (b.blocker_id = ? AND b.blocked_id = u.id)
+             OR (b.blocker_id = u.id AND b.blocked_id = ?)
+        )
+      ORDER BY u.display_alias ASC
+      LIMIT 40
+    `, req.user.id, req.user.id, nowIso, req.user.id, nowIso, req.user.id, req.user.id, req.user.id, req.user.id);
+
+    const mutualSuggestions = mutualRows.filter((u) => !threadMap.has(u.id));
+
+    res.json({ threads: Array.from(threadMap.values()), mutualSuggestions });
   });
 
   app.get('/api/messages/:peerId', requireAuth, async (req, res) => {
     const peer = await db.get(`
-      SELECT id, display_alias, username, avatar_url, kyc_status, precise_location, bio, created_at
+      SELECT id, display_alias, username, avatar_url, kyc_status, precise_location, bio, last_active_at, created_at
       FROM users WHERE id = ?
     `, req.params.peerId);
     if (!peer) return res.status(404).json({ error: 'Member not found.' });
@@ -1677,13 +2021,31 @@ export function registerSocialRoutes(app, db, requireAuth) {
       LIMIT 100
     `, req.user.id, peer.id, peer.id, req.user.id);
 
+    const msgById = new Map(rawMessages.map((m) => [m.id, m]));
     const getEscrowByMsg = { get: (...a) => db.get('SELECT * FROM escrow_payments WHERE message_id = ?', ...a), all: (...a) => db.all('SELECT * FROM escrow_payments WHERE message_id = ?', ...a), run: (...a) => db.run('SELECT * FROM escrow_payments WHERE message_id = ?', ...a) };
     const messages = await Promise.all(rawMessages.map(async (m) => {
+      let enriched = m;
       if (m.media_type === 'payment') {
         const escrow = await getEscrowByMsg.get(m.id) || null;
-        return { ...m, escrow };
+        enriched = { ...enriched, escrow };
       }
-      return m;
+      if (m.reply_to_id) {
+        const target =
+          msgById.get(m.reply_to_id) ||
+          (await db.get('SELECT id, sender_id, body, media_type FROM messages WHERE id = ?', m.reply_to_id));
+        if (target) {
+          enriched = {
+            ...enriched,
+            reply_to: {
+              id: target.id,
+              sender_id: target.sender_id,
+              body: target.body || '',
+              media_type: target.media_type || 'text',
+            },
+          };
+        }
+      }
+      return enriched;
     }));
 
     const isBlockedByMe = Boolean(
@@ -1701,6 +2063,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const mediaType = ['text', 'image', 'video', 'voice'].includes(req.body?.mediaType) ? req.body.mediaType : 'text';
     const mediaData = typeof req.body?.mediaData === 'string' ? req.body.mediaData : '';
     const durationSec = typeof req.body?.durationSec === 'number' ? Math.max(1, Math.round(req.body.durationSec)) : null;
+    const rawReplyToId = typeof req.body?.replyToId === 'string' ? req.body.replyToId.trim() : '';
 
     if (!body && !mediaData) {
       return res.status(400).json({ error: 'Message text or media attachment is required.' });
@@ -1726,7 +2089,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       }
     }
 
-    const peer = await db.get('SELECT id FROM users WHERE id = ?', req.params.peerId);
+    const peer = await db.get('SELECT id, username, message_privacy FROM users WHERE id = ?', req.params.peerId);
     if (!peer || peer.id === req.user.id) {
       return res.status(404).json({ error: 'Recipient not found.' });
     }
@@ -1734,12 +2097,51 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (blocked) {
       return res.status(403).json({ error: 'You cannot send messages in a blocked conversation.' });
     }
+
+    const privacy = peer.message_privacy || 'everyone';
+    if (privacy === 'verified' && req.user.kyc_status !== 'VERIFIED' && !req.user.org_verified) {
+      return res.status(403).json({
+        error: `@${peer.username} only accepts messages from verified accounts.`,
+      });
+    }
+    if (privacy === 'following') {
+      const peerFollowsMe = await db.get(
+        'SELECT 1 FROM follows WHERE follower_id = ? AND target_user_id = ?',
+        peer.id,
+        req.user.id
+      );
+      const peerSubsMe = await db.get(
+        'SELECT 1 FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?',
+        peer.id,
+        req.user.id
+      );
+      const existingThread = await db.get(
+        'SELECT 1 FROM messages WHERE sender_id = ? AND recipient_id = ? LIMIT 1',
+        peer.id,
+        req.user.id
+      );
+      if (!peerFollowsMe && !peerSubsMe && !existingThread) {
+        return res.status(403).json({
+          error: `@${peer.username} only accepts messages from people they follow.`,
+        });
+      }
+    }
+
+    let validReplyToId = null;
+    if (rawReplyToId) {
+      const targetMsg = await db.get(`
+        SELECT id FROM messages
+        WHERE id = ? AND ((sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?))
+      `, rawReplyToId, req.user.id, peer.id, peer.id, req.user.id);
+      if (targetMsg) validReplyToId = targetMsg.id;
+    }
+
     const id = generateId();
     const now = new Date().toISOString();
     await db.run(`
-      INSERT INTO messages (id, sender_id, recipient_id, body, media_type, media_data, duration_sec, edited_at, is_read, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)
-    `, id, req.user.id, peer.id, body, mediaType, mediaData, durationSec, now);
+      INSERT INTO messages (id, sender_id, recipient_id, body, media_type, media_data, duration_sec, reply_to_id, edited_at, is_read, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)
+    `, id, req.user.id, peer.id, body, mediaType, mediaData, durationSec, validReplyToId, now);
 
     const notifPreview =
       body ||
@@ -2004,22 +2406,55 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
   app.patch('/api/settings', requireAuth, async (req, res) => {
     const {
+      accountType,
       showLocationOnPosts,
       showSubscriptionsPublic,
       showSubscribersPublic,
       showSubscribingPublic,
       subscriptionPriceNgn,
+      allowTags,
+      messagePrivacy,
     } = req.body || {};
     if (
+      accountType === undefined &&
       typeof showLocationOnPosts !== 'boolean' &&
       typeof showSubscriptionsPublic !== 'boolean' &&
       typeof showSubscribersPublic !== 'boolean' &&
       typeof showSubscribingPublic !== 'boolean' &&
-      subscriptionPriceNgn === undefined
+      subscriptionPriceNgn === undefined &&
+      typeof allowTags !== 'boolean' &&
+      messagePrivacy === undefined
     ) {
       return res.status(400).json({ error: 'Provide at least one setting to update.' });
     }
+
+    if (typeof allowTags === 'boolean') {
+      await db.run('UPDATE users SET allow_tags = ? WHERE id = ?', allowTags ? 1 : 0, req.user.id);
+    }
+    if (messagePrivacy !== undefined) {
+      if (!['everyone', 'following', 'verified'].includes(messagePrivacy)) {
+        return res.status(400).json({ error: 'Message privacy must be everyone, following, or verified.' });
+      }
+      await db.run('UPDATE users SET message_privacy = ? WHERE id = ?', messagePrivacy, req.user.id);
+    }
+
+    let effectiveRole = req.user.role;
+    if (accountType !== undefined) {
+      if (accountType !== 'creator' && accountType !== 'member') {
+        return res.status(400).json({ error: 'Account type must be either creator or member.' });
+      }
+      if (req.user.role !== 'admin') {
+        effectiveRole = accountType === 'creator' ? 'provider' : 'client';
+        await db.run('UPDATE users SET role = ? WHERE id = ?', effectiveRole, req.user.id);
+      }
+    }
+
     if (subscriptionPriceNgn !== undefined) {
+      if (effectiveRole === 'client') {
+        return res.status(403).json({
+          error: 'Switch to a Creator account first to enable subscriptions and set a monthly price.',
+        });
+      }
       const price = Math.round(Number(subscriptionPriceNgn));
       if (!Number.isFinite(price) || price < 500 || price > 500000) {
         return res.status(400).json({ error: 'Subscription price must be between ₦500 and ₦500,000 per month.' });
@@ -2421,5 +2856,298 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const updated = await db.get('SELECT * FROM escrow_payments WHERE id = ?', escrow.id);
     res.json({ escrow: updated });
+  });
+
+  // ---------------------------------------------------------------------------
+  // 9. DYNAMIC SHAREABLE POST URLs (/p/:postId) — UNIQUE SEO/OG PREVIEW + APP DEEP LINK
+  // ---------------------------------------------------------------------------
+  const escapeHtml = (str = '') =>
+    String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const getPublicOrigin = (req) => {
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:4000').split(',')[0].trim();
+    return `${proto}://${host}`;
+  };
+
+  const loadSharePost = async (postId) => {
+    const raw = await db.get(`
+      SELECT
+        p.id, p.post_type, p.original_post_id, p.content, p.media_url, p.media_items,
+        p.subscribers_only, p.created_at,
+        u.display_alias as author_alias, u.username as author_username, u.avatar_url as author_avatar
+      FROM posts p
+      JOIN users u ON u.id = p.author_id
+      WHERE p.id = ?
+    `, postId);
+    if (!raw) return null;
+    if (raw.post_type === 'REPOST' && raw.original_post_id) {
+      const orig = await db.get(`
+        SELECT
+          p.id, p.post_type, p.original_post_id, p.content, p.media_url, p.media_items,
+          p.subscribers_only, p.created_at,
+          u.display_alias as author_alias, u.username as author_username, u.avatar_url as author_avatar
+        FROM posts p
+        JOIN users u ON u.id = p.author_id
+        WHERE p.id = ?
+      `, raw.original_post_id);
+      if (orig) return orig;
+    }
+    return raw;
+  };
+
+  const sendDataUriOrRedirect = (res, url) => {
+    if (!url) return false;
+    const match = /^data:((?:image|video)\/[a-zA-Z0-9.+-]+);base64,(.+)$/s.exec(url);
+    if (match) {
+      const mime = match[1];
+      const buf = Buffer.from(match[2], 'base64');
+      res.setHeader('Content-Type', mime);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.send(buf);
+      return true;
+    }
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      res.redirect(302, url);
+      return true;
+    }
+    return false;
+  };
+
+  const getMediaAspect = (mediaItem) => {
+    if (!mediaItem) return { width: 400, height: 400, isPortrait: false };
+    const w = Number(mediaItem.width || 0);
+    const h = Number(mediaItem.height || 0);
+    if (w > 0 && h > 0) {
+      if (h > w * 1.08) return { width: 900, height: 1200, isPortrait: true };
+      return { width: 1200, height: 900, isPortrait: false };
+    }
+    // Videos on mobile default to portrait 3:4; images default to clean rectangular 4:3
+    if (mediaItem.type === 'video') return { width: 900, height: 1200, isPortrait: true };
+    return { width: 1200, height: 900, isPortrait: false };
+  };
+
+  // Unique OG Preview Image for each post (first image, branded video preview, or author avatar for text-only)
+  app.get('/api/og/post/:postId/image', async (req, res) => {
+    const post = await loadSharePost(req.params.postId);
+    if (!post) {
+      return res.status(404).end();
+    }
+
+    const isLocked = Boolean(post.subscribers_only);
+    const mediaList = isLocked ? [] : parseMediaItems(post.media_items, post.media_url);
+    const firstMedia = mediaList[0] || null;
+
+    // 1. Media post with first image -> serve exact first image
+    if (firstMedia && firstMedia.type === 'image' && sendDataUriOrRedirect(res, firstMedia.url)) {
+      return;
+    }
+
+    // 2. Media post with video (or locked subscriber post) -> render crisp portrait/rectangular SVG preview card
+    if (firstMedia && firstMedia.type === 'video') {
+      const { width, height } = getMediaAspect(firstMedia);
+      const handle = escapeHtml(`@${post.author_username}`);
+      const alias = escapeHtml(post.author_alias || 'Boo Member');
+      const cx = Math.round(width / 2);
+      const cy = Math.round(height / 2);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+        <defs>
+          <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#0E1116"/>
+            <stop offset="100%" stop-color="#15241F"/>
+          </linearGradient>
+        </defs>
+        <rect width="${width}" height="${height}" fill="url(#bg)"/>
+        <circle cx="${cx}" cy="${cy - 20}" r="74" fill="#10B981" fill-opacity="0.18" stroke="#10B981" stroke-width="4"/>
+        <polygon points="${cx - 20},${cy - 48} ${cx - 20},${cy + 8} ${cx + 32},${cy - 20}" fill="#FFFFFF"/>
+        <text x="${cx}" y="${cy + 106}" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Arial,sans-serif" font-size="38" font-weight="700">${alias}</text>
+        <text x="${cx}" y="${cy + 150}" text-anchor="middle" fill="#10B981" font-family="Inter,Arial,sans-serif" font-size="28" font-weight="600">${handle} · Watch on Boo</text>
+      </svg>`;
+      res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.send(svg);
+    }
+
+    // 3. Text-only post (or locked post) -> serve author's profile picture
+    if (sendDataUriOrRedirect(res, post.author_avatar)) {
+      return;
+    }
+
+    // Fallback clean Boo emerald monogram avatar SVG
+    const initials = escapeHtml((post.author_alias || post.author_username || 'B').slice(0, 2).toUpperCase());
+    const avatarSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">
+      <rect width="400" height="400" rx="200" fill="#10B981"/>
+      <text x="200" y="226" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Arial,sans-serif" font-size="148" font-weight="800">${initials}</text>
+    </svg>`;
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.send(avatarSvg);
+  });
+
+  // Video stream endpoint for og:video tags on video posts
+  app.get('/api/og/post/:postId/video', async (req, res) => {
+    const post = await loadSharePost(req.params.postId);
+    if (!post || post.subscribers_only) return res.status(404).end();
+    const mediaList = parseMediaItems(post.media_items, post.media_url);
+    const firstVideo = mediaList.find((m) => m.type === 'video');
+    if (firstVideo && sendDataUriOrRedirect(res, firstVideo.url)) {
+      return;
+    }
+    return res.status(404).end();
+  });
+
+  // Shareable Post Landing Page: Dynamic Open Graph / SEO tags + Android App Deep Link + Web Login Fallback
+  app.get('/p/:postId', async (req, res) => {
+    const safeId = String(req.params.postId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const origin = getPublicOrigin(req);
+    const webUrl = `${origin}/?post=${encodeURIComponent(safeId)}`;
+    const post = safeId ? await loadSharePost(safeId) : null;
+
+    if (!post) {
+      return res.redirect(302, origin);
+    }
+
+    const isLocked = Boolean(post.subscribers_only);
+    const mediaList = isLocked ? [] : parseMediaItems(post.media_items, post.media_url);
+    const firstMedia = mediaList[0] || null;
+    const hasMedia = Boolean(firstMedia);
+    const isVideo = firstMedia?.type === 'video';
+
+    const title = `${post.author_alias} (@${post.author_username}) on Boo`;
+    const rawText = isLocked
+      ? `Subscriber-only post by ${post.author_alias} on Boo. Sign in or create an account to view.`
+      : (post.content || '').trim() || (isVideo ? `Watch ${post.author_alias}'s video on Boo.` : `View ${post.author_alias}'s post on Boo.`);
+    const description = rawText.length > 200 ? `${rawText.slice(0, 197)}…` : rawText;
+
+    const ogImageUrl = `${origin}/api/og/post/${encodeURIComponent(post.id)}/image`;
+    const ogVideoUrl = isVideo ? `${origin}/api/og/post/${encodeURIComponent(post.id)}/video` : '';
+    const aspect = hasMedia ? getMediaAspect(firstMedia) : { width: 400, height: 400, isPortrait: false };
+    const twitterCard = hasMedia ? 'summary_large_image' : 'summary';
+
+    const androidIntentUrl = `intent://p/${encodeURIComponent(post.id)}#Intent;scheme=boo;package=ng.boo.app;S.browser_fallback_url=${encodeURIComponent(webUrl)};end`;
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(title)}</title>
+  <meta name="description" content="${escapeHtml(description)}" />
+  <meta property="og:site_name" content="Boo" />
+  <meta property="og:type" content="${isVideo ? 'video.other' : 'article'}" />
+  <meta property="og:url" content="${escapeHtml(`${origin}/p/${post.id}`)}" />
+  <meta property="og:title" content="${escapeHtml(title)}" />
+  <meta property="og:description" content="${escapeHtml(description)}" />
+  <meta property="og:image" content="${escapeHtml(ogImageUrl)}" />
+  <meta property="og:image:width" content="${aspect.width}" />
+  <meta property="og:image:height" content="${aspect.height}" />
+  ${isVideo ? `<meta property="og:video" content="${escapeHtml(ogVideoUrl)}" />
+  <meta property="og:video:secure_url" content="${escapeHtml(ogVideoUrl)}" />
+  <meta property="og:video:type" content="video/mp4" />` : ''}
+  <meta name="twitter:card" content="${twitterCard}" />
+  <meta name="twitter:title" content="${escapeHtml(title)}" />
+  <meta name="twitter:description" content="${escapeHtml(description)}" />
+  <meta name="twitter:image" content="${escapeHtml(ogImageUrl)}" />
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif; background: #0E1116; color: #F3F5F8; display: flex; min-height: 100dvh; align-items: center; justify-content: center; padding: 24px; text-align: center; }
+    .box { max-width: 360px; width: 100%; }
+    .brand { font-size: 26px; font-weight: 900; color: #10B981; letter-spacing: -0.04em; margin-bottom: 10px; }
+    .sub { color: #A1AAB8; font-size: 14px; margin: 0 0 22px; line-height: 1.45; }
+    .btn { display: inline-block; width: 100%; box-sizing: border-box; padding: 13px 20px; border-radius: 999px; background: #10B981; color: #FFFFFF; font-weight: 600; font-size: 15px; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div class="brand">BOO</div>
+    <p class="sub">Opening post by ${escapeHtml(post.author_alias)}…</p>
+    <a class="btn" href="${escapeHtml(webUrl)}">Open in Boo</a>
+  </div>
+  <script>
+    (function () {
+      var ua = navigator.userAgent || '';
+      var isBot = /bot|crawler|spider|whatsapp|facebookexternalhit|twitterbot|telegrambot|slackbot|discordbot|linkedinbot/i.test(ua);
+      if (isBot) return;
+      var isAndroid = /Android/i.test(ua);
+      if (isAndroid) {
+        window.location.replace(${JSON.stringify(androidIntentUrl)});
+      } else {
+        window.location.replace(${JSON.stringify(webUrl)});
+      }
+    })();
+  </script>
+</body>
+</html>`);
+  });
+
+  // ---------------------------------------------------------------------------
+  // 10. BOO SOUNDS / MUSIC API (Apple/iTunes Catalogue API — same source as Vibra_Music)
+  // ---------------------------------------------------------------------------
+  let trendingMusicCache = { ts: 0, tracks: [] };
+  const mapItunesTrack = (r) => ({
+    id: String(r.trackId || generateId()),
+    title: r.trackName || 'Untitled Track',
+    artist: r.artistName || 'Unknown Artist',
+    album: r.collectionName || '',
+    artworkUrl: typeof r.artworkUrl100 === 'string' ? r.artworkUrl100.replace('100x100bb', '300x300bb') : '',
+    previewUrl: r.previewUrl || '',
+    durationSec: r.trackTimeMillis ? Math.round(r.trackTimeMillis / 1000) : 30,
+  });
+
+  const queryItunesCatalogue = async (term, limit = 25) => {
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&country=NG&limit=${limit}`;
+    const resp = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36',
+      },
+    });
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    const rows = Array.isArray(data?.results) ? data.results : [];
+    return rows.filter((r) => Boolean(r.previewUrl)).map(mapItunesTrack);
+  };
+
+  app.get('/api/music/trending', requireAuth, async (_req, res) => {
+    try {
+      if (trendingMusicCache.tracks.length > 0 && Date.now() - trendingMusicCache.ts < 30 * 60_000) {
+        return res.json({ tracks: trendingMusicCache.tracks });
+      }
+      const queries = ['BNXN', 'Burna Boy', 'Wizkid', 'Rema', 'Ayra Starr', 'Asake', 'Tems'];
+      const batches = await Promise.all(queries.map((q) => queryItunesCatalogue(q, 5).catch(() => [])));
+      const seen = new Set();
+      const merged = [];
+      for (let i = 0; i < 5; i++) {
+        for (const batch of batches) {
+          const item = batch[i];
+          if (item && !seen.has(item.id)) {
+            seen.add(item.id);
+            merged.push(item);
+          }
+        }
+      }
+      trendingMusicCache = { ts: Date.now(), tracks: merged.slice(0, 28) };
+      res.json({ tracks: trendingMusicCache.tracks });
+    } catch (err) {
+      res.status(502).json({ error: 'Unable to fetch sounds right now.', tracks: [] });
+    }
+  });
+
+  app.get('/api/music/search', requireAuth, async (req, res) => {
+    const q = String(req.query.q || '').trim();
+    if (!q) {
+      return res.json({ tracks: trendingMusicCache.tracks || [] });
+    }
+    try {
+      const tracks = await queryItunesCatalogue(q, 25);
+      res.json({ tracks });
+    } catch {
+      res.status(502).json({ error: 'Unable to search sounds right now.', tracks: [] });
+    }
   });
 }

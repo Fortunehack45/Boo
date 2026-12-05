@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AtSign, BarChart2, Bookmark, Edit3, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Repeat2, Share2, Trash2, Users, Video, X } from 'lucide-react';
-import { VerifiedBadge } from './VerifiedBadge';
-import { formatCompactNumber, formatRelativeTime, type FeedPost, type PostMediaItem } from '../api';
+import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
+import { apiRequest, formatCompactNumber, formatRelativeTime, type FeedPost, type PostMediaItem } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
 import { PostMediaGrid } from './PostMediaGrid';
@@ -11,6 +11,8 @@ import type { ReportTarget } from './ReportUserModal';
 import { RichPostText } from './RichPostText';
 import type { SubscribeTarget } from './SubscribeModal';
 import { XVideoPlayer } from './XVideoPlayer';
+
+const sessionViewedPostIds = new Set<string>();
 
 export interface PostEditPayload {
   content: string;
@@ -64,12 +66,57 @@ export function PostCard({
 
   const editPhotoRef = useRef<HTMLInputElement | null>(null);
   const editVideoRef = useRef<HTMLInputElement | null>(null);
+  const cardRef = useRef<HTMLElement | null>(null);
 
   const isRepost = post.post_type === 'REPOST' && post.original_post;
   const display = isRepost && post.original_post ? post.original_post : post;
   const targetId = display.id;
   const quotedPost = display.quoted_post || post.quoted_post || null;
-  const views = post.views_count ?? display.views_count ?? 0;
+  const serverViews = post.views_count ?? display.views_count ?? 0;
+  const [liveViews, setLiveViews] = useState<number>(serverViews);
+
+  useEffect(() => {
+    setLiveViews(serverViews);
+  }, [serverViews]);
+
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el || !targetId || sessionViewedPostIds.has(targetId) || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+    let timer: number | null = null;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry?.isIntersecting) {
+          if (timer === null && !sessionViewedPostIds.has(targetId)) {
+            timer = window.setTimeout(() => {
+              if (sessionViewedPostIds.has(targetId)) return;
+              sessionViewedPostIds.add(targetId);
+              apiRequest<{ views_count: number }>(`/api/posts/${encodeURIComponent(targetId)}/view`, {
+                method: 'POST',
+              })
+                .then((res) => {
+                  if (typeof res.views_count === 'number') setLiveViews(res.views_count);
+                })
+                .catch(() => {});
+            }, 800);
+          }
+        } else if (timer !== null) {
+          window.clearTimeout(timer);
+          timer = null;
+        }
+      },
+      { threshold: 0.5 }
+    );
+    observer.observe(el);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [targetId]);
+
+  const views = liveViews;
   const taggedUsers = display.tagged_users || post.tagged_users || [];
   const isLocked = Boolean(display.is_locked);
   const unlockPrice = display.unlock_price_ngn ?? 5000;
@@ -94,6 +141,7 @@ export function PostCard({
 
   return (
     <article
+      ref={cardRef}
       className="feed-item"
       style={{ cursor: editing ? 'default' : 'pointer' }}
       onClick={() => {
@@ -159,8 +207,18 @@ export function PostCard({
               >
                 {display.author_alias}
               </button>
-              {display.author_kyc === 'VERIFIED' && (
-                <VerifiedBadge size={14} />
+              {(display.author_kyc === 'VERIFIED' || display.author_org_verified) && (
+                <VerifiedBadge size={14} isOrg={Boolean(display.author_org_verified)} />
+              )}
+              {display.author_affiliated_org && (
+                <AffiliateBadge
+                  org={display.author_affiliated_org}
+                  size={14}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenProfile(display.author_affiliated_org!.username);
+                  }}
+                />
               )}
               <button
                 type="button"
@@ -468,7 +526,7 @@ export function PostCard({
                     rows={3}
                     maxLength={500}
                     className="input"
-                    style={{ width: '100%', height: 'auto', padding: '8px 10px', fontSize: 15, resize: 'vertical' }}
+                    style={{ width: '100%', height: 'auto', padding: '8px 10px', fontSize: 15, resize: 'none' }}
                     value={editDraft}
                     onChange={(e) => setEditDraft(e.target.value)}
                     placeholder="Edit post text…"

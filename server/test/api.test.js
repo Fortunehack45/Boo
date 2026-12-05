@@ -391,14 +391,13 @@ test('Multi-modal SynthID/AI media guard (image, video, audio), face-required PF
   assert.equal(badPfpAi.status, 422);
   assert.equal(badPfpAi.data.code, 'AI_IMAGE_DETECTED');
 
-  // 2. Block profile picture without face verification
-  const badPfpNoFace = await api('/api/profile', {
+  // 2. Allow any authentic non-AI picture as profile picture (no face requirement)
+  const okPfpAnyPic = await api('/api/profile', {
     method: 'PATCH',
     token,
     body: { avatarUrl: cleanJpeg, avatarAudit: { isAiGenerated: false, faceVerified: false } },
   });
-  assert.equal(badPfpNoFace.status, 422);
-  assert.equal(badPfpNoFace.data.code, 'FACE_REQUIRED');
+  assert.equal(okPfpAnyPic.status, 200);
 
   // 3. Block AI-generated banner
   const badBannerAi = await api('/api/profile', {

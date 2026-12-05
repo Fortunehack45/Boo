@@ -20,7 +20,36 @@ export interface User {
   dob: string;
   kyc_status: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
   safety_pins_configured?: boolean;
+  is_organization?: boolean | number;
+  org_verified?: boolean | number;
+  org_name?: string;
+  org_registration_number?: string;
+  org_status?: 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
+  verified_at?: string | null;
+  allow_tags?: number;
+  message_privacy?: 'everyone' | 'following' | 'verified';
   created_at: string;
+}
+
+export interface AffiliatedOrg {
+  id: string;
+  display_alias: string;
+  username: string;
+  avatar_url: string;
+  role_label?: string;
+}
+
+export interface AffiliateMember {
+  id: string;
+  display_alias: string;
+  username: string;
+  avatar_url: string;
+  bio: string;
+  kyc_status: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
+  org_verified?: boolean;
+  role?: string;
+  role_label?: string;
+  is_following?: boolean;
 }
 
 const memoryCache = new Map<string, { data: unknown; ts: number }>();
@@ -121,6 +150,8 @@ export interface FeedPost {
   is_locked?: boolean;
   unlock_price_ngn?: number;
   locked_media_summary?: { photos: number; videos: number } | null;
+  author_org_verified?: boolean;
+  author_affiliated_org?: AffiliatedOrg | null;
   quoted_post?: Omit<FeedPost, 'original_post' | 'quoted_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'bookmarks_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
   original_post: Omit<FeedPost, 'original_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'bookmarks_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
 }
@@ -180,10 +211,21 @@ export interface FullProfileResponse {
     show_subscribing_public?: number;
     subscription_price_ngn?: number;
     kyc_status: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
+    is_organization?: boolean;
+    org_verified?: boolean;
+    org_name?: string;
+    org_registration_number?: string;
+    org_status?: 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
+    verified_at?: string | null;
     created_at: string;
     subscribers_count: number;
     subscribing_count: number;
     is_subscribed: boolean;
+    followers_count?: number;
+    following_count?: number;
+    is_following?: boolean;
+    affiliated_org?: AffiliatedOrg | null;
+    affiliates?: AffiliateMember[];
     health_pass: HealthPass | null;
     username_history: { old_username: string; new_username: string; changed_at: string }[];
   };
@@ -196,7 +238,7 @@ export interface FullProfileResponse {
 
 export interface NotificationItem {
   id: string;
-  type: 'SUBSCRIBE' | 'LIKE' | 'REPOST' | 'COLLAB' | 'TAG' | 'COMMENT' | 'REPLY' | 'MESSAGE' | 'APPOINTMENT' | 'SAFETY';
+  type: 'FOLLOW' | 'SUBSCRIBE' | 'LIKE' | 'REPOST' | 'COLLAB' | 'TAG' | 'COMMENT' | 'REPLY' | 'MESSAGE' | 'APPOINTMENT' | 'SAFETY';
   title: string;
   body: string;
   target_id: string | null;
@@ -217,6 +259,7 @@ export interface MessageThread {
     avatar_url: string;
     kyc_status: string;
     precise_location: string;
+    last_active_at?: string | null;
   };
   lastMessage: string;
   lastAt: string;
@@ -248,6 +291,13 @@ export interface DirectMessage {
   media_type?: 'text' | 'image' | 'video' | 'voice' | 'payment' | 'shared_post';
   media_data?: string;
   duration_sec?: number | null;
+  reply_to_id?: string | null;
+  reply_to?: {
+    id: string;
+    sender_id: string;
+    body: string;
+    media_type: string;
+  } | null;
   edited_at?: string | null;
   is_read: number;
   created_at: string;

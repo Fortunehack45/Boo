@@ -1,4 +1,5 @@
-import { AtSign, Bell, CheckCheck, CornerDownRight, Heart, MessageCircle, Repeat2, ShieldAlert, UserPlus, Users } from 'lucide-react';
+import { useState } from 'react';
+import { AtSign, Bell, BellRing, CheckCheck, CornerDownRight, Heart, MessageCircle, Repeat2, ShieldAlert, UserPlus, Users } from 'lucide-react';
 import { apiRequest, formatRelativeTime, type NotificationItem } from '../api';
 import { Avatar } from './Avatar';
 
@@ -17,13 +18,52 @@ export function NotificationsPanel({
   onOpenPost,
   onOpenChat,
 }: NotificationsPanelProps) {
+  const isAndroidBridge = Boolean((window as unknown as { AndroidNotify?: unknown }).AndroidNotify);
+  const [webPerm, setWebPerm] = useState<NotificationPermission | 'unsupported'>(() => {
+    if (isAndroidBridge || typeof window === 'undefined' || !('Notification' in window)) {
+      return 'unsupported';
+    }
+    return Notification.permission;
+  });
+
+  const handleEnableWebAlerts = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    try {
+      const res = await Notification.requestPermission();
+      setWebPerm(res);
+    } catch {
+      // ignore
+    }
+  };
+
   const handleReadAll = async () => {
     await apiRequest('/api/notifications/read-all', { method: 'POST' });
     await onRefresh();
   };
 
+  const handleOpenItem = (n: NotificationItem) => {
+    if (n.is_read === 0) {
+      apiRequest(`/api/notifications/${encodeURIComponent(n.id)}/read`, { method: 'POST' })
+        .then(() => onRefresh())
+        .catch(() => {});
+    }
+    if (n.type === 'MESSAGE' && n.actor_id) {
+      onOpenChat(n.actor_id);
+    } else if (
+      ['TAG', 'LIKE', 'REPOST', 'COLLAB', 'COMMENT', 'REPLY'].includes(n.type) &&
+      n.target_id
+    ) {
+      onOpenPost(n.target_id);
+    } else if (n.actor_username) {
+      onOpenProfile(n.actor_username);
+    } else if (n.actor_id) {
+      onOpenProfile(n.actor_id);
+    }
+  };
+
   const renderIcon = (type: NotificationItem['type']) => {
     switch (type) {
+      case 'FOLLOW':
       case 'SUBSCRIBE': return <UserPlus size={14} color="#0B7A5C" />;
       case 'LIKE': return <Heart size={14} color="#D92D20" />;
       case 'REPOST': return <Repeat2 size={14} color="#0B7A5C" />;
@@ -31,7 +71,7 @@ export function NotificationsPanel({
       case 'TAG': return <AtSign size={14} color="var(--safe-emerald)" />;
       case 'COMMENT': return <MessageCircle size={14} color="var(--ink-primary)" />;
       case 'REPLY': return <CornerDownRight size={14} color="var(--ink-primary)" />;
-      case 'MESSAGE': return <MessageCircle size={14} color="var(--ink-primary)" />;
+      case 'MESSAGE': return <MessageCircle size={14} color="var(--safe-emerald)" />;
       case 'SAFETY': return <ShieldAlert size={14} color="#D92D20" />;
       default: return <Bell size={14} color="var(--ink-secondary)" />;
     }
@@ -39,18 +79,30 @@ export function NotificationsPanel({
 
   return (
     <div>
-      <div className="row-between" style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
+      <div className="row-between" style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)', gap: 8 }}>
         <h1 className="page-title">Notifications</h1>
-        {items.some((i) => i.is_read === 0) && (
-          <button
-            id="btn-read-all"
-            className="btn btn-ghost btn-sm"
-            style={{ color: 'var(--safe-emerald)', fontWeight: 600 }}
-            onClick={handleReadAll}
-          >
-            <CheckCheck size={14} /> Mark read
-          </button>
-        )}
+        <div className="row" style={{ gap: 6 }}>
+          {webPerm === 'default' && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ borderRadius: 999, height: 30, fontSize: 12, fontWeight: 600 }}
+              onClick={handleEnableWebAlerts}
+            >
+              <BellRing size={13} /> Enable alerts
+            </button>
+          )}
+          {items.some((i) => i.is_read === 0) && (
+            <button
+              id="btn-read-all"
+              className="btn btn-ghost btn-sm"
+              style={{ color: 'var(--safe-emerald)', fontWeight: 600 }}
+              onClick={handleReadAll}
+            >
+              <CheckCheck size={14} /> Mark read
+            </button>
+          )}
+        </div>
       </div>
 
       {items.length === 0 ? (
@@ -62,18 +114,7 @@ export function NotificationsPanel({
           <div
             key={n.id}
             className={`list-row ${n.target_id || n.actor_username || n.actor_id ? 'clickable' : ''} ${n.is_read === 0 ? 'unread' : ''}`}
-            onClick={() => {
-              if (n.type === 'MESSAGE' && n.actor_id) {
-                onOpenChat(n.actor_id);
-              } else if (
-                ['TAG', 'LIKE', 'REPOST', 'COLLAB', 'COMMENT', 'REPLY'].includes(n.type) &&
-                n.target_id
-              ) {
-                onOpenPost(n.target_id);
-              } else if (n.actor_username) {
-                onOpenProfile(n.actor_username);
-              }
-            }}
+            onClick={() => handleOpenItem(n)}
           >
             <div className="row" style={{ alignItems: 'flex-start', gap: 11 }}>
               {n.actor_alias ? (

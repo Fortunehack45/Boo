@@ -29,7 +29,7 @@ export function SharePostModal({ post, profiles, onClose, onToast }: SharePostMo
     );
   }, [profiles, query]);
 
-  const postUrl = `${window.location.origin}/?post=${encodeURIComponent(target.id)}`;
+  const postUrl = `${window.location.origin}/p/${encodeURIComponent(target.id)}`;
 
   const handleSendDm = async (recipient: ProfileSummary) => {
     if (sendingId || sentIds.includes(recipient.id)) return;

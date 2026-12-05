@@ -1,4 +1,4 @@
-import { decryptMessage } from '../utils/crypto.js';
+import { decryptMessage, generateId } from '../utils/crypto.js';
 
 export function registerAdminRoutes(app, db, requireAuth) {
   function requireAdmin(req, res, next) {
@@ -25,6 +25,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
     const totalMessages = Number((await db.get('SELECT COUNT(*) as c FROM messages'))?.c || 0);
     const activeSos = Number((await db.get("SELECT COUNT(*) as c FROM sos_alerts WHERE status = 'ACTIVE'"))?.c || 0);
     const totalReports = Number((await db.get('SELECT COUNT(*) as c FROM user_reports'))?.c || 0);
+    const pendingOrgs = Number((await db.get("SELECT COUNT(*) as c FROM users WHERE org_status = 'PENDING'"))?.c || 0);
 
     res.json({
       stats: {
@@ -37,6 +38,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
         totalMessages,
         activeSos,
         totalReports,
+        pendingOrgs,
       },
     });
   });
@@ -119,5 +121,122 @@ export function registerAdminRoutes(app, db, requireAuth) {
       LIMIT 100
     `);
     res.json({ alerts });
+  });
+
+  app.get('/api/admin/organizations', requireAdmin, async (_req, res) => {
+    const organizations = await db.all(`
+      SELECT
+        u.id, u.email, u.display_alias, u.username, u.avatar_url, u.kyc_status,
+        u.is_organization, u.org_verified, u.org_name, u.org_registration_number, u.org_status,
+        u.verified_at, u.created_at,
+        (SELECT COUNT(*) FROM organization_affiliations oa WHERE oa.org_user_id = u.id) as affiliates_count
+      FROM users u
+      WHERE u.is_organization = 1 OR u.org_status != 'NONE'
+      ORDER BY
+        CASE WHEN u.org_status = 'PENDING' THEN 0 WHEN u.org_status = 'APPROVED' THEN 1 ELSE 2 END,
+        u.created_at DESC
+    `);
+    res.json({
+      organizations: organizations.map((o) => ({
+        ...o,
+        org_verified: Boolean(o.org_verified),
+        affiliates_count: Number(o.affiliates_count || 0),
+      })),
+    });
+  });
+
+  app.post('/api/admin/organizations/:userId/review', requireAdmin, async (req, res) => {
+    const action = String(req.body?.action || '').toLowerCase();
+    if (action !== 'approve' && action !== 'reject') {
+      return res.status(400).json({ error: 'Action must be approve or reject.' });
+    }
+    const target = await db.get(
+      'SELECT id, display_alias, username, org_name FROM users WHERE id = ?',
+      req.params.userId
+    );
+    if (!target) return res.status(404).json({ error: 'Organization account not found.' });
+
+    const now = new Date().toISOString();
+    if (action === 'approve') {
+      await db.run(`
+        UPDATE users
+        SET is_organization = 1,
+            org_verified = 1,
+            org_status = 'APPROVED',
+            kyc_status = 'VERIFIED',
+            verified_at = COALESCE(verified_at, ?)
+        WHERE id = ?
+      `, now, target.id);
+
+      await db.run(`
+        INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
+        VALUES (?, ?, ?, 'TAG', 'Organization Verified', ?, ?, 0, ?)
+      `,
+        generateId(),
+        target.id,
+        req.user.id,
+        `${target.org_name || target.display_alias} is now a verified organization on Boo! Your shiny diamond-green badge is active.`,
+        target.id,
+        now
+      );
+    } else {
+      await db.run(`
+        UPDATE users
+        SET org_verified = 0,
+            org_status = 'REJECTED'
+        WHERE id = ?
+      `, target.id);
+
+      await db.run(`
+        INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
+        VALUES (?, ?, ?, 'SAFETY', 'Organization Review Update', ?, ?, 0, ?)
+      `,
+        generateId(),
+        target.id,
+        req.user.id,
+        `Your organization verification request for ${target.org_name || target.display_alias} was not approved. You can update your details and re-apply in Settings.`,
+        target.id,
+        now
+      );
+    }
+
+    res.json({ ok: true, status: action === 'approve' ? 'APPROVED' : 'REJECTED' });
+  });
+
+  app.post('/api/admin/users/:userId/kyc', requireAdmin, async (req, res) => {
+    const status = String(req.body?.status || '').toUpperCase();
+    if (!['VERIFIED', 'REJECTED', 'UNVERIFIED'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid KYC status.' });
+    }
+    const target = await db.get('SELECT id, display_alias, username FROM users WHERE id = ?', req.params.userId);
+    if (!target) return res.status(404).json({ error: 'User not found.' });
+
+    const now = new Date().toISOString();
+    await db.run(
+      `UPDATE users SET kyc_status = ?, verified_at = CASE WHEN ? = 'VERIFIED' THEN COALESCE(verified_at, ?) ELSE verified_at END WHERE id = ?`,
+      status,
+      status,
+      now,
+      target.id
+    );
+    res.json({ ok: true, kyc_status: status });
+  });
+
+  app.delete('/api/admin/posts/:postId', requireAdmin, async (req, res) => {
+    const existing = await db.get('SELECT id FROM posts WHERE id = ?', req.params.postId);
+    if (!existing) return res.status(404).json({ error: 'Post not found.' });
+    await db.run('DELETE FROM posts WHERE id = ?', req.params.postId);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/sos/:alertId/resolve', requireAdmin, async (req, res) => {
+    const existing = await db.get('SELECT id FROM sos_alerts WHERE id = ?', req.params.alertId);
+    if (!existing) return res.status(404).json({ error: 'SOS alert not found.' });
+    await db.run(
+      "UPDATE sos_alerts SET status = 'RESOLVED', resolved_at = ? WHERE id = ?",
+      new Date().toISOString(),
+      req.params.alertId
+    );
+    res.json({ ok: true });
   });
 }

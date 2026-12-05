@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -28,8 +29,9 @@ import {
   UserCheck,
   UserPlus,
   Wallet,
+  X,
 } from 'lucide-react';
-import { VerifiedBadge } from './VerifiedBadge';
+import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatCompactNumber, formatRelativeTime, getCached, setCached, type FeedPost, type FullProfileResponse, type ProfileReplyItem, type User } from '../api';
 import { analyzeAndPrepareImage, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar, BANNER_PRESETS, getBannerStyle } from './Avatar';
@@ -90,9 +92,9 @@ export function ProfilePanel({
 }: ProfilePanelProps) {
   const [data, setData] = useState<FullProfileResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [subTab, setSubTab] = useState<'posts' | 'replies' | 'reposts' | 'collabs' | 'likes'>(() => {
+  const [subTab, setSubTab] = useState<'posts' | 'affiliates' | 'replies' | 'reposts' | 'collabs' | 'likes'>(() => {
     const saved = sessionStorage.getItem(`aegis_profile_subtab_${profileIdentifier}`);
-    if (saved === 'posts' || saved === 'replies' || saved === 'reposts' || saved === 'collabs' || saved === 'likes') {
+    if (saved === 'posts' || saved === 'affiliates' || saved === 'replies' || saved === 'reposts' || saved === 'collabs' || saved === 'likes') {
       return saved;
     }
     return 'posts';
@@ -104,6 +106,7 @@ export function ProfilePanel({
   const [showKycInfo, setShowKycInfo] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [composeOpen, setComposeOpen] = useState(false);
+  const [mediaPreview, setMediaPreview] = useState<{ kind: 'avatar' | 'banner'; url: string; label: string } | null>(null);
 
   const [editing, setEditing] = useState(false);
   const [editAlias, setEditAlias] = useState('');
@@ -123,14 +126,16 @@ export function ProfilePanel({
   });
   const [saving, setSaving] = useState(false);
   const [cropTarget, setCropTarget] = useState<{ mode: 'avatar' | 'banner'; src: string } | null>(null);
-  const [subsModal, setSubsModal] = useState<'subscribers' | 'subscribing' | null>(null);
+  const [subsModal, setSubsModal] = useState<'followers' | 'following' | 'subscribers' | 'subscribing' | null>(null);
   const [subsLoading, setSubsLoading] = useState(false);
   const [subscribersHidden, setSubscribersHidden] = useState(false);
   const [subscribingHidden, setSubscribingHidden] = useState(false);
   const [subsData, setSubsData] = useState<{
-    subscribers: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; precise_location: string; city: string; is_subscribed: boolean }>;
-    subscribing: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; precise_location: string; city: string; is_subscribed: boolean }>;
-  }>({ subscribers: [], subscribing: [] });
+    followers: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; org_verified?: boolean; precise_location: string; city: string; is_following?: boolean; is_subscribed: boolean }>;
+    following: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; org_verified?: boolean; precise_location: string; city: string; is_following?: boolean; is_subscribed: boolean }>;
+    subscribers: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; org_verified?: boolean; precise_location: string; city: string; is_following?: boolean; is_subscribed: boolean }>;
+    subscribing: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; org_verified?: boolean; precise_location: string; city: string; is_following?: boolean; is_subscribed: boolean }>;
+  }>({ followers: [], following: [], subscribers: [], subscribing: [] });
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const selfieInputRef = useRef<HTMLInputElement | null>(null);
@@ -172,6 +177,10 @@ export function ProfilePanel({
   useEffect(() => {
     const win = window as unknown as { __booSubBack?: (() => boolean) | null };
     win.__booSubBack = () => {
+      if (mediaPreview) {
+        setMediaPreview(null);
+        return true;
+      }
       if (composeOpen) {
         setComposeOpen(false);
         return true;
@@ -198,7 +207,7 @@ export function ProfilePanel({
     return () => {
       win.__booSubBack = null;
     };
-  }, [composeOpen, editing, showHistory, subsModal, profileMenuOpen]);
+  }, [mediaPreview, composeOpen, editing, showHistory, subsModal, profileMenuOpen]);
 
   // Persist Subscribers/Subscribing view & Edit Profile page across browser reloads
   useEffect(() => {
@@ -239,22 +248,36 @@ export function ProfilePanel({
     if (refreshKey > 0) loadProfile(true);
   }, [refreshKey]);
 
-  const openSubsModal = async (initialTab: 'subscribers' | 'subscribing') => {
+  const openSubsModal = async (initialTab: 'followers' | 'following' | 'subscribers' | 'subscribing') => {
     if (!data) return;
     setSubsModal(initialTab);
     setSubsLoading(true);
     window.scrollTo({ top: 0, behavior: 'auto' });
     try {
-      const res = await apiRequest<{
-        hidden: boolean;
-        subscribersHidden?: boolean;
-        subscribingHidden?: boolean;
-        subscribers: typeof subsData.subscribers;
-        subscribing: typeof subsData.subscribing;
-      }>(`/api/users/${encodeURIComponent(data.profile.id)}/subscriptions`);
-      setSubscribersHidden(Boolean(res.subscribersHidden ?? res.hidden));
-      setSubscribingHidden(Boolean(res.subscribingHidden ?? res.hidden));
-      setSubsData({ subscribers: res.subscribers || [], subscribing: res.subscribing || [] });
+      const [subRes, followRes] = await Promise.all([
+        apiRequest<{
+          hidden: boolean;
+          subscribersHidden?: boolean;
+          subscribingHidden?: boolean;
+          subscribers: typeof subsData.subscribers;
+          subscribing: typeof subsData.subscribing;
+        }>(`/api/users/${encodeURIComponent(data.profile.id)}/subscriptions`),
+        apiRequest<{
+          followers: typeof subsData.followers;
+          following: typeof subsData.following;
+        }>(`/api/users/${encodeURIComponent(data.profile.id)}/follows`).catch(() => ({
+          followers: [],
+          following: [],
+        })),
+      ]);
+      setSubscribersHidden(Boolean(subRes.subscribersHidden ?? subRes.hidden));
+      setSubscribingHidden(Boolean(subRes.subscribingHidden ?? subRes.hidden));
+      setSubsData({
+        followers: followRes.followers || [],
+        following: followRes.following || [],
+        subscribers: subRes.subscribers || [],
+        subscribing: subRes.subscribing || [],
+      });
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to load list.', true);
     } finally {
@@ -280,9 +303,9 @@ export function ProfilePanel({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    setAvatarCheck({ state: 'scanning', text: 'Scanning face & SynthID / AI authenticity…' });
+    setAvatarCheck({ state: 'scanning', text: 'Checking image authenticity…' });
     try {
-      const result = await analyzeAndPrepareImage(file, { requireFace: true, maxDim: 1200 });
+      const result = await analyzeAndPrepareImage(file, { requireFace: false, maxDim: 1200 });
       if (!result.ok || !result.dataUrl) {
         setAvatarAudit(result.audit);
         setAvatarCheck({ state: 'error', text: result.error || 'Profile photo rejected.' });
@@ -292,7 +315,7 @@ export function ProfilePanel({
       setAvatarAudit(result.audit);
       setAvatarCheck({
         state: 'ok',
-        text: 'Face & authentic photo verified. Adjust framing below.',
+        text: 'Photo ready. Adjust framing below.',
       });
       setCropTarget({ mode: 'avatar', src: result.dataUrl });
     } catch (err) {
@@ -370,6 +393,31 @@ export function ProfilePanel({
     }
   };
 
+  const handleFollow = async () => {
+    if (!data) return;
+    try {
+      const res = await apiRequest<{ following: boolean; followers_count: number }>(
+        `/api/users/${data.profile.id}/follow`,
+        { method: 'POST' }
+      );
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              profile: {
+                ...prev.profile,
+                is_following: res.following,
+                followers_count: res.followers_count,
+              },
+            }
+          : prev
+      );
+      onToast(res.following ? `Following @${data.profile.username}` : `Unfollowed @${data.profile.username}`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update follow status.', true);
+    }
+  };
+
   const handleLike = async (postId: string) => {
     await apiRequest(`/api/posts/${postId}/like`, { method: 'POST' });
     await loadProfile(true);
@@ -424,6 +472,16 @@ export function ProfilePanel({
       await loadProfile(true);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to update subscription.', true);
+    }
+  };
+
+  const handleToggleFollowInList = async (targetId: string) => {
+    try {
+      await apiRequest(`/api/users/${targetId}/follow`, { method: 'POST' });
+      if (subsModal) await openSubsModal(subsModal);
+      await loadProfile(true);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update follow status.', true);
     }
   };
 
@@ -605,9 +663,20 @@ export function ProfilePanel({
     );
   }
 
-  // Full-Page Subscribers / Subscribing View (Instagram / TikTok / X style)
+  // Full-Page Connections View (Followers | Following | Subscribers | Subscribing)
   if (subsModal) {
-    const rawList = subsModal === 'subscribers' ? subsData.subscribers : subsData.subscribing;
+    const rawList =
+      subsModal === 'followers'
+        ? subsData.followers
+        : subsModal === 'following'
+          ? subsData.following
+          : subsModal === 'subscribers'
+            ? subsData.subscribers
+            : subsData.subscribing;
+    const isCurrentTabHidden =
+      (subsModal === 'subscribers' && subscribersHidden) ||
+      (subsModal === 'subscribing' && subscribingHidden);
+    const isFollowTab = subsModal === 'followers' || subsModal === 'following';
     const q = subsSearch.trim().toLowerCase();
     const filteredList = q
       ? rawList.filter(
@@ -651,21 +720,40 @@ export function ProfilePanel({
               <strong style={{ fontSize: 16, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {profile.display_alias}
               </strong>
-              {profile.kyc_status === 'VERIFIED' && <VerifiedBadge size={14} />}
+              {(profile.kyc_status === 'VERIFIED' || profile.org_verified) && (
+                <VerifiedBadge size={14} isOrg={Boolean(profile.org_verified)} />
+              )}
+              {profile.affiliated_org && <AffiliateBadge org={profile.affiliated_org} size={14} />}
             </div>
             <div className="muted" style={{ fontSize: 12.5 }}>@{profile.username}</div>
           </div>
         </div>
 
-        {/* Full-Width Underline Tabs */}
-        <div className="underline-tabs static-tabs" role="tablist">
+        {/* Full-Width Scrollable Underline Tabs: Followers | Following | Subscribers | Subscribing */}
+        <div className="underline-tabs static-tabs scrollable-tabs" role="tablist">
           <button
             type="button"
-            className={`underline-tab ${subsModal === 'subscribers' ? 'active' : ''}`}
-            onClick={() => setSubsModal('subscribers')}
+            className={`underline-tab ${subsModal === 'followers' ? 'active' : ''}`}
+            onClick={() => setSubsModal('followers')}
           >
-            Subscribers ({profile.subscribers_count})
+            Followers ({profile.followers_count ?? 0})
           </button>
+          <button
+            type="button"
+            className={`underline-tab ${subsModal === 'following' ? 'active' : ''}`}
+            onClick={() => setSubsModal('following')}
+          >
+            Following ({profile.following_count ?? 0})
+          </button>
+          {profile.role !== 'client' && (
+            <button
+              type="button"
+              className={`underline-tab ${subsModal === 'subscribers' ? 'active' : ''}`}
+              onClick={() => setSubsModal('subscribers')}
+            >
+              Subscribers ({profile.subscribers_count})
+            </button>
+          )}
           <button
             type="button"
             className={`underline-tab ${subsModal === 'subscribing' ? 'active' : ''}`}
@@ -675,7 +763,7 @@ export function ProfilePanel({
           </button>
         </div>
 
-        {!(subsModal === 'subscribers' ? subscribersHidden : subscribingHidden) && (
+        {!isCurrentTabHidden && (
           <div style={{ padding: '10px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
             <div
               className="row"
@@ -711,7 +799,7 @@ export function ProfilePanel({
             <div className="section-pad muted" style={{ textAlign: 'center', padding: 40 }}>
               Loading…
             </div>
-          ) : (subsModal === 'subscribers' ? subscribersHidden : subscribingHidden) ? (
+          ) : isCurrentTabHidden ? (
             <div className="section-pad" style={{ textAlign: 'center', padding: 52 }}>
               <Lock size={30} color="var(--ink-muted)" style={{ marginBottom: 10 }} />
               <div style={{ fontWeight: 700, fontSize: 16 }}>
@@ -744,7 +832,9 @@ export function ProfilePanel({
                         <strong style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {u.display_alias}
                         </strong>
-                        {u.kyc_status === 'VERIFIED' && <VerifiedBadge size={14} />}
+                        {(u.kyc_status === 'VERIFIED' || u.org_verified) && (
+                          <VerifiedBadge size={14} isOrg={Boolean(u.org_verified)} />
+                        )}
                       </div>
                       <div className="muted" style={{ fontSize: 12.5 }}>@{u.username}</div>
                       <div className="muted" style={{ fontSize: 12, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -753,17 +843,31 @@ export function ProfilePanel({
                     </div>
                   </div>
                   {u.id !== currentUser.id && (
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${u.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
-                      style={{ flexShrink: 0 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleToggleSubInList(u.id);
-                      }}
-                    >
-                      {u.is_subscribed ? <><UserCheck size={13} /> Subscribed</> : <><UserPlus size={13} /> Subscribe</>}
-                    </button>
+                    isFollowTab ? (
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${u.is_following ? 'btn-secondary' : 'btn-primary'}`}
+                        style={{ flexShrink: 0 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleFollowInList(u.id);
+                        }}
+                      >
+                        {u.is_following ? 'Following' : 'Follow'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${u.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
+                        style={{ flexShrink: 0 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleSubInList(u.id);
+                        }}
+                      >
+                        {u.is_subscribed ? <><UserCheck size={13} /> Subscribed</> : <><UserPlus size={13} /> Subscribe</>}
+                      </button>
+                    )
                   )}
                 </div>
               </div>
@@ -791,7 +895,33 @@ export function ProfilePanel({
     <div>
       {/* Full-Bleed Profile Banner with Floating Circular Back & ⋮ Controls */}
       <div className="profile-banner-wrap" style={{ position: 'relative' }}>
-        <div className="profile-banner" style={getBannerStyle(profile.banner_url)} />
+        {(() => {
+          const isBannerImg = Boolean(
+            profile.banner_url &&
+              (profile.banner_url.startsWith('http') || profile.banner_url.startsWith('data:image/'))
+          );
+          return (
+            <div
+              className="profile-banner"
+              role={isBannerImg ? 'button' : undefined}
+              tabIndex={isBannerImg ? 0 : undefined}
+              aria-label={isBannerImg ? `View ${profile.display_alias}'s banner` : undefined}
+              style={{
+                ...getBannerStyle(profile.banner_url),
+                cursor: isBannerImg ? 'pointer' : 'default',
+              }}
+              onClick={() => {
+                if (isBannerImg) {
+                  setMediaPreview({
+                    kind: 'banner',
+                    url: profile.banner_url,
+                    label: `${profile.display_alias}'s banner`,
+                  });
+                }
+              }}
+            />
+          );
+        })()}
 
         {/* Floating Top-Left Back Button */}
         {onBack && (
@@ -799,7 +929,10 @@ export function ProfilePanel({
             id="btn-profile-back"
             type="button"
             aria-label="Back"
-            onClick={onBack}
+            onClick={(e) => {
+              e.stopPropagation();
+              onBack();
+            }}
             style={{
               position: 'absolute',
               top: 'calc(12px + var(--safe-top))',
@@ -936,6 +1069,32 @@ export function ProfilePanel({
                   <button
                     type="button"
                     role="menuitem"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      onBookWithUser(profile.id);
+                    }}
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 9,
+                      padding: '11px 14px',
+                      border: 'none',
+                      borderBottom: '1px solid var(--border-hairline)',
+                      background: 'transparent',
+                      color: 'var(--safe-emerald)',
+                      fontSize: 13.5,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <CalendarCheck size={15} />
+                    <span>Schedule Safety Check-In</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
                     onClick={async () => {
                       setProfileMenuOpen(false);
                       try {
@@ -1009,9 +1168,33 @@ export function ProfilePanel({
       <div className="profile-body">
         <div className="profile-avatar-row">
           <div className="profile-avatar-edit-wrap">
-            <Avatar name={profile.display_alias} avatarUrl={profile.avatar_url} size={78} />
+            {(() => {
+              const isAvatarImg = Boolean(
+                profile.avatar_url &&
+                  (profile.avatar_url.startsWith('http') || profile.avatar_url.startsWith('data:image/'))
+              );
+              return (
+                <div
+                  role={isAvatarImg ? 'button' : undefined}
+                  tabIndex={isAvatarImg ? 0 : undefined}
+                  aria-label={isAvatarImg ? `View ${profile.display_alias}'s profile picture` : undefined}
+                  style={{ cursor: isAvatarImg ? 'pointer' : 'default', borderRadius: '50%', display: 'inline-flex' }}
+                  onClick={() => {
+                    if (isAvatarImg) {
+                      setMediaPreview({
+                        kind: 'avatar',
+                        url: profile.avatar_url,
+                        label: `${profile.display_alias}'s profile picture`,
+                      });
+                    }
+                  }}
+                >
+                  <Avatar name={profile.display_alias} avatarUrl={profile.avatar_url} size={78} />
+                </div>
+              );
+            })()}
           </div>
-          <div className="row" style={{ gap: 6 }}>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             {isMe ? (
               <>
                 <button id="btn-profile-wallet" className="btn btn-secondary btn-sm" onClick={onOpenWallet}>
@@ -1024,38 +1207,44 @@ export function ProfilePanel({
             ) : (
               <>
                 <button
-                  id="btn-subscribe-profile"
-                  className={`btn btn-sm ${profile.is_subscribed ? 'btn-secondary' : 'btn-safe'}`}
-                  onClick={() => {
-                    if (!profile.is_subscribed && onRequestSubscribe) {
-                      onRequestSubscribe({
-                        id: profile.id,
-                        display_alias: profile.display_alias,
-                        username: profile.username,
-                        avatar_url: profile.avatar_url,
-                        kyc_status: profile.kyc_status,
-                        price_ngn: profile.subscription_price_ngn ?? 5000,
-                      });
-                    } else {
-                      handleSubscribe();
-                    }
-                  }}
+                  id="btn-follow-profile"
+                  className={`btn btn-sm ${profile.is_following ? 'btn-secondary' : 'btn-primary'}`}
+                  onClick={handleFollow}
                 >
-                  {profile.is_subscribed ? (
-                    <>
-                      <UserCheck size={14} /> Subscribed
-                    </>
-                  ) : (
-                    <>
-                      <UserPlus size={14} /> Subscribe · ₦{(profile.subscription_price_ngn ?? 5000).toLocaleString('en-NG')}/mo
-                    </>
-                  )}
+                  {profile.is_following ? 'Following' : 'Follow'}
                 </button>
+                {profile.role !== 'client' && (
+                  <button
+                    id="btn-subscribe-profile"
+                    className={`btn btn-sm ${profile.is_subscribed ? 'btn-secondary' : 'btn-safe'}`}
+                    onClick={() => {
+                      if (!profile.is_subscribed && onRequestSubscribe) {
+                        onRequestSubscribe({
+                          id: profile.id,
+                          display_alias: profile.display_alias,
+                          username: profile.username,
+                          avatar_url: profile.avatar_url,
+                          kyc_status: profile.kyc_status,
+                          price_ngn: profile.subscription_price_ngn ?? 5000,
+                        });
+                      } else {
+                        handleSubscribe();
+                      }
+                    }}
+                  >
+                    {profile.is_subscribed ? (
+                      <>
+                        <UserCheck size={14} /> Subscribed
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus size={14} /> Subscribe
+                      </>
+                    )}
+                  </button>
+                )}
                 <button className="btn btn-secondary btn-icon" title="Message" onClick={() => onMessageUser(profile.id)}>
                   <MessageCircle size={15} />
-                </button>
-                <button className="btn btn-safe btn-icon" title="Schedule Safety Check-In" onClick={() => onBookWithUser(profile.id)}>
-                  <CalendarCheck size={15} />
                 </button>
               </>
             )}
@@ -1065,7 +1254,7 @@ export function ProfilePanel({
         {/* Name, @username & Verification */}
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
           <h1 style={{ fontSize: 21, fontWeight: 700 }}>{profile.display_alias}</h1>
-          {profile.kyc_status === 'VERIFIED' ? (
+          {profile.kyc_status === 'VERIFIED' || profile.org_verified ? (
             <button
               type="button"
               style={{
@@ -1074,14 +1263,16 @@ export function ProfilePanel({
                 padding: 2,
                 display: 'inline-flex',
                 alignItems: 'center',
+                gap: 5,
                 justifyContent: 'center',
                 cursor: 'pointer',
               }}
               onClick={() => setShowKycInfo((v) => !v)}
-              aria-label="Verified 18+ info"
+              aria-label="Verified account info"
               aria-expanded={showKycInfo}
             >
-              <VerifiedBadge size={20} />
+              <VerifiedBadge size={20} isOrg={Boolean(profile.org_verified)} />
+              {profile.affiliated_org && <AffiliateBadge org={profile.affiliated_org} size={18} />}
             </button>
           ) : (
             <button
@@ -1097,51 +1288,114 @@ export function ProfilePanel({
         </div>
         <div className="muted mono" style={{ fontSize: 13, marginTop: 2 }}>@{profile.username}</div>
 
+        {/* X-Style Verified Account Info Sheet (Boo way) */}
         {showKycInfo && (
-          <div
-            className="card-subtle"
-            style={{
-              marginTop: 10,
-              padding: '10px 12px',
-              fontSize: 12.5,
-              lineHeight: 1.45,
-              border: '1px solid var(--border-strong)',
-            }}
-          >
-            <div className="row-between" style={{ marginBottom: 4 }}>
-              <strong style={{ fontSize: 13 }}>
-                {profile.kyc_status === 'VERIFIED'
-                  ? '18+ NIN Identity Verified'
-                  : profile.kyc_status === 'PENDING'
-                    ? '18+ NIN Verification Pending'
-                    : profile.kyc_status === 'REJECTED'
-                      ? '18+ NIN Verification Declined'
-                      : 'Not Yet Verified'}
-              </strong>
-              <button
-                type="button"
-                className="link-inline"
-                style={{ fontSize: 12 }}
-                onClick={() => setShowKycInfo(false)}
-              >
-                Close
-              </button>
-            </div>
-            <div className="muted">
-              {profile.kyc_status === 'VERIFIED'
-                ? `@${profile.username} has completed privacy-minimized 18+ NIN verification on Boo.`
-                : profile.kyc_status === 'PENDING'
-                  ? `@${profile.username} has submitted their 18+ NIN verification and it is currently under review. Use escrow protection and safety check-ins until verified.`
-                  : profile.kyc_status === 'REJECTED'
-                    ? `This account's previous NIN verification attempt was declined and has not been re-approved.`
-                    : `@${profile.username} has not completed 18+ NIN identity verification yet.`}
+          <div className="modal-backdrop" onClick={() => setShowKycInfo(false)}>
+            <div
+              className="modal-sheet"
+              style={{ padding: '20px 18px 24px' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="row-between" style={{ marginBottom: 16 }}>
+                <h2 style={{ fontSize: 19, fontWeight: 800, margin: 0 }}>
+                  {profile.kyc_status === 'VERIFIED' || profile.org_verified
+                    ? 'Verified account'
+                    : 'Verification status'}
+                </h2>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  aria-label="Close"
+                  onClick={() => setShowKycInfo(false)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}>
+                  <div style={{ paddingTop: 2, flexShrink: 0 }}>
+                    <VerifiedBadge size={20} isOrg={Boolean(profile.org_verified)} />
+                  </div>
+                  <div style={{ fontSize: 14.5, lineHeight: 1.45, color: 'var(--ink-primary)' }}>
+                    {profile.org_verified ? (
+                      <>
+                        This account is a <strong>verified organization</strong> on Boo.
+                      </>
+                    ) : profile.affiliated_org ? (
+                      <>
+                        This account is verified and is an affiliate of{' '}
+                        <button
+                          type="button"
+                          className="link-inline"
+                          style={{ color: 'var(--safe-emerald)', fontWeight: 700, fontSize: 14.5 }}
+                          onClick={() => {
+                            setShowKycInfo(false);
+                            onOpenProfile(profile.affiliated_org!.username);
+                          }}
+                        >
+                          @{profile.affiliated_org.username}
+                        </button>{' '}
+                        on Boo.
+                      </>
+                    ) : profile.kyc_status === 'VERIFIED' ? (
+                      <>
+                        This account is <strong>18+ identity verified</strong> on Boo.
+                      </>
+                    ) : profile.kyc_status === 'PENDING' ? (
+                      <>@{profile.username} has submitted 18+ identity verification and is under review.</>
+                    ) : (
+                      <>@{profile.username} has not completed 18+ identity verification yet.</>
+                    )}
+                  </div>
+                </div>
+
+                {profile.affiliated_org && (
+                  <div className="row" style={{ alignItems: 'center', gap: 12 }}>
+                    <AffiliateBadge org={profile.affiliated_org} size={20} />
+                    <div style={{ fontSize: 14.5, lineHeight: 1.45 }}>
+                      This account is affiliated with{' '}
+                      <button
+                        type="button"
+                        className="link-inline"
+                        style={{ color: 'var(--safe-emerald)', fontWeight: 700, fontSize: 14.5 }}
+                        onClick={() => {
+                          setShowKycInfo(false);
+                          onOpenProfile(profile.affiliated_org!.username);
+                        }}
+                      >
+                        {profile.affiliated_org.display_alias}
+                      </button>
+                      .
+                    </div>
+                  </div>
+                )}
+
+                {(profile.kyc_status === 'VERIFIED' || profile.org_verified) && (
+                  <div className="row" style={{ alignItems: 'center', gap: 12 }}>
+                    <Calendar size={19} color="var(--ink-secondary)" style={{ flexShrink: 0 }} />
+                    <div style={{ fontSize: 14.5, color: 'var(--ink-primary)' }}>
+                      Verified since{' '}
+                      <strong>
+                        {new Date(profile.verified_at || profile.created_at).toLocaleDateString('en-US', {
+                          month: 'long',
+                          year: 'numeric',
+                        })}
+                      </strong>
+                      .
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
 
-        {/* Bio */}
+        {/* Bio (supports clickable @username mentions with zero notifications) */}
         {profile.bio && (
-          <p style={{ margin: '10px 0 0', fontSize: 14.5, lineHeight: 1.5, wordBreak: 'break-word' }}>{profile.bio}</p>
+          <p style={{ margin: '10px 0 0', fontSize: 14.5, lineHeight: 1.5, wordBreak: 'break-word' }}>
+            <RichPostText text={profile.bio} onOpenProfile={onOpenProfile} />
+          </p>
         )}
 
         {/* Precise Nigeria Location, Account Created Date, Username Change Count */}
@@ -1175,35 +1429,29 @@ export function ProfilePanel({
 
         <div className="profile-stats">
           <button
-            id="btn-view-subscribers"
+            id="btn-view-following"
             type="button"
             className="link-inline"
             style={{ color: 'var(--ink-primary)', fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-            onClick={() => openSubsModal('subscribers')}
+            onClick={() => openSubsModal('following')}
           >
-            <strong>{profile.subscribers_count}</strong>
-            <span className="muted">{profile.subscribers_count === 1 ? 'Subscriber' : 'Subscribers'}</span>
-            {!isMe && (profile.show_subscribers_public ?? profile.show_subscriptions_public) === 0 && (
-              <Lock size={11} color="var(--ink-muted)" />
-            )}
+            <strong>{profile.following_count ?? 0}</strong>
+            <span className="muted">Following</span>
           </button>
           <button
-            id="btn-view-subscribing"
+            id="btn-view-followers"
             type="button"
             className="link-inline"
             style={{ color: 'var(--ink-primary)', fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-            onClick={() => openSubsModal('subscribing')}
+            onClick={() => openSubsModal('followers')}
           >
-            <strong>{profile.subscribing_count}</strong>
-            <span className="muted">Subscribing</span>
-            {!isMe && (profile.show_subscribing_public ?? profile.show_subscriptions_public) === 0 && (
-              <Lock size={11} color="var(--ink-muted)" />
-            )}
+            <strong>{profile.followers_count ?? 0}</strong>
+            <span className="muted">{(profile.followers_count ?? 0) === 1 ? 'Follower' : 'Followers'}</span>
           </button>
         </div>
       </div>
 
-      {/* Native Underline Tabs: Posts | Replies | Reposts | Collabs | Likes (Private to Owner) */}
+      {/* Native Underline Tabs: Posts | Affiliates (only if org has affiliates) | Replies | Reposts | Collabs | Likes */}
       <div className="underline-tabs static-tabs scrollable-tabs" role="tablist" aria-label="Profile content tabs">
         <button
           id="profile-tab-posts"
@@ -1213,6 +1461,16 @@ export function ProfilePanel({
         >
           Posts
         </button>
+        {(profile.affiliates?.length ?? 0) > 0 && (
+          <button
+            id="profile-tab-affiliates"
+            type="button"
+            className={`underline-tab ${effectiveTab === 'affiliates' ? 'active' : ''}`}
+            onClick={() => setSubTab('affiliates')}
+          >
+            Affiliates
+          </button>
+        )}
         <button
           id="profile-tab-replies"
           type="button"
@@ -1267,7 +1525,57 @@ export function ProfilePanel({
         </div>
       )}
 
-      {effectiveTab === 'replies' ? (
+      {effectiveTab === 'affiliates' && (profile.affiliates?.length ?? 0) > 0 ? (
+        <div>
+          {(profile.affiliates || []).map((aff) => (
+            <div
+              key={aff.id}
+              className="list-row clickable"
+              onClick={() => onOpenProfile(aff.username)}
+            >
+              <div className="row-between" style={{ gap: 10, alignItems: 'flex-start' }}>
+                <div className="row" style={{ gap: 11, minWidth: 0, flex: 1, alignItems: 'flex-start' }}>
+                  <Avatar name={aff.display_alias} avatarUrl={aff.avatar_url} size={44} />
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="row" style={{ gap: 5, flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: 14.5 }}>{aff.display_alias}</strong>
+                      <VerifiedBadge size={14} isOrg={Boolean(aff.org_verified)} />
+                      <AffiliateBadge
+                        org={{
+                          id: profile.id,
+                          display_alias: profile.org_name || profile.display_alias,
+                          username: profile.username,
+                          avatar_url: profile.avatar_url,
+                        }}
+                        size={14}
+                      />
+                    </div>
+                    <div className="muted" style={{ fontSize: 12.5 }}>@{aff.username}</div>
+                    {(aff.role_label || aff.bio) && (
+                      <div style={{ fontSize: 13.5, marginTop: 4, color: 'var(--ink-primary)', lineHeight: 1.4 }}>
+                        {aff.role_label || aff.bio}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {aff.id !== currentUser.id && (
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${aff.is_following ? 'btn-secondary' : 'btn-primary'}`}
+                    style={{ flexShrink: 0 }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleToggleFollowInList(aff.id);
+                    }}
+                  >
+                    {aff.is_following ? 'Following' : 'Follow'}
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : effectiveTab === 'replies' ? (
         (data.replies || []).length === 0 ? (
           <div className="section-pad muted" style={{ textAlign: 'center', padding: 36, fontSize: 13.5 }}>
             No replies yet.
@@ -1823,6 +2131,58 @@ export function ProfilePanel({
           }}
           onToast={onToast}
         />
+      )}
+
+      {mediaPreview && createPortal(
+        <div
+          className="lightbox-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={mediaPreview.label}
+          onClick={() => setMediaPreview(null)}
+        >
+          <button
+            type="button"
+            aria-label="Close viewer"
+            onClick={(e) => {
+              e.stopPropagation();
+              setMediaPreview(null);
+            }}
+            style={{
+              position: 'fixed',
+              top: 'calc(var(--safe-top, 0px) + 14px)',
+              left: 14,
+              zIndex: 100,
+              width: 38,
+              height: 38,
+              borderRadius: '50%',
+              border: 'none',
+              background: 'rgba(255, 255, 255, 0.14)',
+              color: '#FFFFFF',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+            }}
+          >
+            <X size={20} />
+          </button>
+          <img
+            src={mediaPreview.url}
+            alt={mediaPreview.label}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: mediaPreview.kind === 'avatar' ? 'min(86vw, 380px)' : '100%',
+              maxHeight: mediaPreview.kind === 'avatar' ? 'min(86vw, 380px)' : '82dvh',
+              width: mediaPreview.kind === 'avatar' ? 'min(86vw, 380px)' : 'auto',
+              height: mediaPreview.kind === 'avatar' ? 'min(86vw, 380px)' : 'auto',
+              borderRadius: mediaPreview.kind === 'avatar' ? '50%' : 12,
+              objectFit: mediaPreview.kind === 'avatar' ? 'cover' : 'contain',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.55)',
+            }}
+          />
+        </div>,
+        document.body
       )}
     </div>
     </PullToRefresh>

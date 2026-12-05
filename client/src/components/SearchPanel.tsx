@@ -945,7 +945,7 @@ export function SearchPanel({
                 </div>
               )}
 
-              {users.length > 0 && (
+              {users.filter((u) => u.id !== currentUserId && u.role !== 'client').length > 0 && (
                 <div>
                   <div className="row-between" style={{ padding: '12px 16px 8px' }}>
                     <span style={{ fontSize: 12.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--ink-muted)' }}>
@@ -960,7 +960,7 @@ export function SearchPanel({
                       See all
                     </button>
                   </div>
-                  {users.slice(0, 3).map((u) => (
+                  {users.filter((u) => u.id !== currentUserId && u.role !== 'client').slice(0, 3).map((u) => (
                     <div
                       key={`fy-user-${u.id}`}
                       className="list-row clickable"
@@ -1214,16 +1214,18 @@ export function SearchPanel({
                           </div>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${u.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleToggleSubscribe(u.id);
-                        }}
-                      >
-                        {u.is_subscribed ? <><UserCheck size={13} /> Subscribed</> : <><UserPlus size={13} /> Subscribe</>}
-                      </button>
+                      {u.id !== currentUserId && (
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${u.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleSubscribe(u.id);
+                          }}
+                        >
+                          {u.is_subscribed ? <><UserCheck size={13} /> Subscribed</> : <><UserPlus size={13} /> Subscribe</>}
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))
@@ -1269,16 +1271,18 @@ export function SearchPanel({
                           </div>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${u.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleToggleSubscribe(u.id);
-                        }}
-                      >
-                        {u.is_subscribed ? <><UserCheck size={13} /> Subscribed</> : <><UserPlus size={13} /> Subscribe</>}
-                      </button>
+                      {u.id !== currentUserId && (
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${u.is_subscribed ? 'btn-secondary' : 'btn-primary'}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleSubscribe(u.id);
+                          }}
+                        >
+                          {u.is_subscribed ? <><UserCheck size={13} /> Subscribed</> : <><UserPlus size={13} /> Subscribe</>}
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))

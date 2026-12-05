@@ -19,7 +19,10 @@ export function createAuthMiddleware(db) {
         id, email, phone, role, sex, display_alias, username, username_change_count,
         city, precise_location, bio, avatar_url, banner_url, show_location_on_posts,
         show_subscriptions_public, show_subscribers_public, show_subscribing_public,
-        subscription_price_ngn, dob, kyc_status, safety_pins_configured, created_at
+        subscription_price_ngn, dob, kyc_status, safety_pins_configured,
+        is_organization, org_verified, org_name, org_registration_number, org_status, verified_at,
+        allow_tags, message_privacy,
+        created_at
       FROM users WHERE id = ?
     `, payload.sub);
     if (!user) {

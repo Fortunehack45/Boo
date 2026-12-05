@@ -7,7 +7,6 @@ import {
   CalendarCheck,
   CheckCircle2,
   Copy,
-  EyeOff,
   Home,
   Film,
   LogOut,
@@ -46,12 +45,12 @@ import {
   type TrustedContact,
   type User,
 } from './api';
+import { AdminPanel } from './components/AdminPanel';
 import { AuthView } from './components/AuthView';
 import { Avatar } from './components/Avatar';
 import { BookmarksPanel } from './components/BookmarksPanel';
 import { BooLogo } from './components/BooLogo';
 import { ContactsPanel } from './components/ContactsPanel';
-import { DiscreetCover } from './components/DiscreetCover';
 import { Dropdown } from './components/Dropdown';
 import { HoldSosButton } from './components/HoldSosButton';
 import { HomeFeed } from './components/HomeFeed';
@@ -60,6 +59,11 @@ import { KycPanel } from './components/KycPanel';
 import { LiveTrackView } from './components/LiveTrackView';
 import { MessagesPanel } from './components/MessagesPanel';
 import { NotificationsPanel } from './components/NotificationsPanel';
+import {
+  NotificationBanner,
+  dispatchOsNotification,
+  playNotificationChime,
+} from './components/NotificationBanner';
 import { PostDetailView } from './components/PostDetailView';
 import { ProfileComposeModal } from './components/ProfileComposeModal';
 import { ProfilePanel } from './components/ProfilePanel';
@@ -95,7 +99,6 @@ export default function App() {
     return match ? match[1] : null;
   });
 
-  const [discreetCover, setDiscreetCover] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [authScreen, setAuthScreen] = useState<'welcome' | 'login' | 'register'>('welcome');
   const [minSplashDone, setMinSplashDone] = useState(() => !getStoredToken());
@@ -108,9 +111,14 @@ export default function App() {
   const [logs, setLogs] = useState<NotificationLog[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadNotifs, setUnreadNotifs] = useState(0);
+  const [bannerQueue, setBannerQueue] = useState<NotificationItem[]>([]);
+  const seenNotifIdsRef = useRef<Set<string> | null>(null);
 
   const [booting, setBooting] = useState(true);
   const [tab, setTab] = useState<MainTab>(() => {
+    if (window.location.pathname === '/admin' || window.location.pathname.startsWith('/admin/')) {
+      return 'admin';
+    }
     const params = new URLSearchParams(window.location.search);
     const raw = params.get('tab') as MainTab | null;
     if (raw && VALID_TABS.has(raw)) return raw;
@@ -235,10 +243,6 @@ export default function App() {
       __booSubBack?: (() => boolean) | null;
     };
     win.__booHandleAndroidBack = () => {
-      if (discreetCover) {
-        setDiscreetCover(false);
-        return 'handled';
-      }
       if (sidebarOpen) {
         setSidebarOpen(false);
         return 'handled';
@@ -297,7 +301,162 @@ export default function App() {
     return () => {
       delete win.__booHandleAndroidBack;
     };
-  }, [discreetCover, sidebarOpen, sharingPost, quotingPost, subscribeTarget, reportTarget, activePostId, tab, chatPeerId]);
+  }, [sidebarOpen, sharingPost, quotingPost, subscribeTarget, reportTarget, activePostId, tab, chatPeerId]);
+
+  // Expose deep-link handler for Android boo://p/:postId intents & notification taps
+  useEffect(() => {
+    const win = window as unknown as {
+      __booOpenPost?: (postId: string) => void;
+      __booOpenNotificationRoute?: (route: string) => void;
+    };
+    win.__booOpenPost = (postId: string) => {
+      if (!postId) return;
+      setActivePostId(postId);
+      setActiveReplyId(null);
+    };
+    win.__booOpenNotificationRoute = (route: string) => {
+      if (!route) return;
+      if (route.startsWith('chat:')) {
+        const peerId = route.slice(5);
+        if (peerId) {
+          setActivePostId(null);
+          setChatPeerId(peerId);
+          setTab('messages');
+        }
+      } else if (route.startsWith('post:')) {
+        const postId = route.slice(5);
+        if (postId) {
+          setActivePostId(postId);
+          setActiveReplyId(null);
+        }
+      } else if (route.startsWith('profile:')) {
+        const target = route.slice(8);
+        if (target) {
+          setActivePostId(null);
+          setViewingProfileId(target);
+          setTab('profile');
+        }
+      } else {
+        setActivePostId(null);
+        setTab('notifications');
+      }
+    };
+    return () => {
+      delete win.__booOpenPost;
+      delete win.__booOpenNotificationRoute;
+    };
+  }, []);
+
+  // Track latest tab/chatPeerId for live notification filtering
+  const latestTabRef = useRef(tab);
+  latestTabRef.current = tab;
+  const latestChatPeerRef = useRef(chatPeerId);
+  latestChatPeerRef.current = chatPeerId;
+  const latestUserRef = useRef(user);
+  latestUserRef.current = user;
+
+  const navigateFromNotification = useCallback((n: NotificationItem) => {
+    if (n.is_read === 0) {
+      setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, is_read: 1 } : x)));
+      setUnreadNotifs((c) => Math.max(0, c - 1));
+      apiRequest(`/api/notifications/${encodeURIComponent(n.id)}/read`, { method: 'POST' }).catch(() => {});
+    }
+    if (n.type === 'MESSAGE' && n.actor_id) {
+      setActivePostId(null);
+      setChatPeerId(n.actor_id);
+      setTab('messages');
+    } else if (
+      ['TAG', 'LIKE', 'REPOST', 'COLLAB', 'COMMENT', 'REPLY'].includes(n.type) &&
+      n.target_id
+    ) {
+      setActiveReplyId(null);
+      setActivePostId(n.target_id);
+    } else if (n.actor_username || n.actor_id) {
+      const target = n.actor_username || n.actor_id!;
+      const me = latestUserRef.current;
+      setActivePostId(null);
+      setViewingProfileId(me && (target === me.username || target === me.id) ? null : target);
+      setTab('profile');
+    } else {
+      setActivePostId(null);
+      setTab('notifications');
+    }
+  }, []);
+
+  // Real-time notification polling (powers dropdown banner + Android/Web OS notifications)
+  useEffect(() => {
+    if (!user) {
+      seenNotifIdsRef.current = null;
+      setBannerQueue([]);
+      return;
+    }
+
+    let cancelled = false;
+    const pollNotifications = async () => {
+      try {
+        const res = await apiRequest<{ notifications: NotificationItem[]; unreadCount: number }>('/api/notifications');
+        if (cancelled) return;
+        const incoming = res.notifications || [];
+        setNotifications(incoming);
+        setUnreadNotifs(res.unreadCount || 0);
+
+        if (seenNotifIdsRef.current === null) {
+          seenNotifIdsRef.current = new Set(incoming.map((n) => n.id));
+          return;
+        }
+
+        const fresh = incoming
+          .filter((n) => n.is_read === 0 && !seenNotifIdsRef.current!.has(n.id))
+          .reverse();
+
+        for (const n of incoming) {
+          seenNotifIdsRef.current.add(n.id);
+        }
+
+        if (fresh.length > 0) {
+          const toBanner: NotificationItem[] = [];
+          for (const n of fresh) {
+            const viewingSameChat =
+              n.type === 'MESSAGE' &&
+              latestTabRef.current === 'messages' &&
+              latestChatPeerRef.current === n.actor_id &&
+              !document.hidden;
+
+            if (!viewingSameChat) {
+              toBanner.push(n);
+              dispatchOsNotification(n, () => navigateFromNotification(n));
+            }
+          }
+          if (toBanner.length > 0) {
+            setBannerQueue((prev) => [...prev, ...toBanner].slice(-5));
+            if (!document.hidden) {
+              playNotificationChime();
+            }
+          }
+        }
+      } catch {
+        // Silent background poll failure
+      }
+    };
+
+    const intervalId = window.setInterval(pollNotifications, 8000);
+    const onVisibility = () => {
+      if (!document.hidden) {
+        pollNotifications();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    // Seed seen IDs immediately if not already seeded
+    if (seenNotifIdsRef.current === null) {
+      pollNotifications();
+    }
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [user?.id, navigateFromNotification]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -529,10 +688,6 @@ export default function App() {
     }, 6000);
     return () => window.clearInterval(timer);
   }, [simulatingGps, activeAppt?.id, refreshAll]);
-
-  if (discreetCover) {
-    return <DiscreetCover onExit={() => setDiscreetCover(false)} />;
-  }
 
   if (trackToken) {
     return (
@@ -978,17 +1133,6 @@ export default function App() {
                 </span>
               </button>
               <button
-                id="btn-discreet-cover"
-                type="button"
-                className="drawer-item"
-                onClick={() => {
-                  setSidebarOpen(false);
-                  setDiscreetCover(true);
-                }}
-              >
-                <span className="drawer-item-left"><EyeOff size={18} /> Quick hide screen</span>
-              </button>
-              <button
                 id="btn-open-settings"
                 type="button"
                 className="drawer-item"
@@ -1296,6 +1440,10 @@ export default function App() {
               <WalletPanel onBack={() => setTab('home')} onToast={showToast} />
             )}
 
+            {tab === 'admin' && (
+              <AdminPanel onToast={showToast} />
+            )}
+
             {tab === 'settings' && (
               <SettingsPanel
                 user={user}
@@ -1305,7 +1453,6 @@ export default function App() {
                   setSafetySubTab(sub);
                   setTab('safety');
                 }}
-                onQuickHide={() => setDiscreetCover(true)}
                 onLogout={handleLogout}
                 onToast={showToast}
               />
@@ -1754,6 +1901,12 @@ export default function App() {
           refreshAll();
         }}
         onToast={showToast}
+      />
+      {/* Top Drop-Down Notification Banner (Web & Android App) */}
+      <NotificationBanner
+        notification={bannerQueue[0] || null}
+        onOpen={navigateFromNotification}
+        onDismiss={() => setBannerQueue((prev) => prev.slice(1))}
       />
     </div>
   );

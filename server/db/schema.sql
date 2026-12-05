@@ -26,6 +26,14 @@ CREATE TABLE IF NOT EXISTS users (
   safe_pin_hash TEXT,
   duress_pin_hash TEXT,
   last_active_at TEXT,
+  is_organization INTEGER NOT NULL DEFAULT 0,
+  org_verified INTEGER NOT NULL DEFAULT 0,
+  org_name TEXT NOT NULL DEFAULT '',
+  org_registration_number TEXT NOT NULL DEFAULT '',
+  org_status TEXT NOT NULL DEFAULT 'NONE',
+  verified_at TEXT,
+  allow_tags INTEGER NOT NULL DEFAULT 1,
+  message_privacy TEXT NOT NULL DEFAULT 'everyone',
   created_at TEXT NOT NULL
 );
 
@@ -46,6 +54,23 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   expires_at TEXT,
   created_at TEXT NOT NULL,
   PRIMARY KEY (subscriber_id, target_user_id)
+);
+
+-- 2b. Free Follows (Members & Creators)
+CREATE TABLE IF NOT EXISTS follows (
+  follower_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  target_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (follower_id, target_user_id)
+);
+
+-- 2c. Organization Affiliations (Verified Organizations -> Verified Accounts)
+CREATE TABLE IF NOT EXISTS organization_affiliations (
+  org_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  affiliate_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role_label TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (org_user_id, affiliate_user_id)
 );
 
 -- 3. Social Posts, Reposts & Collabs
@@ -130,6 +155,7 @@ CREATE TABLE IF NOT EXISTS messages (
   media_type TEXT NOT NULL DEFAULT 'text' CHECK(media_type IN ('text', 'image', 'video', 'voice', 'payment', 'shared_post')),
   media_data TEXT NOT NULL DEFAULT '',
   duration_sec INTEGER,
+  reply_to_id TEXT,
   edited_at TEXT,
   is_read INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
@@ -140,7 +166,7 @@ CREATE TABLE IF NOT EXISTS notifications (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   actor_id TEXT REFERENCES users(id) ON DELETE SET NULL,
-  type TEXT NOT NULL CHECK(type IN ('SUBSCRIBE', 'LIKE', 'REPOST', 'COLLAB', 'TAG', 'COMMENT', 'REPLY', 'MESSAGE', 'APPOINTMENT', 'SAFETY')),
+  type TEXT NOT NULL CHECK(type IN ('FOLLOW', 'SUBSCRIBE', 'LIKE', 'REPOST', 'COLLAB', 'TAG', 'COMMENT', 'REPLY', 'MESSAGE', 'APPOINTMENT', 'SAFETY')),
   title TEXT NOT NULL,
   body TEXT NOT NULL,
   target_id TEXT,

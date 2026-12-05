@@ -19,6 +19,12 @@
       }
     },
     {
+      "source": "/p/(.*)",
+      "destination": {
+        "service": "server"
+      }
+    },
+    {
       "source": "/(.*)",
       "destination": {
         "service": "client"

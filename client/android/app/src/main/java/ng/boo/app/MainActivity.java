@@ -1,8 +1,13 @@
 package ng.boo.app;
 
 import android.Manifest;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
@@ -10,6 +15,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -17,10 +24,82 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import java.util.ArrayList;
+import java.util.List;
 
 public class MainActivity extends BridgeActivity {
+  private static final String NOTIF_CHANNEL_ID = "boo_alerts_v1";
   private int lastTopPx = 0;
   private int lastBottomPx = 0;
+
+  private void createNotificationChannel() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      NotificationChannel channel = new NotificationChannel(
+        NOTIF_CHANNEL_ID,
+        "Boo Notifications",
+        NotificationManager.IMPORTANCE_HIGH
+      );
+      channel.setDescription("Messages, likes, comments, replies, and new subscribers");
+      channel.enableVibration(true);
+      channel.enableLights(true);
+      channel.setLightColor(Color.parseColor("#10B981"));
+      NotificationManager manager = getSystemService(NotificationManager.class);
+      if (manager != null) {
+        manager.createNotificationChannel(channel);
+      }
+    }
+  }
+
+  private void handleDeepLinkIntent(Intent intent) {
+    if (intent == null) return;
+
+    // 1. Handle tap from a Boo heads-up notification
+    String notifRoute = intent.getStringExtra("boo_route");
+    if (notifRoute != null && !notifRoute.isEmpty() && getBridge() != null && getBridge().getWebView() != null) {
+      final String safeRoute = notifRoute.replaceAll("[^a-zA-Z0-9_:\\-.]", "");
+      if (!safeRoute.isEmpty()) {
+        intent.removeExtra("boo_route");
+        getBridge().getWebView().postDelayed(() ->
+          getBridge().getWebView().evaluateJavascript(
+            "(function(){ if(window.__booOpenNotificationRoute){ window.__booOpenNotificationRoute('" + safeRoute + "'); } })()",
+            null
+          ),
+          350
+        );
+      }
+      return;
+    }
+
+    // 2. Handle boo://p/:postId share deep link
+    Uri data = intent.getData();
+    if (data == null) return;
+    String postId = null;
+    if ("boo".equals(data.getScheme()) && "p".equals(data.getHost())) {
+      String path = data.getPath();
+      if (path != null && path.length() > 1) {
+        postId = path.substring(1).split("/")[0];
+      }
+    }
+    if (postId != null && !postId.isEmpty() && getBridge() != null && getBridge().getWebView() != null) {
+      final String safeId = postId.replaceAll("[^a-zA-Z0-9_-]", "");
+      if (!safeId.isEmpty()) {
+        getBridge().getWebView().postDelayed(() ->
+          getBridge().getWebView().evaluateJavascript(
+            "(function(){ if(window.__booOpenPost){ window.__booOpenPost('" + safeId + "'); } else { window.location.search = '?post=" + safeId + "'; } })()",
+            null
+          ),
+          350
+        );
+      }
+    }
+  }
+
+  @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    setIntent(intent);
+    handleDeepLinkIntent(intent);
+  }
 
   private void applySystemBarTheme(boolean isLight) {
     WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
@@ -48,9 +127,76 @@ public class MainActivity extends BridgeActivity {
     }
   }
 
+  public class NotifyBridge {
+    @JavascriptInterface
+    public void showNotification(String id, String type, String title, String body, String route) {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED) {
+          return;
+        }
+      }
+
+      runOnUiThread(() -> {
+        Intent tapIntent = new Intent(MainActivity.this, MainActivity.class);
+        tapIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if (route != null && !route.isEmpty()) {
+          tapIntent.putExtra("boo_route", route);
+        }
+
+        int notifId = id != null ? id.hashCode() : (int) (System.currentTimeMillis() & 0x7fffffff);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+          flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        PendingIntent pendingIntent = PendingIntent.getActivity(MainActivity.this, notifId, tapIntent, flags);
+
+        String category = "MESSAGE".equals(type)
+          ? NotificationCompat.CATEGORY_MESSAGE
+          : NotificationCompat.CATEGORY_SOCIAL;
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, NOTIF_CHANNEL_ID)
+          .setSmallIcon(getApplicationInfo().icon)
+          .setContentTitle(title != null && !title.isEmpty() ? title : "Boo")
+          .setContentText(body != null ? body : "")
+          .setStyle(new NotificationCompat.BigTextStyle().bigText(body != null ? body : ""))
+          .setColor(Color.parseColor("#10B981"))
+          .setPriority(NotificationCompat.PRIORITY_HIGH)
+          .setCategory(category)
+          .setDefaults(NotificationCompat.DEFAULT_ALL)
+          .setAutoCancel(true)
+          .setContentIntent(pendingIntent);
+
+        try {
+          NotificationManagerCompat.from(MainActivity.this).notify(notifId, builder.build());
+        } catch (SecurityException ignored) {
+          // Permission revoked at runtime
+        }
+      });
+    }
+
+    @JavascriptInterface
+    public void requestPermission() {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED) {
+          runOnUiThread(() ->
+            ActivityCompat.requestPermissions(
+              MainActivity.this,
+              new String[] { Manifest.permission.POST_NOTIFICATIONS },
+              1002
+            )
+          );
+        }
+      }
+    }
+  }
+
   @Override
   public void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
+    createNotificationChannel();
+
     WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
     getWindow().setStatusBarColor(Color.TRANSPARENT);
     getWindow().setNavigationBarColor(Color.TRANSPARENT);
@@ -62,11 +208,14 @@ public class MainActivity extends BridgeActivity {
     if (getBridge() != null && getBridge().getWebView() != null) {
       WebView webView = getBridge().getWebView();
       webView.addJavascriptInterface(new ThemeBridge(), "AndroidTheme");
+      webView.addJavascriptInterface(new NotifyBridge(), "AndroidNotify");
       WebSettings settings = webView.getSettings();
       settings.setSupportZoom(false);
       settings.setBuiltInZoomControls(false);
       settings.setDisplayZoomControls(false);
     }
+
+    handleDeepLinkIntent(getIntent());
 
     // Intercept Android hardware/gesture Back so it navigates within Boo instead of exiting the app
     getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -107,12 +256,18 @@ public class MainActivity extends BridgeActivity {
       return windowInsets;
     });
 
+    List<String> permsToRequest = new ArrayList<>();
     if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-      ActivityCompat.requestPermissions(
-        this,
-        new String[] { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION },
-        1001
-      );
+      permsToRequest.add(Manifest.permission.ACCESS_FINE_LOCATION);
+      permsToRequest.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        permsToRequest.add(Manifest.permission.POST_NOTIFICATIONS);
+      }
+    }
+    if (!permsToRequest.isEmpty()) {
+      ActivityCompat.requestPermissions(this, permsToRequest.toArray(new String[0]), 1001);
     }
   }
 }

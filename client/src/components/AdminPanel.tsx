@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
+  Building2,
+  Check,
   KeyRound,
   Lock,
   MessageCircle,
   RefreshCw,
   ShieldAlert,
   Unlock,
+  X,
 } from 'lucide-react';
 import { VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatNgn, formatRelativeTime } from '../api';
@@ -22,6 +25,22 @@ interface AdminStats {
   totalMessages: number;
   activeSos: number;
   totalReports: number;
+  pendingOrgs?: number;
+}
+
+interface AdminOrg {
+  id: string;
+  email: string;
+  display_alias: string;
+  username: string;
+  avatar_url: string;
+  kyc_status: string;
+  org_verified: boolean;
+  org_name: string;
+  org_registration_number: string;
+  org_status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'NONE';
+  affiliates_count: number;
+  created_at: string;
 }
 
 interface AdminUser {
@@ -90,9 +109,11 @@ interface AdminPanelProps {
 }
 
 export function AdminPanel({ onToast }: AdminPanelProps) {
-  const [subTab, setSubTab] = useState<'overview' | 'users' | 'posts' | 'messages' | 'safety'>('overview');
+  const [subTab, setSubTab] = useState<'overview' | 'orgs' | 'users' | 'posts' | 'messages' | 'safety'>('overview');
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<AdminStats | null>(null);
+  const [orgs, setOrgs] = useState<AdminOrg[]>([]);
+  const [reviewingOrgId, setReviewingOrgId] = useState<string | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [posts, setPosts] = useState<AdminPost[]>([]);
   const [messages, setMessages] = useState<AdminMessage[]>([]);
@@ -108,8 +129,9 @@ export function AdminPanel({ onToast }: AdminPanelProps) {
       const msgUrl = activeKey
         ? `/api/admin/messages?decryptKey=${encodeURIComponent(activeKey)}`
         : '/api/admin/messages';
-      const [sRes, uRes, pRes, mRes, rRes, sosRes] = await Promise.all([
+      const [sRes, oRes, uRes, pRes, mRes, rRes, sosRes] = await Promise.all([
         apiRequest<{ stats: AdminStats }>('/api/admin/stats'),
+        apiRequest<{ organizations: AdminOrg[] }>('/api/admin/organizations'),
         apiRequest<{ users: AdminUser[] }>('/api/admin/users'),
         apiRequest<{ posts: AdminPost[] }>('/api/admin/posts'),
         apiRequest<{ messages: AdminMessage[]; decrypted: boolean }>(msgUrl),
@@ -117,6 +139,7 @@ export function AdminPanel({ onToast }: AdminPanelProps) {
         apiRequest<{ alerts: AdminSos[] }>('/api/admin/sos'),
       ]);
       setStats(sRes.stats);
+      setOrgs(oRes.organizations || []);
       setUsers(uRes.users);
       setPosts(pRes.posts);
       setMessages(mRes.messages);
@@ -127,6 +150,22 @@ export function AdminPanel({ onToast }: AdminPanelProps) {
       onToast(err instanceof Error ? err.message : 'Unable to load admin data.', true);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleReviewOrg = async (userId: string, action: 'approve' | 'reject') => {
+    setReviewingOrgId(userId);
+    try {
+      await apiRequest(`/api/admin/organizations/${encodeURIComponent(userId)}/review`, {
+        method: 'POST',
+        body: { action },
+      });
+      onToast(action === 'approve' ? 'Organization approved! Diamond-green badge granted.' : 'Organization request rejected.');
+      await loadAll();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to review organization.', true);
+    } finally {
+      setReviewingOrgId(null);
     }
   };
 
@@ -149,6 +188,9 @@ export function AdminPanel({ onToast }: AdminPanelProps) {
       <div className="underline-tabs static-tabs scrollable-tabs" role="tablist" aria-label="Admin sections">
         <button type="button" className={`underline-tab ${subTab === 'overview' ? 'active' : ''}`} onClick={() => setSubTab('overview')}>
           Overview
+        </button>
+        <button type="button" className={`underline-tab ${subTab === 'orgs' ? 'active' : ''}`} onClick={() => setSubTab('orgs')}>
+          Orgs ({orgs.length})
         </button>
         <button type="button" className={`underline-tab ${subTab === 'users' ? 'active' : ''}`} onClick={() => setSubTab('users')}>
           Users ({users.length})
@@ -232,13 +274,35 @@ export function AdminPanel({ onToast }: AdminPanelProps) {
                         {u.precise_location || u.city} · {u.posts_count} posts
                       </div>
                     </div>
-                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                    <div style={{ textAlign: 'right', flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
                       <div className="tabular" style={{ fontWeight: 600, fontSize: 13.5 }}>
                         {formatNgn(u.available_balance_ngn)}
                       </div>
                       <div className="muted" style={{ fontSize: 11.5 }}>
                         {u.last_active_at ? `Active ${formatRelativeTime(u.last_active_at)}` : 'Inactive'}
                       </div>
+                      {u.role !== 'admin' && (
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${u.kyc_status === 'VERIFIED' ? 'btn-secondary' : 'btn-safe'}`}
+                          style={{ height: 26, fontSize: 11.5, padding: '0 10px' }}
+                          onClick={async () => {
+                            const nextStatus = u.kyc_status === 'VERIFIED' ? 'UNVERIFIED' : 'VERIFIED';
+                            try {
+                              await apiRequest(`/api/admin/users/${encodeURIComponent(u.id)}/kyc`, {
+                                method: 'POST',
+                                body: { status: nextStatus },
+                              });
+                              onToast(`Updated @${u.username} KYC to ${nextStatus}.`);
+                              await loadAll();
+                            } catch (err) {
+                              onToast(err instanceof Error ? err.message : 'Unable to update KYC.', true);
+                            }
+                          }}
+                        >
+                          {u.kyc_status === 'VERIFIED' ? 'Revoke KYC' : 'Verify 18+'}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -258,6 +322,22 @@ export function AdminPanel({ onToast }: AdminPanelProps) {
                     <div className="row" style={{ gap: 5 }}>
                       {p.subscribers_only === 1 && <span className="badge badge-safe"><Lock size={10} /> Subs</span>}
                       <span className="badge badge-neutral">{p.post_type}</span>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ color: 'var(--sos-crimson)', height: 24, padding: '0 8px', fontSize: 11.5 }}
+                        onClick={async () => {
+                          try {
+                            await apiRequest(`/api/admin/posts/${encodeURIComponent(p.id)}`, { method: 'DELETE' });
+                            onToast('Post removed.');
+                            await loadAll();
+                          } catch (err) {
+                            onToast(err instanceof Error ? err.message : 'Unable to remove post.', true);
+                          }
+                        }}
+                      >
+                        Delete
+                      </button>
                     </div>
                   </div>
                   <p style={{ margin: '6px 0', fontSize: 13.5, wordBreak: 'break-word' }}>
@@ -339,6 +419,82 @@ export function AdminPanel({ onToast }: AdminPanelProps) {
             </div>
           )}
 
+          {subTab === 'orgs' && (
+            <div className="section-pad" style={{ gap: 12 }}>
+              <div className="section-heading" style={{ margin: 0 }}>
+                Organization Verification Requests ({orgs.length})
+              </div>
+              {orgs.length === 0 ? (
+                <div className="card-subtle muted" style={{ fontSize: 13 }}>
+                  No organization verification requests yet.
+                </div>
+              ) : (
+                orgs.map((o) => {
+                  const busy = reviewingOrgId === o.id;
+                  return (
+                    <div key={o.id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div className="row-between" style={{ gap: 8 }}>
+                        <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                          <Building2 size={16} color="var(--safe-emerald)" style={{ flexShrink: 0 }} />
+                          <div style={{ minWidth: 0 }}>
+                            <div className="row" style={{ gap: 5 }}>
+                              <strong style={{ fontSize: 14.5 }}>{o.org_name || o.display_alias}</strong>
+                              {o.org_verified && <VerifiedBadge size={15} isOrg />}
+                            </div>
+                            <div className="muted" style={{ fontSize: 12.5 }}>
+                              @{o.username} · {o.email}
+                            </div>
+                          </div>
+                        </div>
+                        <span
+                          className={`badge ${
+                            o.org_status === 'APPROVED'
+                              ? 'badge-safe'
+                              : o.org_status === 'REJECTED'
+                                ? 'badge-sos'
+                                : 'badge-warn'
+                          }`}
+                        >
+                          {o.org_status}
+                        </span>
+                      </div>
+
+                      <div className="row-between muted" style={{ fontSize: 12.5 }}>
+                        <span>Reg / CAC: <strong style={{ color: 'var(--ink-primary)' }}>{o.org_registration_number || '—'}</strong></span>
+                        <span>Affiliates: <strong style={{ color: 'var(--ink-primary)' }}>{o.affiliates_count}</strong></span>
+                      </div>
+
+                      <div className="row" style={{ gap: 8 }}>
+                        {o.org_status !== 'APPROVED' && (
+                          <button
+                            type="button"
+                            className="btn btn-safe btn-sm"
+                            style={{ flex: 1 }}
+                            disabled={busy}
+                            onClick={() => handleReviewOrg(o.id, 'approve')}
+                          >
+                            <Check size={14} /> {busy ? 'Saving…' : 'Approve & Grant Badge'}
+                          </button>
+                        )}
+                        {o.org_status !== 'REJECTED' && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ flex: 1, color: 'var(--sos-crimson)' }}
+                            disabled={busy}
+                            onClick={() => handleReviewOrg(o.id, 'reject')}
+                          >
+                            <X size={14} /> {o.org_status === 'APPROVED' ? 'Revoke Badge' : 'Reject'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+
           {subTab === 'safety' && (
             <div className="section-pad" style={{ gap: 12 }}>
               <div className="section-heading" style={{ margin: 0 }}>SOS Alerts ({sosAlerts.length})</div>
@@ -351,7 +507,27 @@ export function AdminPanel({ onToast }: AdminPanelProps) {
                       <span className="row" style={{ gap: 6, fontWeight: 600 }}>
                         <AlertTriangle size={14} color="var(--sos-crimson)" /> {s.display_alias} (@{s.username})
                       </span>
-                      <span className={`badge ${s.status === 'ACTIVE' ? 'badge-sos' : 'badge-safe'}`}>{s.status}</span>
+                      <div className="row" style={{ gap: 6 }}>
+                        <span className={`badge ${s.status === 'ACTIVE' ? 'badge-sos' : 'badge-safe'}`}>{s.status}</span>
+                        {s.status === 'ACTIVE' && (
+                          <button
+                            type="button"
+                            className="btn btn-safe btn-sm"
+                            style={{ height: 24, padding: '0 8px', fontSize: 11.5 }}
+                            onClick={async () => {
+                              try {
+                                await apiRequest(`/api/admin/sos/${encodeURIComponent(s.id)}/resolve`, { method: 'POST' });
+                                onToast('SOS alert marked resolved.');
+                                await loadAll();
+                              } catch (err) {
+                                onToast(err instanceof Error ? err.message : 'Unable to resolve SOS.', true);
+                              }
+                            }}
+                          >
+                            Resolve
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div style={{ fontSize: 13 }}>{s.message}</div>
                   </div>

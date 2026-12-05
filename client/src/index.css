@@ -130,6 +130,10 @@ button, input, textarea {
   font-size: inherit;
 }
 
+textarea {
+  resize: none !important;
+}
+
 button, a, [role='button'] {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;

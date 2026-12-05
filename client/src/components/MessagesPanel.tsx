@@ -10,15 +10,16 @@ import {
   Copy,
   Edit3,
   Flag,
+  Gift,
   Image as ImageIcon,
   Lock,
   MapPin,
   Mic,
+  Reply,
   Send,
   Square,
   Trash2,
   User as UserIcon,
-  Wallet,
   X,
 } from 'lucide-react';
 import { VerifiedBadge } from './VerifiedBadge';
@@ -41,6 +42,7 @@ import {
 import { Avatar } from './Avatar';
 import { Dropdown } from './Dropdown';
 import { RichPostText } from './RichPostText';
+import { VideoStudioModal, type VideoStudioResult } from './VideoStudioModal';
 import { XVideoPlayer } from './XVideoPlayer';
 
 function formatChatDateLabel(iso: string): string {
@@ -86,7 +88,7 @@ const QUICK_PAY_AMOUNTS = [10000, 25000, 50000, 100000];
 
 export function MessagesPanel({
   user,
-  profiles,
+  profiles: _profiles,
   initialPeerId,
   onActivePeerChange,
   onOpenProfile,
@@ -95,6 +97,17 @@ export function MessagesPanel({
   onToast,
 }: MessagesPanelProps) {
   const [threads, setThreads] = useState<MessageThread[]>([]);
+  const [mutualSuggestions, setMutualSuggestions] = useState<
+    Array<{
+      id: string;
+      display_alias: string;
+      username: string;
+      avatar_url: string;
+      kyc_status: string;
+      city?: string;
+      precise_location?: string;
+    }>
+  >([]);
   const [activePeerId, setActivePeerId] = useState<string | null>(initialPeerId || null);
   const [peerInfo, setPeerInfo] = useState<(MessageThread['peer'] & { bio?: string }) | null>(null);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
@@ -134,19 +147,42 @@ export function MessagesPanel({
   const [reportDetails, setReportDetails] = useState('');
   const [reporting, setReporting] = useState(false);
 
-  // Long-press action sheet, edit mode, multi-select delete
+  // Long-press action sheet, edit mode, reply mode, multi-select delete, optimistic sends & tap-to-reveal receipt
   const [menuMsg, setMenuMsg] = useState<DirectMessage | null>(null);
   const [editingMsg, setEditingMsg] = useState<DirectMessage | null>(null);
+  const [replyingTo, setReplyingTo] = useState<DirectMessage | null>(null);
+  const [swipeMsgId, setSwipeMsgId] = useState<string | null>(null);
+  const [swipeOffset, setSwipeOffset] = useState(0);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+  const [expandedMetaId, setExpandedMetaId] = useState<string | null>(null);
+  const [localMsgs, setLocalMsgs] = useState<
+    Array<
+      DirectMessage & {
+        localStatus: 'sending' | 'failed';
+        retryPayload: {
+          peerId: string;
+          body: string;
+          mediaType: 'text' | 'image' | 'video' | 'voice';
+          mediaData: string;
+          durationSec?: number;
+          mediaAudit?: MediaAudit;
+          replyToId: string | null;
+        };
+      }
+    >
+  >([]);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
-  // Media attachment preview (image or video)
+  // Media attachment preview (image or video) + full-bleed Boo Media Studio
   const [pendingMedia, setPendingMedia] = useState<{
     type: 'image' | 'video';
     dataUrl: string;
     name: string;
     audit?: MediaAudit;
+    sourceFile?: File;
   } | null>(null);
+  const [studioFile, setStudioFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Voice note recording
@@ -158,6 +194,9 @@ export function MessagesPanel({
   const recordStartRef = useRef<number>(0);
 
   const longPressTimer = useRef<number | null>(null);
+  const swipeStartRef = useRef<{ id: string; x: number; y: number; locked?: 'h' | 'v'; vibrated?: boolean } | null>(null);
+  const msgRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const highlightTimerRef = useRef<number | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -181,8 +220,20 @@ export function MessagesPanel({
   }, [activePeerId, showDetails]);
 
   const loadThreads = async () => {
-    const res = await apiRequest<{ threads: MessageThread[] }>('/api/messages/threads');
-    setThreads(res.threads);
+    const res = await apiRequest<{
+      threads: MessageThread[];
+      mutualSuggestions?: Array<{
+        id: string;
+        display_alias: string;
+        username: string;
+        avatar_url: string;
+        kyc_status: string;
+        city?: string;
+        precise_location?: string;
+      }>;
+    }>('/api/messages/threads');
+    setThreads(res.threads || []);
+    setMutualSuggestions(res.mutualSuggestions || []);
   };
 
   const loadChat = async (peerId: string) => {
@@ -200,7 +251,12 @@ export function MessagesPanel({
 
   useEffect(() => {
     loadThreads().catch(() => {});
-  }, []);
+    if (activePeerId) return;
+    const timer = window.setInterval(() => {
+      loadThreads().catch(() => {});
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [activePeerId]);
 
   useEffect(() => {
     if (initialPeerId && initialPeerId !== activePeerId) {
@@ -232,7 +288,7 @@ export function MessagesPanel({
     if (!showDetails) {
       endRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages.length, showDetails]);
+  }, [messages.length, localMsgs.length, showDetails]);
 
   const sharedVisualMedia = useMemo(
     () => messages.filter((m) => (m.media_type === 'image' || m.media_type === 'video') && m.media_data),
@@ -363,7 +419,7 @@ export function MessagesPanel({
     }
   };
 
-  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -373,6 +429,13 @@ export function MessagesPanel({
       onToast('Please choose an image or video file.', true);
       return;
     }
+    setStudioFile(file);
+  };
+
+  const handleDmStudioComplete = async (studioRes: VideoStudioResult) => {
+    const file = studioRes.file;
+    setStudioFile(null);
+    const isImage = file.type.startsWith('image/');
     try {
       if (isImage) {
         const result = await analyzeAndPrepareImage(file, { requireFace: false, maxDim: 1280 });
@@ -380,14 +443,26 @@ export function MessagesPanel({
           onToast(result.error || 'Image blocked by SynthID/AI detector.', true);
           return;
         }
-        setPendingMedia({ type: 'image', dataUrl: result.dataUrl, name: file.name, audit: result.audit });
+        setPendingMedia({
+          type: 'image',
+          dataUrl: result.dataUrl,
+          name: file.name,
+          audit: result.audit,
+          sourceFile: file,
+        });
       } else {
         const result = await analyzeAndPrepareVideo(file, MAX_MEDIA_BYTES);
         if (!result.ok || !result.dataUrl) {
           onToast(result.error || 'Video blocked by SynthID/AI detector.', true);
           return;
         }
-        setPendingMedia({ type: 'video', dataUrl: result.dataUrl, name: file.name, audit: result.audit });
+        setPendingMedia({
+          type: 'video',
+          dataUrl: result.dataUrl,
+          name: file.name,
+          audit: result.audit,
+          sourceFile: file,
+        });
       }
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to inspect media file.', true);
@@ -464,8 +539,10 @@ export function MessagesPanel({
               mediaData: reader.result,
               durationSec,
               mediaAudit: audioCheck.audit,
+              replyToId: replyingTo?.id || null,
             },
           });
+          setReplyingTo(null);
           await loadChat(activePeerId);
           await loadThreads();
         } catch (err) {
@@ -482,8 +559,50 @@ export function MessagesPanel({
     }
   };
 
+  const getReplyPreviewText = (target: { body?: string; media_type?: string }) => {
+    if (target.body && target.body.trim()) return target.body.trim();
+    switch (target.media_type) {
+      case 'image':
+        return '📷 Photo';
+      case 'video':
+        return '🎬 Video';
+      case 'voice':
+        return '🎤 Voice note';
+      case 'payment':
+        return '₦ Payment';
+      case 'shared_post':
+        return 'Shared post';
+      default:
+        return 'Message';
+    }
+  };
+
+  const startReplyingTo = (msg: DirectMessage) => {
+    setEditingMsg(null);
+    setMenuMsg(null);
+    setReplyingTo(msg);
+    window.setTimeout(() => {
+      textareaRef.current?.focus();
+    }, 40);
+  };
+
+  const jumpToMessage = (targetId: string) => {
+    const el = msgRefs.current[targetId];
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedMsgId(targetId);
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedMsgId(null);
+      highlightTimerRef.current = null;
+    }, 1600);
+  };
+
   const startEditingMessage = (msg: DirectMessage) => {
     setPendingMedia(null);
+    setReplyingTo(null);
     setEditingMsg(msg);
     setDraft(msg.body || '');
     setMenuMsg(null);
@@ -528,26 +647,130 @@ export function MessagesPanel({
     }
 
     if (!draft.trim() && !pendingMedia) return;
-    setSending(true);
+    const peerId = activePeerId;
+    const bodyText = draft.trim();
+    const mediaType = pendingMedia ? pendingMedia.type : 'text';
+    const mediaData = pendingMedia ? pendingMedia.dataUrl : '';
+    const mediaAudit = pendingMedia?.audit;
+    const replySnapshot = replyingTo
+      ? {
+          id: replyingTo.id,
+          sender_id: replyingTo.sender_id,
+          body: replyingTo.body || '',
+          media_type: replyingTo.media_type || 'text',
+        }
+      : null;
+    const replyToId = replyingTo?.id || null;
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const optimistic: (typeof localMsgs)[number] = {
+      id: tempId,
+      sender_id: user.id,
+      recipient_id: peerId,
+      body: bodyText,
+      media_type: mediaType,
+      media_data: mediaData,
+      reply_to_id: replyToId,
+      reply_to: replySnapshot,
+      is_read: 0,
+      created_at: new Date().toISOString(),
+      localStatus: 'sending',
+      retryPayload: {
+        peerId,
+        body: bodyText,
+        mediaType,
+        mediaData,
+        mediaAudit,
+        replyToId,
+      },
+    };
+
+    setLocalMsgs((prev) => [...prev, optimistic]);
+    setDraft('');
+    setPendingMedia(null);
+    setReplyingTo(null);
+
     try {
-      await apiRequest(`/api/messages/${activePeerId}`, {
+      await apiRequest(`/api/messages/${peerId}`, {
         method: 'POST',
         body: {
-          body: draft.trim(),
-          mediaType: pendingMedia ? pendingMedia.type : 'text',
-          mediaData: pendingMedia ? pendingMedia.dataUrl : '',
-          mediaAudit: pendingMedia?.audit,
+          body: bodyText,
+          mediaType,
+          mediaData,
+          mediaAudit,
+          replyToId,
         },
       });
-      setDraft('');
-      setPendingMedia(null);
-      await loadChat(activePeerId);
+      setLocalMsgs((prev) => prev.filter((x) => x.id !== tempId));
+      await loadChat(peerId);
       await loadThreads();
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Failed to send message.', true);
-    } finally {
-      setSending(false);
+    } catch {
+      setLocalMsgs((prev) =>
+        prev.map((x) => (x.id === tempId ? { ...x, localStatus: 'failed' } : x))
+      );
     }
+  };
+
+  const handleRetryMessage = async (tempId: string) => {
+    const target = localMsgs.find((x) => x.id === tempId);
+    if (!target || target.localStatus === 'sending') return;
+    setLocalMsgs((prev) =>
+      prev.map((x) => (x.id === tempId ? { ...x, localStatus: 'sending' } : x))
+    );
+    const p = target.retryPayload;
+    try {
+      await apiRequest(`/api/messages/${p.peerId}`, {
+        method: 'POST',
+        body: {
+          body: p.body,
+          mediaType: p.mediaType,
+          mediaData: p.mediaData,
+          durationSec: p.durationSec,
+          mediaAudit: p.mediaAudit,
+          replyToId: p.replyToId,
+        },
+      });
+      setLocalMsgs((prev) => prev.filter((x) => x.id !== tempId));
+      if (activePeerId === p.peerId) {
+        await loadChat(p.peerId);
+      }
+      await loadThreads();
+    } catch {
+      setLocalMsgs((prev) =>
+        prev.map((x) => (x.id === tempId ? { ...x, localStatus: 'failed' } : x))
+      );
+    }
+  };
+
+  const displayedMessages = useMemo(
+    () => [
+      ...messages,
+      ...localMsgs.filter((lm) => lm.recipient_id === activePeerId),
+    ],
+    [messages, localMsgs, activePeerId]
+  );
+
+  const lastOutgoingId = useMemo(() => {
+    for (let i = displayedMessages.length - 1; i >= 0; i -= 1) {
+      if (displayedMessages[i].sender_id === user.id) {
+        return displayedMessages[i].id;
+      }
+    }
+    return null;
+  }, [displayedMessages, user.id]);
+
+  const getReceiptStatus = (
+    m: DirectMessage & { localStatus?: 'sending' | 'failed' }
+  ): 'Sending…' | 'Failed' | 'Seen' | 'Delivered' | 'Sent' | null => {
+    if (m.sender_id !== user.id) return null;
+    if (m.localStatus === 'sending') return 'Sending…';
+    if (m.localStatus === 'failed') return 'Failed';
+    if (m.is_read === 1) return 'Seen';
+    const peerActiveMs = peerInfo?.last_active_at ? Date.parse(peerInfo.last_active_at) : 0;
+    const msgCreatedMs = Date.parse(m.created_at) || 0;
+    const isPeerOnlineNow = peerActiveMs > 0 && Date.now() - peerActiveMs <= 3 * 60 * 1000;
+    const wasDelivered = isPeerOnlineNow || (peerActiveMs > 0 && peerActiveMs >= msgCreatedMs);
+    return wasDelivered ? 'Delivered' : 'Sent';
   };
 
   const formatTimer = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
@@ -950,7 +1173,7 @@ export function MessagesPanel({
                     disabled={isBlockedByMe || hasBlockedMe}
                     onClick={openPayModal}
                   >
-                    <Wallet size={14} /> Pay
+                    <Gift size={14} /> Gift
                   </button>
                   <button
                     id="btn-details-book"
@@ -1149,7 +1372,7 @@ export function MessagesPanel({
                     disabled={isBlockedByMe || hasBlockedMe}
                     onClick={openPayModal}
                   >
-                    ₦ Pay
+                    <Gift size={13} /> Gift
                   </button>
                   <button
                     type="button"
@@ -1164,7 +1387,7 @@ export function MessagesPanel({
 
             {/* Message Stream */}
             <div className="chat-list">
-              {messages.length === 0 ? (
+              {displayedMessages.length === 0 ? (
                 <div className="muted" style={{ textAlign: 'center', padding: '52px 20px', fontSize: 13.5, lineHeight: 1.5 }}>
                   <div style={{ fontWeight: 600, color: 'var(--ink-primary)', marginBottom: 4 }}>
                     {peerInfo.display_alias}
@@ -1172,14 +1395,15 @@ export function MessagesPanel({
                   Say hi to start the conversation. Tap their name above for media, payment, or safety options.
                 </div>
               ) : (
-                messages.map((m, idx) => {
+                displayedMessages.map((m, idx) => {
+                  const localStatus = (m as { localStatus?: 'sending' | 'failed' }).localStatus;
                   const mine = m.sender_id === user.id;
                   const isSelected = selectedIds.includes(m.id);
                   const isEditingThis = editingMsg?.id === m.id;
                   const isStandaloneCard = m.media_type === 'payment' || m.media_type === 'shared_post';
 
-                  const prev = idx > 0 ? messages[idx - 1] : null;
-                  const next = idx < messages.length - 1 ? messages[idx + 1] : null;
+                  const prev = idx > 0 ? displayedMessages[idx - 1] : null;
+                  const next = idx < displayedMessages.length - 1 ? displayedMessages[idx + 1] : null;
                   const prevDate = prev ? formatChatDateLabel(prev.created_at) : '';
                   const currDate = formatChatDateLabel(m.created_at);
                   const showDateDivider = !prev || prevDate !== currDate;
@@ -1216,16 +1440,90 @@ export function MessagesPanel({
                     Boolean(m.media_data) &&
                     !m.body;
 
-                  const showTimestamp = !sameAsNext || Boolean(m.edited_at) || isStandaloneCard;
+                  const receiptStatus = getReceiptStatus(m);
+                  const isLastOutgoing = mine && m.id === lastOutgoingId;
+                  const isMetaExpanded = expandedMetaId === m.id;
+                  const showMetaRow =
+                    localStatus === 'sending' ||
+                    localStatus === 'failed' ||
+                    isLastOutgoing ||
+                    isMetaExpanded ||
+                    Boolean(m.edited_at);
+
+                  const isSwipingThis = swipeMsgId === m.id && swipeOffset < 0;
+                  const isHighlighted = highlightedMsgId === m.id;
+                  const swipeProgress = isSwipingThis ? Math.min(1, Math.abs(swipeOffset) / 44) : 0;
 
                   return (
                     <div key={m.id} style={{ display: 'contents' }}>
                       {showDateDivider && <div className="chat-date-divider">{currDate}</div>}
                       <div
+                        ref={(el) => {
+                          msgRefs.current[m.id] = el;
+                        }}
                         className={`chat-row ${mine ? 'mine' : 'theirs'} ${sameAsPrev ? 'grouped' : ''}`}
-                        onTouchStart={() => startLongPress(m)}
-                        onTouchEnd={clearLongPress}
-                        onTouchMove={clearLongPress}
+                        style={{
+                          position: 'relative',
+                          borderRadius: 14,
+                          background: isHighlighted ? 'rgba(16, 185, 129, 0.16)' : 'transparent',
+                          transition: 'background 0.35s ease',
+                        }}
+                        onTouchStart={(e) => {
+                          startLongPress(m);
+                          if (selectMode) return;
+                          const touch = e.touches[0];
+                          if (!touch) return;
+                          swipeStartRef.current = { id: m.id, x: touch.clientX, y: touch.clientY };
+                        }}
+                        onTouchMove={(e) => {
+                          const start = swipeStartRef.current;
+                          if (!start || start.id !== m.id || selectMode) {
+                            clearLongPress();
+                            return;
+                          }
+                          const touch = e.touches[0];
+                          if (!touch) return;
+                          const dx = touch.clientX - start.x;
+                          const dy = touch.clientY - start.y;
+
+                          if (!start.locked) {
+                            if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+                              if (dx < -6 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+                                start.locked = 'h';
+                                clearLongPress();
+                              } else {
+                                start.locked = 'v';
+                                clearLongPress();
+                              }
+                            }
+                          }
+
+                          if (start.locked === 'h') {
+                            const clamped = Math.max(-66, Math.min(0, dx * 0.85));
+                            setSwipeMsgId(m.id);
+                            setSwipeOffset(clamped);
+                            if (clamped <= -44 && !start.vibrated) {
+                              start.vibrated = true;
+                              if (navigator.vibrate) navigator.vibrate(12);
+                            }
+                          }
+                        }}
+                        onTouchEnd={() => {
+                          clearLongPress();
+                          const start = swipeStartRef.current;
+                          if (start && start.id === m.id && start.locked === 'h' && swipeOffset <= -42) {
+                            startReplyingTo(m);
+                          }
+                          swipeStartRef.current = null;
+                          setSwipeMsgId(null);
+                          setSwipeOffset(0);
+                        }}
+                        onTouchCancel={() => {
+                          clearLongPress();
+                          swipeStartRef.current = null;
+                          setSwipeMsgId(null);
+                          setSwipeOffset(0);
+                        }}
                         onMouseDown={() => startLongPress(m)}
                         onMouseUp={clearLongPress}
                         onMouseLeave={clearLongPress}
@@ -1234,83 +1532,227 @@ export function MessagesPanel({
                           setMenuMsg(m);
                         }}
                         onClick={() => {
-                          if (selectMode) toggleSelectId(m.id);
+                          if (selectMode) {
+                            if (!localStatus) toggleSelectId(m.id);
+                            return;
+                          }
+                          if (localStatus === 'failed') {
+                            handleRetryMessage(m.id);
+                            return;
+                          }
+                          setExpandedMetaId((prevId) => (prevId === m.id ? null : m.id));
                         }}
                       >
-                        {m.media_type === 'payment' ? (
-                          renderPaymentReceipt(m, isSelected)
-                        ) : m.media_type === 'shared_post' ? (
-                          renderSharedPost(m, mine, isSelected)
-                        ) : (
+                        {/* Slide-left reply icon indicator */}
+                        {isSwipingThis && (
                           <div
-                            className={`chat-bubble ${mine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly ? 'media-only' : ''} ${isSelected ? 'selected' : ''}`}
-                            style={isEditingThis ? { boxShadow: '0 0 0 2px var(--safe-emerald)' } : undefined}
+                            style={{
+                              position: 'absolute',
+                              right: 8,
+                              top: '50%',
+                              transform: `translateY(-50%) scale(${0.65 + swipeProgress * 0.35})`,
+                              opacity: swipeProgress,
+                              width: 30,
+                              height: 30,
+                              borderRadius: '50%',
+                              background: swipeProgress >= 1 ? '#10b981' : 'rgba(16, 185, 129, 0.16)',
+                              color: swipeProgress >= 1 ? '#ffffff' : '#10b981',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              pointerEvents: 'none',
+                              transition: 'background 0.12s ease, color 0.12s ease',
+                            }}
                           >
-                            {m.media_type === 'image' && m.media_data && (
-                              <img
-                                src={m.media_data}
-                                alt="Sent photo"
-                                className="chat-media-img"
-                                style={{
-                                  cursor: 'zoom-in',
-                                  marginBottom: m.body ? 6 : 0,
-                                }}
-                                onClick={(e) => {
-                                  if (selectMode) return;
-                                  e.stopPropagation();
-                                  setLightboxImg(m.media_data || null);
-                                }}
-                              />
-                            )}
-                            {m.media_type === 'video' && m.media_data && (
-                              <div
-                                style={{
-                                  width: 248,
-                                  maxWidth: '100%',
-                                  height: 220,
-                                  borderRadius: 13,
-                                  overflow: 'hidden',
-                                  marginBottom: m.body ? 6 : 0,
-                                  background: '#000000',
-                                }}
-                              >
-                                <XVideoPlayer src={m.media_data} mode="inline" />
-                              </div>
-                            )}
-                            {m.media_type === 'voice' && m.media_data && (
-                              <div style={{ marginBottom: m.body ? 6 : 0 }}>
-                                <audio src={m.media_data} controls className="chat-audio" />
-                                {m.duration_sec ? (
-                                  <div style={{ fontSize: 11, opacity: 0.72, marginTop: 2 }}>
-                                    Voice note · {formatTimer(m.duration_sec)}
-                                  </div>
-                                ) : null}
-                              </div>
-                            )}
-                            {m.body && (
-                              <div
-                                style={{
-                                  wordBreak: 'break-word',
-                                  whiteSpace: 'pre-wrap',
-                                  padding: m.media_type === 'image' || m.media_type === 'video' ? '2px 4px 1px' : 0,
-                                }}
-                              >
-                                {mine ? (
-                                  m.body
-                                ) : (
-                                  <RichPostText text={m.body} onOpenProfile={onOpenProfile} />
-                                )}
-                              </div>
-                            )}
+                            <Reply size={15} />
                           </div>
                         )}
 
-                        {showTimestamp && (
-                          <div className="chat-meta-row tabular">
-                            {m.edited_at ? <span style={{ fontStyle: 'italic' }}>Edited · </span> : ''}
-                            {formatMessageTime(m.created_at)}
-                          </div>
-                        )}
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: mine ? 'flex-end' : 'flex-start',
+                            maxWidth: '100%',
+                            transform: isSwipingThis ? `translateX(${swipeOffset}px)` : 'translateX(0)',
+                            transition: isSwipingThis ? 'none' : 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)',
+                          }}
+                        >
+                          {m.media_type === 'payment' ? (
+                            renderPaymentReceipt(m, isSelected)
+                          ) : m.media_type === 'shared_post' ? (
+                            renderSharedPost(m, mine, isSelected)
+                          ) : (
+                            <div
+                              className={`chat-bubble ${mine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly && !m.reply_to ? 'media-only' : ''} ${isSelected ? 'selected' : ''}`}
+                              style={
+                                isEditingThis || isHighlighted
+                                  ? { boxShadow: '0 0 0 2px var(--safe-emerald)' }
+                                  : undefined
+                              }
+                            >
+                              {m.reply_to && (
+                                <div
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={(e) => {
+                                    if (selectMode) return;
+                                    e.stopPropagation();
+                                    jumpToMessage(m.reply_to!.id);
+                                  }}
+                                  style={{
+                                    marginBottom: 6,
+                                    padding: '6px 9px',
+                                    borderRadius: 9,
+                                    borderLeft: mine ? '3px solid rgba(255,255,255,0.85)' : '3px solid #10b981',
+                                    background: mine ? 'rgba(0, 0, 0, 0.16)' : 'rgba(16, 185, 129, 0.1)',
+                                    cursor: 'pointer',
+                                    maxWidth: '100%',
+                                  }}
+                                >
+                                  <div
+                                    style={{
+                                      fontSize: 11.5,
+                                      fontWeight: 700,
+                                      color: mine ? '#ffffff' : '#10b981',
+                                      marginBottom: 2,
+                                    }}
+                                  >
+                                    {m.reply_to.sender_id === user.id ? 'You' : peerInfo.display_alias}
+                                  </div>
+                                  <div
+                                    style={{
+                                      fontSize: 12,
+                                      opacity: mine ? 0.88 : 0.78,
+                                      display: '-webkit-box',
+                                      WebkitLineClamp: 2,
+                                      WebkitBoxOrient: 'vertical',
+                                      overflow: 'hidden',
+                                      wordBreak: 'break-word',
+                                    }}
+                                  >
+                                    {getReplyPreviewText(m.reply_to)}
+                                  </div>
+                                </div>
+                              )}
+
+                              {m.media_type === 'image' && m.media_data && (
+                                <img
+                                  src={m.media_data}
+                                  alt="Sent photo"
+                                  className="chat-media-img"
+                                  style={{
+                                    cursor: 'zoom-in',
+                                    marginBottom: m.body ? 6 : 0,
+                                  }}
+                                  onClick={(e) => {
+                                    if (selectMode) return;
+                                    e.stopPropagation();
+                                    setLightboxImg(m.media_data || null);
+                                  }}
+                                />
+                              )}
+                              {m.media_type === 'video' && m.media_data && (
+                                <div
+                                  style={{
+                                    width: 248,
+                                    maxWidth: '100%',
+                                    height: 220,
+                                    borderRadius: 13,
+                                    overflow: 'hidden',
+                                    marginBottom: m.body ? 6 : 0,
+                                    background: '#000000',
+                                  }}
+                                >
+                                  <XVideoPlayer src={m.media_data} mode="inline" />
+                                </div>
+                              )}
+                              {m.media_type === 'voice' && m.media_data && (
+                                <div style={{ marginBottom: m.body ? 6 : 0 }}>
+                                  <audio src={m.media_data} controls className="chat-audio" />
+                                  {m.duration_sec ? (
+                                    <div style={{ fontSize: 11, opacity: 0.72, marginTop: 2 }}>
+                                      Voice note · {formatTimer(m.duration_sec)}
+                                    </div>
+                                  ) : null}
+                                </div>
+                              )}
+                              {m.body && (
+                                <div
+                                  style={{
+                                    wordBreak: 'break-word',
+                                    whiteSpace: 'pre-wrap',
+                                    padding: m.media_type === 'image' || m.media_type === 'video' ? '2px 4px 1px' : 0,
+                                  }}
+                                >
+                                  {mine ? (
+                                    m.body
+                                  ) : (
+                                    <RichPostText text={m.body} onOpenProfile={onOpenProfile} />
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {showMetaRow && (
+                            <div
+                              className="chat-meta-row tabular"
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 5,
+                                marginTop: 4,
+                                fontSize: 11.5,
+                              }}
+                            >
+                              {localStatus === 'failed' ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleRetryMessage(m.id);
+                                  }}
+                                  style={{
+                                    background: 'none',
+                                    border: 'none',
+                                    padding: 0,
+                                    color: 'var(--sos-crimson)',
+                                    fontSize: 11.5,
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  Failed · Tap to retry
+                                </button>
+                              ) : (
+                                <>
+                                  {m.edited_at && <span style={{ fontStyle: 'italic' }}>Edited</span>}
+                                  {receiptStatus && (
+                                    <span
+                                      style={{
+                                        fontWeight: receiptStatus === 'Seen' ? 600 : 500,
+                                        color:
+                                          receiptStatus === 'Seen'
+                                            ? '#10b981'
+                                            : 'var(--ink-muted)',
+                                      }}
+                                    >
+                                      {m.edited_at ? '· ' : ''}
+                                      {receiptStatus}
+                                    </span>
+                                  )}
+                                  {(isMetaExpanded || (!mine && !receiptStatus)) && (
+                                    <span>
+                                      {receiptStatus || m.edited_at ? '· ' : ''}
+                                      {formatMessageTime(m.created_at)}
+                                    </span>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -1357,6 +1799,47 @@ export function MessagesPanel({
                     borderRadius: 8,
                   }}
                 />
+              </div>
+            )}
+
+            {replyingTo && !editingMsg && (
+              <div
+                className="chat-banner"
+                style={{
+                  borderLeft: '3px solid #10b981',
+                  padding: '8px 12px',
+                  background: 'var(--bg-elevated)',
+                }}
+              >
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="row" style={{ gap: 5, fontSize: 12, fontWeight: 700, color: '#10b981' }}>
+                    <Reply size={12} />
+                    <span>
+                      Replying to {replyingTo.sender_id === user.id ? 'yourself' : peerInfo.display_alias}
+                    </span>
+                  </div>
+                  <div
+                    className="muted"
+                    style={{
+                      fontSize: 12.5,
+                      marginTop: 2,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {getReplyPreviewText(replyingTo)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  aria-label="Cancel reply"
+                  style={{ width: 28, height: 28 }}
+                  onClick={() => setReplyingTo(null)}
+                >
+                  <X size={15} />
+                </button>
               </div>
             )}
 
@@ -1412,11 +1895,32 @@ export function MessagesPanel({
                     {pendingMedia.name}
                   </span>
                 </div>
-                <button type="button" className="btn btn-ghost btn-icon" style={{ width: 28, height: 28 }} onClick={() => setPendingMedia(null)}>
-                  <X size={15} />
-                </button>
+                <div className="row" style={{ gap: 4, flexShrink: 0 }}>
+                  {pendingMedia.sourceFile && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ height: 28, padding: '0 8px', fontSize: 12, color: 'var(--safe-emerald)', fontWeight: 700 }}
+                      onClick={() => setStudioFile(pendingMedia.sourceFile || null)}
+                    >
+                      <Edit3 size={13} /> Edit
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-ghost btn-icon" style={{ width: 28, height: 28 }} onClick={() => setPendingMedia(null)}>
+                    <X size={15} />
+                  </button>
+                </div>
               </div>
             )}
+
+            <VideoStudioModal
+              open={Boolean(studioFile)}
+              initialFile={studioFile}
+              confirmLabel="Done"
+              onClose={() => setStudioFile(null)}
+              onComplete={handleDmStudioComplete}
+              onToast={onToast}
+            />
 
             <input
               ref={fileInputRef}
@@ -1541,6 +2045,13 @@ export function MessagesPanel({
             {menuMsg && (
               <div className="modal-backdrop" onClick={() => setMenuMsg(null)}>
                 <div className="modal-sheet" style={{ padding: 12 }} onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    className="drawer-item"
+                    onClick={() => startReplyingTo(menuMsg)}
+                  >
+                    <span className="drawer-item-left"><Reply size={17} /> Reply</span>
+                  </button>
                   {menuMsg.body && menuMsg.media_type !== 'payment' && (
                     <button
                       type="button"
@@ -1593,11 +2104,11 @@ export function MessagesPanel({
           </>
         )}
 
-        {/* Modal: Direct In-Chat Payment */}
+        {/* Modal: Direct In-Chat Gift */}
         {showPayModal && (
           <div className="modal-backdrop" onClick={() => setShowPayModal(false)}>
             <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-              <h2 style={{ fontSize: 17, fontWeight: 600, marginBottom: 4 }}>Pay {peerInfo.display_alias}</h2>
+              <h2 style={{ fontSize: 17, fontWeight: 600, marginBottom: 4 }}>Gift {peerInfo.display_alias}</h2>
               <div className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
                 Wallet balance: <strong className="tabular">{walletBalance !== null ? formatNgn(walletBalance) : '…'}</strong>
               </div>
@@ -1662,7 +2173,7 @@ export function MessagesPanel({
                 <div className="grid-2" style={{ marginTop: 6 }}>
                   <button type="button" className="btn btn-secondary" onClick={() => setShowPayModal(false)}>Cancel</button>
                   <button id="btn-confirm-pay" type="submit" className="btn btn-primary" disabled={paying}>
-                    {paying ? 'Sending…' : `Pay ${formatNgn(Number(payAmount) || 0)}`}
+                    {paying ? 'Sending…' : `Gift ${formatNgn(Number(payAmount) || 0)}`}
                   </button>
                 </div>
               </form>
@@ -1744,25 +2255,48 @@ export function MessagesPanel({
                         @{t.peer.username}
                       </span>
                     </div>
-                    <span className="muted" style={{ fontSize: 12, flexShrink: 0, whiteSpace: 'nowrap' }}>
+                    <span
+                      className="muted"
+                      style={{
+                        fontSize: 12,
+                        flexShrink: 0,
+                        whiteSpace: 'nowrap',
+                        fontWeight: t.unreadCount > 0 ? 700 : 400,
+                        color: t.unreadCount > 0 ? '#10b981' : undefined,
+                      }}
+                    >
                       {formatRelativeTime(t.lastAt)}
                     </span>
                   </div>
-                  <div className="row-between" style={{ marginTop: 3, gap: 8 }}>
+                  <div className="row-between" style={{ marginTop: 3, gap: 10 }}>
                     <span
-                      className="muted"
+                      className={t.unreadCount > 0 ? undefined : 'muted'}
                       style={{
                         fontSize: 13.5,
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
                         whiteSpace: 'nowrap',
-                        fontWeight: t.unreadCount > 0 ? 600 : 400,
+                        fontWeight: t.unreadCount > 0 ? 700 : 400,
                         color: t.unreadCount > 0 ? 'var(--ink-primary)' : undefined,
                       }}
                     >
                       {t.lastMessage}
                     </span>
-                    {t.unreadCount > 0 && <span className="badge badge-sos">{t.unreadCount}</span>}
+                    {t.unreadCount > 0 && (
+                      <span
+                        className="tabular"
+                        aria-label={`${t.unreadCount} unread messages`}
+                        style={{
+                          flexShrink: 0,
+                          color: '#10b981',
+                          fontSize: 13.5,
+                          fontWeight: 800,
+                          lineHeight: 1,
+                        }}
+                      >
+                        {t.unreadCount}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1771,38 +2305,54 @@ export function MessagesPanel({
         </div>
       )}
 
-      <div>
-        <div className="section-heading" style={{ padding: '14px 16px 4px', margin: 0 }}>
-          Start a conversation
-        </div>
-        {profiles.map((p) => (
-          <div key={p.id} className="list-row row-between">
-            <div className="row" style={{ gap: 10, minWidth: 0, overflow: 'hidden' }}>
-              <Avatar name={p.display_alias} avatarUrl={p.avatar_url} size={38} onClick={() => onOpenProfile(p.username)} />
-              <div style={{ minWidth: 0, overflow: 'hidden' }}>
-                <div className="row" style={{ gap: 4, fontWeight: 600, fontSize: 14 }}>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.display_alias}</span>
-                  {p.kyc_status === 'VERIFIED' && <VerifiedBadge size={13} />}
-                </div>
-                <div className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  @{p.username} · {p.city}
-                </div>
+      {(() => {
+        const activeIds = new Set(threads.map((t) => t.peer.id));
+        const suggestions = mutualSuggestions.filter((p) => !activeIds.has(p.id));
+        if (suggestions.length === 0) {
+          if (threads.length === 0) {
+            return (
+              <div className="section-pad muted" style={{ textAlign: 'center', padding: '44px 20px', fontSize: 13.5 }}>
+                No conversations yet. Mutual subscribers will appear here to start chatting.
               </div>
+            );
+          }
+          return null;
+        }
+        return (
+          <div>
+            <div className="section-heading" style={{ padding: '14px 16px 4px', margin: 0 }}>
+              Start a conversation
             </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              style={{ flexShrink: 0 }}
-              onClick={() => {
-                setShowDetails(false);
-                setActivePeerId(p.id);
-              }}
-            >
-              Message
-            </button>
+            {suggestions.map((p) => (
+              <div key={p.id} className="list-row row-between">
+                <div className="row" style={{ gap: 10, minWidth: 0, overflow: 'hidden' }}>
+                  <Avatar name={p.display_alias} avatarUrl={p.avatar_url} size={38} onClick={() => onOpenProfile(p.username)} />
+                  <div style={{ minWidth: 0, overflow: 'hidden' }}>
+                    <div className="row" style={{ gap: 4, fontWeight: 600, fontSize: 14 }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.display_alias}</span>
+                      {p.kyc_status === 'VERIFIED' && <VerifiedBadge size={13} />}
+                    </div>
+                    <div className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      @{p.username}{p.city ? ` · ${p.city}` : ''}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ flexShrink: 0 }}
+                  onClick={() => {
+                    setShowDetails(false);
+                    setActivePeerId(p.id);
+                  }}
+                >
+                  Message
+                </button>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        );
+      })()}
     </div>
   );
 }

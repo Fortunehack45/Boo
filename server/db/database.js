@@ -40,12 +40,41 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!cols.includes('safety_pins_configured')) {
     db.exec('ALTER TABLE users ADD COLUMN safety_pins_configured INTEGER NOT NULL DEFAULT 0');
   }
+  if (!cols.includes('is_organization')) {
+    db.exec('ALTER TABLE users ADD COLUMN is_organization INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!cols.includes('org_verified')) {
+    db.exec('ALTER TABLE users ADD COLUMN org_verified INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!cols.includes('org_name')) {
+    db.exec("ALTER TABLE users ADD COLUMN org_name TEXT NOT NULL DEFAULT ''");
+  }
+  if (!cols.includes('org_registration_number')) {
+    db.exec("ALTER TABLE users ADD COLUMN org_registration_number TEXT NOT NULL DEFAULT ''");
+  }
+  if (!cols.includes('org_status')) {
+    db.exec("ALTER TABLE users ADD COLUMN org_status TEXT NOT NULL DEFAULT 'NONE'");
+  }
+  if (!cols.includes('verified_at')) {
+    db.exec('ALTER TABLE users ADD COLUMN verified_at TEXT');
+    db.exec("UPDATE users SET verified_at = created_at WHERE kyc_status = 'VERIFIED' AND verified_at IS NULL");
+  }
+  if (!cols.includes('allow_tags')) {
+    db.exec('ALTER TABLE users ADD COLUMN allow_tags INTEGER NOT NULL DEFAULT 1');
+  }
+  if (!cols.includes('message_privacy')) {
+    db.exec("ALTER TABLE users ADD COLUMN message_privacy TEXT NOT NULL DEFAULT 'everyone'");
+  }
   const subCols = db.prepare('PRAGMA table_info(subscriptions)').all().map((c) => c.name);
   if (!subCols.includes('amount_paid_ngn')) {
     db.exec('ALTER TABLE subscriptions ADD COLUMN amount_paid_ngn INTEGER NOT NULL DEFAULT 0');
   }
   if (!subCols.includes('expires_at')) {
     db.exec('ALTER TABLE subscriptions ADD COLUMN expires_at TEXT');
+  }
+  const msgCols = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
+  if (!msgCols.includes('reply_to_id')) {
+    db.exec('ALTER TABLE messages ADD COLUMN reply_to_id TEXT');
   }
   const postCols = db.prepare('PRAGMA table_info(posts)').all().map((c) => c.name);
   if (!postCols.includes('subscribers_only')) {

@@ -1,15 +1,77 @@
-import { useState } from 'react';
-import { ChevronRight, EyeOff, Lock, LogOut, MapPin, Navigation, ShieldCheck, Users } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  Building2,
+  ChevronRight,
+  CreditCard,
+  Lock,
+  LogOut,
+  MapPin,
+  Navigation,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Users,
+} from 'lucide-react';
 import { apiRequest, getRealDevicePosition, type User } from '../api';
+import { VerifiedBadge } from './VerifiedBadge';
 
 interface SettingsPanelProps {
   user: User;
   locationAccess: 'granted' | 'denied' | 'prompt';
   onRefresh: () => Promise<void>;
   onOpenSafetyTab: (sub: 'contacts' | 'kyc') => void;
-  onQuickHide: () => void;
   onLogout: () => void;
   onToast: (msg: string, isError?: boolean) => void;
+}
+
+type SettingsSection = 'menu' | 'account' | 'organization' | 'privacy' | 'pricing' | 'pins';
+
+function SwitchToggle({
+  id,
+  checked,
+  disabled,
+  onClick,
+}: {
+  id: string;
+  checked: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      id={id}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={onClick}
+      style={{
+        width: 44,
+        height: 26,
+        borderRadius: 999,
+        border: 'none',
+        padding: 2,
+        background: checked ? 'var(--safe-emerald)' : 'var(--border-strong)',
+        cursor: 'pointer',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: checked ? 'flex-end' : 'flex-start',
+        transition: 'background-color 0.16s ease',
+        flexShrink: 0,
+      }}
+    >
+      <span
+        style={{
+          width: 22,
+          height: 22,
+          borderRadius: '50%',
+          background: '#FFFFFF',
+          boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+        }}
+      />
+    </button>
+  );
 }
 
 export function SettingsPanel({
@@ -17,10 +79,10 @@ export function SettingsPanel({
   locationAccess,
   onRefresh,
   onOpenSafetyTab,
-  onQuickHide,
   onLogout,
   onToast,
 }: SettingsPanelProps) {
+  const [section, setSection] = useState<SettingsSection>('menu');
   const [detecting, setDetecting] = useState(false);
   const [togglingLoc, setTogglingLoc] = useState(false);
   const [togglingSubscribers, setTogglingSubscribers] = useState(false);
@@ -30,10 +92,45 @@ export function SettingsPanel({
   const [safePin, setSafePin] = useState('');
   const [duressPin, setDuressPin] = useState('');
   const [savingPins, setSavingPins] = useState(false);
+  const [switchingAccount, setSwitchingAccount] = useState(false);
+  const [orgNameInput, setOrgNameInput] = useState(user.org_name || user.display_alias || '');
+  const [orgRegInput, setOrgRegInput] = useState(user.org_registration_number || '');
+  const [savingOrg, setSavingOrg] = useState(false);
+  const [affiliates, setAffiliates] = useState<
+    Array<{ id: string; display_alias: string; username: string; avatar_url: string; role_label?: string }>
+  >([]);
+  const [affHandle, setAffHandle] = useState('');
+  const [affRole, setAffRole] = useState('');
+  const [addingAff, setAddingAff] = useState(false);
+
+  const isCreator = user.role !== 'client';
+  const isOrgVerified = Boolean(user.org_verified);
+
+  useEffect(() => {
+    if (section !== 'organization' || !isOrgVerified) return;
+    apiRequest<{ affiliates: typeof affiliates }>('/api/organization/affiliates')
+      .then((res) => setAffiliates(res.affiliates || []))
+      .catch(() => {});
+  }, [section, isOrgVerified]);
+
+  useEffect(() => {
+    const win = window as unknown as { __booSubBack?: (() => boolean) | null };
+    win.__booSubBack = () => {
+      if (section !== 'menu') {
+        setSection('menu');
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      win.__booSubBack = null;
+    };
+  }, [section]);
 
   const showLocOnPosts = user.show_location_on_posts !== 0;
   const showSubscribersPublic = (user.show_subscribers_public ?? user.show_subscriptions_public) !== 0;
   const showSubscribingPublic = (user.show_subscribing_public ?? user.show_subscriptions_public) !== 0;
+  const currentPrice = user.subscription_price_ngn ?? 5000;
 
   const handleDetectLocation = async () => {
     setDetecting(true);
@@ -44,9 +141,9 @@ export function SettingsPanel({
         body: { lat: pos.lat, lng: pos.lng },
       });
       await onRefresh();
-      onToast(`Real location verified: ${res.detected.name}`);
+      onToast(`Location updated: ${res.detected.name}`);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Unable to detect real device location.', true);
+      onToast(err instanceof Error ? err.message : 'Unable to detect device location.', true);
     } finally {
       setDetecting(false);
     }
@@ -61,7 +158,7 @@ export function SettingsPanel({
         body: { showLocationOnPosts: next },
       });
       await onRefresh();
-      onToast(next ? 'Location will appear on your new posts.' : 'Location hidden on your new posts.');
+      onToast(next ? 'Location will appear on new posts.' : 'Location hidden on new posts.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to update setting.', true);
     } finally {
@@ -78,13 +175,9 @@ export function SettingsPanel({
         body: { showSubscribersPublic: next },
       });
       await onRefresh();
-      onToast(
-        next
-          ? 'Your Subscribers list is now visible to everyone.'
-          : 'Your Subscribers list is now hidden from other users.'
-      );
+      onToast(next ? 'Subscribers list is now public.' : 'Subscribers list is now private.');
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Unable to update privacy setting.', true);
+      onToast(err instanceof Error ? err.message : 'Unable to update setting.', true);
     } finally {
       setTogglingSubscribers(false);
     }
@@ -99,15 +192,32 @@ export function SettingsPanel({
         body: { showSubscribingPublic: next },
       });
       await onRefresh();
-      onToast(
-        next
-          ? 'Your Subscribing list is now visible to everyone.'
-          : 'Your Subscribing list is now hidden from other users.'
-      );
+      onToast(next ? 'Subscribing list is now public.' : 'Subscribing list is now private.');
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Unable to update privacy setting.', true);
+      onToast(err instanceof Error ? err.message : 'Unable to update setting.', true);
     } finally {
       setTogglingSubscribing(false);
+    }
+  };
+
+  const handleSaveSubPrice = async () => {
+    const amount = Math.round(Number(subPriceInput));
+    if (!Number.isFinite(amount) || amount < 500 || amount > 500000) {
+      onToast('Enter a monthly price between ₦500 and ₦500,000.', true);
+      return;
+    }
+    setSavingSubPrice(true);
+    try {
+      await apiRequest('/api/settings', {
+        method: 'PATCH',
+        body: { subscriptionPriceNgn: amount },
+      });
+      await onRefresh();
+      onToast(`Monthly price set to ₦${amount.toLocaleString('en-NG')}/mo.`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update price.', true);
+    } finally {
+      setSavingSubPrice(false);
     }
   };
 
@@ -119,9 +229,10 @@ export function SettingsPanel({
         method: 'POST',
         body: { safePin, duressPin },
       });
+      await onRefresh();
       setSafePin('');
       setDuressPin('');
-      onToast('Safety PINs updated.');
+      onToast('Safety PINs saved to your profile.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to update PINs.', true);
     } finally {
@@ -129,321 +240,686 @@ export function SettingsPanel({
     }
   };
 
-  return (
-    <div>
-      <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
-        <h1 className="page-title">Settings</h1>
-      </div>
+  const handleSwitchAccountType = async (target: 'creator' | 'member') => {
+    setSwitchingAccount(true);
+    try {
+      await apiRequest('/api/settings', {
+        method: 'PATCH',
+        body: { accountType: target },
+      });
+      await onRefresh();
+      onToast(
+        target === 'creator'
+          ? 'Switched to Creator account. You can now enable subscriptions and set your price.'
+          : 'Switched to Member account. People can follow you for free.'
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to switch account type.', true);
+    } finally {
+      setSwitchingAccount(false);
+    }
+  };
 
-      {/* Location & Privacy */}
-      <div className="section-heading" style={{ padding: '16px 16px 6px', margin: 0 }}>
-        Location &amp; Privacy
-      </div>
+  const renderSubHeader = (title: string) => (
+    <div
+      className="row"
+      style={{
+        padding: '12px 12px',
+        borderBottom: '1px solid var(--border-hairline)',
+        gap: 10,
+      }}
+    >
+      <button
+        type="button"
+        className="btn btn-ghost btn-icon"
+        aria-label="Back to settings"
+        onClick={() => setSection('menu')}
+      >
+        <ArrowLeft size={20} />
+      </button>
+      <h1 className="page-title" style={{ margin: 0, fontSize: 17 }}>{title}</h1>
+    </div>
+  );
 
-      <div className="list-row">
-        <div className="row-between" style={{ gap: 12 }}>
-          <div style={{ minWidth: 0 }}>
-            <div className="row" style={{ gap: 6, fontWeight: 500, fontSize: 14 }}>
-              <MapPin size={15} color="#0E7C5F" /> Auto-detected location
-              {locationAccess === 'granted' && <span className="badge badge-safe">Live GPS</span>}
-              {locationAccess === 'denied' && <span className="badge badge-warn">Permission off</span>}
-            </div>
-            <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>
-              {user.precise_location || user.city}
-            </div>
-            <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
-              {locationAccess === 'denied'
-                ? 'Allow location access in your browser so the app can verify your real area.'
-                : 'Detected automatically from your real device GPS.'}
-            </div>
-          </div>
-          <button
-            id="btn-detect-location"
-            type="button"
-            className="btn btn-secondary btn-sm"
-            style={{ flexShrink: 0 }}
-            disabled={detecting}
-            onClick={handleDetectLocation}
-          >
-            <Navigation size={13} /> {detecting ? 'Locating…' : 'Refresh'}
-          </button>
-        </div>
-      </div>
+  // Subpage 0: Account Type (Member vs Creator)
+  if (section === 'account') {
+    return (
+      <div>
+        {renderSubHeader('Account Type')}
+        <div style={{ padding: '18px 16px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <p className="muted" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5 }}>
+            Choose how people connect with your profile on Boo. Following is always free on both account types.
+          </p>
 
-      <div className="list-row">
-        <div className="row-between" style={{ gap: 12 }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 500, fontSize: 14 }}>Show location on posts</div>
-            <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
-              {showLocOnPosts ? 'Your detected area is tagged on new posts.' : 'New posts are published without a location tag.'}
-            </div>
-          </div>
-          <button
-            id="toggle-post-location"
-            type="button"
-            role="switch"
-            aria-checked={showLocOnPosts}
-            disabled={togglingLoc}
-            onClick={handleTogglePostLocation}
+          <div
+            className="card-subtle"
             style={{
-              width: 44,
-              height: 26,
-              borderRadius: 999,
-              border: 'none',
-              padding: 2,
-              background: showLocOnPosts ? 'var(--safe-emerald)' : 'var(--border-strong)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: showLocOnPosts ? 'flex-end' : 'flex-start',
-              transition: 'background-color 0.16s ease',
-              flexShrink: 0,
+              padding: 14,
+              border: !isCreator ? '1.5px solid var(--safe-emerald)' : '1px solid var(--border-hairline)',
             }}
           >
-            <span
-              style={{
-                width: 22,
-                height: 22,
-                borderRadius: '50%',
-                background: '#FFFFFF',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
-              }}
-            />
-          </button>
-        </div>
-      </div>
-
-      <div className="list-row">
-        <div className="row-between" style={{ gap: 12 }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 500, fontSize: 14 }}>Public Subscribers</div>
-            <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
-              {showSubscribersPublic
-                ? 'Everyone can view who subscribes to you.'
-                : 'Hidden from other users — only you can view your Subscribers.'}
+            <div className="row-between" style={{ marginBottom: 4 }}>
+              <strong style={{ fontSize: 15 }}>Member Account</strong>
+              {!isCreator && (
+                <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--safe-emerald)' }}>Current</span>
+              )}
             </div>
+            <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.45 }}>
+              Free profile. Anyone can follow you for free, and you can follow or subscribe to creators. Paid subscriptions are disabled.
+            </p>
           </div>
-          <button
-            id="toggle-subscribers-public"
-            type="button"
-            role="switch"
-            aria-checked={showSubscribersPublic}
-            disabled={togglingSubscribers}
-            onClick={handleToggleSubscribersPublic}
+
+          <div
+            className="card-subtle"
             style={{
-              width: 44,
-              height: 26,
-              borderRadius: 999,
-              border: 'none',
-              padding: 2,
-              background: showSubscribersPublic ? 'var(--safe-emerald)' : 'var(--border-strong)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: showSubscribersPublic ? 'flex-end' : 'flex-start',
-              transition: 'background-color 0.16s ease',
-              flexShrink: 0,
+              padding: 14,
+              border: isCreator ? '1.5px solid var(--safe-emerald)' : '1px solid var(--border-hairline)',
             }}
           >
-            <span
-              style={{
-                width: 22,
-                height: 22,
-                borderRadius: '50%',
-                background: '#FFFFFF',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
-              }}
-            />
-          </button>
-        </div>
-      </div>
-
-      <div className="list-row">
-        <div className="row-between" style={{ gap: 12 }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 500, fontSize: 14 }}>Public Subscribing</div>
-            <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
-              {showSubscribingPublic
-                ? 'Everyone can view who you subscribe to.'
-                : 'Hidden from other users — only you can view who you subscribe to.'}
+            <div className="row-between" style={{ marginBottom: 4 }}>
+              <strong style={{ fontSize: 15 }}>Creator Account</strong>
+              {isCreator && (
+                <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--safe-emerald)' }}>Current</span>
+              )}
             </div>
+            <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.45 }}>
+              Unlocks paid monthly subscriptions, custom subscription pricing, and subscribers-only posts — while still letting anyone follow you for free.
+            </p>
           </div>
-          <button
-            id="toggle-subscribing-public"
-            type="button"
-            role="switch"
-            aria-checked={showSubscribingPublic}
-            disabled={togglingSubscribing}
-            onClick={handleToggleSubscribingPublic}
-            style={{
-              width: 44,
-              height: 26,
-              borderRadius: 999,
-              border: 'none',
-              padding: 2,
-              background: showSubscribingPublic ? 'var(--safe-emerald)' : 'var(--border-strong)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: showSubscribingPublic ? 'flex-end' : 'flex-start',
-              transition: 'background-color 0.16s ease',
-              flexShrink: 0,
-            }}
-          >
-            <span
-              style={{
-                width: 22,
-                height: 22,
-                borderRadius: '50%',
-                background: '#FFFFFF',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
-              }}
-            />
-          </button>
-        </div>
-      </div>
 
-      {/* Paid Subscription Pricing */}
-      <div className="section-heading" style={{ padding: '18px 16px 6px', margin: 0 }}>
-        Monthly Subscription Price
-      </div>
-      <div className="list-row">
-        <div className="muted" style={{ fontSize: 12.5, marginBottom: 10 }}>
-          Set how much people pay per month from their wallet to subscribe to you and unlock your subscriber-only posts, photos, and videos.
-        </div>
-        <div className="row-wrap" style={{ gap: 6, marginBottom: 10 }}>
-          {[2000, 5000, 10000, 25000].map((preset) => (
+          {user.role !== 'admin' && (
             <button
-              key={preset}
+              id="btn-switch-account-type"
               type="button"
-              className={`btn btn-sm ${Number(subPriceInput) === preset ? 'btn-safe' : 'btn-secondary'}`}
-              style={{ height: 30, fontSize: 12 }}
-              onClick={() => setSubPriceInput(String(preset))}
+              className={`btn ${isCreator ? 'btn-secondary' : 'btn-safe'} btn-block`}
+              disabled={switchingAccount}
+              onClick={() => handleSwitchAccountType(isCreator ? 'member' : 'creator')}
             >
-              ₦{preset.toLocaleString('en-NG')}
+              {switchingAccount
+                ? 'Updating account…'
+                : isCreator
+                  ? 'Switch to Member Account'
+                  : 'Switch to Creator Account'}
             </button>
-          ))}
+          )}
         </div>
-        <div className="row" style={{ gap: 8 }}>
-          <input
-            id="input-subscription-price"
-            type="number"
-            min={500}
-            max={500000}
-            step={500}
-            className="input tabular"
-            style={{ flex: 1 }}
-            value={subPriceInput}
-            onChange={(e) => setSubPriceInput(e.target.value)}
-            placeholder="5000"
-          />
+      </div>
+    );
+  }
+
+  // Subpage 0b: Organization Verification & Affiliates
+  if (section === 'organization') {
+    const handleRegisterOrg = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setSavingOrg(true);
+      try {
+        const res = await apiRequest<{ message: string }>('/api/organization/register', {
+          method: 'POST',
+          body: { orgName: orgNameInput.trim(), registrationNumber: orgRegInput.trim() },
+        });
+        await onRefresh();
+        onToast(res.message || 'Organization registration saved.');
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Unable to register organization.', true);
+      } finally {
+        setSavingOrg(false);
+      }
+    };
+
+    const handleAddAffiliate = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!affHandle.trim()) return;
+      setAddingAff(true);
+      try {
+        const res = await apiRequest<{ affiliate: (typeof affiliates)[number] }>('/api/organization/affiliates', {
+          method: 'POST',
+          body: { username: affHandle.trim(), roleLabel: affRole.trim() },
+        });
+        setAffiliates((prev) => [res.affiliate, ...prev.filter((a) => a.id !== res.affiliate.id)]);
+        setAffHandle('');
+        setAffRole('');
+        onToast(`Added @${res.affiliate.username} as a verified affiliate.`);
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Unable to add affiliate.', true);
+      } finally {
+        setAddingAff(false);
+      }
+    };
+
+    const handleRemoveAffiliate = async (affiliateId: string) => {
+      try {
+        await apiRequest(`/api/organization/affiliates/${encodeURIComponent(affiliateId)}`, { method: 'DELETE' });
+        setAffiliates((prev) => prev.filter((a) => a.id !== affiliateId));
+        onToast('Affiliate removed.');
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Unable to remove affiliate.', true);
+      }
+    };
+
+    return (
+      <div>
+        {renderSubHeader('Organization Verification')}
+        <div style={{ padding: '18px 16px', display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <div className="card-subtle" style={{ padding: 14 }}>
+            <div className="row" style={{ gap: 8, marginBottom: 6 }}>
+              <VerifiedBadge size={20} isOrg />
+              <strong style={{ fontSize: 15 }}>
+                {isOrgVerified ? 'Verified Organization Active' : 'Boo Verified Organizations'}
+              </strong>
+            </div>
+            <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>
+              {isOrgVerified
+                ? `${user.org_name || user.display_alias} (${user.org_registration_number}) carries the shiny diamond-green organization badge and can link verified accounts as official affiliates.`
+                : 'Register your organization to receive the shiny diamond-green verification badge and affiliate verified team accounts under your profile.'}
+            </p>
+          </div>
+
+          {!isOrgVerified ? (
+            <form onSubmit={handleRegisterOrg} className="form-stack">
+              <div className="field">
+                <label htmlFor="input-org-name">Organization name</label>
+                <input
+                  id="input-org-name"
+                  className="input"
+                  placeholder="e.g. Boo Technologies Ltd"
+                  value={orgNameInput}
+                  onChange={(e) => setOrgNameInput(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="input-org-reg">Registration / CAC number</label>
+                <input
+                  id="input-org-reg"
+                  className="input"
+                  placeholder="e.g. RC-1928475"
+                  value={orgRegInput}
+                  onChange={(e) => setOrgRegInput(e.target.value)}
+                  required
+                />
+              </div>
+              <button
+                id="btn-register-org"
+                type="submit"
+                className="btn btn-safe btn-block"
+                disabled={savingOrg}
+              >
+                {savingOrg ? 'Registering…' : 'Register Organization'}
+              </button>
+            </form>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div>
+                <h2 style={{ fontSize: 15, fontWeight: 700, margin: '0 0 4px' }}>Affiliated Accounts</h2>
+                <p className="muted" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.45 }}>
+                  Add verified accounts to display your organization&apos;s badge next to their checkmark and list them under your Affiliates tab.
+                </p>
+              </div>
+
+              <form onSubmit={handleAddAffiliate} className="form-stack">
+                <div className="field">
+                  <label htmlFor="input-aff-username">Verified member @username</label>
+                  <input
+                    id="input-aff-username"
+                    className="input"
+                    placeholder="@username"
+                    value={affHandle}
+                    onChange={(e) => setAffHandle(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="input-aff-role">Role / Title (optional)</label>
+                  <input
+                    id="input-aff-role"
+                    className="input"
+                    placeholder="e.g. CEO, Community Lead"
+                    value={affRole}
+                    onChange={(e) => setAffRole(e.target.value)}
+                  />
+                </div>
+                <button
+                  id="btn-add-affiliate"
+                  type="submit"
+                  className="btn btn-primary btn-block"
+                  disabled={addingAff || !affHandle.trim()}
+                >
+                  {addingAff ? 'Adding…' : 'Add Verified Affiliate'}
+                </button>
+              </form>
+
+              {affiliates.length > 0 && (
+                <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 10 }}>
+                  {affiliates.map((a) => (
+                    <div key={a.id} className="list-row row-between" style={{ padding: '10px 0' }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: 14 }}>{a.display_alias}</div>
+                        <div className="muted" style={{ fontSize: 12.5 }}>
+                          @{a.username}{a.role_label ? ` · ${a.role_label}` : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        aria-label={`Remove @${a.username}`}
+                        style={{ color: 'var(--sos-crimson)' }}
+                        onClick={() => handleRemoveAffiliate(a.id)}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Subpage 1: Location & Privacy
+  if (section === 'privacy') {
+    return (
+      <div>
+        {renderSubHeader('Location & Privacy')}
+
+        <div style={{ padding: '16px', borderBottom: '1px solid var(--border-hairline)' }}>
+          <div className="row-between" style={{ gap: 12 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 600, fontSize: 14.5 }}>Current location</div>
+              <div className="muted" style={{ fontSize: 13.5, marginTop: 3 }}>
+                {user.precise_location || user.city}
+              </div>
+            </div>
+            <button
+              id="btn-detect-location"
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ flexShrink: 0 }}
+              disabled={detecting}
+              onClick={handleDetectLocation}
+            >
+              <Navigation size={13} /> {detecting ? 'Locating…' : 'Refresh'}
+            </button>
+          </div>
+          <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+            {locationAccess === 'denied'
+              ? 'Location permission is off. Enable GPS in your device settings to refresh.'
+              : 'Verified automatically using your device GPS.'}
+          </div>
+        </div>
+
+        <div className="list-row" style={{ padding: '15px 16px' }}>
+          <div className="row-between" style={{ gap: 14 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 500, fontSize: 14.5 }}>Show location on posts</div>
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+                Tag your area on new posts you publish.
+              </div>
+            </div>
+            <SwitchToggle
+              id="toggle-post-location"
+              checked={showLocOnPosts}
+              disabled={togglingLoc}
+              onClick={handleTogglePostLocation}
+            />
+          </div>
+        </div>
+
+        <div className="list-row" style={{ padding: '15px 16px' }}>
+          <div className="row-between" style={{ gap: 14 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 500, fontSize: 14.5 }}>Public Subscribers</div>
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+                Allow others to see who subscribes to you.
+              </div>
+            </div>
+            <SwitchToggle
+              id="toggle-subscribers-public"
+              checked={showSubscribersPublic}
+              disabled={togglingSubscribers}
+              onClick={handleToggleSubscribersPublic}
+            />
+          </div>
+        </div>
+
+        <div className="list-row" style={{ padding: '15px 16px' }}>
+          <div className="row-between" style={{ gap: 14 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 500, fontSize: 14.5 }}>Public Subscribing</div>
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+                Allow others to see who you subscribe to.
+              </div>
+            </div>
+            <SwitchToggle
+              id="toggle-subscribing-public"
+              checked={showSubscribingPublic}
+              disabled={togglingSubscribing}
+              onClick={handleToggleSubscribingPublic}
+            />
+          </div>
+        </div>
+
+        <div className="list-row" style={{ padding: '15px 16px' }}>
+          <div className="row-between" style={{ gap: 14 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 500, fontSize: 14.5 }}>Allow tagging in posts &amp; comments</div>
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+                Turn off to block others from tagging you in posts or comments. Profile bio mentions still work without notifying you.
+              </div>
+            </div>
+            <SwitchToggle
+              id="toggle-allow-tags"
+              checked={user.allow_tags !== 0}
+              disabled={false}
+              onClick={async () => {
+                const next = user.allow_tags === 0;
+                try {
+                  await apiRequest('/api/settings', { method: 'PATCH', body: { allowTags: next } });
+                  await onRefresh();
+                  onToast(next ? 'Others can now tag you in posts.' : 'Tagging disabled for posts & comments.');
+                } catch (err) {
+                  onToast(err instanceof Error ? err.message : 'Unable to update tagging privacy.', true);
+                }
+              }}
+            />
+          </div>
+        </div>
+
+        <div style={{ padding: '16px', borderBottom: '1px solid var(--border-hairline)' }}>
+          <div style={{ fontWeight: 600, fontSize: 14.5, marginBottom: 4 }}>Who can message you</div>
+          <div className="muted" style={{ fontSize: 12.5, marginBottom: 12 }}>
+            Control who can start a new direct message conversation with you.
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {([
+              { id: 'everyone', label: 'Everyone', desc: 'Anyone on Boo can message you.' },
+              { id: 'following', label: 'People you follow', desc: 'Only accounts you follow or subscribe to.' },
+              { id: 'verified', label: 'Verified accounts only', desc: 'Only 18+ verified users and verified organizations.' },
+            ] as const).map((opt) => {
+              const active = (user.message_privacy || 'everyone') === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={async () => {
+                    if (active) return;
+                    try {
+                      await apiRequest('/api/settings', { method: 'PATCH', body: { messagePrivacy: opt.id } });
+                      await onRefresh();
+                      onToast(`Message privacy set to ${opt.label}.`);
+                    } catch (err) {
+                      onToast(err instanceof Error ? err.message : 'Unable to update message privacy.', true);
+                    }
+                  }}
+                  style={{
+                    width: '100%',
+                    textAlign: 'left',
+                    padding: '11px 13px',
+                    borderRadius: 12,
+                    border: active ? '1.5px solid var(--safe-emerald)' : '1px solid var(--border-hairline)',
+                    background: active ? 'rgba(16, 185, 129, 0.08)' : 'var(--bg-subtle)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div className="row-between">
+                    <strong style={{ fontSize: 13.5, color: 'var(--ink-primary)' }}>{opt.label}</strong>
+                    {active && <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--safe-emerald)' }}>Active</span>}
+                  </div>
+                  <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{opt.desc}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Subpage 2: Subscription Price
+  if (section === 'pricing') {
+    return (
+      <div>
+        {renderSubHeader('Subscription Price')}
+        <div style={{ padding: '18px 16px' }}>
+          <p className="muted" style={{ margin: '0 0 16px', fontSize: 13.5, lineHeight: 1.5 }}>
+            Set the monthly price members pay from their wallet to unlock your subscriber-only posts, photos, and videos.
+          </p>
+
+          <div className="row-wrap" style={{ gap: 8, marginBottom: 14 }}>
+            {[2000, 5000, 10000, 25000].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                className={`btn btn-sm ${Number(subPriceInput) === preset ? 'btn-safe' : 'btn-secondary'}`}
+                onClick={() => setSubPriceInput(String(preset))}
+              >
+                ₦{preset.toLocaleString('en-NG')}
+              </button>
+            ))}
+          </div>
+
+          <div className="field" style={{ marginBottom: 16 }}>
+            <label htmlFor="input-subscription-price">Custom monthly amount (NGN)</label>
+            <input
+              id="input-subscription-price"
+              type="number"
+              min={500}
+              max={500000}
+              step={500}
+              className="input tabular"
+              value={subPriceInput}
+              onChange={(e) => setSubPriceInput(e.target.value)}
+              placeholder="5000"
+            />
+          </div>
+
           <button
             id="btn-save-subscription-price"
             type="button"
-            className="btn btn-primary btn-sm"
+            className="btn btn-primary btn-block"
             disabled={savingSubPrice}
-            onClick={async () => {
-              const amount = Math.round(Number(subPriceInput));
-              if (!Number.isFinite(amount) || amount < 500 || amount > 500000) {
-                onToast('Enter a monthly price between ₦500 and ₦500,000.', true);
-                return;
-              }
-              setSavingSubPrice(true);
-              try {
-                await apiRequest('/api/settings', {
-                  method: 'PATCH',
-                  body: { subscriptionPriceNgn: amount },
-                });
-                await onRefresh();
-                onToast(`Monthly subscription price set to ₦${amount.toLocaleString('en-NG')}/mo.`);
-              } catch (err) {
-                onToast(err instanceof Error ? err.message : 'Unable to update price.', true);
-              } finally {
-                setSavingSubPrice(false);
-              }
-            }}
+            onClick={handleSaveSubPrice}
           >
             {savingSubPrice ? 'Saving…' : 'Save Price'}
           </button>
         </div>
       </div>
+    );
+  }
 
-      {/* Safety PINs */}
-      <div className="section-heading" style={{ padding: '18px 16px 6px', margin: 0 }}>
-        Safety PINs
-      </div>
-      <div className="list-row">
-        <form className="form-stack" onSubmit={handleUpdatePins} autoComplete="off">
-          <div className="grid-2">
+  // Subpage 3: Safety PINs
+  if (section === 'pins') {
+    return (
+      <div>
+        {renderSubHeader('Safety PINs')}
+        <div style={{ padding: '18px 16px' }}>
+          <p className="muted" style={{ margin: '0 0 16px', fontSize: 13.5, lineHeight: 1.5 }}>
+            Your <strong>Safe PIN</strong> confirms check-outs and stands down SOS alerts. Your <strong>Silent Duress PIN</strong> silently alerts your emergency contacts if you are ever forced to check out.
+          </p>
+          <form className="form-stack" style={{ gap: 14 }} onSubmit={handleUpdatePins} autoComplete="off">
             <div className="field">
-              <label htmlFor="set-safe-pin">New Safe PIN</label>
+              <label htmlFor="set-safe-pin">Safe PIN (4–6 digits)</label>
               <input
                 id="set-safe-pin"
                 className="input tabular"
                 type="password"
                 inputMode="numeric"
-                autoComplete="off"
+                autoComplete="new-password"
                 maxLength={6}
-                placeholder="4–6 digits"
+                placeholder="Enter 4–6 digits"
                 value={safePin}
                 onChange={(e) => setSafePin(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 required
               />
             </div>
             <div className="field">
-              <label htmlFor="set-duress-pin">New Duress PIN</label>
+              <label htmlFor="set-duress-pin">Silent Duress PIN (must differ)</label>
               <input
                 id="set-duress-pin"
                 className="input tabular"
                 type="password"
                 inputMode="numeric"
-                autoComplete="off"
+                autoComplete="new-password"
                 maxLength={6}
-                placeholder="4–6 digits"
+                placeholder="Enter 4–6 digits"
                 value={duressPin}
                 onChange={(e) => setDuressPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 required
               />
             </div>
-          </div>
-          <button type="submit" className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }} disabled={savingPins}>
-            <Lock size={13} /> {savingPins ? 'Updating…' : 'Update PINs'}
-          </button>
-        </form>
+            <button type="submit" className="btn btn-safe btn-block" disabled={savingPins}>
+              <Lock size={14} /> {savingPins ? 'Saving…' : 'Save Safety PINs'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  // Clean Main Settings Menu
+  const rowStyle = {
+    width: '100%',
+    padding: '15px 16px',
+    borderLeft: 'none',
+    borderRight: 'none',
+    borderTop: 'none',
+    textAlign: 'left' as const,
+  };
+
+  return (
+    <div style={{ paddingBottom: 28 }}>
+      <div style={{ padding: '16px 16px 14px', borderBottom: '1px solid var(--border-hairline)' }}>
+        <h1 className="page-title" style={{ margin: 0 }}>Settings</h1>
       </div>
 
-      {/* Safety & Account Shortcuts */}
-      <div className="section-heading" style={{ padding: '18px 16px 6px', margin: 0 }}>
-        Account &amp; Safety
-      </div>
-      <button type="button" className="list-row clickable row-between" style={{ width: '100%', borderLeft: 'none', borderRight: 'none', borderTop: 'none', textAlign: 'left' }} onClick={() => onOpenSafetyTab('kyc')}>
-        <span className="row" style={{ gap: 10, fontWeight: 500 }}>
-          <ShieldCheck size={16} color="#0E7C5F" /> Identity verification (18+)
+      <div className="uh-section-label">Preferences</div>
+
+      <button type="button" className="list-row clickable row-between" style={rowStyle} onClick={() => setSection('privacy')}>
+        <span className="row" style={{ gap: 12, minWidth: 0 }}>
+          <MapPin size={18} color="var(--ink-secondary)" style={{ flexShrink: 0 }} />
+          <span style={{ minWidth: 0 }}>
+            <span style={{ display: 'block', fontWeight: 500, fontSize: 15, color: 'var(--ink-primary)' }}>
+              Location &amp; Privacy
+            </span>
+            <span className="muted" style={{ display: 'block', fontSize: 12.5, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {user.precise_location || user.city}
+            </span>
+          </span>
         </span>
-        <span className="row muted" style={{ gap: 4, fontSize: 13 }}>
-          {user.kyc_status} <ChevronRight size={15} />
-        </span>
-      </button>
-      <button type="button" className="list-row clickable row-between" style={{ width: '100%', borderLeft: 'none', borderRight: 'none', borderTop: 'none', textAlign: 'left' }} onClick={() => onOpenSafetyTab('contacts')}>
-        <span className="row" style={{ gap: 10, fontWeight: 500 }}>
-          <Users size={16} /> Trusted emergency contacts
-        </span>
-        <ChevronRight size={15} color="#8C93A0" />
-      </button>
-      <button type="button" className="list-row clickable row-between" style={{ width: '100%', borderLeft: 'none', borderRight: 'none', borderTop: 'none', textAlign: 'left' }} onClick={onQuickHide}>
-        <span className="row" style={{ gap: 10, fontWeight: 500 }}>
-          <EyeOff size={16} /> Quick hide screen
-        </span>
-        <ChevronRight size={15} color="#8C93A0" />
+        <ChevronRight size={16} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
       </button>
 
-      <div className="list-row muted" style={{ fontSize: 12.5 }}>
-        <div>Signed in as <strong style={{ color: 'var(--ink-primary)' }}>{user.email}</strong></div>
-        <div style={{ marginTop: 2 }}>@{user.username} · {user.username_change_count} username {user.username_change_count === 1 ? 'change' : 'changes'}</div>
-      </div>
+      <button type="button" className="list-row clickable row-between" style={rowStyle} onClick={() => setSection('account')}>
+        <span className="row" style={{ gap: 12, minWidth: 0 }}>
+          <Sparkles size={18} color={isCreator ? 'var(--safe-emerald)' : 'var(--ink-secondary)'} style={{ flexShrink: 0 }} />
+          <span>
+            <span style={{ display: 'block', fontWeight: 500, fontSize: 15, color: 'var(--ink-primary)' }}>
+              Account Type
+            </span>
+            <span className="muted" style={{ display: 'block', fontSize: 12.5, marginTop: 1 }}>
+              {isCreator ? 'Creator · Subscriptions enabled' : 'Member · Switch to Creator for subscriptions'}
+            </span>
+          </span>
+        </span>
+        <ChevronRight size={16} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
+      </button>
 
-      <div style={{ padding: 16 }}>
-        <button type="button" className="btn btn-secondary btn-block" style={{ color: 'var(--sos-crimson)', borderColor: 'rgba(217,45,32,0.25)' }} onClick={onLogout}>
+      <button type="button" className="list-row clickable row-between" style={rowStyle} onClick={() => setSection('organization')}>
+        <span className="row" style={{ gap: 12, minWidth: 0 }}>
+          <Building2 size={18} color={isOrgVerified ? 'var(--safe-emerald)' : 'var(--ink-secondary)'} style={{ flexShrink: 0 }} />
+          <span>
+            <span style={{ display: 'block', fontWeight: 500, fontSize: 15, color: 'var(--ink-primary)' }}>
+              Organization &amp; Affiliates
+            </span>
+            <span className="muted" style={{ display: 'block', fontSize: 12.5, marginTop: 1 }}>
+              {isOrgVerified ? `${user.org_name || 'Verified Organization'} · Manage affiliates` : 'Register for diamond-green org badge'}
+            </span>
+          </span>
+        </span>
+        <span className="row" style={{ gap: 6, flexShrink: 0 }}>
+          {isOrgVerified && <VerifiedBadge size={16} isOrg />}
+          <ChevronRight size={16} color="var(--ink-muted)" />
+        </span>
+      </button>
+
+      <button
+        type="button"
+        className="list-row clickable row-between"
+        style={rowStyle}
+        onClick={() => setSection(isCreator ? 'pricing' : 'account')}
+      >
+        <span className="row" style={{ gap: 12, minWidth: 0 }}>
+          <CreditCard size={18} color="var(--ink-secondary)" style={{ flexShrink: 0 }} />
+          <span>
+            <span style={{ display: 'block', fontWeight: 500, fontSize: 15, color: 'var(--ink-primary)' }}>
+              Subscription Price
+            </span>
+            <span className="muted tabular" style={{ display: 'block', fontSize: 12.5, marginTop: 1 }}>
+              {isCreator
+                ? `₦${currentPrice.toLocaleString('en-NG')} / month`
+                : 'Switch to Creator account to enable'}
+            </span>
+          </span>
+        </span>
+        <ChevronRight size={16} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
+      </button>
+
+      <button type="button" className="list-row clickable row-between" style={rowStyle} onClick={() => setSection('pins')}>
+        <span className="row" style={{ gap: 12, minWidth: 0 }}>
+          <Lock size={18} color="var(--ink-secondary)" style={{ flexShrink: 0 }} />
+          <span>
+            <span style={{ display: 'block', fontWeight: 500, fontSize: 15, color: 'var(--ink-primary)' }}>
+              Safety PINs
+            </span>
+            <span className="muted" style={{ display: 'block', fontSize: 12.5, marginTop: 1 }}>
+              {user.safety_pins_configured ? 'Safe & Duress PINs active' : 'Set your personal PINs'}
+            </span>
+          </span>
+        </span>
+        <ChevronRight size={16} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
+      </button>
+
+      <div className="uh-section-label">Safety &amp; Identity</div>
+
+      <button type="button" className="list-row clickable row-between" style={rowStyle} onClick={() => onOpenSafetyTab('kyc')}>
+        <span className="row" style={{ gap: 12 }}>
+          <ShieldCheck size={18} color="var(--ink-secondary)" style={{ flexShrink: 0 }} />
+          <span style={{ fontWeight: 500, fontSize: 15, color: 'var(--ink-primary)' }}>
+            Identity verification (18+)
+          </span>
+        </span>
+        <span className="row" style={{ gap: 6, fontSize: 13 }}>
+          {user.kyc_status === 'VERIFIED' ? (
+            <VerifiedBadge size={16} />
+          ) : (
+            <span className="muted">{user.kyc_status}</span>
+          )}
+          <ChevronRight size={16} color="var(--ink-muted)" />
+        </span>
+      </button>
+
+      <button type="button" className="list-row clickable row-between" style={rowStyle} onClick={() => onOpenSafetyTab('contacts')}>
+        <span className="row" style={{ gap: 12 }}>
+          <Users size={18} color="var(--ink-secondary)" style={{ flexShrink: 0 }} />
+          <span style={{ fontWeight: 500, fontSize: 15, color: 'var(--ink-primary)' }}>
+            Trusted emergency contacts
+          </span>
+        </span>
+        <ChevronRight size={16} color="var(--ink-muted)" />
+      </button>
+
+      <div style={{ padding: '20px 16px 8px' }}>
+        <div className="muted" style={{ fontSize: 12.5, marginBottom: 14, textAlign: 'center' }}>
+          Signed in as <strong style={{ color: 'var(--ink-primary)' }}>@{user.username}</strong> · {user.email}
+        </div>
+        <button
+          type="button"
+          className="btn btn-secondary btn-block"
+          style={{ color: 'var(--sos-crimson)', borderColor: 'rgba(217,45,32,0.22)' }}
+          onClick={onLogout}
+        >
           <LogOut size={15} /> Sign out
         </button>
       </div>
