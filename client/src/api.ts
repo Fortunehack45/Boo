@@ -227,6 +227,7 @@ export interface FullProfileResponse {
     followers_count?: number;
     following_count?: number;
     is_following?: boolean;
+    follows_me?: boolean;
     post_notification_mode?: 'off' | 'all_posts' | 'posts_and_replies';
     affiliated_org?: AffiliatedOrg | null;
     affiliates?: AffiliateMember[];

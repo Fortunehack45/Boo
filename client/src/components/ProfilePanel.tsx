@@ -1243,13 +1243,33 @@ export function ProfilePanel({
               );
             })()}
           </div>
-          <div className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <div
+            className="row"
+            style={{
+              gap: 6,
+              flexWrap: 'nowrap',
+              justifyContent: 'flex-end',
+              alignItems: 'center',
+              marginBottom: -6,
+              minWidth: 0,
+            }}
+          >
             {isMe ? (
               <>
-                <button id="btn-profile-wallet" className="btn btn-secondary btn-sm" onClick={onOpenWallet}>
+                <button
+                  id="btn-profile-wallet"
+                  className="btn btn-secondary btn-sm"
+                  style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                  onClick={onOpenWallet}
+                >
                   <Wallet size={14} /> Wallet
                 </button>
-                <button id="btn-edit-profile" className="btn btn-primary btn-sm" onClick={openEditModal}>
+                <button
+                  id="btn-edit-profile"
+                  className="btn btn-primary btn-sm"
+                  style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                  onClick={openEditModal}
+                >
                   <Edit3 size={14} /> Edit Profile
                 </button>
               </>
@@ -1258,14 +1278,16 @@ export function ProfilePanel({
                 <button
                   id="btn-follow-profile"
                   className={`btn btn-sm ${profile.is_following ? 'btn-secondary' : 'btn-primary'}`}
+                  style={{ whiteSpace: 'nowrap', flexShrink: 0, padding: '0 12px', fontSize: 12.5 }}
                   onClick={handleFollow}
                 >
-                  {profile.is_following ? 'Following' : 'Follow'}
+                  {profile.is_following ? 'Following' : profile.follows_me ? 'Follow back' : 'Follow'}
                 </button>
                 {profile.role !== 'client' && (
                   <button
                     id="btn-subscribe-profile"
                     className={`btn btn-sm ${profile.is_subscribed ? 'btn-secondary' : 'btn-safe'}`}
+                    style={{ whiteSpace: 'nowrap', flexShrink: 0, padding: '0 11px', fontSize: 12.5 }}
                     onClick={() => {
                       if (!profile.is_subscribed && onRequestSubscribe) {
                         onRequestSubscribe({
@@ -1283,11 +1305,11 @@ export function ProfilePanel({
                   >
                     {profile.is_subscribed ? (
                       <>
-                        <UserCheck size={14} /> Subscribed
+                        <UserCheck size={13} /> Subscribed
                       </>
                     ) : (
                       <>
-                        <UserPlus size={14} /> Subscribe
+                        <UserPlus size={13} /> Subscribe
                       </>
                     )}
                   </button>
@@ -1298,11 +1320,12 @@ export function ProfilePanel({
                     className="btn btn-secondary btn-icon"
                     title="Post notifications"
                     aria-label="Post notifications"
-                    style={
-                      profile.post_notification_mode && profile.post_notification_mode !== 'off'
+                    style={{
+                      flexShrink: 0,
+                      ...(profile.post_notification_mode && profile.post_notification_mode !== 'off'
                         ? { color: 'var(--safe-emerald)', borderColor: 'rgba(16, 185, 129, 0.45)' }
-                        : undefined
-                    }
+                        : {}),
+                    }}
                     onClick={() => setPostNotifSheetOpen(true)}
                   >
                     {profile.post_notification_mode && profile.post_notification_mode !== 'off' ? (
@@ -1312,7 +1335,12 @@ export function ProfilePanel({
                     )}
                   </button>
                 )}
-                <button className="btn btn-secondary btn-icon" title="Message" onClick={() => onMessageUser(profile.id)}>
+                <button
+                  className="btn btn-secondary btn-icon"
+                  style={{ flexShrink: 0 }}
+                  title="Message"
+                  onClick={() => onMessageUser(profile.id)}
+                >
                   <MessageCircle size={15} />
                 </button>
               </>

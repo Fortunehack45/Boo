@@ -1351,13 +1351,20 @@ export function registerSocialRoutes(app, db, requireAuth) {
       isMe ? hydratePosts(db, likedRows, req.user.id) : Promise.resolve([]),
     ]);
 
-    const postNotifPref = isMe
-      ? null
-      : await db.get(
-          'SELECT mode FROM post_notification_prefs WHERE subscriber_id = ? AND target_user_id = ?',
-          req.user.id,
-          profile.id
-        );
+    const [postNotifPref, followsMeRow] = isMe
+      ? [null, null]
+      : await Promise.all([
+          db.get(
+            'SELECT mode FROM post_notification_prefs WHERE subscriber_id = ? AND target_user_id = ?',
+            req.user.id,
+            profile.id
+          ),
+          db.get(
+            'SELECT 1 FROM follows WHERE follower_id = ? AND target_user_id = ?',
+            profile.id,
+            req.user.id
+          ),
+        ]);
 
     res.json({
       profile: {
@@ -1371,6 +1378,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         followers_count: followersCount,
         following_count: followingCount,
         is_following: isFollowing,
+        follows_me: Boolean(followsMeRow),
         post_notification_mode: postNotifPref?.mode || 'off',
         affiliated_org: affiliatedOrg,
         affiliates,
