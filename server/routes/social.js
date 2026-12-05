@@ -1918,6 +1918,25 @@ export function registerSocialRoutes(app, db, requireAuth) {
   // ---------------------------------------------------------------------------
   // 5. DIRECT MESSAGES
   // ---------------------------------------------------------------------------
+  async function getAffiliatedOrg(userId) {
+    const row = await db.get(`
+      SELECT o.id, o.display_alias, o.org_name, o.username, o.avatar_url, oa.role_label
+      FROM organization_affiliations oa
+      JOIN users o ON o.id = oa.org_user_id AND o.org_verified = 1
+      WHERE oa.affiliate_user_id = ?
+      ORDER BY oa.created_at DESC
+      LIMIT 1
+    `, userId);
+    if (!row) return null;
+    return {
+      id: row.id,
+      display_alias: row.org_name || row.display_alias,
+      username: row.username,
+      avatar_url: row.avatar_url || '',
+      role_label: row.role_label || '',
+    };
+  }
+
   app.get('/api/messages/threads', requireAuth, async (req, res) => {
     const rows = await db.all(`
       SELECT
@@ -1932,10 +1951,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
     for (const r of rows) {
       if (!threadMap.has(r.peer_id)) {
         const peer = await db.get(`
-          SELECT id, display_alias, username, avatar_url, kyc_status, precise_location
+          SELECT id, display_alias, username, avatar_url, kyc_status, org_verified, precise_location
           FROM users WHERE id = ?
         `, r.peer_id);
         if (!peer) continue;
+        peer.affiliated_org = await getAffiliatedOrg(peer.id);
         const unreadRow = await db.get(`
           SELECT COUNT(*) as c FROM messages WHERE sender_id = ? AND recipient_id = ? AND is_read = 0
         `, r.peer_id, req.user.id);
@@ -1964,7 +1984,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const nowIso = new Date().toISOString();
     const mutualRows = await db.all(`
-      SELECT DISTINCT u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.city, u.precise_location
+      SELECT DISTINCT u.id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.org_verified, u.city, u.precise_location
       FROM users u
       WHERE u.id != ?
         AND (
@@ -2000,17 +2020,22 @@ export function registerSocialRoutes(app, db, requireAuth) {
       LIMIT 40
     `, req.user.id, req.user.id, nowIso, req.user.id, nowIso, req.user.id, req.user.id, req.user.id, req.user.id);
 
-    const mutualSuggestions = mutualRows.filter((u) => !threadMap.has(u.id));
+    const mutualSuggestions = await Promise.all(
+      mutualRows
+        .filter((u) => !threadMap.has(u.id))
+        .map(async (u) => ({ ...u, affiliated_org: await getAffiliatedOrg(u.id) }))
+    );
 
     res.json({ threads: Array.from(threadMap.values()), mutualSuggestions });
   });
 
   app.get('/api/messages/:peerId', requireAuth, async (req, res) => {
     const peer = await db.get(`
-      SELECT id, display_alias, username, avatar_url, kyc_status, precise_location, bio, last_active_at, created_at
+      SELECT id, display_alias, username, avatar_url, kyc_status, org_verified, precise_location, bio, last_active_at, created_at
       FROM users WHERE id = ?
     `, req.params.peerId);
     if (!peer) return res.status(404).json({ error: 'Member not found.' });
+    peer.affiliated_org = await getAffiliatedOrg(peer.id);
 
     await db.run('UPDATE messages SET is_read = 1 WHERE sender_id = ? AND recipient_id = ?', peer.id, req.user.id);
 

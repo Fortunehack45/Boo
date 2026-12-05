@@ -259,6 +259,8 @@ export interface MessageThread {
     username: string;
     avatar_url: string;
     kyc_status: string;
+    org_verified?: boolean | number;
+    affiliated_org?: AffiliatedOrg | null;
     precise_location: string;
     last_active_at?: string | null;
   };

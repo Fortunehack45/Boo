@@ -22,11 +22,12 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
-import { VerifiedBadge } from './VerifiedBadge';
+import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import {
   apiRequest,
   formatNgn,
   formatRelativeTime,
+  type AffiliatedOrg,
   type DirectMessage,
   type MessageThread,
   type ProfileSummary,
@@ -104,6 +105,8 @@ export function MessagesPanel({
       username: string;
       avatar_url: string;
       kyc_status: string;
+      org_verified?: boolean | number;
+      affiliated_org?: AffiliatedOrg | null;
       city?: string;
       precise_location?: string;
     }>
@@ -1148,7 +1151,10 @@ export function MessagesPanel({
                 </div>
                 <div className="row" style={{ justifyContent: 'center', gap: 5, marginTop: 10 }}>
                   <strong style={{ fontSize: 19 }}>{peerInfo.display_alias}</strong>
-                  {peerInfo.kyc_status === 'VERIFIED' && <VerifiedBadge size={16} />}
+                  {(peerInfo.kyc_status === 'VERIFIED' || peerInfo.org_verified) && (
+                    <VerifiedBadge size={16} isOrg={Boolean(peerInfo.org_verified)} />
+                  )}
+                  {peerInfo.affiliated_org && <AffiliateBadge org={peerInfo.affiliated_org} size={15} />}
                 </div>
                 <div className="muted" style={{ fontSize: 13.5, marginTop: 2 }}>@{peerInfo.username}</div>
                 {peerInfo.precise_location && (
@@ -1359,7 +1365,10 @@ export function MessagesPanel({
                         >
                           {peerInfo.display_alias}
                         </span>
-                        {peerInfo.kyc_status === 'VERIFIED' && <VerifiedBadge size={13} />}
+                        {(peerInfo.kyc_status === 'VERIFIED' || peerInfo.org_verified) && (
+                          <VerifiedBadge size={13} isOrg={Boolean(peerInfo.org_verified)} />
+                        )}
+                        {peerInfo.affiliated_org && <AffiliateBadge org={peerInfo.affiliated_org} size={13} />}
                       </div>
                       <div className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         @{peerInfo.username}
@@ -2256,7 +2265,10 @@ export function MessagesPanel({
                       <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {t.peer.display_alias}
                       </strong>
-                      {t.peer.kyc_status === 'VERIFIED' && <VerifiedBadge size={13} />}
+                      {(t.peer.kyc_status === 'VERIFIED' || t.peer.org_verified) && (
+                        <VerifiedBadge size={13} isOrg={Boolean(t.peer.org_verified)} />
+                      )}
+                      {t.peer.affiliated_org && <AffiliateBadge org={t.peer.affiliated_org} size={13} />}
                       <span className="muted" style={{ fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         @{t.peer.username}
                       </span>
@@ -2336,7 +2348,10 @@ export function MessagesPanel({
                   <div style={{ minWidth: 0, overflow: 'hidden' }}>
                     <div className="row" style={{ gap: 4, fontWeight: 600, fontSize: 14 }}>
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.display_alias}</span>
-                      {p.kyc_status === 'VERIFIED' && <VerifiedBadge size={13} />}
+                      {(p.kyc_status === 'VERIFIED' || p.org_verified) && (
+                        <VerifiedBadge size={13} isOrg={Boolean(p.org_verified)} />
+                      )}
+                      {p.affiliated_org && <AffiliateBadge org={p.affiliated_org} size={13} />}
                     </div>
                     <div className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       @{p.username}{p.city ? ` · ${p.city}` : ''}
