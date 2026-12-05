@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, AtSign, BarChart2, Bookmark, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Repeat2, Share2, Trash2, Users, Video, X } from 'lucide-react';
-import { VerifiedBadge } from './VerifiedBadge';
+import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import {
   apiRequest,
   formatCompactNumber,
@@ -803,7 +803,10 @@ export function PostDetailView({
             <div style={{ flex: 1, minWidth: 0, paddingBottom: 10 }}>
               <div className="row" style={{ gap: 5 }}>
                 <strong style={{ fontSize: 14.5 }}>{post.author_alias}</strong>
-                {post.author_kyc === 'VERIFIED' && <VerifiedBadge size={13} />}
+                {(post.author_kyc === 'VERIFIED' || post.author_org_verified) && (
+                  <VerifiedBadge size={13} isOrg={Boolean(post.author_org_verified)} />
+                )}
+                {post.author_affiliated_org && <AffiliateBadge org={post.author_affiliated_org} size={13} />}
                 <span className="muted" style={{ fontSize: 13 }}>
                   @{post.author_username} · {formatRelativeTime(post.created_at)}
                 </span>
@@ -1047,7 +1050,10 @@ export function PostDetailView({
                     <button type="button" className="author-name-btn" style={{ fontSize: 15 }} onClick={() => onOpenProfile(post.author_username)}>
                       {post.author_alias}
                     </button>
-                    {post.author_kyc === 'VERIFIED' && <VerifiedBadge size={14} />}
+                    {(post.author_kyc === 'VERIFIED' || post.author_org_verified) && (
+                      <VerifiedBadge size={14} isOrg={Boolean(post.author_org_verified)} />
+                    )}
+                    {post.author_affiliated_org && <AffiliateBadge org={post.author_affiliated_org} size={14} />}
                   </div>
                   <button
                     type="button"

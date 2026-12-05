@@ -25,6 +25,7 @@ export interface User {
   org_name?: string;
   org_registration_number?: string;
   org_status?: 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
+  affiliated_org?: AffiliatedOrg | null;
   verified_at?: string | null;
   allow_tags?: number;
   message_privacy?: 'everyone' | 'following' | 'verified';

@@ -15,7 +15,7 @@ import {
   Film,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
-import { VerifiedBadge } from './VerifiedBadge';
+import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, type FeedPost, type PostComment, type User } from '../api';
 import type { SubscribeTarget } from './SubscribeModal';
 import { VideoStudioModal, type VideoStudioResult } from './VideoStudioModal';
@@ -716,7 +716,12 @@ export function ReelsView({
                       }}
                     >
                       @{post.author_username}
-                      {post.author_kyc === 'VERIFIED' && <VerifiedBadge size={15} />}
+                      {(post.author_kyc === 'VERIFIED' || post.author_org_verified) && (
+                        <VerifiedBadge size={15} isOrg={Boolean(post.author_org_verified)} />
+                      )}
+                      {post.author_affiliated_org && (
+                        <AffiliateBadge org={post.author_affiliated_org} size={14} />
+                      )}
                     </button>
 
                     {!isSelf && (

@@ -257,6 +257,12 @@ public class MainActivity extends BridgeActivity {
     });
 
     List<String> permsToRequest = new ArrayList<>();
+    if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+      permsToRequest.add(Manifest.permission.CAMERA);
+    }
+    if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+      permsToRequest.add(Manifest.permission.RECORD_AUDIO);
+    }
     if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
       permsToRequest.add(Manifest.permission.ACCESS_FINE_LOCATION);
       permsToRequest.add(Manifest.permission.ACCESS_COARSE_LOCATION);

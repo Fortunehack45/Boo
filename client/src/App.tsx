@@ -26,7 +26,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { VerifiedBadge } from './components/VerifiedBadge';
+import { AffiliateBadge, VerifiedBadge } from './components/VerifiedBadge';
 import {
   ApiError,
   apiRequest,
@@ -1036,7 +1036,10 @@ export default function App() {
               </div>
               <div className="row" style={{ gap: 5 }}>
                 <strong style={{ fontSize: 16 }}>{user.display_alias}</strong>
-                {user.kyc_status === 'VERIFIED' && <VerifiedBadge size={14} />}
+                {(user.kyc_status === 'VERIFIED' || user.org_verified) && (
+                  <VerifiedBadge size={14} isOrg={Boolean(user.org_verified)} />
+                )}
+                {user.affiliated_org && <AffiliateBadge org={user.affiliated_org} size={14} />}
               </div>
               <div className="muted" style={{ fontSize: 13 }}>@{user.username}</div>
               <div className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>

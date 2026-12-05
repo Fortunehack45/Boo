@@ -166,6 +166,10 @@ export function VideoStudioModal({
   const [recording, setRecording] = useState(false);
   const [recordElapsed, setRecordElapsed] = useState(0);
   const [captureQuickPanel, setCaptureQuickPanel] = useState<'none' | 'filters' | 'lighting'>('none');
+  const [cameraZoom, setCameraZoom] = useState(1);
+  const hwZoomRangeRef = useRef<{ min: number; max: number; supported: boolean }>({ min: 1, max: 5, supported: false });
+  const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
+  const lastCamTapRef = useRef<number>(0);
 
   // Media source for Stage 2 editor (supports both video and photo)
   const [sourceFile, setSourceFile] = useState<File | null>(initialFile);
@@ -367,6 +371,8 @@ export function VideoStudioModal({
     let cancelled = false;
     setCameraError(null);
     setCameraReady(false);
+    setCameraZoom(1);
+    hwZoomRangeRef.current = { min: 1, max: 5, supported: false };
 
     const initCamera = async () => {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -377,20 +383,46 @@ export function VideoStudioModal({
         let stream: MediaStream;
         try {
           stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode, width: { ideal: 720 }, height: { ideal: 1280 } },
+            video: {
+              facingMode,
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+              frameRate: { ideal: 30, max: 60 },
+            },
             audio: true,
           });
         } catch {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode },
-            audio: false,
-          });
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+              audio: true,
+            });
+          } catch {
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode },
+              audio: false,
+            });
+          }
         }
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
         cameraStreamRef.current = stream;
+
+        // Detect hardware camera zoom range if supported by device lens
+        const vTrack = stream.getVideoTracks()[0];
+        if (vTrack && typeof vTrack.getCapabilities === 'function') {
+          const caps = vTrack.getCapabilities() as MediaTrackCapabilities & { zoom?: { min?: number; max?: number } };
+          if (caps?.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > 1) {
+            hwZoomRangeRef.current = {
+              min: Math.max(1, caps.zoom.min ?? 1),
+              max: Math.min(8, caps.zoom.max),
+              supported: true,
+            };
+          }
+        }
+
         if (cameraVideoRef.current) {
           cameraVideoRef.current.srcObject = stream;
           cameraVideoRef.current.play().catch(() => {});
@@ -889,18 +921,24 @@ export function VideoStudioModal({
 
       const combinedStream = new MediaStream(mixedTracks);
       const chunks: Blob[] = [];
+      // Keep exported payload safely under Vercel's 4.5 MB serverless JSON body limit (~2.4 MB raw => ~3.2 MB base64)
+      const targetBitsPerSec = Math.min(
+        2_000_000,
+        Math.max(550_000, Math.floor((2_350_000 * 8) / Math.max(1, clipSpan)))
+      );
       const recorder = new MediaRecorder(combinedStream, {
         mimeType: mime,
-        videoBitsPerSecond: 2_200_000,
+        videoBitsPerSecond: targetBitsPerSec,
       });
 
       recorder.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) chunks.push(ev.data);
       };
 
+      const cleanMime = mime.includes('mp4') ? 'video/mp4' : 'video/webm';
       const stoppedPromise = new Promise<Blob>((resolve) => {
         recorder.onstop = () => {
-          resolve(new Blob(chunks, { type: mime }));
+          resolve(new Blob(chunks, { type: cleanMime }));
         };
       });
 
@@ -1118,9 +1156,49 @@ export function VideoStudioModal({
               </button>
             </div>
           ) : (
-            <div style={{ position: 'relative', flex: 1, background: '#0b0d10', overflow: 'hidden' }}>
+            <div
+              onTouchStart={(e) => {
+                if (e.touches.length === 2) {
+                  const dx = e.touches[0].clientX - e.touches[1].clientX;
+                  const dy = e.touches[0].clientY - e.touches[1].clientY;
+                  pinchStartRef.current = { dist: Math.hypot(dx, dy), zoom: cameraZoom };
+                } else if (e.touches.length === 1 && !recording) {
+                  const now = Date.now();
+                  if (now - lastCamTapRef.current < 280) {
+                    lastCamTapRef.current = 0;
+                    setFacingMode((f) => (f === 'user' ? 'environment' : 'user'));
+                  } else {
+                    lastCamTapRef.current = now;
+                  }
+                }
+              }}
+              onTouchMove={(e) => {
+                if (e.touches.length === 2 && pinchStartRef.current) {
+                  const dx = e.touches[0].clientX - e.touches[1].clientX;
+                  const dy = e.touches[0].clientY - e.touches[1].clientY;
+                  const dist = Math.hypot(dx, dy);
+                  const ratio = dist / Math.max(1, pinchStartRef.current.dist);
+                  const range = hwZoomRangeRef.current;
+                  const nextZoom = Math.min(range.max, Math.max(range.min, pinchStartRef.current.zoom * ratio));
+                  setCameraZoom(nextZoom);
+                  if (range.supported) {
+                    const vTrack = cameraStreamRef.current?.getVideoTracks()[0];
+                    if (vTrack && typeof vTrack.applyConstraints === 'function') {
+                      vTrack.applyConstraints({ advanced: [{ zoom: nextZoom } as MediaTrackConstraintSet] }).catch(() => {});
+                    }
+                  }
+                }
+              }}
+              onTouchEnd={(e) => {
+                if (e.touches.length < 2) {
+                  pinchStartRef.current = null;
+                }
+              }}
+              style={{ position: 'relative', flex: 1, background: '#050608', overflow: 'hidden', touchAction: 'none' }}
+            >
               <video
                 ref={cameraVideoRef}
+                poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
                 playsInline
                 muted
                 autoPlay
@@ -1128,8 +1206,10 @@ export function VideoStudioModal({
                   width: '100%',
                   height: '100%',
                   objectFit: 'cover',
-                  transform: facingMode === 'user' ? 'scaleX(-1)' : 'none',
+                  transform: `${facingMode === 'user' ? 'scaleX(-1) ' : ''}${!hwZoomRangeRef.current.supported && cameraZoom > 1 ? `scale(${cameraZoom.toFixed(3)})` : ''}`.trim() || 'none',
                   filter: filterCss === 'none' ? undefined : filterCss,
+                  opacity: cameraReady && !cameraError ? 1 : 0,
+                  transition: 'opacity 0.18s ease',
                   display: cameraError ? 'none' : 'block',
                 }}
               />

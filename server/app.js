@@ -194,7 +194,30 @@ export function createApp(db, options = {}) {
       ORDER BY hp.screened_at DESC LIMIT 1
     `, req.user.id);
 
-    res.json({ user: req.user, kyc: kyc || null, healthPass: healthPass || null });
+    const affRow = await db.get(`
+      SELECT o.id, o.display_alias, o.username, o.avatar_url, o.org_name, oa.role_label
+      FROM organization_affiliations oa
+      JOIN users o ON o.id = oa.org_user_id AND o.org_verified = 1
+      WHERE oa.affiliate_user_id = ?
+      ORDER BY oa.created_at DESC
+      LIMIT 1
+    `, req.user.id);
+
+    const affiliated_org = affRow
+      ? {
+          id: affRow.id,
+          display_alias: affRow.org_name || affRow.display_alias,
+          username: affRow.username,
+          avatar_url: affRow.avatar_url || '',
+          role_label: affRow.role_label || '',
+        }
+      : null;
+
+    res.json({
+      user: { ...req.user, affiliated_org },
+      kyc: kyc || null,
+      healthPass: healthPass || null,
+    });
   });
 
   // Verified Profiles Directory (Pseudonymous aliases + safety badges only)
