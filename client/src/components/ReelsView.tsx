@@ -1,3 +1,4 @@
+import { getRegisteredAvatarShape } from '../avatarShapes';
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -970,7 +971,7 @@ export function ReelsView({
                       onClick={() => onOpenProfile(post.author_id)}
                       style={{
                         padding: 0,
-                        borderRadius: '50%',
+                        borderRadius: getRegisteredAvatarShape(post.author_avatar) === 'square' ? '22%' : '50%',
                         border: '2px solid #10b981',
                         background: 'transparent',
                         cursor: 'pointer',
@@ -1586,7 +1587,7 @@ export function ReelsView({
                           }}
                           style={{
                             padding: 0,
-                            borderRadius: '50%',
+                            borderRadius: getRegisteredAvatarShape(c.author_avatar) === 'square' ? '22%' : '50%',
                             border: 'none',
                             background: 'transparent',
                             flexShrink: 0,

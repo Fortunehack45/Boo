@@ -1068,7 +1068,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       SELECT
         c.id, c.post_id, c.parent_comment_id, c.author_id, c.content, c.media_items, c.views_count, c.created_at,
         u.display_alias as author_alias, u.username as author_username,
-        u.avatar_url as author_avatar, u.kyc_status as author_kyc
+        u.avatar_url as author_avatar, u.kyc_status as author_kyc, u.org_verified as author_org_verified
       FROM post_comments c
       JOIN users u ON u.id = c.author_id
       WHERE c.id = ?
@@ -2136,7 +2136,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       SELECT
         n.*,
         a.display_alias as actor_alias, a.username as actor_username,
-        a.avatar_url as actor_avatar, a.kyc_status as actor_kyc
+        a.avatar_url as actor_avatar, a.kyc_status as actor_kyc, a.org_verified as actor_org_verified
       FROM notifications n
       LEFT JOIN users a ON a.id = n.actor_id
       WHERE n.user_id = ?
@@ -3152,7 +3152,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       SELECT
         p.id, p.post_type, p.original_post_id, p.content, p.media_url, p.media_items,
         p.subscribers_only, p.created_at,
-        u.display_alias as author_alias, u.username as author_username, u.avatar_url as author_avatar
+        u.display_alias as author_alias, u.username as author_username, u.avatar_url as author_avatar, u.org_verified as author_org_verified
       FROM posts p
       JOIN users u ON u.id = p.author_id
       WHERE p.id = ?
@@ -3163,7 +3163,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         SELECT
           p.id, p.post_type, p.original_post_id, p.content, p.media_url, p.media_items,
           p.subscribers_only, p.created_at,
-          u.display_alias as author_alias, u.username as author_username, u.avatar_url as author_avatar
+          u.display_alias as author_alias, u.username as author_username, u.avatar_url as author_avatar, u.org_verified as author_org_verified
         FROM posts p
         JOIN users u ON u.id = p.author_id
         WHERE p.id = ?

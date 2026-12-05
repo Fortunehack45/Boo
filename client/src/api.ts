@@ -1,3 +1,4 @@
+import { scanForOrgAvatars } from './avatarShapes';
 export interface User {
   id: string;
   email: string;
@@ -430,6 +431,7 @@ export async function apiRequest<T>(path: string, options: { method?: string; bo
   if (!res.ok) {
     throw new ApiError(res.status, data.error || `Request failed (${res.status})`);
   }
+  scanForOrgAvatars(data);
   return data as T;
 }
 

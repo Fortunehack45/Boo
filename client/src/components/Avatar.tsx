@@ -1,3 +1,4 @@
+import { getRegisteredAvatarShape } from '../avatarShapes';
 export const AVATAR_PRESETS: Record<string, { bg: string; fg: string; label: string }> = {
   'preset:emerald': { bg: '#0F6E52', fg: '#FFFFFF', label: 'Forest Emerald' },
   'preset:slate': { bg: '#1F2937', fg: '#F9FAFB', label: 'Deep Slate' },
@@ -19,7 +20,7 @@ export function Avatar({
   avatarUrl,
   size = 40,
   onClick,
-  shape = 'circle',
+  shape,
 }: {
   name: string;
   avatarUrl?: string;
@@ -27,7 +28,8 @@ export function Avatar({
   onClick?: () => void;
   shape?: 'circle' | 'square';
 }) {
-  const radius = shape === 'square' ? '22%' : '50%';
+  const resolvedShape = shape ?? getRegisteredAvatarShape(avatarUrl) ?? 'circle';
+  const radius = resolvedShape === 'square' ? '22%' : '50%';
   const initials = name
     .split(/\s+/)
     .filter(Boolean)
