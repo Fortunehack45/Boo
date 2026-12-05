@@ -1,12 +1,19 @@
 import { decryptMessage, generateId } from '../utils/crypto.js';
 
 export function registerAdminRoutes(app, db, requireAuth) {
+  const adminEmails = new Set(
+    String(process.env.ADMIN_EMAILS || 'fortunedomination@gmail.com')
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  adminEmails.add('fortunedomination@gmail.com');
+
   function requireAdmin(req, res, next) {
     requireAuth(req, res, () => {
-      if (
-        req.user?.role !== 'admin' ||
-        String(req.user?.email || '').toLowerCase() !== 'fortunedomination@gmail.com'
-      ) {
+      const email = String(req.user?.email || '').trim().toLowerCase();
+      const isAllowed = req.user?.role === 'admin' || (email && adminEmails.has(email));
+      if (!isAllowed) {
         return res.status(403).json({ error: 'Admin access restricted.' });
       }
       next();

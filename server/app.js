@@ -47,6 +47,7 @@ export function createApp(db, options = {}) {
     'http://localhost',
     'https://localhost',
     'capacitor://localhost',
+    'https://admin-five-tan-21.vercel.app',
     ...(process.env.CLIENT_URL ? [process.env.CLIENT_URL] : []),
     ...(vercelUrl ? [`https://${vercelUrl}`] : []),
     ...(process.env.CORS_ORIGINS
