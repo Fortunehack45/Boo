@@ -1288,24 +1288,26 @@ export function ProfilePanel({
                     )}
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-icon"
-                  title="Post notifications"
-                  aria-label="Post notifications"
-                  style={
-                    profile.post_notification_mode && profile.post_notification_mode !== 'off'
-                      ? { color: 'var(--safe-emerald)', borderColor: 'rgba(16, 185, 129, 0.45)' }
-                      : undefined
-                  }
-                  onClick={() => setPostNotifSheetOpen(true)}
-                >
-                  {profile.post_notification_mode && profile.post_notification_mode !== 'off' ? (
-                    <BellRing size={15} />
-                  ) : (
-                    <BellPlus size={15} />
-                  )}
-                </button>
+                {profile.is_following && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-icon"
+                    title="Post notifications"
+                    aria-label="Post notifications"
+                    style={
+                      profile.post_notification_mode && profile.post_notification_mode !== 'off'
+                        ? { color: 'var(--safe-emerald)', borderColor: 'rgba(16, 185, 129, 0.45)' }
+                        : undefined
+                    }
+                    onClick={() => setPostNotifSheetOpen(true)}
+                  >
+                    {profile.post_notification_mode && profile.post_notification_mode !== 'off' ? (
+                      <BellRing size={15} />
+                    ) : (
+                      <BellPlus size={15} />
+                    )}
+                  </button>
+                )}
                 <button className="btn btn-secondary btn-icon" title="Message" onClick={() => onMessageUser(profile.id)}>
                   <MessageCircle size={15} />
                 </button>
@@ -2288,13 +2290,13 @@ export function ProfilePanel({
             style={{
               width: '100%',
               maxWidth: 520,
-              background: 'var(--bg-surface)',
+              background: 'var(--bg-card, #11141a)',
               color: 'var(--text-primary)',
-              borderTopLeftRadius: 20,
-              borderTopRightRadius: 20,
-              padding: '12px 20px calc(22px + var(--safe-bottom, 0px))',
+              borderTopLeftRadius: 22,
+              borderTopRightRadius: 22,
+              padding: '12px 20px calc(26px + var(--safe-bottom, 0px))',
               borderTop: '1px solid var(--border-subtle)',
-              boxShadow: '0 -12px 40px rgba(0, 0, 0, 0.35)',
+              boxShadow: '0 -14px 44px rgba(0, 0, 0, 0.55)',
             }}
           >
             <div style={{ width: 40, height: 4, borderRadius: 999, background: 'var(--border-subtle)', margin: '0 auto 14px' }} />
