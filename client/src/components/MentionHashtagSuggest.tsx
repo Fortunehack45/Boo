@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Hash } from 'lucide-react';
-import { VerifiedBadge } from './VerifiedBadge';
+import { VerifiedBadge, AffiliateBadge } from './VerifiedBadge';
 import { apiRequest } from '../api';
 import { Avatar } from './Avatar';
 
@@ -34,6 +34,8 @@ interface SuggestUser {
   avatar_url?: string | null;
   kyc_status?: string;
   subscribers_count?: number;
+  org_verified?: boolean;
+  affiliated_org?: { id: string; display_alias: string; username: string; avatar_url: string; role_label?: string } | null;
 }
 
 interface SuggestHashtag {
@@ -180,7 +182,7 @@ export function MentionHashtagSuggest({
                     {u.display_alias}
                   </strong>
                   {u.kyc_status === 'VERIFIED' && (
-                    <VerifiedBadge size={13} />
+                    <><VerifiedBadge size={13} isOrg={Boolean(u.org_verified)} />{u.affiliated_org && <AffiliateBadge org={u.affiliated_org} size={13} />}</>
                   )}
                 </div>
                 <div className="muted" style={{ fontSize: 12 }}>

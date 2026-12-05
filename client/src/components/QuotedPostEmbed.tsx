@@ -1,5 +1,5 @@
 import { Lock } from 'lucide-react';
-import { VerifiedBadge } from './VerifiedBadge';
+import { VerifiedBadge, AffiliateBadge } from './VerifiedBadge';
 import { formatRelativeTime, type FeedPost } from '../api';
 import { Avatar } from './Avatar';
 import { PostMediaGrid } from './PostMediaGrid';
@@ -75,7 +75,7 @@ export function QuotedPostEmbed({
             {quoted.author_alias}
           </strong>
           {quoted.author_kyc === 'VERIFIED' && (
-            <VerifiedBadge size={13} />
+            <><VerifiedBadge size={13} isOrg={Boolean(quoted.author_org_verified)} />{quoted.author_affiliated_org && <AffiliateBadge org={quoted.author_affiliated_org} size={13} />}</>
           )}
           <span
             className="muted"

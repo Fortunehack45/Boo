@@ -14,7 +14,7 @@ import { Dropdown } from './Dropdown';
 import { PostCard } from './PostCard';
 import type { ReportTarget } from './ReportUserModal';
 import type { SubscribeTarget } from './SubscribeModal';
-import { VerifiedBadge } from './VerifiedBadge';
+import { VerifiedBadge, AffiliateBadge } from './VerifiedBadge';
 
 interface SearchPanelProps {
   initialQuery?: string;
@@ -30,6 +30,8 @@ interface SearchPanelProps {
 }
 
 interface SuggestionUser {
+  org_verified?: boolean;
+  affiliated_org?: { id: string; display_alias: string; username: string; avatar_url: string; role_label?: string } | null;
   id: string;
   display_alias: string;
   username: string;
@@ -719,7 +721,7 @@ export function SearchPanel({
                               {u.display_alias}
                             </strong>
                             {u.kyc_status === 'VERIFIED' && (
-                              <VerifiedBadge size={14} />
+                              <><VerifiedBadge size={14} isOrg={Boolean(u.org_verified)} />{u.affiliated_org && <AffiliateBadge org={u.affiliated_org} size={14} />}</>
                             )}
                           </div>
                           <div className="muted" style={{ fontSize: 12.5 }}>
@@ -874,7 +876,7 @@ export function SearchPanel({
                               {u.display_alias}
                             </strong>
                             {u.kyc_status === 'VERIFIED' && (
-                              <VerifiedBadge size={14} />
+                              <><VerifiedBadge size={14} isOrg={Boolean(u.org_verified)} />{u.affiliated_org && <AffiliateBadge org={u.affiliated_org} size={14} />}</>
                             )}
                           </div>
                           <div className="muted" style={{ fontSize: 12.5 }}>
@@ -971,7 +973,7 @@ export function SearchPanel({
                               <strong style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {u.display_alias}
                               </strong>
-                              {u.kyc_status === 'VERIFIED' && <VerifiedBadge size={15} />}
+                              {u.kyc_status === 'VERIFIED' && <><VerifiedBadge size={15} isOrg={Boolean(u.org_verified)} />{u.affiliated_org && <AffiliateBadge org={u.affiliated_org} size={15} />}</>}
                             </div>
                             <div className="muted" style={{ fontSize: 12.5 }}>
                               @{u.username} · {formatCompactCount(u.followers_count ?? 0)} {(u.followers_count ?? 0) === 1 ? 'follower' : 'followers'}
@@ -1250,7 +1252,7 @@ export function SearchPanel({
                             <strong style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {u.display_alias}
                             </strong>
-                            {u.kyc_status === 'VERIFIED' && <VerifiedBadge size={15} />}
+                            {u.kyc_status === 'VERIFIED' && <><VerifiedBadge size={15} isOrg={Boolean(u.org_verified)} />{u.affiliated_org && <AffiliateBadge org={u.affiliated_org} size={15} />}</>}
                           </div>
                           <div className="muted" style={{ fontSize: 12.5 }}>
                             @{u.username} · {formatCompactCount(u.followers_count ?? 0)} {(u.followers_count ?? 0) === 1 ? 'follower' : 'followers'}
@@ -1308,7 +1310,7 @@ export function SearchPanel({
                             <strong style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {u.display_alias}
                             </strong>
-                            {u.kyc_status === 'VERIFIED' && <VerifiedBadge size={15} />}
+                            {u.kyc_status === 'VERIFIED' && <><VerifiedBadge size={15} isOrg={Boolean(u.org_verified)} />{u.affiliated_org && <AffiliateBadge org={u.affiliated_org} size={15} />}</>}
                           </div>
                           <div className="muted" style={{ fontSize: 12.5 }}>
                             @{u.username} · {formatCompactCount(u.followers_count ?? 0)} {(u.followers_count ?? 0) === 1 ? 'follower' : 'followers'}

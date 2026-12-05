@@ -300,7 +300,91 @@ async function hydratePosts(db, rawPosts, viewerId) {
   });
 }
 
+const AFFILIATION_ID_CAP = 400;
+
+async function enrichAffiliations(db, body) {
+  if (!body || typeof body !== 'object') return;
+  const userNodes = new Map(); // userId -> [nodes needing `affiliated_org`]
+  const actorNodes = new Map(); // userId -> [notification nodes needing `actor_affiliated_org`]
+  const add = (map, id, node) => {
+    const list = map.get(id);
+    if (list) list.push(node);
+    else if (map.size < AFFILIATION_ID_CAP) map.set(id, [node]);
+  };
+
+  const walk = (node, depth) => {
+    if (!node || typeof node !== 'object' || depth > 6) return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, depth + 1);
+      return;
+    }
+    if (
+      typeof node.id === 'string' &&
+      typeof node.username === 'string' &&
+      typeof node.display_alias === 'string' &&
+      node.affiliated_org === undefined
+    ) {
+      add(userNodes, node.id, node);
+    }
+    if (typeof node.actor_id === 'string' && node.actor_username && node.actor_affiliated_org === undefined) {
+      add(actorNodes, node.actor_id, node);
+    }
+    for (const key of Object.keys(node)) {
+      if (key === 'affiliated_org' || key.endsWith('_affiliated_org')) continue;
+      const v = node[key];
+      if (v && typeof v === 'object') walk(v, depth + 1);
+    }
+  };
+  walk(body, 0);
+
+  const ids = [...new Set([...userNodes.keys(), ...actorNodes.keys()])];
+  if (ids.length === 0) return;
+
+  const rows = await db.all(`
+    SELECT oa.affiliate_user_id, o.id, o.display_alias, o.org_name, o.username, o.avatar_url, oa.role_label
+    FROM organization_affiliations oa
+    JOIN users o ON o.id = oa.org_user_id AND o.org_verified = 1
+    WHERE oa.affiliate_user_id IN (${ids.map(() => '?').join(',')})
+    ORDER BY oa.created_at DESC
+  `, ...ids);
+  const byUser = new Map();
+  for (const r of rows) {
+    if (byUser.has(r.affiliate_user_id)) continue;
+    byUser.set(r.affiliate_user_id, {
+      id: r.id,
+      display_alias: r.org_name || r.display_alias,
+      username: r.username,
+      avatar_url: r.avatar_url || '',
+      role_label: r.role_label || '',
+    });
+  }
+  for (const [id, nodes] of userNodes) {
+    const org = byUser.get(id) || null;
+    for (const n of nodes) n.affiliated_org = org;
+  }
+  for (const [id, nodes] of actorNodes) {
+    const org = byUser.get(id) || null;
+    for (const n of nodes) n.actor_affiliated_org = org;
+  }
+}
+
 export function registerSocialRoutes(app, db, requireAuth) {
+  // ---------------------------------------------------------------------------
+  // Affiliation badges everywhere: every user object leaving the API (search, lists, mentions,
+  // shares, notifications…) is enriched with the organization it is affiliated with, so the
+  // badge renders consistently across the whole app, not just on profiles and posts.
+  // ---------------------------------------------------------------------------
+  app.use('/api', (req, res, next) => {
+    const originalJson = res.json.bind(res);
+    res.json = (body) => {
+      enrichAffiliations(db, body)
+        .catch(() => {})
+        .finally(() => originalJson(body));
+      return res;
+    };
+    next();
+  });
+
   // ---------------------------------------------------------------------------
   // 1. HOME FEED (For You & Subscribers) + POSTS / REPOSTS / COLLABS
   // ---------------------------------------------------------------------------

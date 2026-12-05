@@ -164,10 +164,10 @@ export function ProfilePanel({
   const [subscribersHidden, setSubscribersHidden] = useState(false);
   const [subscribingHidden, setSubscribingHidden] = useState(false);
   const [subsData, setSubsData] = useState<{
-    followers: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; org_verified?: boolean; precise_location: string; city: string; is_following?: boolean; is_subscribed: boolean }>;
-    following: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; org_verified?: boolean; precise_location: string; city: string; is_following?: boolean; is_subscribed: boolean }>;
-    subscribers: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; org_verified?: boolean; precise_location: string; city: string; is_following?: boolean; is_subscribed: boolean }>;
-    subscribing: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; org_verified?: boolean; precise_location: string; city: string; is_following?: boolean; is_subscribed: boolean }>;
+    followers: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; org_verified?: boolean; affiliated_org?: { id: string; display_alias: string; username: string; avatar_url: string; role_label?: string } | null; precise_location: string; city: string; is_following?: boolean; is_subscribed: boolean }>;
+    following: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; org_verified?: boolean; affiliated_org?: { id: string; display_alias: string; username: string; avatar_url: string; role_label?: string } | null; precise_location: string; city: string; is_following?: boolean; is_subscribed: boolean }>;
+    subscribers: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; org_verified?: boolean; affiliated_org?: { id: string; display_alias: string; username: string; avatar_url: string; role_label?: string } | null; precise_location: string; city: string; is_following?: boolean; is_subscribed: boolean }>;
+    subscribing: Array<{ id: string; display_alias: string; username: string; avatar_url: string; kyc_status: string; org_verified?: boolean; affiliated_org?: { id: string; display_alias: string; username: string; avatar_url: string; role_label?: string } | null; precise_location: string; city: string; is_following?: boolean; is_subscribed: boolean }>;
   }>({ followers: [], following: [], subscribers: [], subscribing: [] });
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
@@ -918,7 +918,7 @@ export function ProfilePanel({
                           {u.display_alias}
                         </strong>
                         {(u.kyc_status === 'VERIFIED' || u.org_verified) && (
-                          <VerifiedBadge size={14} isOrg={Boolean(u.org_verified)} />
+                          <><VerifiedBadge size={14} isOrg={Boolean(u.org_verified)} />{u.affiliated_org && <AffiliateBadge org={u.affiliated_org} size={14} />}</>
                         )}
                       </div>
                       <div className="muted" style={{ fontSize: 12.5 }}>@{u.username}</div>

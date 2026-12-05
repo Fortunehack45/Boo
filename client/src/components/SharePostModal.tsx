@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Check, Link2, Search, Send, Share2, X } from 'lucide-react';
-import { VerifiedBadge } from './VerifiedBadge';
+import { VerifiedBadge, AffiliateBadge } from './VerifiedBadge';
 import { apiRequest, getPublicOrigin, type FeedPost, type ProfileSummary } from '../api';
 import { Avatar } from './Avatar';
 
@@ -149,7 +149,7 @@ export function SharePostModal({ post, profiles, onClose, onToast }: SharePostMo
                     <div style={{ minWidth: 0, overflow: 'hidden' }}>
                       <div className="row" style={{ gap: 4, fontSize: 13.5, fontWeight: 600 }}>
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.display_alias}</span>
-                        {p.kyc_status === 'VERIFIED' && <VerifiedBadge size={12} />}
+                        {p.kyc_status === 'VERIFIED' && <><VerifiedBadge size={12} isOrg={Boolean(p.org_verified)} />{p.affiliated_org && <AffiliateBadge org={p.affiliated_org} size={12} />}</>}
                       </div>
                       <div className="muted" style={{ fontSize: 12 }}>@{p.username}</div>
                     </div>

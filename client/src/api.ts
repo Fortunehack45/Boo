@@ -107,6 +107,7 @@ export interface ProfileSummary {
   subscription_price_ngn?: number;
   is_subscribed?: number | boolean;
   org_verified?: boolean;
+  affiliated_org?: AffiliatedOrg | null;
   followers_count?: number;
   is_following?: boolean;
   follows_me?: boolean;
