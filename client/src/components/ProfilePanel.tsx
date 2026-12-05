@@ -140,6 +140,7 @@ export function ProfilePanel({
   const headerBarRef = useRef<HTMLDivElement | null>(null);
   const bannerWrapRef = useRef<HTMLDivElement | null>(null);
   const nameRef = useRef<HTMLHeadingElement | null>(null);
+  const avatarRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let rafId = 0;
@@ -981,13 +982,15 @@ export function ProfilePanel({
   const headerH = headerBarRef.current?.offsetHeight || 56;
   const bannerH = bannerWrapRef.current?.offsetHeight || 124;
   const pinDistance = Math.max(48, bannerH - headerH);
-  const bannerCollapseP = clamp01((scrollY - pinDistance * 0.45) / (pinDistance * 0.55));
+  const bannerCollapseP = clamp01(scrollY / pinDistance);
   const nameTop = nameRef.current?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY;
   const nameH = nameRef.current?.offsetHeight || 26;
   const titleSlideP = scrollY > 0 ? clamp01((headerH - nameTop) / nameH) : 0;
   const ctaSlideP = clamp01((titleSlideP - 0.35) / 0.65);
   const avatarScale = 1 - clamp01(scrollY / Math.max(60, pinDistance)) * 0.42;
   const stickyPinned = bannerCollapseP > 0.98;
+  const avatarTop = avatarRef.current?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY;
+  const avatarClipPx = Math.max(0, headerH - avatarTop) / Math.max(0.5, avatarScale);
 
   return (
     <PullToRefresh safeTop onRefresh={() => loadProfile(true)}>
@@ -1018,30 +1021,6 @@ export function ProfilePanel({
           transition: 'box-shadow 160ms ease',
         }}
       >
-        {/* Blurred banner backdrop inside collapsed sticky header */}
-        <div
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            inset: 0,
-            ...getBannerStyle(profile.banner_url),
-            transform: 'translateZ(0)',
-            opacity: bannerCollapseP,
-            willChange: 'opacity',
-            zIndex: 0,
-          }}
-        />
-        <div
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            inset: 0,
-            background: 'linear-gradient(90deg, rgba(8, 20, 16, 0.86) 0%, rgba(11, 14, 19, 0.82) 100%)',
-            opacity: bannerCollapseP,
-            zIndex: 1,
-          }}
-        />
-
         {/* Left: Back + Sliding Name & Post Count */}
         <div style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
           <div
@@ -1135,7 +1114,23 @@ export function ProfilePanel({
       </div>
 
       {/* Full-Bleed Profile Banner with Floating Circular Back & ⋮ Controls */}
-      <div ref={bannerWrapRef} className="profile-banner-wrap" style={{ position: 'relative', overflow: 'hidden' }}>
+      <div
+        ref={bannerWrapRef}
+        className="profile-banner-wrap"
+        style={{ position: 'sticky', top: -pinDistance, zIndex: 20, overflow: 'hidden' }}
+      >
+        {/* Boo scrim: solid emerald-black dim that deepens as the banner pins (no blur, no glass) */}
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 2,
+            pointerEvents: 'none',
+            background: 'linear-gradient(90deg, rgba(6, 22, 16, 0.78), rgba(11, 14, 19, 0.74))',
+            opacity: bannerCollapseP,
+          }}
+        />
         {(() => {
           const isBannerImg = Boolean(
             profile.banner_url &&
@@ -1418,6 +1413,7 @@ export function ProfilePanel({
               );
               return (
                 <div
+                  ref={avatarRef}
                   role={isAvatarImg ? 'button' : undefined}
                   tabIndex={isAvatarImg ? 0 : undefined}
                   aria-label={isAvatarImg ? `View ${profile.display_alias}'s profile picture` : undefined}
@@ -1425,6 +1421,9 @@ export function ProfilePanel({
                     cursor: isAvatarImg ? 'pointer' : 'default',
                     borderRadius: profileAvatarShape === 'square' ? '22%' : '50%',
                     display: 'inline-flex',
+                    position: 'relative',
+                    zIndex: 21,
+                    clipPath: avatarClipPx > 0 ? `inset(${avatarClipPx.toFixed(1)}px 0 0 0)` : undefined,
                     transform: `scale(${avatarScale.toFixed(3)})`,
                     transformOrigin: 'bottom left',
                     willChange: 'transform',
