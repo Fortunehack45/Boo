@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   Bookmark,
-  Check,
   ChevronDown,
   ChevronUp,
   Gauge,
@@ -41,12 +40,15 @@ export interface MusicTrack {
 export interface VideoStudioResult {
   file: File;
   musicTrack: MusicTrack | null;
+  durationSec?: number;
 }
 
 interface VideoStudioModalProps {
   open: boolean;
   initialFile?: File | null;
   initialVideoUrl?: string | null;
+  initialMusicTrack?: MusicTrack | null;
+  initialDurationSec?: number | null;
   confirmLabel?: string;
   onClose: () => void;
   onSwitchToPost?: () => void;
@@ -78,6 +80,7 @@ const TIMER_OPTIONS = [0, 3, 10] as const;
 const TEXT_COLORS = ['#ffffff', '#10b981', '#fbbf24', '#f43f5e', '#38bdf8', '#111827'] as const;
 
 function formatSec(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
   const s = Math.max(0, Math.floor(sec));
   const m = Math.floor(s / 60);
   const rem = s % 60;
@@ -138,6 +141,8 @@ export function VideoStudioModal({
   open,
   initialFile = null,
   initialVideoUrl = null,
+  initialMusicTrack = null,
+  initialDurationSec = null,
   confirmLabel = 'Next',
   onClose,
   onSwitchToPost,
@@ -145,6 +150,7 @@ export function VideoStudioModal({
   onToast,
 }: VideoStudioModalProps) {
   const hasInitialMedia = Boolean(initialFile || initialVideoUrl);
+  const bakedTrackIdRef = useRef<string | null>(null);
 
   const [studioMode, setStudioMode] = useState<StudioMode>('reel');
   const [stage, setStage] = useState<StudioStage>(hasInitialMedia ? 'edit' : 'capture');
@@ -290,7 +296,16 @@ export function VideoStudioModal({
     setOverlayColor('#ffffff');
     setOverlayPos('center');
     setOverlayPillBg(true);
-    setSelectedTrack(null);
+    const validInitialDur =
+      typeof initialDurationSec === 'number' && Number.isFinite(initialDurationSec) && initialDurationSec > 0
+        ? initialDurationSec
+        : 0;
+    bakedTrackIdRef.current = initialMusicTrack?.id || null;
+    setSelectedTrack(initialMusicTrack || null);
+    setDuration(validInitialDur);
+    setTrimStart(0);
+    setTrimEnd(validInitialDur);
+    setCurrentTime(0);
     setOriginalVolume(100);
     setMusicVolume(80);
     setActiveTool(null);
@@ -315,7 +330,7 @@ export function VideoStudioModal({
       setVideoObjectUrl(null);
       setStage('capture');
     }
-  }, [open, initialFile, initialVideoUrl, stopCameraStream, stopSoundPreview]);
+  }, [open, initialFile, initialVideoUrl, initialMusicTrack, initialDurationSec, stopCameraStream, stopSoundPreview]);
 
   // Android back button integration
   useEffect(() => {
@@ -454,7 +469,8 @@ export function VideoStudioModal({
   useEffect(() => {
     const audio = bgMusicAudioRef.current;
     if (!audio) return;
-    if (stage !== 'edit' || !selectedTrack || soundsOpen || exporting) {
+    const isAlreadyBaked = Boolean(selectedTrack && selectedTrack.id === bakedTrackIdRef.current);
+    if (stage !== 'edit' || !selectedTrack || isAlreadyBaked || soundsOpen || exporting) {
       audio.pause();
       return;
     }
@@ -956,16 +972,20 @@ export function VideoStudioModal({
       if (outBlob.size > 0) {
         const ext = mime.includes('mp4') ? 'mp4' : 'webm';
         const outFile = new File([outBlob], `boo-reel-${Date.now()}.${ext}`, { type: outBlob.type });
-        onComplete({ file: outFile, musicTrack: selectedTrack });
+        onComplete({ file: outFile, musicTrack: selectedTrack, durationSec: clipSpan });
       } else if (sourceFile) {
-        onComplete({ file: sourceFile, musicTrack: selectedTrack });
+        onComplete({ file: sourceFile, musicTrack: selectedTrack, durationSec: clipSpan });
       } else {
         throw new Error('Empty export output.');
       }
     } catch {
       if (sourceFile) {
         onToast('Applied fast export fallback for this device.');
-        onComplete({ file: sourceFile, musicTrack: selectedTrack });
+        onComplete({
+          file: sourceFile,
+          musicTrack: selectedTrack,
+          durationSec: Number.isFinite(duration) && duration > 0 ? duration : undefined,
+        });
       } else {
         onToast('Unable to export edited video.', true);
       }
@@ -984,7 +1004,9 @@ export function VideoStudioModal({
   if (!open) return null;
 
   const displayedSounds = soundsTab === 'saved' ? savedSounds : soundTracks;
-  const clipDuration = Math.max(0, (trimEnd > 0 ? trimEnd : duration) - trimStart);
+  const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  const safeTrimEnd = Number.isFinite(trimEnd) && trimEnd > 0 ? trimEnd : safeDuration;
+  const clipDuration = Math.max(0, safeTrimEnd - trimStart);
 
   const modalNode = (
     <div
@@ -1713,20 +1735,41 @@ export function VideoStudioModal({
                 autoPlay
                 loop
                 onLoadedMetadata={(e) => {
-                  const dur = e.currentTarget.duration || 0;
-                  setDuration(dur);
-                  setTrimStart(0);
-                  setTrimEnd(dur);
-                  e.currentTarget.playbackRate = speed;
+                  const vid = e.currentTarget;
+                  const dur = vid.duration;
+                  if (Number.isFinite(dur) && dur > 0) {
+                    setDuration(dur);
+                    setTrimStart(0);
+                    setTrimEnd(dur);
+                  } else if (vid.seekable && vid.seekable.length > 0) {
+                    const seekEnd = vid.seekable.end(vid.seekable.length - 1);
+                    if (Number.isFinite(seekEnd) && seekEnd > 0) {
+                      setDuration(seekEnd);
+                      setTrimStart(0);
+                      setTrimEnd(seekEnd);
+                    }
+                  }
+                  vid.playbackRate = speed;
+                }}
+                onDurationChange={(e) => {
+                  const dur = e.currentTarget.duration;
+                  if (Number.isFinite(dur) && dur > 0) {
+                    setDuration(dur);
+                    setTrimEnd((prev) => (Number.isFinite(prev) && prev > 0 ? Math.min(prev, dur) : dur));
+                  }
                 }}
                 onTimeUpdate={(e) => {
                   const vid = e.currentTarget;
                   const t = vid.currentTime;
                   setCurrentTime(t);
-                  const endLimit = trimEnd > 0 ? trimEnd : vid.duration;
+                  const finiteVidDur = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 0;
+                  const endLimit =
+                    Number.isFinite(trimEnd) && trimEnd > 0
+                      ? trimEnd
+                      : finiteVidDur;
                   if (endLimit > 0 && t >= endLimit) {
                     vid.currentTime = trimStart;
-                    if (bgMusicAudioRef.current && selectedTrack) {
+                    if (bgMusicAudioRef.current && selectedTrack && selectedTrack.id !== bakedTrackIdRef.current) {
                       bgMusicAudioRef.current.currentTime = 0;
                     }
                   }
@@ -2069,15 +2112,16 @@ export function VideoStudioModal({
                   <span
                     style={{
                       fontSize: 12,
-                      fontWeight: 700,
-                      color: 'rgba(255,255,255,0.9)',
+                      fontWeight: 600,
+                      color: 'rgba(255,255,255,0.88)',
                       fontVariantNumeric: 'tabular-nums',
-                      textShadow: '0 1px 4px rgba(0,0,0,0.75)',
                     }}
                   >
                     {isImageMedia
                       ? `Photo${rotation !== 0 ? ` · ${rotation}°` : ''}`
-                      : `${formatSec(Math.max(0, currentTime - trimStart))} / ${formatSec(clipDuration)}${speed !== 1 ? ` · ${speed}x` : ''}`}
+                      : clipDuration > 0
+                        ? `${formatSec(Math.max(0, currentTime - trimStart))} / ${formatSec(clipDuration)}${speed !== 1 ? ` · ${speed}x` : ''}`
+                        : `${formatSec(Math.max(0, currentTime - trimStart))}${speed !== 1 ? ` · ${speed}x` : ''}`}
                   </span>
                 </div>
 
@@ -2086,30 +2130,28 @@ export function VideoStudioModal({
                   disabled={exporting || !videoObjectUrl}
                   onClick={handleExport}
                   style={{
-                    height: 40,
+                    height: 38,
                     padding: '0 22px',
                     borderRadius: 999,
                     border: 'none',
                     background: '#10b981',
                     color: '#04120c',
                     fontSize: 14,
-                    fontWeight: 800,
+                    fontWeight: 700,
                     display: 'flex',
                     alignItems: 'center',
+                    justifyContent: 'center',
                     gap: 6,
                     cursor: exporting ? 'wait' : 'pointer',
                   }}
                 >
                   {exporting ? (
                     <>
-                      <Loader2 size={15} className="spin" />
-                      <span>Exporting {exportProgress}%</span>
+                      <Loader2 size={14} className="spin" />
+                      <span>{exportProgress}%</span>
                     </>
                   ) : (
-                    <>
-                      <span>{confirmLabel}</span>
-                      <Check size={16} strokeWidth={2.6} />
-                    </>
+                    <span>{confirmLabel}</span>
                   )}
                 </button>
               </div>

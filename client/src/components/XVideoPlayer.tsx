@@ -55,7 +55,14 @@ export function XVideoPlayer({
   const [videoReady, setVideoReady] = useState(false);
 
   useEffect(() => {
-    setVideoReady(false);
+    const v = internalRef.current;
+    if (v && v.readyState >= 2) {
+      setVideoReady(true);
+    } else {
+      setVideoReady(false);
+    }
+    setDuration(0);
+    setCurrentTime(0);
   }, [src]);
 
   const bindRef = (el: HTMLVideoElement | null) => {
@@ -84,7 +91,7 @@ export function XVideoPlayer({
     );
     observer.observe(container);
     return () => observer.disconnect();
-  }, [mode, blackedOut]);
+  }, [mode, blackedOut, src]);
 
   // Auto-play in fullscreen when opened
   useEffect(() => {
@@ -186,25 +193,36 @@ export function XVideoPlayer({
         playsInline
         loop={mode === 'inline'}
         muted={muted}
-        preload="metadata"
+        preload={src.startsWith('data:') || src.startsWith('blob:') ? 'auto' : 'metadata'}
         controlsList="nodownload noplaybackrate"
         disablePictureInPicture={protectedMedia}
         disableRemotePlayback={protectedMedia}
         onContextMenu={blockContext}
-        onPlay={() => setPlaying(true)}
+        onPlay={() => {
+          setPlaying(true);
+          setVideoReady(true);
+        }}
+        onPlaying={() => setVideoReady(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
         onLoadedData={() => setVideoReady(true)}
         onCanPlay={() => setVideoReady(true)}
+        onError={() => setVideoReady(true)}
         onLoadedMetadata={(e) => {
           const v = e.currentTarget;
-          if (Number.isFinite(v.duration)) setDuration(v.duration);
+          if (Number.isFinite(v.duration) && v.duration > 0) setDuration(v.duration);
           if (v.videoWidth && v.videoHeight) onLoadedMetadata?.(v.videoWidth, v.videoHeight);
+          setVideoReady(true);
+        }}
+        onDurationChange={(e) => {
+          const v = e.currentTarget;
+          if (Number.isFinite(v.duration) && v.duration > 0) setDuration(v.duration);
         }}
         onTimeUpdate={(e) => {
           const v = e.currentTarget;
+          if (!videoReady) setVideoReady(true);
           if (!scrubbing) setCurrentTime(v.currentTime);
-          if (v.buffered.length > 0 && v.duration > 0) {
+          if (v.buffered.length > 0 && Number.isFinite(v.duration) && v.duration > 0) {
             const end = v.buffered.end(v.buffered.length - 1);
             setBufferedPct(Math.min(100, (end / v.duration) * 100));
           }

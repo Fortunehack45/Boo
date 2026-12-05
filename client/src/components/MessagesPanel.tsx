@@ -42,7 +42,7 @@ import {
 import { Avatar } from './Avatar';
 import { Dropdown } from './Dropdown';
 import { RichPostText } from './RichPostText';
-import { VideoStudioModal, type VideoStudioResult } from './VideoStudioModal';
+import { VideoStudioModal, type MusicTrack, type VideoStudioResult } from './VideoStudioModal';
 import { XVideoPlayer } from './XVideoPlayer';
 
 function formatChatDateLabel(iso: string): string {
@@ -181,6 +181,8 @@ export function MessagesPanel({
     name: string;
     audit?: MediaAudit;
     sourceFile?: File;
+    musicTrack?: MusicTrack | null;
+    durationSec?: number;
   } | null>(null);
   const [studioFile, setStudioFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -462,6 +464,8 @@ export function MessagesPanel({
           name: file.name,
           audit: result.audit,
           sourceFile: file,
+          musicTrack: studioRes.musicTrack,
+          durationSec: studioRes.durationSec,
         });
       }
     } catch (err) {
@@ -1916,6 +1920,8 @@ export function MessagesPanel({
             <VideoStudioModal
               open={Boolean(studioFile)}
               initialFile={studioFile}
+              initialMusicTrack={studioFile === pendingMedia?.sourceFile ? pendingMedia?.musicTrack || null : null}
+              initialDurationSec={studioFile === pendingMedia?.sourceFile ? pendingMedia?.durationSec || null : null}
               confirmLabel="Done"
               onClose={() => setStudioFile(null)}
               onComplete={handleDmStudioComplete}

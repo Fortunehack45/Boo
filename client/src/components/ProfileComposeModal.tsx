@@ -14,7 +14,7 @@ import {
 } from './MentionHashtagSuggest';
 import { QuotedPostEmbed } from './QuotedPostEmbed';
 import { XVideoPlayer } from './XVideoPlayer';
-import { VideoStudioModal, type VideoStudioResult } from './VideoStudioModal';
+import { VideoStudioModal, type MusicTrack, type VideoStudioResult } from './VideoStudioModal';
 
 interface PendingMediaItem {
   id: string;
@@ -22,6 +22,8 @@ interface PendingMediaItem {
   url: string;
   audit: MediaAudit;
   sourceFile?: File;
+  musicTrack?: MusicTrack | null;
+  durationSec?: number;
 }
 
 interface ProfileComposeModalProps {
@@ -216,6 +218,8 @@ export function ProfileComposeModal({
           url: res.dataUrl,
           audit: res.audit,
           sourceFile: result.file,
+          musicTrack: result.musicTrack,
+          durationSec: result.durationSec,
         };
         setPendingMedia((prev) =>
           targetEditId
@@ -638,6 +642,8 @@ export function ProfileComposeModal({
         open={studioOpen}
         initialFile={editingMediaItem?.sourceFile || null}
         initialVideoUrl={!editingMediaItem?.sourceFile ? editingMediaItem?.url || null : null}
+        initialMusicTrack={editingMediaItem?.musicTrack || null}
+        initialDurationSec={editingMediaItem?.durationSec || null}
         onClose={() => {
           setStudioOpen(false);
           setEditingMediaItem(null);
