@@ -2754,3 +2754,10 @@ button, a, [role="button"], .clickable {
 .link-preview-card:hover {
   background: var(--bg-hover);
 }
+
+.boo-rich-composer:empty::before {
+  content: attr(data-placeholder);
+  color: var(--ink-muted);
+  pointer-events: none;
+  display: block;
+}

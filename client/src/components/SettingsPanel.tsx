@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Building2,
+  Check,
   ChevronRight,
   Copy,
   CreditCard,
@@ -17,7 +18,7 @@ import {
   User as UserIcon,
   Users,
 } from 'lucide-react';
-import { apiRequest, getRealDevicePosition, type User } from '../api';
+import { apiRequest, getRealDevicePosition, type CommunitySummary, type User } from '../api';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 
 interface SettingsPanelProps {
@@ -31,7 +32,7 @@ interface SettingsPanelProps {
   onToast: (msg: string, isError?: boolean) => void;
 }
 
-type SettingsSection = 'menu' | 'profile_details' | 'account' | 'organization' | 'affiliates' | 'privacy' | 'pricing' | 'pins' | 'links';
+type SettingsSection = 'menu' | 'profile_details' | 'account' | 'organization' | 'affiliates' | 'privacy' | 'pricing' | 'pins' | 'links' | 'featured_community';
 
 function SwitchToggle({
   id,
@@ -114,6 +115,18 @@ export function SettingsPanel({
   const [affHandle, setAffHandle] = useState('');
   const [affRole, setAffRole] = useState('');
   const [addingAff, setAddingAff] = useState(false);
+  const [joinedCommunities, setJoinedCommunities] = useState<CommunitySummary[]>([]);
+  const [loadingCommunities, setLoadingCommunities] = useState(false);
+  const [savingFeaturedCommunity, setSavingFeaturedCommunity] = useState(false);
+
+  useEffect(() => {
+    if (section !== 'featured_community') return;
+    setLoadingCommunities(true);
+    apiRequest<{ joined: CommunitySummary[] }>('/api/communities')
+      .then((res) => setJoinedCommunities(res.joined || []))
+      .catch(() => setJoinedCommunities([]))
+      .finally(() => setLoadingCommunities(false));
+  }, [section]);
 
   const isCreator = user.role !== 'client';
   const isOrgVerified = Boolean(user.org_verified);
@@ -1089,6 +1102,92 @@ export function SettingsPanel({
     );
   }
 
+  if (section === 'featured_community') {
+    const currentFeaturedId = (user as User & { featured_community_id?: string | null }).featured_community_id || '';
+    const selectFeatured = async (communityId: string, label?: string) => {
+      setSavingFeaturedCommunity(true);
+      try {
+        await apiRequest('/api/profile/featured-community', {
+          method: 'PUT',
+          body: { communityId },
+        });
+        await onRefresh();
+        onToast(communityId ? `Featuring ${label || 'community'} on your profile.` : 'Removed featured community from your profile.');
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Unable to update featured community.', true);
+      } finally {
+        setSavingFeaturedCommunity(false);
+      }
+    };
+
+    return (
+      <div>
+        {subHeader('Profile Community')}
+        <div style={{ padding: '12px 16px', fontSize: 13 }} className="muted">
+          Choose up to 1 community you&apos;ve joined to display on your profile. If none is selected, no community section appears on your profile.
+        </div>
+        {currentFeaturedId && (
+          <button
+            type="button"
+            disabled={savingFeaturedCommunity}
+            className="list-row clickable"
+            style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left', color: '#D92D20', fontWeight: 600 }}
+            onClick={() => void selectFeatured('')}
+          >
+            Remove featured community
+          </button>
+        )}
+        {loadingCommunities ? (
+          <div className="muted" style={{ textAlign: 'center', padding: 28, fontSize: 13 }}>Loading your communities…</div>
+        ) : joinedCommunities.length === 0 ? (
+          <div className="muted" style={{ textAlign: 'center', padding: 28, fontSize: 13 }}>
+            You haven&apos;t joined any communities yet. Join a community from the Home feed to feature it here.
+          </div>
+        ) : (
+          joinedCommunities.map((c) => {
+            const selected = currentFeaturedId === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                disabled={savingFeaturedCommunity}
+                className="list-row clickable row-between"
+                style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left' }}
+                onClick={() => void selectFeatured(c.id, c.name)}
+              >
+                <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                  <div
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 10,
+                      overflow: 'hidden',
+                      background: 'var(--bg-subtle)',
+                      display: 'grid',
+                      placeItems: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {c.avatar_url ? (
+                      <img src={c.avatar_url} alt={c.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    ) : (
+                      <Users size={16} color="#10B981" />
+                    )}
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--ink-primary)' }}>{c.name}</div>
+                    <div className="muted" style={{ fontSize: 12 }}>{c.member_count} {c.member_count === 1 ? 'member' : 'members'}</div>
+                  </div>
+                </div>
+                {selected && <Check size={16} color="#10B981" />}
+              </button>
+            );
+          })
+        )}
+      </div>
+    );
+  }
+
   // Clean Main Settings Menu
   const rowStyle = {
     width: '100%',
@@ -1237,6 +1336,23 @@ export function SettingsPanel({
             </span>
             <span className="muted" style={{ display: 'block', fontSize: 12.5, marginTop: 1 }}>
               {isOrgAccount ? 'Website, links and square or round photo' : 'Add your website and other links'}
+            </span>
+          </span>
+        </span>
+        <ChevronRight size={16} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
+      </button>
+
+      <button type="button" className="list-row clickable row-between" style={rowStyle} onClick={() => setSection('featured_community')}>
+        <span className="row" style={{ gap: 12, minWidth: 0 }}>
+          <Users size={18} color="var(--ink-secondary)" style={{ flexShrink: 0 }} />
+          <span>
+            <span style={{ display: 'block', fontWeight: 500, fontSize: 15, color: 'var(--ink-primary)' }}>
+              Profile Community
+            </span>
+            <span className="muted" style={{ display: 'block', fontSize: 12.5, marginTop: 1 }}>
+              {(user as User & { featured_community_id?: string | null }).featured_community_id
+                ? '1 community featured on your profile'
+                : 'Choose a community you joined to display'}
             </span>
           </span>
         </span>

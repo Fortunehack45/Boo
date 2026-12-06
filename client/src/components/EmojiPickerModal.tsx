@@ -1,13 +1,40 @@
-import { useEffect, useRef, useState } from 'react';
-import { Plus, Smile, Sparkles, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import emojiGroupsRaw from 'unicode-emoji-json/data-by-group.json';
+import {
+  Clock,
+  Flag,
+  Hash,
+  Heart,
+  ImagePlus,
+  Lightbulb,
+  PawPrint,
+  Plane,
+  Plus,
+  Search,
+  Smile,
+  Sparkles,
+  Trash2,
+  Trophy,
+  Utensils,
+  Users,
+  X,
+} from 'lucide-react';
 import { apiRequest, type CustomEmoji } from '../api';
 
-const STANDARD_EMOJIS = [
-  '😀', '😂', '🥹', '😍', '🤩', '😎', '🥳', '😭', '😤', '🤯',
-  '🔥', '💯', '✨', '💚', '❤️', '👏', '🙌', '🤝', '🫡', '🙏',
-  '👀', '💀', '🌚', '🤡', '🎉', '🚀', '⚡', '💎', '👑', '🫶',
-  '✅', '❌', '⚠️', '💬', '📸', '🎬', '🎵', '🇳🇬', '🌍', '☕',
-];
+interface UnicodeEmojiEntry {
+  emoji: string;
+  name: string;
+  slug: string;
+}
+
+interface UnicodeEmojiGroup {
+  name: string;
+  slug?: string;
+  emojis: UnicodeEmojiEntry[];
+}
+
+const EMOJI_GROUPS = emojiGroupsRaw as UnicodeEmojiGroup[];
+const RECENT_KEY = 'boo_recent_emojis_v1';
 
 let cachedEmojis: CustomEmoji[] | null = null;
 const listeners = new Set<(list: CustomEmoji[]) => void>();
@@ -40,6 +67,51 @@ export function subscribeCustomEmojis(fn: (list: CustomEmoji[]) => void): () => 
   };
 }
 
+function getRecentEmojis(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 24) : [];
+  } catch {
+    return [];
+  }
+}
+
+function pushRecentEmoji(token: string) {
+  try {
+    const next = [token, ...getRecentEmojis().filter((t) => t !== token)].slice(0, 24);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function groupIcon(name: string) {
+  switch (name) {
+    case 'Smileys & Emotion':
+      return <Smile size={16} />;
+    case 'People & Body':
+      return <Users size={16} />;
+    case 'Animals & Nature':
+      return <PawPrint size={16} />;
+    case 'Food & Drink':
+      return <Utensils size={16} />;
+    case 'Travel & Places':
+      return <Plane size={16} />;
+    case 'Activities':
+      return <Trophy size={16} />;
+    case 'Objects':
+      return <Lightbulb size={16} />;
+    case 'Symbols':
+      return <Hash size={16} />;
+    case 'Flags':
+      return <Flag size={16} />;
+    default:
+      return <Heart size={16} />;
+  }
+}
+
 export function EmojiPickerModal({
   open,
   currentUserId,
@@ -53,21 +125,57 @@ export function EmojiPickerModal({
   onSelect: (token: string) => void;
   onToast?: (msg: string, isError?: boolean) => void;
 }) {
-  const [tab, setTab] = useState<'standard' | 'custom'>('custom');
+  const [activeCategory, setActiveCategory] = useState<string>('custom');
+  const [query, setQuery] = useState('');
   const [customEmojis, setCustomEmojis] = useState<CustomEmoji[]>(() => getCachedCustomEmojis());
+  const [recentTokens, setRecentTokens] = useState<string[]>(() => getRecentEmojis());
   const [creating, setCreating] = useState(false);
   const [shortcode, setShortcode] = useState('');
   const [previewUrl, setPreviewUrl] = useState('');
   const [isAnimated, setIsAnimated] = useState(false);
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
     if (!open) return;
+    setRecentTokens(getRecentEmojis());
     loadCustomEmojis(true).then(setCustomEmojis);
   }, [open]);
 
+  const trimmedQuery = query.trim().toLowerCase();
+
+  const filteredCustom = useMemo(() => {
+    if (!trimmedQuery) return customEmojis;
+    return customEmojis.filter((em) => em.shortcode.toLowerCase().includes(trimmedQuery));
+  }, [customEmojis, trimmedQuery]);
+
+  const filteredGroups = useMemo(() => {
+    if (!trimmedQuery) return EMOJI_GROUPS;
+    return EMOJI_GROUPS.map((g) => ({
+      ...g,
+      emojis: g.emojis.filter(
+        (e) => e.name.toLowerCase().includes(trimmedQuery) || e.slug.toLowerCase().includes(trimmedQuery)
+      ),
+    })).filter((g) => g.emojis.length > 0);
+  }, [trimmedQuery]);
+
   if (!open) return null;
+
+  const handleSelectToken = (token: string) => {
+    pushRecentEmoji(token);
+    setRecentTokens(getRecentEmojis());
+    onSelect(token);
+  };
+
+  const scrollToCategory = (key: string) => {
+    setActiveCategory(key);
+    const el = sectionRefs.current[key];
+    if (el && scrollContainerRef.current) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -88,283 +196,471 @@ export function EmojiPickerModal({
     reader.readAsDataURL(file);
   };
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCreate = async () => {
     const clean = shortcode.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
-    if (clean.length < 2 || !previewUrl || saving) {
-      onToast?.('Enter a name (2+ letters/numbers) and pick an image/GIF.', true);
+    if (clean.length < 2 || clean.length > 24) {
+      onToast?.('Shortcode must be 2–24 letters, numbers, or underscores.', true);
+      return;
+    }
+    if (!previewUrl) {
+      onToast?.('Select an image or GIF first.', true);
       return;
     }
     setSaving(true);
     try {
-      await apiRequest('/api/emojis', {
+      const res = await apiRequest<{ emoji: CustomEmoji }>('/api/emojis', {
         method: 'POST',
         body: { shortcode: clean, imageUrl: previewUrl, isAnimated },
       });
-      const fresh = await loadCustomEmojis(true);
-      setCustomEmojis(fresh);
+      const updated = [res.emoji, ...customEmojis];
+      cachedEmojis = updated;
+      setCustomEmojis(updated);
+      listeners.forEach((fn) => fn(updated));
+      setCreating(false);
       setShortcode('');
       setPreviewUrl('');
       setIsAnimated(false);
-      setCreating(false);
-      onToast?.(`Created :${clean}: emoji!`);
+      onToast?.(`Added :${res.emoji.shortcode}:`);
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : 'Unable to create emoji.', true);
+      onToast?.(err instanceof Error ? err.message : 'Unable to save custom emoji.', true);
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDelete = async (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleDelete = async (id: string) => {
     try {
       await apiRequest(`/api/emojis/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      const fresh = await loadCustomEmojis(true);
-      setCustomEmojis(fresh);
+      const updated = customEmojis.filter((e) => e.id !== id);
+      cachedEmojis = updated;
+      setCustomEmojis(updated);
+      listeners.forEach((fn) => fn(updated));
+      onToast?.('Custom emoji removed.');
     } catch (err) {
-      onToast?.(err instanceof Error ? err.message : 'Unable to delete emoji.', true);
+      onToast?.(err instanceof Error ? err.message : 'Could not delete emoji.', true);
     }
   };
 
   return (
     <div
-      className="drawer-backdrop"
-      style={{ zIndex: 180, alignItems: 'flex-end', justifyContent: 'center', padding: 0 }}
+      className="modal-backdrop"
+      style={{ zIndex: 95, alignItems: 'flex-end', background: 'rgba(0,0,0,0.52)' }}
       onClick={onClose}
     >
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Emoji picker"
-        className="sheet-slide-up"
         onClick={(e) => e.stopPropagation()}
         style={{
           width: '100%',
           maxWidth: 520,
-          maxHeight: '72dvh',
+          height: '72dvh',
+          maxHeight: 560,
           background: 'var(--bg-canvas)',
-          borderTop: '1px solid var(--border-hairline)',
           borderTopLeftRadius: 18,
           borderTopRightRadius: 18,
+          borderTop: '1px solid var(--border-hairline)',
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
           paddingBottom: 'var(--safe-bottom, 0px)',
         }}
       >
-        <div className="row-between" style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
-          <div className="row" style={{ gap: 8 }}>
-            <button
-              type="button"
-              className={`btn btn-sm ${tab === 'custom' ? 'btn-primary' : 'btn-ghost'}`}
-              style={{ borderRadius: 999, height: 30, fontSize: 12.5 }}
-              onClick={() => setTab('custom')}
-            >
-              <Sparkles size={13} /> Custom & Live
-            </button>
-            <button
-              type="button"
-              className={`btn btn-sm ${tab === 'standard' ? 'btn-primary' : 'btn-ghost'}`}
-              style={{ borderRadius: 999, height: 30, fontSize: 12.5 }}
-              onClick={() => setTab('standard')}
-            >
-              <Smile size={13} /> Standard
-            </button>
-          </div>
-          <div className="row" style={{ gap: 6 }}>
-            {tab === 'custom' && (
+        {/* Minimal Search & Close Header */}
+        <div
+          style={{
+            padding: '12px 14px 10px',
+            borderBottom: '1px solid var(--border-hairline)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+          }}
+        >
+          <div
+            style={{
+              flex: 1,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              background: 'var(--bg-subtle)',
+              borderRadius: 10,
+              padding: '0 10px',
+              height: 36,
+            }}
+          >
+            <Search size={15} className="muted" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search emojis…"
+              style={{
+                flex: 1,
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--ink-primary)',
+                fontSize: 14,
+                outline: 'none',
+              }}
+            />
+            {query && (
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ borderRadius: 999, height: 30, fontSize: 12 }}
-                onClick={() => setCreating((v) => !v)}
+                onClick={() => setQuery('')}
+                style={{ border: 'none', background: 'transparent', padding: 2, color: 'var(--ink-muted)', cursor: 'pointer' }}
               >
-                <Plus size={13} /> {creating ? 'Cancel' : 'Create'}
+                <X size={14} />
               </button>
             )}
-            <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Close">
-              <X size={18} />
-            </button>
           </div>
+          <button
+            type="button"
+            onClick={() => setCreating((v) => !v)}
+            title="Create custom emoji"
+            style={{
+              height: 36,
+              padding: '0 12px',
+              borderRadius: 10,
+              border: '1px solid var(--border-hairline)',
+              background: creating ? 'var(--safe-emerald)' : 'var(--bg-subtle)',
+              color: creating ? '#fff' : 'var(--ink-primary)',
+              fontSize: 12.5,
+              fontWeight: 600,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              cursor: 'pointer',
+            }}
+          >
+            <Plus size={14} />
+            Custom
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close emoji picker"
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 10,
+              border: 'none',
+              background: 'transparent',
+              color: 'var(--ink-muted)',
+              display: 'grid',
+              placeItems: 'center',
+              cursor: 'pointer',
+            }}
+          >
+            <X size={18} />
+          </button>
         </div>
 
-        <div style={{ flex: 1, overflowY: 'auto', padding: 14 }}>
-          {tab === 'custom' ? (
-            <>
-              {creating && (
-                <form
-                  onSubmit={handleCreate}
-                  style={{
-                    marginBottom: 14,
-                    padding: 12,
-                    borderRadius: 12,
-                    border: '1px solid var(--border-hairline)',
-                    background: 'var(--bg-subtle)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 10,
-                  }}
-                >
-                  <strong style={{ fontSize: 13 }}>Create Custom / Live Emoji</strong>
-                  <div className="row" style={{ gap: 10 }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      style={{ width: 48, height: 48, padding: 0, borderRadius: 10, overflow: 'hidden', flexShrink: 0 }}
-                      onClick={() => fileRef.current?.click()}
-                    >
-                      {previewUrl ? (
-                        <img src={previewUrl} alt="Preview" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-                      ) : (
-                        <Plus size={18} />
-                      )}
-                    </button>
-                    <input
-                      ref={fileRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,image/gif"
-                      style={{ display: 'none' }}
-                      onChange={handleFile}
-                    />
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder="name (e.g. boo_fire)"
-                      maxLength={24}
-                      value={shortcode}
-                      onChange={(e) => setShortcode(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
-                      style={{ flex: 1, height: 40, borderRadius: 10, fontSize: 13.5 }}
-                    />
-                  </div>
-                  <div className="row-between">
-                    <span className="muted" style={{ fontSize: 11.5 }}>
-                      {isAnimated ? 'Live animated GIF detected' : 'PNG, WebP, or GIF (max 600 KB)'}
-                    </span>
-                    <button type="submit" className="btn btn-primary btn-sm" disabled={saving} style={{ borderRadius: 999 }}>
-                      {saving ? 'Saving…' : 'Save Emoji'}
-                    </button>
-                  </div>
-                </form>
-              )}
+        {/* Custom Emoji Upload Drawer */}
+        {creating && (
+          <div
+            style={{
+              padding: '12px 14px',
+              borderBottom: '1px solid var(--border-hairline)',
+              background: 'var(--bg-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                style={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: 12,
+                  border: '1px dashed var(--border-hairline)',
+                  background: 'var(--bg-canvas)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  overflow: 'hidden',
+                  flexShrink: 0,
+                  cursor: 'pointer',
+                }}
+              >
+                {previewUrl ? (
+                  <img src={previewUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                ) : (
+                  <ImagePlus size={18} className="muted" />
+                )}
+              </button>
+              <input
+                type="text"
+                value={shortcode}
+                onChange={(e) => setShortcode(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                placeholder="shortcode (e.g. boo_fire)"
+                maxLength={24}
+                style={{
+                  flex: 1,
+                  height: 38,
+                  borderRadius: 10,
+                  border: '1px solid var(--border-hairline)',
+                  background: 'var(--bg-canvas)',
+                  color: 'var(--ink-primary)',
+                  padding: '0 10px',
+                  fontSize: 13.5,
+                  outline: 'none',
+                }}
+              />
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleCreate()}
+                className="btn btn-primary btn-sm"
+                style={{ height: 38, borderRadius: 10, padding: '0 14px', fontWeight: 600 }}
+              >
+                {saving ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+            <input ref={fileRef} type="file" accept="image/png,image/webp,image/gif,image/jpeg" style={{ display: 'none' }} onChange={handleFile} />
+          </div>
+        )}
 
-              {customEmojis.length === 0 ? (
-                <div className="muted" style={{ textAlign: 'center', padding: 28, fontSize: 13 }}>
-                  No custom emojis yet. Tap <strong>Create</strong> to upload a static or live GIF emoji!
-                </div>
-              ) : (
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(76px, 1fr))',
-                    gap: 8,
-                  }}
-                >
-                  {customEmojis.map((em) => (
+        {/* Keyboard Category Icon Bar */}
+        {!trimmedQuery && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '6px 10px',
+              borderBottom: '1px solid var(--border-hairline)',
+              overflowX: 'auto',
+              scrollbarWidth: 'none',
+              gap: 2,
+              flexShrink: 0,
+            }}
+          >
+            {recentTokens.length > 0 && (
+              <button
+                type="button"
+                title="Recently Used"
+                onClick={() => scrollToCategory('recent')}
+                style={{
+                  width: 32,
+                  height: 30,
+                  borderRadius: 8,
+                  border: 'none',
+                  background: activeCategory === 'recent' ? 'var(--bg-subtle)' : 'transparent',
+                  color: activeCategory === 'recent' ? 'var(--safe-emerald)' : 'var(--ink-muted)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                <Clock size={16} />
+              </button>
+            )}
+            <button
+              type="button"
+              title="Custom Emojis"
+              onClick={() => scrollToCategory('custom')}
+              style={{
+                width: 32,
+                height: 30,
+                borderRadius: 8,
+                border: 'none',
+                background: activeCategory === 'custom' ? 'var(--bg-subtle)' : 'transparent',
+                color: activeCategory === 'custom' ? 'var(--safe-emerald)' : 'var(--ink-muted)',
+                display: 'grid',
+                placeItems: 'center',
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            >
+              <Sparkles size={16} />
+            </button>
+            {EMOJI_GROUPS.map((g) => (
+              <button
+                key={g.name}
+                type="button"
+                title={g.name}
+                onClick={() => scrollToCategory(g.name)}
+                style={{
+                  width: 32,
+                  height: 30,
+                  borderRadius: 8,
+                  border: 'none',
+                  background: activeCategory === g.name ? 'var(--bg-subtle)' : 'transparent',
+                  color: activeCategory === g.name ? 'var(--safe-emerald)' : 'var(--ink-muted)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                {groupIcon(g.name)}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Scrollable Emoji Sections */}
+        <div
+          ref={scrollContainerRef}
+          style={{
+            flex: 1,
+            overflowY: 'auto',
+            padding: '8px 12px 18px',
+            WebkitOverflowScrolling: 'touch',
+          }}
+        >
+          {/* Recent */}
+          {!trimmedQuery && recentTokens.length > 0 && (
+            <div ref={(el) => { sectionRefs.current['recent'] = el; }} style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 6 }}>
+                Frequently Used
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))', gap: 4 }}>
+                {recentTokens.map((tok, i) => {
+                  const custom = tok.startsWith(':') && tok.endsWith(':')
+                    ? customEmojis.find((c) => `:${c.shortcode}:` === tok)
+                    : null;
+                  return (
                     <button
-                      key={em.id}
+                      key={`${tok}-${i}`}
                       type="button"
-                      onClick={() => {
-                        onSelect(`:${em.shortcode}:`);
-                        onClose();
-                      }}
+                      onClick={() => handleSelectToken(tok)}
                       style={{
-                        position: 'relative',
-                        padding: '10px 6px 8px',
-                        borderRadius: 12,
-                        border: '1px solid var(--border-hairline)',
-                        background: 'var(--bg-subtle)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: 5,
+                        height: 40,
+                        borderRadius: 8,
+                        border: 'none',
+                        background: 'transparent',
+                        display: 'grid',
+                        placeItems: 'center',
+                        fontSize: 22,
                         cursor: 'pointer',
                       }}
                     >
-                      <img
-                        src={em.image_url}
-                        alt={`:${em.shortcode}:`}
-                        style={{ width: 32, height: 32, objectFit: 'contain' }}
-                      />
-                      <span
-                        className="muted"
-                        style={{
-                          fontSize: 10.5,
-                          maxWidth: '100%',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        :{em.shortcode}:
-                      </span>
-                      {em.is_animated && (
-                        <span
-                          style={{
-                            position: 'absolute',
-                            top: 4,
-                            left: 4,
-                            fontSize: 8.5,
-                            fontWeight: 700,
-                            padding: '1px 4px',
-                            borderRadius: 4,
-                            background: 'rgba(16, 185, 129, 0.18)',
-                            color: '#10B981',
-                          }}
-                        >
-                          LIVE
-                        </span>
-                      )}
-                      {currentUserId && em.creator_id === currentUserId && (
-                        <span
-                          role="button"
-                          aria-label="Delete emoji"
-                          onClick={(ev) => handleDelete(em.id, ev)}
-                          style={{
-                            position: 'absolute',
-                            top: 4,
-                            right: 4,
-                            color: 'var(--ink-muted)',
-                            padding: 2,
-                          }}
-                        >
-                          <Trash2 size={11} />
-                        </span>
+                      {custom ? (
+                        <img src={custom.image_url} alt={custom.shortcode} style={{ width: 26, height: 26, objectFit: 'contain' }} />
+                      ) : (
+                        tok
                       )}
                     </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Custom Emojis */}
+          {(filteredCustom.length > 0 || !trimmedQuery) && (
+            <div ref={(el) => { sectionRefs.current['custom'] = el; }} style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 6 }}>
+                Boo Custom Emojis ({filteredCustom.length})
+              </div>
+              {filteredCustom.length === 0 ? (
+                <div className="muted" style={{ fontSize: 12.5, padding: '8px 2px' }}>
+                  No custom emojis yet. Tap + Custom above to upload a PNG or animated GIF.
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 6 }}>
+                  {filteredCustom.map((em) => (
+                    <div key={em.id} style={{ position: 'relative' }}>
+                      <button
+                        type="button"
+                        title={`:${em.shortcode}:`}
+                        onClick={() => handleSelectToken(`:${em.shortcode}:`)}
+                        style={{
+                          width: '100%',
+                          height: 44,
+                          borderRadius: 10,
+                          border: 'none',
+                          background: 'var(--bg-subtle)',
+                          display: 'grid',
+                          placeItems: 'center',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <img src={em.image_url} alt={em.shortcode} style={{ width: 28, height: 28, objectFit: 'contain' }} />
+                      </button>
+                      {currentUserId && em.creator_id === currentUserId && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDelete(em.id)}
+                          aria-label={`Delete ${em.shortcode}`}
+                          style={{
+                            position: 'absolute',
+                            top: -4,
+                            right: -4,
+                            width: 18,
+                            height: 18,
+                            borderRadius: '50%',
+                            border: 'none',
+                            background: 'var(--bg-canvas)',
+                            color: '#D92D20',
+                            display: 'grid',
+                            placeItems: 'center',
+                            cursor: 'pointer',
+                            boxShadow: '0 1px 3px rgba(0,0,0,0.3)',
+                          }}
+                        >
+                          <Trash2 size={10} />
+                        </button>
+                      )}
+                    </div>
                   ))}
                 </div>
               )}
-            </>
-          ) : (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(8, 1fr)',
-                gap: 6,
-              }}
-            >
-              {STANDARD_EMOJIS.map((em) => (
-                <button
-                  key={em}
-                  type="button"
-                  onClick={() => {
-                    onSelect(em);
-                    onClose();
-                  }}
-                  style={{
-                    height: 42,
-                    borderRadius: 10,
-                    border: 'none',
-                    background: 'transparent',
-                    fontSize: 22,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {em}
-                </button>
-              ))}
             </div>
           )}
+
+          {/* Complete Standard Unicode Emoji Groups */}
+          {filteredGroups.map((group) => (
+            <div
+              key={group.name}
+              ref={(el) => {
+                sectionRefs.current[group.name] = el;
+              }}
+              style={{ marginBottom: 14 }}
+            >
+              <div
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  color: 'var(--ink-muted)',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
+                  marginBottom: 6,
+                  position: 'sticky',
+                  top: 0,
+                  background: 'var(--bg-canvas)',
+                  padding: '4px 0',
+                  zIndex: 1,
+                }}
+              >
+                {group.name}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))', gap: 2 }}>
+                {group.emojis.map((entry) => (
+                  <button
+                    key={entry.slug}
+                    type="button"
+                    title={entry.name}
+                    onClick={() => handleSelectToken(entry.emoji)}
+                    style={{
+                      height: 38,
+                      borderRadius: 8,
+                      border: 'none',
+                      background: 'transparent',
+                      fontSize: 22,
+                      display: 'grid',
+                      placeItems: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {entry.emoji}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </div>

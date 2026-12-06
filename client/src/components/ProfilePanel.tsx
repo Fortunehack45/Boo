@@ -1885,29 +1885,11 @@ export function ProfilePanel({
             </span>
           </button>
         )}
-        {/* Featured Community Card (Max 1 per profile, X-style) */}
-        {(profile.featured_community || isMe) && (
+        {/* Featured Community Card (Max 1 per profile, managed in Settings) */}
+        {profile.featured_community && (
           <div style={{ marginTop: 14 }}>
             <div className="row-between" style={{ marginBottom: 6 }}>
               <strong style={{ fontSize: 14 }}>Community</strong>
-              {isMe && (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  style={{ height: 24, fontSize: 12, color: '#10B981', padding: '0 6px' }}
-                  onClick={async () => {
-                    setFeaturedModalOpen(true);
-                    try {
-                      const res = await apiRequest<{ joined: CommunitySummary[] }>('/api/communities');
-                      setJoinedCommunities(res.joined || []);
-                    } catch {
-                      setJoinedCommunities([]);
-                    }
-                  }}
-                >
-                  {profile.featured_community ? 'Change' : '+ Feature a community'}
-                </button>
-              )}
             </div>
             {profile.featured_community && (
               <div

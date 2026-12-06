@@ -18,6 +18,7 @@ import {
 import { QuotedPostEmbed } from './QuotedPostEmbed';
 import { XVideoPlayer } from './XVideoPlayer';
 import { VideoStudioModal, type MusicTrack, type VideoStudioResult } from './VideoStudioModal';
+import { RichEmojiComposer, type RichEmojiComposerHandle } from './RichEmojiComposer';
 
 interface PendingMediaItem {
   id: string;
@@ -79,7 +80,7 @@ export function ProfileComposeModal({
   const pollImgTargetIdxRef = useRef(0);
   const pollImgInputRef = useRef<HTMLInputElement | null>(null);
 
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const richComposerRef = useRef<RichEmojiComposerHandle | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const handledInitialFileRef = useRef<File | null>(null);
@@ -542,51 +543,21 @@ export function ProfileComposeModal({
                 )}
               </div>
 
-              <textarea
-                ref={(el) => {
-                  textareaRef.current = el;
-                  if (el) {
-                    el.style.height = 'auto';
-                    el.style.height = `${el.scrollHeight}px`;
-                  }
-                }}
+              <RichEmojiComposer
+                ref={richComposerRef}
                 id="input-profile-post-content"
-                className="composer-textarea"
-                rows={1}
+                value={content}
                 maxLength={500}
                 autoFocus
                 placeholder="What's happening?"
-                value={content}
-                style={{
-                  fontSize: 17,
-                  lineHeight: 1.45,
-                  minHeight: 30,
-                  height: 'auto',
-                  overflow: 'hidden',
-                  resize: 'none',
-                  width: '100%',
-                  padding: 0,
-                }}
-                onChange={(e) => {
-                  const el = e.currentTarget;
-                  el.style.height = 'auto';
-                  el.style.height = `${el.scrollHeight}px`;
-                  const nextVal = el.value;
+                onChange={(nextVal, caret) => {
                   setContent(nextVal);
-                  setActiveTrigger(detectTriggerToken(nextVal, el.selectionStart ?? nextVal.length));
+                  setActiveTrigger(detectTriggerToken(nextVal, caret));
                 }}
-                onClick={(e) => {
-                  const el = e.currentTarget;
-                  setActiveTrigger(detectTriggerToken(el.value, el.selectionStart ?? el.value.length));
+                onCaretChange={(val, caret) => {
+                  setActiveTrigger(detectTriggerToken(val, caret));
                 }}
-                onKeyUp={(e) => {
-                  if (e.key === 'Escape') {
-                    setActiveTrigger(null);
-                    return;
-                  }
-                  const el = e.currentTarget;
-                  setActiveTrigger(detectTriggerToken(el.value, el.selectionStart ?? el.value.length));
-                }}
+                onEscape={() => setActiveTrigger(null)}
                 onBlur={() => {
                   window.setTimeout(() => setActiveTrigger(null), 120);
                 }}
@@ -595,17 +566,8 @@ export function ProfileComposeModal({
               <MentionHashtagSuggest
                 trigger={activeTrigger}
                 onSelect={(replacement, start, end) => {
-                  const nextVal = content.slice(0, start) + replacement + content.slice(end);
-                  const nextCaret = start + replacement.length;
-                  setContent(nextVal.slice(0, 500));
+                  richComposerRef.current?.replaceRange(start, end, replacement);
                   setActiveTrigger(null);
-                  window.requestAnimationFrame(() => {
-                    const el = textareaRef.current;
-                    if (el) {
-                      el.focus();
-                      el.setSelectionRange(nextCaret, nextCaret);
-                    }
-                  });
                 }}
               />
 
@@ -980,7 +942,7 @@ export function ProfileComposeModal({
         open={emojiPickerOpen}
         currentUserId={user.id}
         onClose={() => setEmojiPickerOpen(false)}
-        onSelect={(token) => setContent((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${token} `)}
+        onSelect={(token) => richComposerRef.current?.insertToken(token)}
         onToast={onToast}
       />
 

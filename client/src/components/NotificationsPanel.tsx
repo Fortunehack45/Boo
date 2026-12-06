@@ -285,9 +285,16 @@ export function NotificationsPanel({
                       <div
                         key={actor.id || i}
                         style={{
-                          marginLeft: i > 0 && g.actors.length > 4 ? -6 : 0,
-                          borderRadius: 999,
-                          border: '2px solid var(--bg-canvas)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          lineHeight: 0,
+                          width: 30,
+                          height: 30,
+                          borderRadius: '50%',
+                          overflow: 'hidden',
+                          flexShrink: 0,
+                          marginLeft: i > 0 && g.actors.length > 4 ? -8 : 0,
                         }}
                         onClick={(e) => {
                           if (actor.username) {

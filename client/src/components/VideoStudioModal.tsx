@@ -5,6 +5,7 @@ import {
   Bookmark,
   ChevronDown,
   ChevronUp,
+  Crop,
   Gauge,
   ImagePlus,
   Loader2,
@@ -58,8 +59,17 @@ interface VideoStudioModalProps {
 
 type StudioMode = 'reel' | 'live' | 'post';
 type StudioStage = 'capture' | 'edit';
-type EditorTool = 'cut' | 'sounds' | 'filters' | 'adjust' | 'speed' | 'text';
+type EditorTool = 'crop' | 'cut' | 'sounds' | 'filters' | 'adjust' | 'speed' | 'text';
 type TextPosition = 'top' | 'center' | 'bottom';
+type CropAspect = 'original' | '1:1' | '4:5' | '16:9' | '9:16';
+
+const CROP_ASPECT_RATIOS: Record<CropAspect, number | null> = {
+  original: null,
+  '1:1': 1,
+  '4:5': 4 / 5,
+  '16:9': 16 / 9,
+  '9:16': 9 / 16,
+};
 
 const SAVED_SOUNDS_KEY = 'boo_saved_sounds_v1';
 
@@ -194,6 +204,12 @@ export function VideoStudioModal({
   const [overlayColor, setOverlayColor] = useState<string>('#ffffff');
   const [overlayPos, setOverlayPos] = useState<TextPosition>('center');
   const [overlayPillBg, setOverlayPillBg] = useState(true);
+  const [cropAspect, setCropAspect] = useState<CropAspect>('original');
+  const [cropZoom, setCropZoom] = useState<number>(1);
+  const [cropOffset, setCropOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [textCoords, setTextCoords] = useState<{ x: number; y: number }>({ x: 50, y: 50 });
+  const stageCanvasRef = useRef<HTMLDivElement | null>(null);
+  const dragTextRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
 
   const isImageMedia = Boolean(
     sourceFile?.type.startsWith('image/') ||
@@ -716,14 +732,28 @@ export function VideoStudioModal({
         const rawW = img.naturalWidth || 1080;
         const rawH = img.naturalHeight || 1080;
         const swapped = rotation === 90 || rotation === 270;
-        const targetRawW = swapped ? rawH : rawW;
-        const targetRawH = swapped ? rawW : rawH;
+        const rotatedW = swapped ? rawH : rawW;
+        const rotatedH = swapped ? rawW : rawH;
+        const desiredRatio = CROP_ASPECT_RATIOS[cropAspect];
+        let targetRawW = rotatedW;
+        let targetRawH = rotatedH;
+        if (desiredRatio) {
+          if (rotatedW / rotatedH > desiredRatio) {
+            targetRawH = rotatedH;
+            targetRawW = Math.round(rotatedH * desiredRatio);
+          } else {
+            targetRawW = rotatedW;
+            targetRawH = Math.round(rotatedW / desiredRatio);
+          }
+        }
         const maxDim = 1600;
         const scale = Math.min(1, maxDim / Math.max(targetRawW, targetRawH));
         const canvasW = Math.max(2, Math.round(targetRawW * scale));
         const canvasH = Math.max(2, Math.round(targetRawH * scale));
-        const drawW = Math.max(2, Math.round(rawW * scale));
-        const drawH = Math.max(2, Math.round(rawH * scale));
+        const drawW = Math.max(2, Math.round(rawW * scale * cropZoom));
+        const drawH = Math.max(2, Math.round(rawH * scale * cropZoom));
+        const panX = (cropOffset.x / 100) * canvasW;
+        const panY = (cropOffset.y / 100) * canvasH;
 
         const canvas = document.createElement('canvas');
         canvas.width = canvasW;
@@ -733,7 +763,7 @@ export function VideoStudioModal({
 
         ctx.save();
         ctx.filter = filterCss;
-        ctx.translate(canvasW / 2, canvasH / 2);
+        ctx.translate(canvasW / 2 + panX, canvasH / 2 + panY);
         ctx.rotate((rotation * Math.PI) / 180);
         ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
         ctx.restore();
@@ -745,19 +775,15 @@ export function VideoStudioModal({
           ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          const yPos =
-            overlayPos === 'top'
-              ? canvasH * 0.16
-              : overlayPos === 'bottom'
-                ? canvasH * 0.82
-                : canvasH * 0.5;
+          const xPos = Math.max(40, Math.min(canvasW - 40, (textCoords.x / 100) * canvasW));
+          const yPos = Math.max(28, Math.min(canvasH - 28, (textCoords.y / 100) * canvasH));
           const metrics = ctx.measureText(text);
           const padX = Math.round(fontSize * 0.72);
           const padY = Math.round(fontSize * 0.42);
           if (overlayPillBg) {
             const boxW = Math.min(canvasW - 40, metrics.width + padX * 2);
             const boxH = fontSize + padY * 2;
-            const rx = canvasW / 2 - boxW / 2;
+            const rx = xPos - boxW / 2;
             const ry = yPos - boxH / 2;
             ctx.fillStyle = overlayColor === '#111827' ? 'rgba(255,255,255,0.94)' : 'rgba(5,6,8,0.72)';
             ctx.beginPath();
@@ -765,7 +791,7 @@ export function VideoStudioModal({
             ctx.fill();
           }
           ctx.fillStyle = overlayColor;
-          ctx.fillText(text, canvasW / 2, yPos, canvasW - 56);
+          ctx.fillText(text, xPos, yPos, canvasW - 56);
           ctx.restore();
         }
 
@@ -841,12 +867,28 @@ export function VideoStudioModal({
       const naturalW = renderVideo.videoWidth || 1080;
       const naturalH = renderVideo.videoHeight || 1920;
       const isQuarterTurn = rotation === 90 || rotation === 270;
-      const rawW = isQuarterTurn ? naturalH : naturalW;
-      const rawH = isQuarterTurn ? naturalW : naturalH;
+      const rotatedW = isQuarterTurn ? naturalH : naturalW;
+      const rotatedH = isQuarterTurn ? naturalW : naturalH;
+      const desiredRatio = CROP_ASPECT_RATIOS[cropAspect];
+      let rawW = rotatedW;
+      let rawH = rotatedH;
+      if (desiredRatio) {
+        if (rotatedW / rotatedH > desiredRatio) {
+          rawH = rotatedH;
+          rawW = Math.round(rotatedH * desiredRatio);
+        } else {
+          rawW = rotatedW;
+          rawH = Math.round(rotatedW / desiredRatio);
+        }
+      }
       const maxDim = 1080;
       const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
       const canvasW = Math.max(2, Math.round((rawW * scale) / 2) * 2);
       const canvasH = Math.max(2, Math.round((rawH * scale) / 2) * 2);
+      const drawW = Math.max(2, Math.round(naturalW * scale * cropZoom));
+      const drawH = Math.max(2, Math.round(naturalH * scale * cropZoom));
+      const panX = (cropOffset.x / 100) * canvasW;
+      const panY = (cropOffset.y / 100) * canvasH;
 
       const canvas = document.createElement('canvas');
       canvas.width = canvasW;
@@ -958,7 +1000,9 @@ export function VideoStudioModal({
         const drawFrame = () => {
           ctx.save();
           ctx.filter = filterCss;
-          ctx.drawImage(renderVideo, 0, 0, canvasW, canvasH);
+          ctx.translate(canvasW / 2 + panX, canvasH / 2 + panY);
+          ctx.rotate((rotation * Math.PI) / 180);
+          ctx.drawImage(renderVideo, -drawW / 2, -drawH / 2, drawW, drawH);
           ctx.restore();
 
           if (overlayText.trim()) {
@@ -968,19 +1012,15 @@ export function VideoStudioModal({
             ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            const yPos =
-              overlayPos === 'top'
-                ? canvasH * 0.16
-                : overlayPos === 'bottom'
-                  ? canvasH * 0.82
-                  : canvasH * 0.5;
+            const xPos = Math.max(40, Math.min(canvasW - 40, (textCoords.x / 100) * canvasW));
+            const yPos = Math.max(28, Math.min(canvasH - 28, (textCoords.y / 100) * canvasH));
             const metrics = ctx.measureText(text);
             const padX = 16;
             const padY = 10;
             if (overlayPillBg) {
               const boxW = Math.min(canvasW - 32, metrics.width + padX * 2);
               const boxH = fontSize + padY * 2;
-              const rx = canvasW / 2 - boxW / 2;
+              const rx = xPos - boxW / 2;
               const ry = yPos - boxH / 2;
               ctx.fillStyle = overlayColor === '#111827' ? 'rgba(255,255,255,0.92)' : 'rgba(5,6,8,0.68)';
               ctx.beginPath();
@@ -988,7 +1028,7 @@ export function VideoStudioModal({
               ctx.fill();
             }
             ctx.fillStyle = overlayColor;
-            ctx.fillText(text, canvasW / 2, yPos, canvasW - 48);
+            ctx.fillText(text, xPos, yPos, canvasW - 48);
             ctx.restore();
           }
 
@@ -1797,18 +1837,42 @@ export function VideoStudioModal({
               cursor: isImageMedia ? 'default' : 'pointer',
             }}
           >
+            <div
+              ref={stageCanvasRef}
+              style={{
+                position: 'relative',
+                width: cropAspect === 'original' ? '100%' : cropAspect === '16:9' ? '100%' : 'auto',
+                height: cropAspect === 'original' ? '100%' : cropAspect === '16:9' ? 'auto' : '82%',
+                maxWidth: '100%',
+                maxHeight: '100%',
+                aspectRatio:
+                  cropAspect === '1:1'
+                    ? '1 / 1'
+                    : cropAspect === '4:5'
+                      ? '4 / 5'
+                      : cropAspect === '16:9'
+                        ? '16 / 9'
+                        : cropAspect === '9:16'
+                          ? '9 / 16'
+                          : undefined,
+                overflow: 'hidden',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: cropAspect === 'original' ? 0 : 12,
+                boxShadow: cropAspect === 'original' ? 'none' : '0 0 0 1px rgba(255,255,255,0.18)',
+              }}
+            >
             {videoObjectUrl && isImageMedia && (
               <img
                 src={videoObjectUrl}
                 alt="Editing photo"
                 style={{
-                  maxWidth: '100%',
-                  maxHeight: '100%',
-                  width: rotation % 180 === 0 ? '100%' : 'auto',
-                  height: rotation % 180 === 0 ? '100%' : 'auto',
-                  objectFit: 'contain',
-                  transform: rotation ? `rotate(${rotation}deg)` : undefined,
-                  transition: 'transform 0.2s ease',
+                  width: '100%',
+                  height: '100%',
+                  objectFit: cropAspect === 'original' ? 'contain' : 'cover',
+                  transform: `translate(${cropOffset.x}%, ${cropOffset.y}%) scale(${cropZoom})${rotation ? ` rotate(${rotation}deg)` : ''}`,
+                  transition: 'transform 0.12s ease-out',
                   filter: filterCss === 'none' ? undefined : filterCss,
                 }}
               />
@@ -1865,28 +1929,59 @@ export function VideoStudioModal({
                   width: '100%',
                   height: '100%',
                   objectFit: 'cover',
+                  transform: `translate(${cropOffset.x}%, ${cropOffset.y}%) scale(${cropZoom})${rotation ? ` rotate(${rotation}deg)` : ''}`,
+                  transition: 'transform 0.12s ease-out',
                   filter: filterCss === 'none' ? undefined : filterCss,
                 }}
               />
             )}
 
-            {/* Text Overlay Preview */}
+            {/* Free-Draggable Text Overlay Preview */}
             {overlayText.trim() && (
               <div
+                onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  dragTextRef.current = {
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origX: textCoords.x,
+                    origY: textCoords.y,
+                  };
+                }}
+                onPointerMove={(e) => {
+                  if (!dragTextRef.current || !stageCanvasRef.current) return;
+                  const rect = stageCanvasRef.current.getBoundingClientRect();
+                  if (!rect.width || !rect.height) return;
+                  const dxPct = ((e.clientX - dragTextRef.current.startX) / rect.width) * 100;
+                  const dyPct = ((e.clientY - dragTextRef.current.startY) / rect.height) * 100;
+                  setTextCoords({
+                    x: Math.max(8, Math.min(92, dragTextRef.current.origX + dxPct)),
+                    y: Math.max(8, Math.min(92, dragTextRef.current.origY + dyPct)),
+                  });
+                }}
+                onPointerUp={(e) => {
+                  if (dragTextRef.current) {
+                    dragTextRef.current = null;
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  }
+                }}
                 style={{
                   position: 'absolute',
-                  left: 20,
-                  right: 72,
-                  top: overlayPos === 'top' ? '16%' : overlayPos === 'center' ? '48%' : undefined,
-                  bottom: overlayPos === 'bottom' ? '18%' : undefined,
-                  transform: overlayPos === 'center' ? 'translateY(-50%)' : undefined,
-                  display: 'flex',
-                  justifyContent: 'center',
-                  pointerEvents: 'none',
+                  left: `${textCoords.x}%`,
+                  top: `${textCoords.y}%`,
+                  transform: 'translate(-50%, -50%)',
+                  maxWidth: '88%',
+                  touchAction: 'none',
+                  cursor: 'grab',
+                  userSelect: 'none',
+                  zIndex: 5,
                 }}
               >
                 <span
                   style={{
+                    display: 'inline-block',
                     color: overlayColor,
                     background: overlayPillBg
                       ? overlayColor === '#111827'
@@ -1898,15 +1993,16 @@ export function VideoStudioModal({
                     fontSize: 19,
                     fontWeight: 700,
                     textAlign: 'center',
-                    maxWidth: '92%',
                     wordBreak: 'break-word',
                     textShadow: overlayPillBg ? 'none' : '0 2px 10px rgba(0,0,0,0.9)',
+                    border: activeTool === 'text' ? '1px dashed rgba(255,255,255,0.45)' : 'none',
                   }}
                 >
                   {overlayText.trim()}
                 </span>
               </div>
             )}
+            </div>
 
             {/* Paused indicator (video only) */}
             {!isImageMedia && !isPlaying && !exporting && (
@@ -2077,11 +2173,13 @@ export function VideoStudioModal({
           >
             {(isImageMedia
               ? ([
+                  { id: 'crop', label: 'Crop', icon: Crop, dot: cropAspect !== 'original' || cropZoom !== 1 },
                   { id: 'text', label: 'Text', icon: Type, dot: overlayText.trim().length > 0 },
                   { id: 'filters', label: 'Filters', icon: Sparkles, dot: filterId !== 'none' },
                   { id: 'adjust', label: 'Adjust', icon: SlidersHorizontal, dot: brightness !== 100 || contrast !== 100 || saturation !== 100 || retouch },
                 ] as const)
               : ([
+                  { id: 'crop', label: 'Crop', icon: Crop, dot: cropAspect !== 'original' || cropZoom !== 1 },
                   { id: 'text', label: 'Text', icon: Type, dot: overlayText.trim().length > 0 },
                   { id: 'cut', label: 'Trim', icon: Scissors, dot: trimStart > 0.1 || (duration > 0 && trimEnd < duration - 0.1) },
                   { id: 'filters', label: 'Filters', icon: Sparkles, dot: filterId !== 'none' },
@@ -2271,7 +2369,9 @@ export function VideoStudioModal({
                 }}
               >
                 <span style={{ fontSize: 13.5, fontWeight: 700, color: '#ffffff', letterSpacing: '0.01em' }}>
-                  {activeTool === 'cut'
+                  {activeTool === 'crop'
+                    ? 'Crop & Frame'
+                    : activeTool === 'cut'
                     ? 'Trim clip'
                     : activeTool === 'sounds'
                       ? 'Audio & Sound mix'
@@ -2281,7 +2381,7 @@ export function VideoStudioModal({
                           ? 'Adjust & Retouch'
                           : activeTool === 'speed'
                             ? 'Playback speed'
-                            : 'Text overlay'}
+                            : 'Text overlay (drag on media)'}
                 </span>
                 <button
                   type="button"
@@ -2301,6 +2401,97 @@ export function VideoStudioModal({
                   Done
                 </button>
               </div>
+
+              {/* CROP & FRAME */}
+              {activeTool === 'crop' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {(['original', '1:1', '4:5', '16:9', '9:16'] as const).map((ratio) => {
+                      const active = cropAspect === ratio;
+                      return (
+                        <button
+                          key={ratio}
+                          type="button"
+                          onClick={() => setCropAspect(ratio)}
+                          style={{
+                            height: 30,
+                            padding: '0 12px',
+                            borderRadius: 999,
+                            border: active ? '1px solid #10b981' : '1px solid rgba(255,255,255,0.16)',
+                            background: active ? 'rgba(16,185,129,0.22)' : 'rgba(255,255,255,0.06)',
+                            color: active ? '#10b981' : '#fff',
+                            fontSize: 12,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {ratio === 'original' ? 'Original' : ratio}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCropAspect('original');
+                        setCropZoom(1);
+                        setCropOffset({ x: 0, y: 0 });
+                      }}
+                      style={{
+                        height: 30,
+                        padding: '0 10px',
+                        borderRadius: 999,
+                        border: 'none',
+                        background: 'rgba(255,255,255,0.08)',
+                        color: 'rgba(255,255,255,0.75)',
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        marginLeft: 'auto',
+                      }}
+                    >
+                      Reset
+                    </button>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: 'rgba(255,255,255,0.75)' }}>
+                      <span>Zoom ({cropZoom.toFixed(1)}x)</span>
+                      <input
+                        type="range"
+                        min={1}
+                        max={2.5}
+                        step={0.05}
+                        value={cropZoom}
+                        onChange={(e) => setCropZoom(Number(e.target.value))}
+                        style={{ accentColor: '#10b981' }}
+                      />
+                    </label>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: 'rgba(255,255,255,0.75)' }}>
+                      <span>Pan X ({cropOffset.x}%)</span>
+                      <input
+                        type="range"
+                        min={-35}
+                        max={35}
+                        step={1}
+                        value={cropOffset.x}
+                        onChange={(e) => setCropOffset((prev) => ({ ...prev, x: Number(e.target.value) }))}
+                        style={{ accentColor: '#10b981' }}
+                      />
+                    </label>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: 'rgba(255,255,255,0.75)' }}>
+                      <span>Pan Y ({cropOffset.y}%)</span>
+                      <input
+                        type="range"
+                        min={-35}
+                        max={35}
+                        step={1}
+                        value={cropOffset.y}
+                        onChange={(e) => setCropOffset((prev) => ({ ...prev, y: Number(e.target.value) }))}
+                        style={{ accentColor: '#10b981' }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
 
               {/* CUT / TRIM */}
               {activeTool === 'cut' && (
@@ -2669,7 +2860,13 @@ export function VideoStudioModal({
                         <button
                           key={pos}
                           type="button"
-                          onClick={() => setOverlayPos(pos)}
+                          onClick={() => {
+                            setOverlayPos(pos);
+                            setTextCoords({
+                              x: 50,
+                              y: pos === 'top' ? 18 : pos === 'bottom' ? 82 : 50,
+                            });
+                          }}
                           style={{
                             height: 26,
                             padding: '0 9px',

@@ -186,40 +186,70 @@ export function HomeFeed({
     <div>
       {/* Scrollable Horizontal Underline Tabs: For You | Following | Joined Communities, with + pinned at right edge */}
       <div className="underline-tabs" style={{ alignItems: 'center' }}>
-        <div
-          role="tablist"
-          aria-label="Feed filter"
-          className="scrollable-tabs"
-          style={{
-            flex: 1,
-            minWidth: 0,
-            display: 'flex',
-            alignItems: 'center',
-            overflowX: 'auto',
-            scrollbarWidth: 'none',
-          }}
-        >
-          {tabs.map((t) => (
-            <button
-              key={t.key}
-              ref={(el) => {
-                tabRefs.current[t.key] = el;
-              }}
-              id={t.key === 'for_you' ? 'tab-for-you' : t.key === 'following' ? 'tab-following' : `tab-${t.key}`}
-              type="button"
-              role="tab"
-              aria-selected={resolvedKey === t.key}
-              className={`underline-tab ${resolvedKey === t.key ? 'active' : ''}`}
-              style={
-                tabs.length <= 2
-                  ? { flex: '1 0 0' }
-                  : { flex: '0 0 auto', minWidth: '37%', maxWidth: '52%', overflow: 'hidden', textOverflow: 'ellipsis' }
-              }
-              onClick={() => setActiveKey(t.key)}
-            >
-              {t.label}
-            </button>
-          ))}
+        <div style={{ position: 'relative', flex: 1, minWidth: 0, display: 'flex', alignItems: 'center' }}>
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 16,
+              background: 'linear-gradient(to right, var(--bg-canvas), transparent)',
+              pointerEvents: 'none',
+              zIndex: 2,
+            }}
+          />
+          <div
+            role="tablist"
+            aria-label="Feed filter"
+            className="scrollable-tabs"
+            style={{
+              flex: 1,
+              minWidth: 0,
+              display: 'flex',
+              alignItems: 'center',
+              overflowX: 'auto',
+              scrollbarWidth: 'none',
+              paddingLeft: 4,
+              paddingRight: 10,
+            }}
+          >
+            {tabs.map((t) => (
+              <button
+                key={t.key}
+                ref={(el) => {
+                  tabRefs.current[t.key] = el;
+                }}
+                id={t.key === 'for_you' ? 'tab-for-you' : t.key === 'following' ? 'tab-following' : `tab-${t.key}`}
+                type="button"
+                role="tab"
+                aria-selected={resolvedKey === t.key}
+                className={`underline-tab ${resolvedKey === t.key ? 'active' : ''}`}
+                style={
+                  tabs.length <= 2
+                    ? { flex: '1 0 0' }
+                    : { flex: '0 0 auto', minWidth: '37%', maxWidth: '52%', overflow: 'hidden', textOverflow: 'ellipsis' }
+                }
+                onClick={() => setActiveKey(t.key)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              right: 0,
+              top: 0,
+              bottom: 0,
+              width: 24,
+              background: 'linear-gradient(to left, var(--bg-canvas) 15%, transparent)',
+              pointerEvents: 'none',
+              zIndex: 2,
+            }}
+          />
         </div>
         <button
           type="button"
@@ -228,10 +258,9 @@ export function HomeFeed({
           title="Discover or create communities"
           style={{
             flex: '0 0 auto',
-            width: 44,
+            width: 42,
             padding: 0,
             color: '#10B981',
-            borderLeft: '1px solid var(--border-hairline)',
           }}
           onClick={() => setDiscoverOpen(true)}
         >
