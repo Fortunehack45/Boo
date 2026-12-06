@@ -52,8 +52,8 @@ export interface AuthViewProps {
 }
 
 const ROLE_OPTIONS = [
-  { value: 'provider', label: 'Creator / Provider' },
-  { value: 'client', label: 'Member' },
+  { value: 'provider', label: 'Creator' },
+  { value: 'client', label: 'Personal' },
 ];
 
 // All 36 Nigerian states + FCT (Abuja) with major cities

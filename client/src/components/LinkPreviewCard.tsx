@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, Globe } from 'lucide-react';
-import { apiRequest, ExternalLinkPreview } from '../api';
+import { apiRequest, type ExternalLinkPreview } from '../api';
 
 const clientPreviewCache = new Map<string, ExternalLinkPreview | null>();
 const inflightRequests = new Map<string, Promise<ExternalLinkPreview | null>>();

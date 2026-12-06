@@ -352,7 +352,7 @@ export function SettingsPanel({
       onToast(
         target === 'creator'
           ? 'Switched to Creator account. You can now enable subscriptions and set your price.'
-          : 'Switched to Member account. People can follow you for free.'
+          : 'Switched to Personal account. People can follow you for free.'
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to switch account type.', true);
@@ -382,7 +382,7 @@ export function SettingsPanel({
     </div>
   );
 
-  // Subpage 0: Account Type (Member vs Creator)
+  // Subpage 0: Account Type (Personal vs Creator)
   if (section === 'account') {
     return (
       <div>
@@ -400,7 +400,7 @@ export function SettingsPanel({
             }}
           >
             <div className="row-between" style={{ marginBottom: 4 }}>
-              <strong style={{ fontSize: 15 }}>Member Account</strong>
+              <strong style={{ fontSize: 15 }}>Personal Account</strong>
               {!isCreator && (
                 <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--safe-emerald)' }}>Current</span>
               )}
@@ -439,7 +439,7 @@ export function SettingsPanel({
               {switchingAccount
                 ? 'Updating account…'
                 : isCreator
-                  ? 'Switch to Member Account'
+                  ? 'Switch to Personal Account'
                   : 'Switch to Creator Account'}
             </button>
           )}
@@ -1091,7 +1091,7 @@ export function SettingsPanel({
         <div className="uh-section-label">Account Information</div>
         {detailRow('Display Name', user.display_alias)}
         {detailRow('Username', `@${user.username}`, `@${user.username}`)}
-        {detailRow('Account Type', user.role === 'admin' ? 'Administrator' : isCreator ? 'Creator / Provider' : 'Member')}
+        {detailRow('Account Type', user.role === 'admin' ? 'Administrator' : isCreator ? 'Creator' : 'Personal')}
         {detailRow('Verification Status', kycLabel)}
         {user.affiliated_org && detailRow('Affiliated Organization', `${user.affiliated_org.display_alias} (@${user.affiliated_org.username})`)}
         {detailRow('Location', user.precise_location || user.city || 'Not set')}
@@ -1246,7 +1246,7 @@ export function SettingsPanel({
               Account Type
             </span>
             <span className="muted" style={{ display: 'block', fontSize: 12.5, marginTop: 1 }}>
-              {isCreator ? 'Creator · Subscriptions enabled' : 'Member · Switch to Creator for subscriptions'}
+              {isCreator ? 'Creator · Subscriptions enabled' : 'Personal · Switch to Creator for subscriptions'}
             </span>
           </span>
         </span>
