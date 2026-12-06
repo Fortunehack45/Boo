@@ -412,6 +412,63 @@ async function nativePrefs() {
   }
 }
 
+const ACCOUNTS_KEY = 'boo_saved_accounts';
+
+export interface SavedAccount {
+  id: string;
+  username: string;
+  display_alias: string;
+  avatar_url: string;
+  kyc_status?: string;
+  org_verified?: boolean;
+  affiliated_org?: AffiliatedOrg | null;
+  token: string;
+}
+
+export function getSavedAccounts(): SavedAccount[] {
+  try {
+    const raw = localStorage.getItem(ACCOUNTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((a) => a && a.id && a.token) : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistSavedAccounts(accounts: SavedAccount[]) {
+  try {
+    const json = JSON.stringify(accounts);
+    localStorage.setItem(ACCOUNTS_KEY, json);
+    void nativePrefs().then((prefs) => prefs?.set({ key: ACCOUNTS_KEY, value: json })).catch(() => {});
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function upsertSavedAccount(user: User, token: string): SavedAccount[] {
+  const existing = getSavedAccounts().filter((a) => a.id !== user.id);
+  const entry: SavedAccount = {
+    id: user.id,
+    username: user.username,
+    display_alias: user.display_alias,
+    avatar_url: user.avatar_url || '',
+    kyc_status: user.kyc_status,
+    org_verified: user.org_verified,
+    affiliated_org: user.affiliated_org || null,
+    token,
+  };
+  const next = [entry, ...existing];
+  persistSavedAccounts(next);
+  return next;
+}
+
+export function removeSavedAccount(userId: string): SavedAccount[] {
+  const next = getSavedAccounts().filter((a) => a.id !== userId);
+  persistSavedAccounts(next);
+  return next;
+}
+
 export async function hydrateStoredToken(): Promise<void> {
   try {
     const prefs = await nativePrefs();
@@ -419,10 +476,17 @@ export async function hydrateStoredToken(): Promise<void> {
     const local = localStorage.getItem(TOKEN_KEY);
     if (local) {
       void prefs.set({ key: TOKEN_KEY, value: local }).catch(() => {});
-      return;
+    } else {
+      const { value } = await prefs.get({ key: TOKEN_KEY });
+      if (value) localStorage.setItem(TOKEN_KEY, value);
     }
-    const { value } = await prefs.get({ key: TOKEN_KEY });
-    if (value) localStorage.setItem(TOKEN_KEY, value);
+    const localAccts = localStorage.getItem(ACCOUNTS_KEY);
+    if (localAccts) {
+      void prefs.set({ key: ACCOUNTS_KEY, value: localAccts }).catch(() => {});
+    } else {
+      const { value: acctsVal } = await prefs.get({ key: ACCOUNTS_KEY });
+      if (acctsVal) localStorage.setItem(ACCOUNTS_KEY, acctsVal);
+    }
   } catch {
     // Never block app start on storage issues
   }
@@ -463,7 +527,16 @@ export async function apiRequest<T>(path: string, options: { method?: string; bo
   });
 
   const refreshed = res.headers.get('X-Refresh-Token');
-  if (refreshed && auth) setStoredToken(refreshed);
+  if (refreshed && auth) {
+    const prevToken = getStoredToken();
+    setStoredToken(refreshed);
+    if (prevToken) {
+      const accts = getSavedAccounts();
+      if (accts.some((a) => a.token === prevToken)) {
+        persistSavedAccounts(accts.map((a) => (a.token === prevToken ? { ...a, token: refreshed } : a)));
+      }
+    }
+  }
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {

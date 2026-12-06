@@ -5,14 +5,17 @@ import {
   Bell,
   Bookmark,
   CalendarCheck,
+  Check,
   CheckCircle2,
   Copy,
   Home,
   Film,
+  LogIn,
   LogOut,
   MapPin,
   MessageCircle,
   Moon,
+  MoreVertical,
   Navigation,
   Plus,
   Radio,
@@ -22,6 +25,7 @@ import {
   ShieldCheck,
   Sun,
   User as UserIcon,
+  UserPlus,
   Users,
   Wallet,
   X,
@@ -33,8 +37,11 @@ import {
   GeoPositionError,
   getPublicOrigin,
   getRealDevicePosition,
+  getSavedAccounts,
   getStoredToken,
+  removeSavedAccount,
   setStoredToken,
+  upsertSavedAccount,
   type Appointment,
   type FeedPost,
   type HealthPass,
@@ -42,6 +49,7 @@ import {
   type NotificationItem,
   type NotificationLog,
   type ProfileSummary,
+  type SavedAccount,
   type SosAlert,
   type TrustedContact,
   type User,
@@ -160,6 +168,11 @@ export default function App() {
     new URLSearchParams(window.location.search).get('chat')
   );
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(() => getSavedAccounts());
+  const [showAccountsSheet, setShowAccountsSheet] = useState(false);
+  const [addAccountChoiceOpen, setAddAccountChoiceOpen] = useState(false);
+  const [addAccountMode, setAddAccountMode] = useState<'login' | 'register' | null>(null);
+  const prevTokenBeforeAddRef = useRef<string | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
     localStorage.getItem('aegis_theme') === 'dark' ? 'dark' : 'light'
   );
@@ -589,6 +602,10 @@ export default function App() {
     setUser(me.user);
     setKyc(me.kyc);
     setHealthPass(me.healthPass);
+    const activeToken = getStoredToken();
+    if (activeToken) {
+      setSavedAccounts(upsertSavedAccount(me.user, activeToken));
+    }
 
     const [pRes, cRes, aRes, sRes, nRes] = await Promise.all([
       apiRequest<{ profiles: ProfileSummary[] }>('/api/profiles'),
@@ -791,6 +808,33 @@ export default function App() {
     );
   }
 
+  if (addAccountMode) {
+    return (
+      <AuthView
+        initialMode={addAccountMode}
+        onBackToWelcome={() => {
+          if (prevTokenBeforeAddRef.current) {
+            setStoredToken(prevTokenBeforeAddRef.current);
+          }
+          setAddAccountMode(null);
+        }}
+        onAuthenticated={async (newUser) => {
+          setAddAccountMode(null);
+          setAddAccountChoiceOpen(false);
+          setShowAccountsSheet(false);
+          setSidebarOpen(false);
+          setViewingProfileId(null);
+          setActivePostId(null);
+          setChatPeerId(null);
+          setTab('feed');
+          setUser(newUser);
+          await refreshAll();
+          showToast(`Signed in as @${newUser.username}`);
+        }}
+      />
+    );
+  }
+
   const openProfile = (usernameOrId: string) => {
     if (usernameOrId === user.username || usernameOrId === user.id) {
       setViewingProfileId(null);
@@ -975,7 +1019,60 @@ export default function App() {
     showToast('Live Safety Link copied.');
   };
 
-  const handleLogout = () => {
+  const handleSwitchAccount = async (acct: SavedAccount) => {
+    if (acct.id === user.id) {
+      setShowAccountsSheet(false);
+      return;
+    }
+    const prevToken = getStoredToken();
+    setStoredToken(acct.token);
+    setShowAccountsSheet(false);
+    setAddAccountChoiceOpen(false);
+    setSidebarOpen(false);
+    setViewingProfileId(null);
+    setActivePostId(null);
+    setChatPeerId(null);
+    setTab('feed');
+    try {
+      await refreshAll();
+      showToast(`Switched to @${acct.username}`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setSavedAccounts(removeSavedAccount(acct.id));
+        if (prevToken) setStoredToken(prevToken);
+        showToast(`Session expired for @${acct.username}. Please sign in again.`, true);
+      } else {
+        showToast(err instanceof Error ? err.message : 'Unable to switch account.', true);
+      }
+    }
+  };
+
+  const startAddAccount = (mode: 'login' | 'register') => {
+    prevTokenBeforeAddRef.current = getStoredToken();
+    setAddAccountChoiceOpen(false);
+    setShowAccountsSheet(false);
+    setSidebarOpen(false);
+    setAddAccountMode(mode);
+  };
+
+  const handleLogout = async () => {
+    const remaining = removeSavedAccount(user.id);
+    setSavedAccounts(remaining);
+    if (remaining.length > 0) {
+      setStoredToken(remaining[0].token);
+      setViewingProfileId(null);
+      setActivePostId(null);
+      setChatPeerId(null);
+      setTab('feed');
+      try {
+        await refreshAll();
+        showToast(`Switched to @${remaining[0].username}`);
+        return;
+      } catch {
+        removeSavedAccount(remaining[0].id);
+        setSavedAccounts(getSavedAccounts());
+      }
+    }
     setStoredToken(null);
     setUser(null);
     setAuthScreen('welcome');
@@ -1040,25 +1137,65 @@ export default function App() {
         <div className="drawer-backdrop" onClick={() => setSidebarOpen(false)}>
           <aside className="drawer-panel" aria-label="Account menu" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-header">
-              <div className="row-between" style={{ alignItems: 'flex-start', marginBottom: 10 }}>
+              <div className="row-between" style={{ alignItems: 'center', marginBottom: 10 }}>
                 <Avatar
                   name={user.display_alias}
                   avatarUrl={user.avatar_url}
-                  size={48}
+                  size={44}
                   onClick={() => {
                     setSidebarOpen(false);
                     setViewingProfileId(null);
                     setTab('profile');
                   }}
                 />
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon"
-                  aria-label="Close menu"
-                  onClick={() => setSidebarOpen(false)}
-                >
-                  <X size={18} />
-                </button>
+                <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+                  {savedAccounts
+                    .filter((a) => a.id !== user.id)
+                    .slice(0, 3)
+                    .map((acct) => (
+                      <button
+                        key={acct.id}
+                        type="button"
+                        aria-label={`Switch to @${acct.username}`}
+                        title={`Switch to @${acct.username}`}
+                        onClick={() => void handleSwitchAccount(acct)}
+                        style={{
+                          padding: 0,
+                          border: '1.5px solid var(--border-hairline)',
+                          borderRadius: 999,
+                          background: 'transparent',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                        }}
+                      >
+                        <Avatar name={acct.display_alias} avatarUrl={acct.avatar_url} size={28} />
+                      </button>
+                    ))}
+                  <button
+                    id="btn-open-accounts"
+                    type="button"
+                    aria-label="Accounts"
+                    title="Accounts"
+                    onClick={() => {
+                      setAddAccountChoiceOpen(false);
+                      setShowAccountsSheet(true);
+                    }}
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: 999,
+                      border: '1px solid var(--border-strong)',
+                      background: 'transparent',
+                      color: 'var(--ink-primary)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <MoreVertical size={16} />
+                  </button>
+                </div>
               </div>
               <div className="row" style={{ gap: 5 }}>
                 <strong style={{ fontSize: 16 }}>{user.display_alias}</strong>
@@ -1201,13 +1338,225 @@ export default function App() {
                 className="drawer-item danger"
                 onClick={() => {
                   setSidebarOpen(false);
-                  handleLogout();
+                  void handleLogout();
                 }}
               >
                 <span className="drawer-item-left"><LogOut size={18} /> Sign out</span>
               </button>
             </div>
           </aside>
+        </div>
+      )}
+
+      {/* X-style Accounts Switcher & Add Account Bottom Sheet */}
+      {showAccountsSheet && (
+        <div
+          className="drawer-backdrop"
+          style={{
+            zIndex: 120,
+            alignItems: 'flex-end',
+            justifyContent: 'center',
+            padding: 0,
+          }}
+          onClick={() => {
+            setShowAccountsSheet(false);
+            setAddAccountChoiceOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Accounts"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: 520,
+              background: 'var(--bg-canvas)',
+              borderTop: '1px solid var(--border-hairline)',
+              borderTopLeftRadius: 22,
+              borderTopRightRadius: 22,
+              padding: '10px 20px calc(var(--safe-bottom, 0px) + 20px)',
+              boxShadow: '0 -12px 40px rgba(0, 0, 0, 0.35)',
+            }}
+          >
+            <div
+              aria-hidden="true"
+              style={{
+                width: 38,
+                height: 4,
+                borderRadius: 999,
+                background: 'var(--border-strong)',
+                margin: '0 auto 14px',
+                opacity: 0.65,
+              }}
+            />
+
+            <div className="row-between" style={{ alignItems: 'center', marginBottom: 14 }}>
+              <strong style={{ fontSize: 18, fontWeight: 800, letterSpacing: '-0.02em' }}>
+                {addAccountChoiceOpen ? 'Add an account' : 'Accounts'}
+              </strong>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                aria-label="Close accounts"
+                onClick={() => {
+                  setShowAccountsSheet(false);
+                  setAddAccountChoiceOpen(false);
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {!addAccountChoiceOpen ? (
+              <>
+                <div
+                  style={{
+                    borderTop: '1px solid var(--border-hairline)',
+                    margin: '0 -20px 16px',
+                    maxHeight: '48dvh',
+                    overflowY: 'auto',
+                  }}
+                >
+                  {(savedAccounts.length > 0
+                    ? savedAccounts
+                    : [
+                        {
+                          id: user.id,
+                          username: user.username,
+                          display_alias: user.display_alias,
+                          avatar_url: user.avatar_url,
+                          kyc_status: user.kyc_status,
+                          org_verified: user.org_verified,
+                          affiliated_org: user.affiliated_org || null,
+                          token: getStoredToken() || '',
+                        },
+                      ]
+                  ).map((acct) => {
+                    const isActive = acct.id === user.id;
+                    return (
+                      <button
+                        key={acct.id}
+                        type="button"
+                        onClick={() => void handleSwitchAccount(acct)}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 12,
+                          padding: '12px 20px',
+                          border: 'none',
+                          borderBottom: '1px solid var(--border-hairline)',
+                          background: isActive ? 'rgba(16, 185, 129, 0.06)' : 'transparent',
+                          color: 'var(--ink-primary)',
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <Avatar name={acct.display_alias} avatarUrl={acct.avatar_url} size={42} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div className="row" style={{ gap: 5, alignItems: 'center' }}>
+                            <strong
+                              style={{
+                                fontSize: 15,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {acct.display_alias}
+                            </strong>
+                            {(acct.kyc_status === 'VERIFIED' || acct.org_verified) && (
+                              <VerifiedBadge size={13} isOrg={Boolean(acct.org_verified)} />
+                            )}
+                            {acct.affiliated_org && <AffiliateBadge org={acct.affiliated_org} size={13} />}
+                          </div>
+                          <div className="muted" style={{ fontSize: 13 }}>
+                            @{acct.username}
+                          </div>
+                        </div>
+                        {isActive && (
+                          <span
+                            aria-label="Active account"
+                            style={{
+                              width: 24,
+                              height: 24,
+                              borderRadius: 999,
+                              background: '#10B981',
+                              color: '#FFFFFF',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <Check size={14} strokeWidth={3} />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  id="btn-add-account"
+                  type="button"
+                  className="btn btn-secondary btn-block"
+                  style={{
+                    height: 46,
+                    borderRadius: 999,
+                    fontSize: 15,
+                    fontWeight: 700,
+                  }}
+                  onClick={() => setAddAccountChoiceOpen(true)}
+                >
+                  Add an account
+                </button>
+              </>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <button
+                  id="btn-add-account-signup"
+                  type="button"
+                  className="btn btn-safe btn-block"
+                  style={{
+                    height: 48,
+                    borderRadius: 999,
+                    fontSize: 15,
+                    fontWeight: 700,
+                    background: '#10B981',
+                    color: '#FFFFFF',
+                    border: 'none',
+                  }}
+                  onClick={() => startAddAccount('register')}
+                >
+                  <UserPlus size={18} /> Create a new account
+                </button>
+                <button
+                  id="btn-add-account-login"
+                  type="button"
+                  className="btn btn-secondary btn-block"
+                  style={{
+                    height: 48,
+                    borderRadius: 999,
+                    fontSize: 15,
+                    fontWeight: 700,
+                  }}
+                  onClick={() => startAddAccount('login')}
+                >
+                  <LogIn size={18} /> Log in to an existing account
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-block"
+                  style={{ height: 42, borderRadius: 999, fontSize: 14 }}
+                  onClick={() => setAddAccountChoiceOpen(false)}
+                >
+                  Back
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
