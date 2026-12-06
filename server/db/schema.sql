@@ -460,6 +460,16 @@ CREATE TABLE IF NOT EXISTS group_chat_messages (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS group_chat_message_reads (
+  group_id TEXT NOT NULL REFERENCES group_chats(id) ON DELETE CASCADE,
+  message_id TEXT NOT NULL REFERENCES group_chat_messages(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  seen_at TEXT NOT NULL,
+  PRIMARY KEY (message_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_group_msg_reads_msg ON group_chat_message_reads(message_id);
+CREATE INDEX IF NOT EXISTS idx_group_msg_reads_group ON group_chat_message_reads(group_id);
+
 CREATE TABLE IF NOT EXISTS custom_emojis (
   id TEXT PRIMARY KEY,
   shortcode TEXT UNIQUE NOT NULL,

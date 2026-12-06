@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import { generateId } from '../utils/crypto.js';
 import { inspectImagePayloadStrong, inspectVideoPayloadStrong } from '../utils/mediaGuard.js';
-import { loadMessageReactionsMap, toggleMessageReaction } from '../services/reactions.js';
+import { loadMessageReactionDetails, loadMessageReactionsMap, toggleMessageReaction } from '../services/reactions.js';
 
 function isVerifiedUser(user) {
   return Boolean(user && (user.kyc_status === 'VERIFIED' || Number(user.org_verified) === 1 || user.org_verified === true));
@@ -633,19 +633,64 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       nowIso
     );
 
+    const msgIds = rawMessages.map((m) => m.id);
+    const otherMsgIds = rawMessages.filter((m) => m.sender_id !== req.user.id).map((m) => m.id);
+    if (otherMsgIds.length > 0) {
+      for (const mid of otherMsgIds) {
+        await db
+          .run(
+            `INSERT INTO group_chat_message_reads (group_id, message_id, user_id, seen_at)
+             VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+            g.id,
+            mid,
+            req.user.id,
+            nowIso
+          )
+          .catch(() => {});
+      }
+    }
+
+    const seenByMap = new Map();
+    if (msgIds.length > 0) {
+      const placeholders = msgIds.map(() => '?').join(',');
+      const readRows = await db
+        .all(
+          `SELECT r.message_id, r.user_id, r.seen_at, u.display_alias, u.username, u.avatar_url
+           FROM group_chat_message_reads r
+           JOIN users u ON u.id = r.user_id
+           WHERE r.message_id IN (${placeholders})
+           ORDER BY r.seen_at ASC`,
+          ...msgIds
+        )
+        .catch(() => []);
+      for (const r of readRows) {
+        if (!seenByMap.has(r.message_id)) seenByMap.set(r.message_id, []);
+        seenByMap.get(r.message_id).push({
+          user_id: r.user_id,
+          display_alias: r.display_alias,
+          username: r.username,
+          avatar_url: r.avatar_url || '',
+          seen_at: r.seen_at,
+        });
+      }
+    }
+
     const msgMap = new Map(rawMessages.map((m) => [m.id, m]));
     const groupReactionsMap = await loadMessageReactionsMap(
       db,
       'group',
-      rawMessages.map((m) => m.id),
+      msgIds,
       req.user.id
     );
     const messages = rawMessages.map((m) => {
       const replyTarget = m.reply_to_id ? msgMap.get(m.reply_to_id) : null;
+      const seenList = (seenByMap.get(m.id) || []).filter((s) => s.user_id !== m.sender_id);
       return {
         ...m,
         is_pinned: Boolean(m.is_pinned),
         reactions: groupReactionsMap.get(m.id) || [],
+        seen_count: seenList.length,
+        seen_by: seenList,
         reply_to: replyTarget
           ? {
               id: replyTarget.id,
@@ -1087,6 +1132,17 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       msg.id
     );
     res.json({ ok: true, id: msg.id, content, edited_at: now });
+  });
+
+  app.get('/api/groups/:id/messages/:msgId/reactions', requireAuth, async (req, res) => {
+    const myMem = await db.get(
+      'SELECT role FROM group_chat_members WHERE group_id = ? AND user_id = ?',
+      req.params.id,
+      req.user.id
+    );
+    if (!myMem) return res.status(403).json({ error: 'Not a group member.' });
+    const reactors = await loadMessageReactionDetails(db, 'group', req.params.msgId, req.user.id);
+    res.json({ reactors });
   });
 
   app.post('/api/groups/:id/messages/:msgId/reactions', requireAuth, async (req, res) => {

@@ -8,7 +8,7 @@ import {
   rankSearchCreators,
 } from '../services/algorithm.js';
 import { registerCommunityGroupRoutes } from './community_group.js';
-import { loadMessageReactionsMap, toggleMessageReaction } from '../services/reactions.js';
+import { loadMessageReactionDetails, loadMessageReactionsMap, toggleMessageReaction } from '../services/reactions.js';
 import { extractExternalLinkPreview, fetchExternalLinkPreview } from '../services/linkPreview.js';
 
 const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
@@ -3024,6 +3024,16 @@ export function registerSocialRoutes(app, db, requireAuth) {
       isBlockedByMe,
       hasBlockedMe,
     });
+  });
+
+  app.get('/api/messages/:id/reactions', requireAuth, async (req, res) => {
+    const msg = await db.get('SELECT id, sender_id, recipient_id FROM messages WHERE id = ?', req.params.id);
+    if (!msg) return res.status(404).json({ error: 'Message not found.' });
+    if (msg.sender_id !== req.user.id && msg.recipient_id !== req.user.id) {
+      return res.status(403).json({ error: 'Not a participant in this conversation.' });
+    }
+    const reactors = await loadMessageReactionDetails(db, 'dm', msg.id, req.user.id);
+    res.json({ reactors });
   });
 
   app.post('/api/messages/:id/reactions', requireAuth, async (req, res) => {

@@ -31,7 +31,7 @@ import { EmojiPickerModal, getCachedCustomEmojis, subscribeCustomEmojis } from '
 import { GifPickerModal } from './GifPickerModal';
 import { GroupChatView } from './GroupChatView';
 import { LinkPreviewCard } from './LinkPreviewCard';
-import { MessageReactionPills, QuickReactionBar } from './MessageReactionsBar';
+import { MessageReactionPills, QuickReactionBar, ReactionDetailsSheet } from './MessageReactionsBar';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import {
   apiRequest,
@@ -42,6 +42,7 @@ import {
   type DirectMessage,
   type GroupChatSummary,
   type MessageReaction,
+  type MessageReactionDetail,
   type MessageThread,
   type ProfileSummary,
   type User,
@@ -146,8 +147,27 @@ export function MessagesPanel({
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [reactTargetMsgId, setReactTargetMsgId] = useState<string | null>(null);
   const [customEmojis, setCustomEmojis] = useState<CustomEmoji[]>(() => getCachedCustomEmojis());
+  const [dmReactionDetailsMsg, setDmReactionDetailsMsg] = useState<DirectMessage | null>(null);
+  const [dmReactionDetailsList, setDmReactionDetailsList] = useState<MessageReactionDetail[]>([]);
+  const [dmReactionDetailsLoading, setDmReactionDetailsLoading] = useState(false);
 
   useEffect(() => subscribeCustomEmojis(setCustomEmojis), []);
+
+  const openDmReactionDetails = async (msg: DirectMessage) => {
+    setDmReactionDetailsMsg(msg);
+    setDmReactionDetailsList([]);
+    setDmReactionDetailsLoading(true);
+    try {
+      const res = await apiRequest<{ reactors: MessageReactionDetail[] }>(
+        `/api/messages/${encodeURIComponent(msg.id)}/reactions`
+      );
+      setDmReactionDetailsList(res.reactors || []);
+    } catch {
+      setDmReactionDetailsList([]);
+    } finally {
+      setDmReactionDetailsLoading(false);
+    }
+  };
 
   const handleToggleDmReaction = async (msgId: string, emoji: string) => {
     setMessages((prev) =>
@@ -1952,6 +1972,7 @@ export function MessagesPanel({
                             customEmojis={customEmojis}
                             align={mine ? 'right' : 'left'}
                             onToggle={(emoji) => void handleToggleDmReaction(m.id, emoji)}
+                            onOpenDetails={() => void openDmReactionDetails(m)}
                           />
                         </div>
                       </div>
@@ -2156,6 +2177,22 @@ export function MessagesPanel({
                 setDraft((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${token} `);
               }}
               onToast={onToast}
+            />
+
+            <ReactionDetailsSheet
+              open={Boolean(dmReactionDetailsMsg)}
+              onClose={() => setDmReactionDetailsMsg(null)}
+              reactions={dmReactionDetailsMsg?.reactions || []}
+              reactors={dmReactionDetailsList}
+              loading={dmReactionDetailsLoading}
+              customEmojis={customEmojis}
+              onOpenProfile={onOpenProfile}
+              onRemoveMyReaction={(emoji) => {
+                if (!dmReactionDetailsMsg) return;
+                const targetId = dmReactionDetailsMsg.id;
+                setDmReactionDetailsMsg(null);
+                void handleToggleDmReaction(targetId, emoji);
+              }}
             />
 
             <input

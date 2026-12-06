@@ -1,5 +1,7 @@
-import { Plus } from 'lucide-react';
-import type { CustomEmoji, MessageReaction } from '../api';
+import { useState } from 'react';
+import { Plus, X } from 'lucide-react';
+import type { CustomEmoji, MessageReaction, MessageReactionDetail } from '../api';
+import { Avatar } from './Avatar';
 
 export const QUICK_REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '🙏', '🔥'] as const;
 
@@ -8,11 +10,13 @@ export function MessageReactionPills({
   customEmojis,
   align = 'left',
   onToggle,
+  onOpenDetails,
 }: {
   reactions?: MessageReaction[];
   customEmojis: CustomEmoji[];
   align?: 'left' | 'right';
   onToggle: (emoji: string) => void;
+  onOpenDetails?: () => void;
 }) {
   if (!reactions || reactions.length === 0) return null;
 
@@ -33,6 +37,13 @@ export function MessageReactionPills({
       }}
     >
       <div
+        role="button"
+        tabIndex={0}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (onOpenDetails) onOpenDetails();
+          else if (reactions[0]) onToggle(reactions[0].emoji);
+        }}
         style={{
           display: 'inline-flex',
           alignItems: 'center',
@@ -46,6 +57,7 @@ export function MessageReactionPills({
           color: 'var(--ink-primary)',
           fontSize: 12,
           fontWeight: 600,
+          cursor: 'pointer',
         }}
       >
         {reactions.map((r) => {
@@ -54,23 +66,12 @@ export function MessageReactionPills({
               ? customEmojis.find((em) => `:${em.shortcode}:` === r.emoji)
               : null;
           return (
-            <button
+            <span
               key={r.emoji}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggle(r.emoji);
-              }}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                padding: 0,
-                border: 'none',
-                background: 'transparent',
-                cursor: 'pointer',
-                touchAction: 'manipulation',
-                WebkitTapHighlightColor: 'transparent',
               }}
             >
               {custom ? (
@@ -82,7 +83,7 @@ export function MessageReactionPills({
               ) : (
                 <span style={{ fontSize: 14, lineHeight: 1 }}>{r.emoji}</span>
               )}
-            </button>
+            </span>
           );
         })}
         {totalCount > 1 && (
@@ -97,6 +98,167 @@ export function MessageReactionPills({
             {totalCount}
           </span>
         )}
+      </div>
+    </div>
+  );
+}
+
+export function ReactionDetailsSheet({
+  open,
+  onClose,
+  reactions,
+  reactors,
+  loading,
+  customEmojis,
+  onRemoveMyReaction,
+  onOpenProfile,
+}: {
+  open: boolean;
+  onClose: () => void;
+  reactions: MessageReaction[];
+  reactors: MessageReactionDetail[];
+  loading: boolean;
+  customEmojis: CustomEmoji[];
+  onRemoveMyReaction: (emoji: string) => void;
+  onOpenProfile?: (username: string) => void;
+}) {
+  const [filterEmoji, setFilterEmoji] = useState<string | null>(null);
+  if (!open) return null;
+
+  const totalCount = reactors.length || reactions.reduce((s, r) => s + Number(r.count || 0), 0);
+  const visibleReactors = filterEmoji ? reactors.filter((r) => r.emoji === filterEmoji) : reactors;
+
+  const renderEmojiNode = (emojiStr: string, size = 18) => {
+    const custom =
+      emojiStr.startsWith(':') && emojiStr.endsWith(':')
+        ? customEmojis.find((em) => `:${em.shortcode}:` === emojiStr)
+        : null;
+    if (custom) {
+      return <img src={custom.image_url} alt={custom.shortcode} style={{ width: size, height: size, objectFit: 'contain' }} />;
+    }
+    return <span style={{ fontSize: size, lineHeight: 1 }}>{emojiStr}</span>;
+  };
+
+  return (
+    <div
+      className="drawer-backdrop"
+      style={{ zIndex: 185, alignItems: 'flex-end', justifyContent: 'center', padding: 0 }}
+      onClick={onClose}
+    >
+      <div
+        className="sheet-slide-up"
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: '100%',
+          maxWidth: 480,
+          maxHeight: '68dvh',
+          background: 'var(--bg-canvas)',
+          borderTopLeftRadius: 18,
+          borderTopRightRadius: 18,
+          borderTop: '1px solid var(--border-hairline)',
+          padding: '12px 16px calc(16px + env(safe-area-inset-bottom))',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 12,
+        }}
+      >
+        <div className="row-between">
+          <strong style={{ fontSize: 16 }}>
+            {totalCount} {totalCount === 1 ? 'reaction' : 'reactions'}
+          </strong>
+          <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Close">
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* Filter Chips */}
+        <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
+          <button
+            type="button"
+            onClick={() => setFilterEmoji(null)}
+            style={{
+              height: 32,
+              padding: '0 12px',
+              borderRadius: 999,
+              border: filterEmoji === null ? '1.5px solid #10B981' : '1px solid var(--border-hairline)',
+              background: filterEmoji === null ? 'rgba(16,185,129,0.14)' : 'var(--bg-subtle)',
+              color: filterEmoji === null ? '#10B981' : 'var(--ink-primary)',
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            All {totalCount}
+          </button>
+          {reactions.map((r) => (
+            <button
+              key={r.emoji}
+              type="button"
+              onClick={() => setFilterEmoji((cur) => (cur === r.emoji ? null : r.emoji))}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                height: 32,
+                padding: '0 12px',
+                borderRadius: 999,
+                border: filterEmoji === r.emoji ? '1.5px solid #10B981' : '1px solid var(--border-hairline)',
+                background: filterEmoji === r.emoji ? 'rgba(16,185,129,0.14)' : 'var(--bg-subtle)',
+                color: 'var(--ink-primary)',
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            >
+              {renderEmojiNode(r.emoji, 15)}
+              <span>{r.count}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* Reactor List */}
+        <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {loading ? (
+            <div className="muted" style={{ textAlign: 'center', padding: 20, fontSize: 13 }}>Loading reactions…</div>
+          ) : visibleReactors.length === 0 ? (
+            <div className="muted" style={{ textAlign: 'center', padding: 20, fontSize: 13 }}>No reactions yet.</div>
+          ) : (
+            visibleReactors.map((item) => (
+              <div
+                key={`${item.user_id}-${item.emoji}`}
+                className="row-between clickable"
+                onClick={() => {
+                  if (item.is_me) {
+                    onRemoveMyReaction(item.emoji);
+                  } else if (onOpenProfile) {
+                    onClose();
+                    onOpenProfile(item.username);
+                  }
+                }}
+                style={{
+                  padding: '9px 6px',
+                  borderRadius: 10,
+                  background: item.is_me ? 'rgba(16, 185, 129, 0.08)' : 'transparent',
+                }}
+              >
+                <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                  <Avatar name={item.display_alias} avatarUrl={item.avatar_url || undefined} size={36} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {item.is_me ? 'You' : item.display_alias}
+                    </div>
+                    <div className="muted" style={{ fontSize: 12 }}>
+                      {item.is_me ? 'Tap to remove' : `@${item.username}`}
+                    </div>
+                  </div>
+                </div>
+                <div style={{ flexShrink: 0 }}>{renderEmojiNode(item.emoji, 20)}</div>
+              </div>
+            ))
+          )}
+        </div>
       </div>
     </div>
   );

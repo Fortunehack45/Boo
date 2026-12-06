@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Edit3, Image as ImageIcon, Info, Lock, Pin, Reply, Send, Smile, Users, X } from 'lucide-react';
-import { apiRequest, formatRelativeTime, type CustomEmoji, type GroupChatMessage, type GroupChatSummary, type MessageReaction, type User } from '../api';
+import { ArrowLeft, Edit3, Eye, Image as ImageIcon, Info, Lock, Pin, Reply, Send, Smile, Users, X } from 'lucide-react';
+import { apiRequest, formatRelativeTime, type CustomEmoji, type GroupChatMessage, type GroupChatSummary, type MessageReaction, type MessageReactionDetail, type User } from '../api';
 import { analyzeAndPrepareImage } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
 import { EmojiPickerModal, getCachedCustomEmojis, subscribeCustomEmojis } from './EmojiPickerModal';
 import { GifPickerModal } from './GifPickerModal';
 import { GroupInfoModal } from './GroupInfoModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
-import { MessageReactionPills, QuickReactionBar } from './MessageReactionsBar';
+import { MessageReactionPills, QuickReactionBar, ReactionDetailsSheet } from './MessageReactionsBar';
 import { RichPostText } from './RichPostText';
 import { VerifiedBadge } from './VerifiedBadge';
 
@@ -43,10 +43,30 @@ export function GroupChatView({
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [reactTargetMsgId, setReactTargetMsgId] = useState<string | null>(null);
   const [customEmojis, setCustomEmojis] = useState<CustomEmoji[]>(() => getCachedCustomEmojis());
+  const [reactionDetailsMsg, setReactionDetailsMsg] = useState<GroupChatMessage | null>(null);
+  const [reactionDetailsList, setReactionDetailsList] = useState<MessageReactionDetail[]>([]);
+  const [reactionDetailsLoading, setReactionDetailsLoading] = useState(false);
+  const [seenDetailsMsg, setSeenDetailsMsg] = useState<GroupChatMessage | null>(null);
   const imgRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => subscribeCustomEmojis(setCustomEmojis), []);
+
+  const openReactionDetails = async (msg: GroupChatMessage) => {
+    setReactionDetailsMsg(msg);
+    setReactionDetailsList([]);
+    setReactionDetailsLoading(true);
+    try {
+      const res = await apiRequest<{ reactors: MessageReactionDetail[] }>(
+        `/api/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(msg.id)}/reactions`
+      );
+      setReactionDetailsList(res.reactors || []);
+    } catch {
+      setReactionDetailsList([]);
+    } finally {
+      setReactionDetailsLoading(false);
+    }
+  };
 
   const handleToggleReaction = async (msgId: string, emoji: string) => {
     setMessages((prev) =>
@@ -327,10 +347,46 @@ export function GroupChatView({
                   )}
                   {m.content && <RichPostText text={m.content} onOpenProfile={onOpenProfile} />}
                   {m.content && <LinkPreviewCard text={m.content} compact onDarkBubble={isMine} />}
-                  <div style={{ fontSize: 10, opacity: 0.7, marginTop: 3, textAlign: 'right' }}>
-                    {m.is_pinned ? '📌 ' : ''}
-                    {m.edited_at ? 'Edited · ' : ''}
-                    {formatRelativeTime(m.created_at)}
+                  <div
+                    style={{
+                      fontSize: 10,
+                      opacity: 0.78,
+                      marginTop: 3,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'flex-end',
+                      gap: 6,
+                    }}
+                  >
+                    {m.sender_id === currentUser.id && (m.seen_count || 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSeenDetailsMsg(m);
+                        }}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 3,
+                          border: 'none',
+                          background: 'transparent',
+                          padding: 0,
+                          color: 'inherit',
+                          fontSize: 10,
+                          cursor: 'pointer',
+                        }}
+                        title={`Seen by ${m.seen_count}`}
+                      >
+                        <Eye size={10} />
+                        <span>{m.seen_count}</span>
+                      </button>
+                    )}
+                    <span>
+                      {m.is_pinned ? '📌 ' : ''}
+                      {m.edited_at ? 'Edited · ' : ''}
+                      {formatRelativeTime(m.created_at)}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -341,6 +397,7 @@ export function GroupChatView({
                     customEmojis={customEmojis}
                     align={m.sender_id === currentUser.id ? 'right' : 'left'}
                     onToggle={(emoji) => void handleToggleReaction(m.id, emoji)}
+                    onOpenDetails={() => void openReactionDetails(m)}
                   />
                 </div>
               )}
@@ -537,6 +594,102 @@ export function GroupChatView({
                 <Pin size={16} /> {menuMsg.is_pinned ? 'Unpin message' : 'Pin message (max 5)'}
               </span>
             </button>
+            <button
+              type="button"
+              className="list-row clickable"
+              style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left' }}
+              onClick={() => {
+                setSeenDetailsMsg(menuMsg);
+                setMenuMsg(null);
+              }}
+            >
+              <span className="row" style={{ gap: 10 }}>
+                <Eye size={16} /> Seen by {menuMsg.seen_count || 0} {(menuMsg.seen_count || 0) === 1 ? 'person' : 'people'}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      <ReactionDetailsSheet
+        open={Boolean(reactionDetailsMsg)}
+        onClose={() => setReactionDetailsMsg(null)}
+        reactions={reactionDetailsMsg?.reactions || []}
+        reactors={reactionDetailsList}
+        loading={reactionDetailsLoading}
+        customEmojis={customEmojis}
+        onOpenProfile={onOpenProfile}
+        onRemoveMyReaction={(emoji) => {
+          if (!reactionDetailsMsg) return;
+          const targetId = reactionDetailsMsg.id;
+          setReactionDetailsMsg(null);
+          void handleToggleReaction(targetId, emoji);
+        }}
+      />
+
+      {seenDetailsMsg && (
+        <div
+          className="drawer-backdrop"
+          style={{ zIndex: 185, alignItems: 'flex-end', justifyContent: 'center', padding: 0 }}
+          onClick={() => setSeenDetailsMsg(null)}
+        >
+          <div
+            className="sheet-slide-up"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: 480,
+              maxHeight: '65dvh',
+              background: 'var(--bg-canvas)',
+              borderTopLeftRadius: 18,
+              borderTopRightRadius: 18,
+              borderTop: '1px solid var(--border-hairline)',
+              padding: '12px 16px calc(16px + env(safe-area-inset-bottom))',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div className="row-between">
+              <strong style={{ fontSize: 16 }}>
+                Seen by {seenDetailsMsg.seen_count || 0} {(seenDetailsMsg.seen_count || 0) === 1 ? 'person' : 'people'}
+              </strong>
+              <button type="button" className="btn btn-ghost btn-icon" onClick={() => setSeenDetailsMsg(null)} aria-label="Close">
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {(!seenDetailsMsg.seen_by || seenDetailsMsg.seen_by.length === 0) ? (
+                <div className="muted" style={{ textAlign: 'center', padding: 20, fontSize: 13 }}>
+                  No one else has seen this message yet.
+                </div>
+              ) : (
+                seenDetailsMsg.seen_by.map((viewer) => (
+                  <div
+                    key={viewer.user_id}
+                    className="row-between clickable"
+                    onClick={() => {
+                      setSeenDetailsMsg(null);
+                      onOpenProfile(viewer.username);
+                    }}
+                    style={{ padding: '8px 4px', borderRadius: 10 }}
+                  >
+                    <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                      <Avatar name={viewer.display_alias} avatarUrl={viewer.avatar_url || undefined} size={36} />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {viewer.display_alias}
+                        </div>
+                        <div className="muted" style={{ fontSize: 12 }}>@{viewer.username}</div>
+                      </div>
+                    </div>
+                    <span className="muted" style={{ fontSize: 11.5, flexShrink: 0 }}>
+                      {formatRelativeTime(viewer.seen_at)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}

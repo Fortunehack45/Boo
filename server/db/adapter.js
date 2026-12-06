@@ -20,6 +20,7 @@ const BOO_TABLES = [
   'feature_flags',
   'follows',
   'group_chat_members',
+  'group_chat_message_reads',
   'group_chat_messages',
   'group_chats',
   'health_passes',

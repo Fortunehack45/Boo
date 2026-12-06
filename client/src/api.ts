@@ -276,6 +276,26 @@ export interface MessageReaction {
   reacted_by_me: boolean;
 }
 
+export interface MessageReactionDetail {
+  user_id: string;
+  display_alias: string;
+  username: string;
+  avatar_url: string;
+  kyc_status?: string;
+  org_verified?: boolean;
+  emoji: string;
+  created_at: string;
+  is_me: boolean;
+}
+
+export interface GroupMessageSeenUser {
+  user_id: string;
+  display_alias: string;
+  username: string;
+  avatar_url: string;
+  seen_at: string;
+}
+
 export interface GroupChatMessage {
   id: string;
   group_id: string;
@@ -295,6 +315,8 @@ export interface GroupChatMessage {
   expires_at?: string | null;
   edited_at?: string | null;
   reactions?: MessageReaction[];
+  seen_count?: number;
+  seen_by?: GroupMessageSeenUser[];
   created_at: string;
 }
 
