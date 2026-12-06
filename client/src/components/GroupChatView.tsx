@@ -327,13 +327,17 @@ export function GroupChatView({
                     {formatRelativeTime(m.created_at)}
                   </div>
                 </div>
-                <MessageReactionPills
-                  reactions={m.reactions}
-                  customEmojis={customEmojis}
-                  align={m.sender_id === currentUser.id ? 'right' : 'left'}
-                  onToggle={(emoji) => void handleToggleReaction(m.id, emoji)}
-                />
               </div>
+              {m.reactions && m.reactions.length > 0 && (
+                <div style={{ marginLeft: !isMine ? 34 : 0, maxWidth: '82%' }}>
+                  <MessageReactionPills
+                    reactions={m.reactions}
+                    customEmojis={customEmojis}
+                    align={m.sender_id === currentUser.id ? 'right' : 'left'}
+                    onToggle={(emoji) => void handleToggleReaction(m.id, emoji)}
+                  />
+                </div>
+              )}
             </div>
           );
         })}

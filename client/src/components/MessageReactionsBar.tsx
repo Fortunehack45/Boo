@@ -22,7 +22,12 @@ export function MessageReactionPills({
         display: 'flex',
         flexWrap: 'wrap',
         gap: 4,
-        marginTop: 4,
+        marginTop: -6,
+        marginBottom: 2,
+        paddingLeft: align === 'left' ? 8 : 0,
+        paddingRight: align === 'right' ? 8 : 0,
+        position: 'relative',
+        zIndex: 2,
         justifyContent: align === 'right' ? 'flex-end' : 'flex-start',
       }}
     >
@@ -43,13 +48,14 @@ export function MessageReactionPills({
               display: 'inline-flex',
               alignItems: 'center',
               gap: 4,
-              height: 24,
-              padding: '0 8px',
+              height: 22,
+              padding: '0 7px',
               borderRadius: 999,
               border: r.reacted_by_me
-                ? '1px solid rgba(16, 185, 129, 0.55)'
+                ? '1px solid rgba(16, 185, 129, 0.6)'
                 : '1px solid var(--border-hairline)',
-              background: r.reacted_by_me ? 'rgba(16, 185, 129, 0.14)' : 'var(--bg-subtle)',
+              background: r.reacted_by_me ? 'var(--bg-canvas)' : 'var(--bg-canvas)',
+              boxShadow: '0 1px 4px rgba(0, 0, 0, 0.22)',
               color: r.reacted_by_me ? '#10B981' : 'var(--ink-secondary)',
               fontSize: 12,
               fontWeight: 600,
@@ -62,12 +68,14 @@ export function MessageReactionPills({
               <img
                 src={custom.image_url}
                 alt={custom.shortcode}
-                style={{ width: 15, height: 15, objectFit: 'contain' }}
+                style={{ width: 14, height: 14, objectFit: 'contain' }}
               />
             ) : (
-              <span style={{ fontSize: 13.5, lineHeight: 1 }}>{r.emoji}</span>
+              <span style={{ fontSize: 13, lineHeight: 1 }}>{r.emoji}</span>
             )}
-            <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 11.5 }}>{r.count}</span>
+            {r.count > 1 && (
+              <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 11 }}>{r.count}</span>
+            )}
           </button>
         );
       })}
