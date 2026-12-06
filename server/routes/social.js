@@ -3582,13 +3582,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
         EXISTS(SELECT 1 FROM follows f2 WHERE f2.follower_id = ? AND f2.target_user_id = u.id) as is_following
       FROM users u
       WHERE u.id != ?
-      ORDER BY CASE WHEN LOWER(u.email) = 'fortunedomination@gmail.com' THEN 0 ELSE 1 END
+      ORDER BY CASE WHEN LOWER(u.email) = 'fortuneema7@gmail.com' THEN 0 ELSE 1 END
       LIMIT 80
     `, req.user.id, req.user.id);
 
-    // Pinned #1 account: fortunedomination@gmail.com
+    // Pinned #1 account: fortuneema7@gmail.com
     const pinnedIdx = candidates.findIndex(
-      (u) => String(u.email || '').toLowerCase() === 'fortunedomination@gmail.com'
+      (u) => String(u.email || '').toLowerCase() === 'fortuneema7@gmail.com'
     );
     const pinned = pinnedIdx >= 0 ? candidates.splice(pinnedIdx, 1)[0] : null;
 
@@ -3621,7 +3621,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         affiliated_org: await getAffiliatedOrg(u.id),
         followers_count: Number(u.followers_count || 0),
         is_following: Boolean(u.is_following),
-        is_featured: String(u.email || '').toLowerCase() === 'fortunedomination@gmail.com',
+        is_featured: String(u.email || '').toLowerCase() === 'fortuneema7@gmail.com',
       }))
     );
 
