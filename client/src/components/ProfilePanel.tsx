@@ -40,7 +40,7 @@ import {
   Link2,
 } from 'lucide-react';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
-import { apiRequest, formatCompactNumber, formatRelativeTime, getCached, getPublicOrigin, setCached, type CommunitySummary, type FeedPost, type FullProfileResponse, type ProfileReplyItem, type User } from '../api';
+import { apiRequest, formatCompactNumber, formatRelativeTime, getCached, getPublicOrigin, setCached, type FeedPost, type FullProfileResponse, type ProfileReplyItem, type User } from '../api';
 import { analyzeAndPrepareImage, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar, BANNER_PRESETS, getBannerStyle } from './Avatar';
 import { Dropdown } from './Dropdown';
