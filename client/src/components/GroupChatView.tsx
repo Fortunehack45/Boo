@@ -237,7 +237,9 @@ export function GroupChatView({
                   }}
                 >
                   <span>{m.sender_alias}</span>
-                  <VerifiedBadge kycStatus={m.sender_kyc} orgVerified={m.sender_org_verified} size={11} />
+                  {(m.sender_kyc === 'VERIFIED' || m.sender_org_verified) && (
+                    <VerifiedBadge isOrg={Boolean(m.sender_org_verified)} size={11} />
+                  )}
                 </div>
               )}
               <div className="row" style={{ gap: 8, alignItems: 'flex-end', maxWidth: '82%' }}>

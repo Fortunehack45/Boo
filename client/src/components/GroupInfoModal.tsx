@@ -359,7 +359,9 @@ export function GroupInfoModal({
                   <div style={{ minWidth: 0 }}>
                     <div className="row" style={{ gap: 5, fontWeight: 600, fontSize: 14 }}>
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.display_alias}</span>
-                      <VerifiedBadge kycStatus={m.kyc_status} orgVerified={m.org_verified} size={13} />
+                      {(m.kyc_status === 'VERIFIED' || m.org_verified) && (
+                        <VerifiedBadge isOrg={Boolean(m.org_verified)} size={13} />
+                      )}
                       {m.role === 'admin' && (
                         <span className="badge" style={{ fontSize: 10.5, background: 'rgba(16,185,129,0.16)', color: '#10B981' }}>
                           <Shield size={10} /> Admin

@@ -1025,16 +1025,6 @@ export function ProfilePanel({
   }
 
   const effectiveTab = !isMe && subTab === 'likes' ? 'posts' : subTab;
-  const activePostList =
-    (effectiveTab === 'posts'
-      ? data.posts
-      : effectiveTab === 'reposts'
-        ? data.reposts
-        : effectiveTab === 'collabs'
-          ? data.collabs
-          : effectiveTab === 'likes' && isMe
-            ? data.likes
-            : []) || [];
 
   // X-style collapse: the banner scrolls away until it reaches the pinned header height,
   // cross-fading into a pinned (blurred + dimmed) banner bar; the name + post count rise into

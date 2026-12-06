@@ -160,7 +160,9 @@ export function NotificationsPanel({
     const firstNode = first ? (
       <span style={{ fontWeight: 700, color: 'var(--ink-primary)' }}>
         {first.display_alias}
-        <VerifiedBadge kycStatus={first.kyc_status} orgVerified={first.org_verified} size={12} />
+        {(first.kyc_status === 'VERIFIED' || first.org_verified) && (
+          <VerifiedBadge isOrg={Boolean(first.org_verified)} size={12} />
+        )}
       </span>
     ) : null;
 
