@@ -1107,11 +1107,22 @@ h1, h2, h3 {
   border-radius: var(--radius-xs);
   cursor: pointer;
   font-variant-numeric: tabular-nums;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
 }
 
-.post-action-btn:hover {
-  background: var(--bg-hover);
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .post-action-btn:hover {
+    background: transparent;
+    color: var(--ink-primary);
+  }
+}
+
+.post-action-btn:focus,
+.post-action-btn:active {
+  background: transparent;
+  outline: none;
 }
 
 .post-action-btn.active-like {
@@ -2141,10 +2152,6 @@ body::before {
   min-height: 32px;
   padding: 4px 6px;
   border-radius: 999px;
-}
-
-.post-action-btn:hover {
-  background: var(--bg-hover);
 }
 
 .input:focus,

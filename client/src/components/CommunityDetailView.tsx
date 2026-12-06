@@ -320,12 +320,32 @@ export function CommunityDetailView({
                       onPinChanged={load}
                       onSharePost={() => {}}
                       onLike={async (pid) => {
-                        await apiRequest(`/api/posts/${encodeURIComponent(pid)}/like`, { method: 'POST' });
-                        await load();
+                        setPosts((prev) =>
+                          prev.map((item) => {
+                            if (item.id !== pid) return item;
+                            const next = !item.liked_by_me;
+                            return { ...item, liked_by_me: next, likes_count: Math.max(0, (item.likes_count || 0) + (next ? 1 : -1)) };
+                          })
+                        );
+                        try {
+                          await apiRequest(`/api/posts/${encodeURIComponent(pid)}/like`, { method: 'POST' });
+                        } catch {
+                          await load();
+                        }
                       }}
                       onRepost={async (pid) => {
-                        await apiRequest(`/api/posts/${encodeURIComponent(pid)}/repost`, { method: 'POST' });
-                        await load();
+                        setPosts((prev) =>
+                          prev.map((item) => {
+                            if (item.id !== pid) return item;
+                            const next = !item.reposted_by_me;
+                            return { ...item, reposted_by_me: next, reposts_count: Math.max(0, (item.reposts_count || 0) + (next ? 1 : -1)) };
+                          })
+                        );
+                        try {
+                          await apiRequest(`/api/posts/${encodeURIComponent(pid)}/repost`, { method: 'POST' });
+                        } catch {
+                          await load();
+                        }
                       }}
                       onToast={onToast}
                     />
