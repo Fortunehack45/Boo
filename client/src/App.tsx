@@ -1501,7 +1501,7 @@ export default function App() {
                             @{acct.username}
                           </div>
                         </div>
-                        {isActive ? (
+                        {isActive && (
                           <span
                             aria-label="Active account"
                             style={{
@@ -1518,21 +1518,6 @@ export default function App() {
                           >
                             <Check size={14} strokeWidth={3} />
                           </span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-icon"
-                            aria-label={`Remove @${acct.username}`}
-                            title={`Remove @${acct.username}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSavedAccounts(removeSavedAccount(acct.id));
-                              showToast(`Removed @${acct.username}`);
-                            }}
-                            style={{ width: 28, height: 28, color: 'var(--ink-muted)', flexShrink: 0 }}
-                          >
-                            <X size={15} />
-                          </button>
                         )}
                       </div>
                     );
