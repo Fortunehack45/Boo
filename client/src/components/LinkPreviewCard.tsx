@@ -100,46 +100,104 @@ export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({
 
   const showImage = Boolean(preview.image) && !imgFailed;
 
-  const cardBg = onDarkBubble
-    ? 'bg-black/20 border-white/15 hover:bg-black/30 text-white'
-    : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-primary)]';
-
-  const mutedText = onDarkBubble ? 'text-white/75' : 'text-[var(--text-tertiary)]';
-  const descText = onDarkBubble ? 'text-white/85' : 'text-[var(--text-secondary)]';
-
   return (
     <a
       href={preview.url}
       target="_blank"
       rel="noopener noreferrer"
       onClick={(e) => e.stopPropagation()}
-      className={`block mt-2 rounded-xl border overflow-hidden transition-colors ${cardBg}`}
+      style={{
+        display: 'block',
+        textDecoration: 'none',
+        marginTop: 8,
+        borderRadius: 12,
+        overflow: 'hidden',
+        width: '100%',
+        maxWidth: compact ? 280 : '100%',
+        boxSizing: 'border-box',
+        border: onDarkBubble ? '1px solid rgba(255,255,255,0.2)' : '1px solid var(--border-hairline)',
+        background: onDarkBubble ? 'rgba(0,0,0,0.22)' : 'var(--bg-subtle)',
+        color: onDarkBubble ? '#ffffff' : 'var(--ink-primary)',
+      }}
     >
       {showImage && (
-        <div className={`w-full overflow-hidden bg-black/10 ${compact ? 'max-h-36' : 'max-h-52'}`}>
+        <div
+          style={{
+            width: '100%',
+            height: compact ? 132 : 184,
+            overflow: 'hidden',
+            background: 'rgba(0,0,0,0.12)',
+          }}
+        >
           <img
             src={preview.image!}
             alt={preview.title || preview.domain}
             loading="lazy"
             decoding="async"
             onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover"
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              display: 'block',
+            }}
           />
         </div>
       )}
-      <div className={compact ? 'px-3 py-2' : 'px-3.5 py-2.5'}>
-        <div className={`flex items-center gap-1.5 text-[11px] font-medium ${mutedText}`}>
-          <Globe className="w-3 h-3 shrink-0" />
-          <span className="truncate">{preview.domain}</span>
-          <ExternalLink className="w-2.5 h-2.5 shrink-0 ml-auto opacity-70" />
+      <div style={{ padding: compact ? '8px 10px' : '10px 12px' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 5,
+            fontSize: 11,
+            fontWeight: 600,
+            color: onDarkBubble ? 'rgba(255,255,255,0.78)' : 'var(--ink-muted)',
+          }}
+        >
+          <Globe size={11} style={{ flexShrink: 0 }} />
+          <span
+            style={{
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              flex: 1,
+            }}
+          >
+            {preview.domain}
+          </span>
+          <ExternalLink size={11} style={{ flexShrink: 0, opacity: 0.75 }} />
         </div>
         {preview.title && (
-          <div className={`mt-0.5 font-semibold leading-snug line-clamp-2 ${compact ? 'text-[13px]' : 'text-[14px]'}`}>
+          <div
+            style={{
+              marginTop: 3,
+              fontWeight: 700,
+              fontSize: compact ? 13 : 14,
+              lineHeight: 1.3,
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+              color: onDarkBubble ? '#ffffff' : 'var(--ink-primary)',
+            }}
+          >
             {preview.title}
           </div>
         )}
         {preview.description && (
-          <div className={`mt-0.5 leading-snug line-clamp-2 ${compact ? 'text-[11.5px]' : 'text-[12.5px]'} ${descText}`}>
+          <div
+            style={{
+              marginTop: 2,
+              fontSize: compact ? 11.5 : 12.5,
+              lineHeight: 1.35,
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+              color: onDarkBubble ? 'rgba(255,255,255,0.85)' : 'var(--ink-secondary)',
+            }}
+          >
             {preview.description}
           </div>
         )}

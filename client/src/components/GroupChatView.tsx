@@ -288,6 +288,9 @@ export function GroupChatView({
                     fontSize: 14,
                     lineHeight: 1.4,
                     wordBreak: 'break-word',
+                    minWidth: 0,
+                    maxWidth: '100%',
+                    overflow: 'hidden',
                   }}
                 >
                   {m.reply_to && (
