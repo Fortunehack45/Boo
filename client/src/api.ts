@@ -398,9 +398,43 @@ export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
 
+// The Android WebView can lose localStorage (storage pressure, OS data clean-ups), which used to
+// look like a random sign-out. On native we mirror the session token into Android's
+// SharedPreferences (via Capacitor Preferences) and restore it at startup when needed.
+async function nativePrefs() {
+  try {
+    const { Capacitor } = await import('@capacitor/core');
+    if (!Capacitor.isNativePlatform()) return null;
+    const { Preferences } = await import('@capacitor/preferences');
+    return Preferences;
+  } catch {
+    return null;
+  }
+}
+
+export async function hydrateStoredToken(): Promise<void> {
+  try {
+    const prefs = await nativePrefs();
+    if (!prefs) return;
+    const local = localStorage.getItem(TOKEN_KEY);
+    if (local) {
+      await prefs.set({ key: TOKEN_KEY, value: local });
+      return;
+    }
+    const { value } = await prefs.get({ key: TOKEN_KEY });
+    if (value) localStorage.setItem(TOKEN_KEY, value);
+  } catch {
+    // Never block app start on storage issues
+  }
+}
+
 export function setStoredToken(token: string | null) {
   if (token) localStorage.setItem(TOKEN_KEY, token);
   else localStorage.removeItem(TOKEN_KEY);
+  void nativePrefs().then((prefs) => {
+    if (!prefs) return;
+    return token ? prefs.set({ key: TOKEN_KEY, value: token }) : prefs.remove({ key: TOKEN_KEY });
+  }).catch(() => {});
 }
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');

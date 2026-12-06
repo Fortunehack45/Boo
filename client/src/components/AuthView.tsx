@@ -388,6 +388,8 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
               key="login"
               className="form-stack boo-auth-step"
               style={{ gap: 16 }}
+              name="login"
+              autoComplete="on"
               onSubmit={(e) => {
                 e.preventDefault();
                 handleLogin();
@@ -399,6 +401,10 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                 </label>
                 <input
                   id="login-email"
+                  name="email"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
                   className="input"
                   type="email"
                   placeholder="you@example.com"
@@ -416,6 +422,8 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                 <div style={{ position: 'relative' }}>
                   <input
                     id="login-password"
+                    name="password"
+                    autoComplete="current-password"
                     className="input"
                     type={showPassword ? 'text' : 'password'}
                     placeholder="Enter your password"
@@ -463,7 +471,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
             className="form-stack boo-auth-step"
             style={{ gap: 15 }}
             onSubmit={handleRegister}
-            autoComplete="off"
+            autoComplete="on"
           >
             {regStep === 1 ? (
               <>
@@ -572,6 +580,10 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                   </label>
                   <input
                     id="reg-email"
+                    name="email"
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    autoCorrect="off"
                     className="input"
                     type="email"
                     placeholder="you@example.com"
@@ -604,6 +616,8 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                   <div style={{ position: 'relative' }}>
                     <input
                       id="reg-password"
+                      name="new-password"
+                      autoComplete="new-password"
                       className="input"
                       type={showPassword ? 'text' : 'password'}
                       minLength={8}

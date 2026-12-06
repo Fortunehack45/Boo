@@ -615,20 +615,25 @@ export default function App() {
       return;
     }
     const timer = window.setTimeout(() => setMinSplashDone(true), 950);
-    // Retry once before treating a 401 as a real sign-out (guards against transient hiccups).
-    refreshAll()
-      .catch(async (err) => {
+    // A 401 only signs the user out after several spaced retries, so a transient server hiccup
+    // (cold start, DB reconnect) never ejects a valid session.
+    const attempt = async () => {
+      let lastErr: unknown;
+      for (let i = 0; i < 3; i += 1) {
+        try {
+          await refreshAll();
+          return;
+        } catch (err) {
+          lastErr = err;
+          if (!(err instanceof ApiError && err.status === 401)) throw err;
+          await new Promise((r) => window.setTimeout(r, 1200 * (i + 1)));
+        }
+      }
+      throw lastErr;
+    };
+    attempt()
+      .catch((err) => {
         if (err instanceof ApiError && err.status === 401) {
-          await new Promise((r) => window.setTimeout(r, 900));
-          try {
-            await refreshAll();
-            return;
-          } catch (err2) {
-            if (!(err2 instanceof ApiError && err2.status === 401)) {
-              showToast('Unable to reach server. Please retry.', true);
-              return;
-            }
-          }
           setStoredToken(null);
           setUser(null);
         } else {

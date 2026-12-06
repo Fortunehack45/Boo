@@ -2,6 +2,7 @@ import { Component, StrictMode, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App.tsx';
+import { hydrateStoredToken } from './api';
 import { BooLogo } from './components/BooLogo';
 
 // Auto-recover once if a stale JS/CSS chunk fails to load after a new deployment
@@ -176,6 +177,7 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+void hydrateStoredToken().finally(() => {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BooErrorBoundary>
@@ -183,3 +185,4 @@ createRoot(document.getElementById('root')!).render(
     </BooErrorBoundary>
   </StrictMode>
 );
+});
