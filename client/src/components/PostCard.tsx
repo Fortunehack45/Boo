@@ -180,12 +180,29 @@ export function PostCard({
       )}
 
       <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}>
-        <Avatar
-          name={display.author_alias}
-          avatarUrl={display.author_avatar}
-          size={40}
-          onClick={() => onOpenProfile(display.author_username)}
-        />
+        <button
+          type="button"
+          aria-label={`View @${display.author_username}'s profile`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenProfile(display.author_username);
+          }}
+          style={{
+            border: 'none',
+            background: 'transparent',
+            padding: 2,
+            margin: -2,
+            lineHeight: 0,
+            cursor: 'pointer',
+            flexShrink: 0,
+          }}
+        >
+          <Avatar
+            name={display.author_alias}
+            avatarUrl={display.author_avatar}
+            size={40}
+          />
+        </button>
         <div style={{ flex: 1, minWidth: 0 }}>
           {display.post_type === 'COLLAB' && display.collab_alias && (
             <div className="collab-strip" onClick={(e) => e.stopPropagation()}>

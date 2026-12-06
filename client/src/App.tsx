@@ -869,6 +869,9 @@ export default function App() {
   }
 
   const openProfile = (usernameOrId: string) => {
+    setActivePostId(null);
+    setActiveReplyId(null);
+    setActiveCommunityId(null);
     if (usernameOrId === user.username || usernameOrId === user.id) {
       setViewingProfileId(null);
     } else {

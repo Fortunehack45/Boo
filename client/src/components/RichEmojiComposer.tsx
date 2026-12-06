@@ -188,7 +188,13 @@ export const RichEmojiComposer = forwardRef<RichEmojiComposerHandle, RichEmojiCo
 
     useEffect(() => {
       if (autoFocus) {
-        window.requestAnimationFrame(() => editorRef.current?.focus());
+        window.requestAnimationFrame(() => {
+          const el = editorRef.current;
+          if (!el) return;
+          el.focus();
+          const len = serializeNodes(el).length;
+          if (len > 0) setCaretAtOffset(el, len);
+        });
       }
     }, [autoFocus]);
 
@@ -216,7 +222,13 @@ export const RichEmojiComposer = forwardRef<RichEmojiComposerHandle, RichEmojiCo
     };
 
     useImperativeHandle(ref, () => ({
-      focus: () => editorRef.current?.focus(),
+      focus: () => {
+        const el = editorRef.current;
+        if (!el) return;
+        el.focus();
+        const len = serializeNodes(el).length;
+        if (len > 0) setCaretAtOffset(el, len);
+      },
       insertToken: (token: string) => {
         const el = editorRef.current;
         if (!el) return;

@@ -221,7 +221,7 @@ export function NotificationsPanel({
 
   return (
     <div>
-      <div className="row-between" style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)', gap: 8 }}>
+      <div className="row-between" style={{ padding: '14px 16px 8px', gap: 8 }}>
         <h1 className="page-title">Notifications</h1>
         <div className="row" style={{ gap: 6 }}>
           {webPerm === 'default' && (
