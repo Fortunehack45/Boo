@@ -20,6 +20,7 @@ import {
   Film,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
+import { RichPostText } from './RichPostText';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, getPublicOrigin, type FeedPost, type PostComment, type User } from '../api';
 import type { SubscribeTarget } from './SubscribeModal';
@@ -1088,7 +1089,7 @@ export function ReelsView({
                               : {}),
                           }}
                         >
-                          {cleanCaption}
+                          <RichPostText text={cleanCaption} onOpenProfile={onOpenProfile} emojiSize={18} />
                         </p>
                         {isLong && (
                           <button
@@ -1638,7 +1639,7 @@ export function ReelsView({
                           </div>
 
                           <p style={{ fontSize: 13.5, margin: 0, color: 'rgba(255,255,255,0.95)', lineHeight: 1.38 }}>
-                            {c.content}
+                            <RichPostText text={c.content} onOpenProfile={onOpenProfile} emojiSize={17} />
                           </p>
 
                           <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 6 }}>

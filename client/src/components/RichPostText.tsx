@@ -4,13 +4,21 @@ import { getCachedCustomEmojis, subscribeCustomEmojis } from './EmojiPickerModal
 
 interface RichPostTextProps {
   text: string;
-  onOpenProfile: (username: string) => void;
+  onOpenProfile?: (username: string) => void;
   onClickHashtag?: (hashtag: string) => void;
+  disableLinks?: boolean;
+  emojiSize?: number;
 }
 
-const TOKEN_REGEX = /(@[a-zA-Z0-9_]{3,24}|#[a-zA-Z0-9_]{2,32}|:[a-z0-9_]{2,24}:)/g;
+const TOKEN_REGEX = /(@[a-zA-Z0-9_]{3,24}|#[a-zA-Z0-9_]{2,32}|:[a-zA-Z0-9_]{2,24}:)/g;
 
-export function RichPostText({ text, onOpenProfile, onClickHashtag }: RichPostTextProps) {
+export function RichPostText({
+  text,
+  onOpenProfile,
+  onClickHashtag,
+  disableLinks = false,
+  emojiSize,
+}: RichPostTextProps) {
   const [customEmojis, setCustomEmojis] = useState<CustomEmoji[]>(() => getCachedCustomEmojis());
 
   useEffect(() => {
@@ -32,6 +40,9 @@ export function RichPostText({ text, onOpenProfile, onClickHashtag }: RichPostTe
     <>
       {parts.map((part, idx) => {
         if (part.startsWith('@') && part.length >= 4) {
+          if (disableLinks || !onOpenProfile) {
+            return <span key={idx}>{part}</span>;
+          }
           const username = part.slice(1).toLowerCase();
           return (
             <button
@@ -49,6 +60,9 @@ export function RichPostText({ text, onOpenProfile, onClickHashtag }: RichPostTe
           );
         }
         if (part.startsWith('#') && part.length >= 3) {
+          if (disableLinks || !onClickHashtag) {
+            return <span key={idx}>{part}</span>;
+          }
           const tag = part.slice(1).toLowerCase();
           return (
             <button
@@ -58,7 +72,7 @@ export function RichPostText({ text, onOpenProfile, onClickHashtag }: RichPostTe
               style={{ color: 'var(--safe-emerald)', fontWeight: 600 }}
               onClick={(e) => {
                 e.stopPropagation();
-                onClickHashtag?.(tag);
+                onClickHashtag(tag);
               }}
             >
               {part}
@@ -76,6 +90,15 @@ export function RichPostText({ text, onOpenProfile, onClickHashtag }: RichPostTe
                 alt={part}
                 title={part}
                 className="inline-custom-emoji"
+                style={
+                  emojiSize
+                    ? {
+                        width: emojiSize,
+                        height: emojiSize,
+                        verticalAlign: -Math.max(2, Math.round(emojiSize * 0.2)),
+                      }
+                    : undefined
+                }
               />
             );
           }

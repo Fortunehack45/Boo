@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { formatRelativeTime, type NotificationItem } from '../api';
 import { Avatar } from './Avatar';
+import { RichPostText } from './RichPostText';
 
 interface AndroidNotifyBridge {
   showNotification: (id: string, type: string, title: string, body: string, route: string) => void;
@@ -353,7 +354,7 @@ export function NotificationBanner({ notification, onOpen, onDismiss }: Notifica
               wordBreak: 'break-word',
             }}
           >
-            {notification.body}
+            <RichPostText text={notification.body} disableLinks emojiSize={16} />
           </div>
         </div>
 

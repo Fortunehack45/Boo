@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { AtSign, Bell, BellRing, Building2, CheckCheck, CornerDownRight, Heart, MessageCircle, Repeat2, ShieldAlert, UserPlus, Users } from 'lucide-react';
 import { apiRequest, formatRelativeTime, type GroupedNotification, type NotificationItem } from '../api';
 import { Avatar } from './Avatar';
+import { RichPostText } from './RichPostText';
 import { VerifiedBadge } from './VerifiedBadge';
 
 interface NotificationsPanelProps {
@@ -327,7 +328,7 @@ export function NotificationsPanel({
                       overflow: 'hidden',
                     }}
                   >
-                    {g.snippet}
+                    <RichPostText text={g.snippet} disableLinks emojiSize={16} />
                   </p>
                 )}
               </div>

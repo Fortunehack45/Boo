@@ -2697,9 +2697,14 @@ export function MessagesPanel({
                       ? g.typing_users.length === 1
                         ? `${g.typing_users[0].display_alias} is typing…`
                         : `${g.typing_users[0].display_alias} & ${g.typing_users.length - 1} other typing…`
-                      : g.last_message
-                        ? `${g.last_message.sender_alias}: ${g.last_message.text}`
-                        : 'Group chat'}
+                      : g.last_message ? (
+                          <>
+                            {g.last_message.sender_alias}:{' '}
+                            <RichPostText text={g.last_message.text} disableLinks emojiSize={15} />
+                          </>
+                        ) : (
+                          'Group chat'
+                        )}
                   </div>
                 </div>
               </div>
@@ -2888,7 +2893,13 @@ export function MessagesPanel({
                         color: t.peer_typing ? '#10b981' : t.unreadCount > 0 ? 'var(--ink-primary)' : undefined,
                       }}
                     >
-                      {t.peer_typing ? `${t.peer.display_alias} is typing…` : t.lastMessage}
+                      {t.peer_typing ? (
+                        `${t.peer.display_alias} is typing…`
+                      ) : t.lastMessage ? (
+                        <RichPostText text={t.lastMessage} disableLinks emojiSize={15} />
+                      ) : (
+                        ''
+                      )}
                     </span>
                     {t.unreadCount > 0 && (
                       <span
