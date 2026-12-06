@@ -1,0 +1,15 @@
+# Boo Development Rules
+
+## 1. Mobile Status Bar & Safe-Area Insets (Mandatory)
+- **No header or top bar in the web app or mobile (Capacitor Android/iOS) app may ever overlap or enter the device status bar.**
+- Every full-screen page, fixed overlay (`position: fixed; inset: 0`), or sticky top header (`position: sticky; top: 0`) MUST include `var(--safe-top, 0px)` in its top padding or height calculation:
+  - Example for sticky/fixed headers:
+    ```css
+    padding: calc(10px + var(--safe-top, 0px)) 14px 10px;
+    ```
+  - Or reuse `.chat-header` / `.top-bar` classes from `client/src/index.css`, which already apply `height: calc(... + var(--safe-top))` and `padding-top: var(--safe-top)`.
+- Every bottom composer, action bar, or full-screen scroll container MUST also respect `var(--safe-bottom, 0px)` (`env(safe-area-inset-bottom)`).
+
+## 2. Styling & UI Consistency
+- Boo uses custom CSS variables in `client/src/index.css` (`--bg-canvas`, `--bg-subtle`, `--border-hairline`, `--ink-primary`, `--ink-secondary`, `--ink-muted`) — **do not rely on Tailwind utility classes**, as Tailwind is not enabled in the client build.
+- Respect each user's `avatar_shape` (`circle` vs `square`) when rendering `<Avatar />` across feeds, profiles, and group chats.

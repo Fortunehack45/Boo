@@ -158,7 +158,17 @@ export function CommunityDetailView({
 
   return (
     <div>
-      <div className="row-between" style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-hairline)', position: 'sticky', top: 0, zIndex: 25, background: 'var(--bg-canvas)' }}>
+      <div
+        className="row-between"
+        style={{
+          padding: 'calc(10px + var(--safe-top, 0px)) 14px 10px',
+          borderBottom: '1px solid var(--border-hairline)',
+          position: 'sticky',
+          top: 0,
+          zIndex: 25,
+          background: 'var(--bg-canvas)',
+        }}
+      >
         <div className="row" style={{ gap: 10 }}>
           <button type="button" className="btn btn-ghost btn-icon" onClick={onBack} aria-label="Back">
             <ArrowLeft size={20} />
