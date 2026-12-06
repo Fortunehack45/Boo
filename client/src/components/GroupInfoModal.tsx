@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { ArrowLeft, Bell, BellOff, Check, Clock, Copy, Edit3, EyeOff, Link2, Lock, LogOut, Pin, Plus, Share2, Shield, Trash2, UserPlus, Users, X } from 'lucide-react';
-import { apiRequest, type GroupChatSummary, type User } from '../api';
+import { ArrowLeft, Bell, BellOff, Check, Clock, Copy, Edit3, EyeOff, Link2, Lock, LogOut, Pin, Plus, Search, Send, Share2, Shield, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { apiRequest, type GroupChatSummary, type ProfileSummary, type User } from '../api';
 import { Avatar } from './Avatar';
-import { VerifiedBadge } from './VerifiedBadge';
+import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 
 interface GroupMember {
   id: string;
@@ -29,7 +29,7 @@ export function GroupInfoModal({
   onRefresh,
   onLeftGroup,
   onOpenProfile,
-  onShareLinkAsPost,
+  onShareLinkAsPost: _onShareLinkAsPost,
   onToast,
 }: {
   group: GroupChatSummary;
@@ -53,6 +53,12 @@ export function GroupInfoModal({
   const [newRuleDraft, setNewRuleDraft] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareProfiles, setShareProfiles] = useState<ProfileSummary[]>([]);
+  const [shareQuery, setShareQuery] = useState('');
+  const [shareNote, setShareNote] = useState('');
+  const [shareSentIds, setShareSentIds] = useState<string[]>([]);
+  const [shareSendingId, setShareSendingId] = useState<string | null>(null);
 
   const isAdmin = group.my_role === 'admin';
   const canInvite = isAdmin || group.allow_member_invites !== false;
@@ -203,13 +209,15 @@ export function GroupInfoModal({
             )}
             <button
               type="button"
-              onClick={async () => {
-                if (onShareLinkAsPost) {
-                  onShareLinkAsPost(inviteUrl, group.name);
-                  onClose();
-                } else {
-                  await navigator.clipboard?.writeText(inviteUrl).catch(() => {});
-                  onToast('Group invite link copied!');
+              onClick={() => {
+                setShareOpen(true);
+                setShareQuery('');
+                setShareNote('');
+                setShareSentIds([]);
+                if (shareProfiles.length === 0) {
+                  apiRequest<{ profiles: ProfileSummary[] }>('/api/profiles')
+                    .then((res) => setShareProfiles((res.profiles || []).filter((p) => p.id !== currentUser.id)))
+                    .catch(() => {});
                 }
               }}
               style={{ background: 'none', border: 'none', color: 'var(--ink-primary)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, cursor: 'pointer', fontSize: 12 }}
@@ -217,7 +225,7 @@ export function GroupInfoModal({
               <span style={{ width: 42, height: 42, borderRadius: '50%', background: 'var(--bg-subtle)', border: '1px solid var(--border-hairline)', display: 'grid', placeItems: 'center' }}>
                 <Share2 size={18} />
               </span>
-              Post Link
+              Share
             </button>
             <button
               type="button"
@@ -665,6 +673,175 @@ export function GroupInfoModal({
           </div>
         )}
       </div>
+
+      {/* Share Group Modal (Send in DMs, Copy Link, Native Share) */}
+      {shareOpen && (
+        <div className="modal-backdrop" style={{ zIndex: 185 }} onClick={() => setShareOpen(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
+            <div className="row-between" style={{ marginBottom: 12 }}>
+              <h2 style={{ fontSize: 17, fontWeight: 600, margin: 0 }}>Share group</h2>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={() => setShareOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="card-subtle" style={{ padding: '10px 12px', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: '50%',
+                  overflow: 'hidden',
+                  background: 'var(--bg-canvas)',
+                  border: '1px solid var(--border-hairline)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                {group.avatar_url ? (
+                  <img src={group.avatar_url} alt={group.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                ) : (
+                  <Users size={18} color="#10B981" />
+                )}
+              </div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontWeight: 700, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {group.name}
+                </div>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  {members.length} {members.length === 1 ? 'member' : 'members'}
+                </div>
+              </div>
+            </div>
+
+            <input
+              className="input"
+              style={{ marginBottom: 10 }}
+              placeholder="Add a message (optional)…"
+              value={shareNote}
+              onChange={(e) => setShareNote(e.target.value)}
+            />
+
+            <div
+              className="row"
+              style={{
+                background: 'var(--bg-subtle)',
+                border: '1px solid var(--border-hairline)',
+                borderRadius: 'var(--radius-sm)',
+                padding: '0 10px',
+                height: 36,
+                marginBottom: 10,
+              }}
+            >
+              <Search size={14} color="#8C93A0" />
+              <input
+                type="text"
+                placeholder="Search people to send in DMs…"
+                value={shareQuery}
+                onChange={(e) => setShareQuery(e.target.value)}
+                style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', fontSize: 13.5 }}
+              />
+            </div>
+
+            <div style={{ maxHeight: 220, overflowY: 'auto', margin: '0 -4px', padding: '0 4px' }}>
+              {(() => {
+                const q = shareQuery.trim().toLowerCase();
+                const list = q
+                  ? shareProfiles.filter((p) => p.display_alias.toLowerCase().includes(q) || p.username.toLowerCase().includes(q))
+                  : shareProfiles.slice(0, 12);
+                if (list.length === 0) {
+                  return <div className="muted" style={{ textAlign: 'center', padding: 16, fontSize: 13 }}>No matching members.</div>;
+                }
+                return list.map((p) => {
+                  const isSent = shareSentIds.includes(p.id);
+                  const isBusy = shareSendingId === p.id;
+                  return (
+                    <div key={p.id} className="row-between" style={{ padding: '8px 0', borderBottom: '1px solid var(--border-hairline)' }}>
+                      <div className="row" style={{ gap: 10, minWidth: 0, overflow: 'hidden' }}>
+                        <Avatar name={p.display_alias} avatarUrl={p.avatar_url} size={36} />
+                        <div style={{ minWidth: 0, overflow: 'hidden' }}>
+                          <div className="row" style={{ gap: 4, fontSize: 13.5, fontWeight: 600 }}>
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.display_alias}</span>
+                            {(p.kyc_status === 'VERIFIED' || p.org_verified) && (
+                              <VerifiedBadge size={12} isOrg={Boolean(p.org_verified)} />
+                            )}
+                            {p.affiliated_org && <AffiliateBadge org={p.affiliated_org} size={12} />}
+                          </div>
+                          <div className="muted" style={{ fontSize: 12 }}>@{p.username}</div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${isSent ? 'btn-secondary' : 'btn-primary'}`}
+                        disabled={isSent || isBusy}
+                        onClick={async () => {
+                          setShareSendingId(p.id);
+                          const body = shareNote.trim()
+                            ? `${shareNote.trim()}\n\nJoin ${group.name} on Boo:\n${inviteUrl}`
+                            : `Join ${group.name} on Boo:\n${inviteUrl}`;
+                          try {
+                            await apiRequest('/api/messages', {
+                              method: 'POST',
+                              body: { recipientId: p.id, body },
+                            });
+                            setShareSentIds((prev) => [...prev, p.id]);
+                            onToast(`Shared with @${p.username}`);
+                          } catch (err) {
+                            onToast(err instanceof Error ? err.message : 'Unable to send message.', true);
+                          } finally {
+                            setShareSendingId(null);
+                          }
+                        }}
+                      >
+                        {isSent ? <><Check size={13} /> Sent</> : isBusy ? 'Sending…' : <><Send size={13} /> Send</>}
+                      </button>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+
+            <div className="row" style={{ gap: 8, marginTop: 14 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ flex: 1 }}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(inviteUrl);
+                    onToast('Group link copied!');
+                  } catch {
+                    onToast(inviteUrl);
+                  }
+                }}
+              >
+                <Copy size={14} /> Copy link
+              </button>
+              {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ flex: 1 }}
+                  onClick={async () => {
+                    try {
+                      await navigator.share({
+                        title: `${group.name} on Boo`,
+                        text: group.description || `Join ${group.name} on Boo`,
+                        url: inviteUrl,
+                      });
+                    } catch {
+                      // cancelled
+                    }
+                  }}
+                >
+                  <Share2 size={14} /> Share…
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
