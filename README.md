@@ -1,5 +1,17 @@
 # Boo — Verified 18+ Social Community & Personal Safety Platform (Nigeria)
 
+> **STRICT LEGAL WARNING & CRIMINAL LIABILITY NOTICE — ALL RIGHTS RESERVED**
+>
+> **UNAUTHORIZED COPYING, CLONING, FORKING, DOWNLOADING, REDISTRIBUTION, OR REUSE IS STRICTLY PROHIBITED.**
+>
+> This repository and all of its source code, assets, designs, database schemas, and documentation are the **exclusive, proprietary intellectual property** of the repository owner. **No license or permission of any kind** is granted to copy, clone, fork, reproduce, modify, distribute, or use any part of this repository.
+>
+> **ANY PERSON OR ENTITY WHO COPIES, CLONES, OR MISAPPROPRIATES THIS REPOSITORY WITHOUT EXPLICIT WRITTEN AUTHORIZATION WILL FACE SEVERE LEGAL CONSEQUENCES, INCLUDING:**
+> - **Heavy criminal prosecution and severe criminal charges** (including cybercrime, unauthorized access, and intellectual property theft offenses) that can result in **imprisonment / jail time**; and
+> - **Massive civil damages, statutory penalties, and monetary fines** pursued to the fullest extent of applicable law.
+>
+> By viewing this repository, you acknowledge that all activity is subject to enforcement and that unauthorized cloning or copying will be met with immediate legal and criminal action.
+
 A mobile-first Progressive Web App (PWA) and Node.js/Express + SQLite full-stack platform designed for consenting adults (18+) in Nigeria—combining verified pseudonymous social profiles, creator subscriptions, live meetup safety check-ins, real-time GPS tracking, and emergency SOS alerts to trusted contacts.
 
 ## Phase 1 Modules Implemented
