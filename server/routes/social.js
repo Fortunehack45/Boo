@@ -33,7 +33,7 @@ async function createNotification(db, { userId, actorId, type, title, body, targ
   `, generateId(), userId, actorId, type, title, body, targetId, new Date().toISOString());
 }
 
-async function hydratePosts(db, rawPosts, viewerId) {
+async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
   if (!rawPosts || rawPosts.length === 0) return [];
 
   const postJoinSelect = `
@@ -218,22 +218,41 @@ async function hydratePosts(db, rawPosts, viewerId) {
       row.collab_user_id === viewerId ||
       subscribedSet.has(row.author_id);
 
+    const rewriteAvatar = (url, uid) =>
+      mediaOrigin && uid && typeof url === 'string' && url.startsWith('data:') && url.length > 2048
+        ? `${mediaOrigin}/api/media/avatar/${uid}`
+        : url;
+
     const orgFields = {
       author_org_verified: orgVerifiedSet.has(row.author_id),
       author_affiliated_org: affiliatedOrgMap.get(row.author_id) || null,
       author_is_following: followingSet.has(row.author_id),
       author_follows_me: followsMeSet.has(row.author_id),
+      author_avatar: rewriteAvatar(row.author_avatar, row.author_id),
+      ...(row.collab_user_id ? { collab_avatar: rewriteAvatar(row.collab_avatar, row.collab_user_id) } : {}),
     };
 
     if (canView) {
+      const optimizedMedia = mediaOrigin
+        ? mediaList.map((m, idx) =>
+            m && typeof m.url === 'string' && m.url.startsWith('data:') && m.url.length > 2048
+              ? { ...m, url: `${mediaOrigin}/api/media/post/${row.id}/${idx}` }
+              : m
+          )
+        : mediaList;
+      const optimizedMediaUrl =
+        mediaOrigin && typeof row.media_url === 'string' && row.media_url.startsWith('data:') && row.media_url.length > 2048
+          ? `${mediaOrigin}/api/media/post/${row.id}/0`
+          : row.media_url;
       return {
         ...row,
         ...orgFields,
+        media_url: optimizedMediaUrl,
         subscribers_only: isSubsOnly,
         is_locked: false,
         unlock_price_ngn: authorPrice,
         locked_media_summary: null,
-        media_items: mediaList,
+        media_items: optimizedMedia,
       };
     }
 
@@ -422,7 +441,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const orderedRows = tab === 'for_you' ? await rankForYouFeed(db, rows, req.user) : rows;
 
-    res.json({ tab, posts: await hydratePosts(db, orderedRows, req.user.id) });
+    res.json({ tab, posts: await hydratePosts(db, orderedRows, req.user.id, getPublicOrigin(req)) });
   });
 
   app.get('/api/reels', requireAuth, async (req, res) => {
@@ -462,7 +481,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
           `);
 
     const orderedRows = tab === 'for_you' ? await rankForYouFeed(db, rows, req.user) : rows;
-    res.json({ tab, posts: await hydratePosts(db, orderedRows, req.user.id) });
+    res.json({ tab, posts: await hydratePosts(db, orderedRows, req.user.id, getPublicOrigin(req)) });
   });
 
   app.get('/api/discover/suggestions', requireAuth, async (req, res) => {
@@ -750,7 +769,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     `, req.user.id, req.user.id);
 
     res.json({
-      posts: await hydratePosts(db, rows, req.user.id),
+      posts: await hydratePosts(db, rows, req.user.id, getPublicOrigin(req)),
       comments: savedComments.map((c) => ({ ...c, liked_by_me: Boolean(c.liked_by_me), bookmarked_by_me: true })),
     });
   });
@@ -910,7 +929,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       LEFT JOIN users cu ON cu.id = p.collab_user_id
       WHERE p.id = ?
     `, post.id);
-    res.json({ post: await hydratePosts(db, [row], req.user.id)[0] });
+    res.json({ post: await hydratePosts(db, [row], req.user.id, getPublicOrigin(req))[0] });
   });
 
   // Delete own post (cascades likes, comments, bookmarks, tags, hashtags, reposts)
@@ -946,7 +965,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     `, targetId);
 
     if (!row) return res.status(404).json({ error: 'Post not found.' });
-    const [post] = await hydratePosts(db, [row], req.user.id);
+    const [post] = await hydratePosts(db, [row], req.user.id, getPublicOrigin(req));
     res.json({ post });
   });
 
@@ -1151,6 +1170,27 @@ export function registerSocialRoutes(app, db, requireAuth) {
         body: `${req.user.display_alias} (@${req.user.username}) commented: ${previewText}`,
         targetId: targetId,
       });
+    }
+
+    const commentMentionMatches = cleanContent.matchAll(/(?:^|[\s(])@([a-z0-9_]{3,24})/gi);
+    const commentNotified = new Set([
+      req.user.id,
+      parentComment ? parentComment.author_id : targetPost.author_id,
+    ]);
+    for (const m of commentMentionMatches) {
+      const uname = m[1].toLowerCase();
+      const mentioned = await db.get('SELECT id, allow_tags FROM users WHERE lower(username) = ?', uname);
+      if (mentioned && !commentNotified.has(mentioned.id) && mentioned.allow_tags !== 0) {
+        commentNotified.add(mentioned.id);
+        await createNotification(db, {
+          userId: mentioned.id,
+          actorId: req.user.id,
+          type: 'TAG',
+          title: 'Tagged in a Comment',
+          body: `${req.user.display_alias} (@${req.user.username}) mentioned you: ${previewText}`,
+          targetId: targetId,
+        });
+      }
     }
 
     const created = await db.get(`
@@ -1447,10 +1487,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
     }));
 
     const [posts, hydratedReposts, hydratedCollabs, likes] = await Promise.all([
-      hydratePosts(db, ownPosts, req.user.id),
-      hydratePosts(db, reposts, req.user.id),
-      hydratePosts(db, collabs, req.user.id),
-      isMe ? hydratePosts(db, likedRows, req.user.id) : Promise.resolve([]),
+      hydratePosts(db, ownPosts, req.user.id, getPublicOrigin(req)),
+      hydratePosts(db, reposts, req.user.id, getPublicOrigin(req)),
+      hydratePosts(db, collabs, req.user.id, getPublicOrigin(req)),
+      isMe ? hydratePosts(db, likedRows, req.user.id, getPublicOrigin(req)) : Promise.resolve([]),
     ]);
 
     // "Followed by": people I follow who also follow this profile
@@ -2104,7 +2144,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     }
     postsSql += ` ORDER BY p.created_at DESC LIMIT 30`;
 
-    const posts = await hydratePosts(db, await db.all(postsSql, ...postParams), req.user.id);
+    const posts = await hydratePosts(db, await db.all(postsSql, ...postParams), req.user.id, getPublicOrigin(req));
     const trendingHashtags = await db.all(`
       SELECT
         ph.tag,
@@ -3626,6 +3666,74 @@ export function registerSocialRoutes(app, db, requireAuth) {
     );
 
     res.json({ accounts: enriched });
+  });
+
+  // ---------------------------------------------------------------------------
+  // 11b. FAST CACHEABLE BINARY MEDIA STREAMING (/api/media/post & /api/media/avatar)
+  // ---------------------------------------------------------------------------
+  const sendDataUriBinary = (req, res, dataUri, cacheControl) => {
+    const match = /^data:([a-z0-9+.-]+\/[a-z0-9+.-]+);base64,(.+)$/i.exec(dataUri);
+    if (!match) return false;
+    const mime = match[1];
+    const buf = Buffer.from(match[2], 'base64');
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Cache-Control', cacheControl);
+    res.setHeader('Accept-Ranges', 'bytes');
+
+    const range = req.headers.range;
+    if (range) {
+      const m = /^bytes=(\d*)-(\d*)$/i.exec(String(range).trim());
+      if (m) {
+        const start = m[1] ? Number(m[1]) : 0;
+        const end = m[2] ? Math.min(buf.length - 1, Number(m[2])) : buf.length - 1;
+        if (start >= 0 && start <= end && end < buf.length) {
+          const chunk = buf.subarray(start, end + 1);
+          res.status(206);
+          res.setHeader('Content-Range', `bytes ${start}-${end}/${buf.length}`);
+          res.setHeader('Content-Length', chunk.length);
+          return res.send(chunk);
+        }
+      }
+    }
+    res.setHeader('Content-Length', buf.length);
+    return res.send(buf);
+  };
+
+  app.get('/api/media/post/:postId/:index', async (req, res) => {
+    const postId = String(req.params.postId || '').trim();
+    const idx = Math.max(0, Math.min(20, Number.parseInt(req.params.index, 10) || 0));
+    const row = postId
+      ? await db.get('SELECT media_items, media_url FROM posts WHERE id = ?', postId)
+      : null;
+    if (!row) return res.status(404).end();
+
+    const items = parseMediaItems(row.media_items, row.media_url);
+    const targetUrl = String(items[idx]?.url || (idx === 0 ? row.media_url : '') || '').trim();
+    if (!targetUrl) return res.status(404).end();
+
+    if (targetUrl.startsWith('http://') || targetUrl.startsWith('https://')) {
+      return res.redirect(302, targetUrl);
+    }
+    if (targetUrl.startsWith('data:')) {
+      const sent = sendDataUriBinary(req, res, targetUrl, 'public, max-age=31536000, immutable');
+      if (sent !== false) return;
+    }
+    return res.status(404).end();
+  });
+
+  app.get('/api/media/avatar/:userId', async (req, res) => {
+    const userId = String(req.params.userId || '').trim();
+    const row = userId ? await db.get('SELECT avatar_url FROM users WHERE id = ?', userId) : null;
+    const av = String(row?.avatar_url || '').trim();
+    if (!av) return res.status(404).end();
+    if (av.startsWith('http://') || av.startsWith('https://')) {
+      return res.redirect(302, av);
+    }
+    if (av.startsWith('data:')) {
+      const sent = sendDataUriBinary(req, res, av, 'public, max-age=300, stale-while-revalidate=3600');
+      if (sent !== false) return;
+    }
+    return res.status(404).end();
   });
 
   // ---------------------------------------------------------------------------

@@ -275,6 +275,7 @@ export function PostMediaGrid({
           src={item.url}
           alt={`Post media ${idx + 1}`}
           loading="lazy"
+          decoding="async"
           draggable={!protectedMedia}
           onContextMenu={blockContext}
           onDragStart={blockContext}

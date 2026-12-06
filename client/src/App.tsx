@@ -39,6 +39,7 @@ import {
   getRealDevicePosition,
   getSavedAccounts,
   getStoredToken,
+  MAX_SAVED_ACCOUNTS,
   removeSavedAccount,
   setStoredToken,
   upsertSavedAccount,
@@ -1048,6 +1049,10 @@ export default function App() {
   };
 
   const startAddAccount = (mode: 'login' | 'register') => {
+    if (savedAccounts.length >= MAX_SAVED_ACCOUNTS) {
+      showToast(`You can add up to ${MAX_SAVED_ACCOUNTS} accounts.`, true);
+      return;
+    }
     prevTokenBeforeAddRef.current = getStoredToken();
     setAddAccountChoiceOpen(false);
     setShowAccountsSheet(false);
@@ -1161,14 +1166,20 @@ export default function App() {
                         onClick={() => void handleSwitchAccount(acct)}
                         style={{
                           padding: 0,
-                          border: '1.5px solid var(--border-hairline)',
-                          borderRadius: 999,
+                          border: 'none',
+                          borderRadius: 0,
                           background: 'transparent',
                           cursor: 'pointer',
                           display: 'inline-flex',
+                          lineHeight: 0,
                         }}
                       >
-                        <Avatar name={acct.display_alias} avatarUrl={acct.avatar_url} size={28} />
+                        <Avatar
+                          name={acct.display_alias}
+                          avatarUrl={acct.avatar_url}
+                          size={28}
+                          shape={acct.org_verified ? 'square' : undefined}
+                        />
                       </button>
                     ))}
                   <button
@@ -1392,9 +1403,16 @@ export default function App() {
             />
 
             <div className="row-between" style={{ alignItems: 'center', marginBottom: 14 }}>
-              <strong style={{ fontSize: 18, fontWeight: 800, letterSpacing: '-0.02em' }}>
-                {addAccountChoiceOpen ? 'Add an account' : 'Accounts'}
-              </strong>
+              <div className="row" style={{ gap: 8, alignItems: 'baseline' }}>
+                <strong style={{ fontSize: 18, fontWeight: 800, letterSpacing: '-0.02em' }}>
+                  {addAccountChoiceOpen ? 'Add an account' : 'Accounts'}
+                </strong>
+                {!addAccountChoiceOpen && (
+                  <span className="muted" style={{ fontSize: 12.5, fontWeight: 600 }}>
+                    {Math.max(1, savedAccounts.length)}/{MAX_SAVED_ACCOUNTS}
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 className="btn btn-ghost btn-icon"
@@ -1435,17 +1453,23 @@ export default function App() {
                   ).map((acct) => {
                     const isActive = acct.id === user.id;
                     return (
-                      <button
+                      <div
                         key={acct.id}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         onClick={() => void handleSwitchAccount(acct)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            void handleSwitchAccount(acct);
+                          }
+                        }}
                         style={{
                           width: '100%',
                           display: 'flex',
                           alignItems: 'center',
                           gap: 12,
                           padding: '12px 20px',
-                          border: 'none',
                           borderBottom: '1px solid var(--border-hairline)',
                           background: isActive ? 'rgba(16, 185, 129, 0.06)' : 'transparent',
                           color: 'var(--ink-primary)',
@@ -1475,7 +1499,7 @@ export default function App() {
                             @{acct.username}
                           </div>
                         </div>
-                        {isActive && (
+                        {isActive ? (
                           <span
                             aria-label="Active account"
                             style={{
@@ -1492,8 +1516,23 @@ export default function App() {
                           >
                             <Check size={14} strokeWidth={3} />
                           </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-icon"
+                            aria-label={`Remove @${acct.username}`}
+                            title={`Remove @${acct.username}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSavedAccounts(removeSavedAccount(acct.id));
+                              showToast(`Removed @${acct.username}`);
+                            }}
+                            style={{ width: 28, height: 28, color: 'var(--ink-muted)', flexShrink: 0 }}
+                          >
+                            <X size={15} />
+                          </button>
                         )}
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -1502,15 +1541,19 @@ export default function App() {
                   id="btn-add-account"
                   type="button"
                   className="btn btn-secondary btn-block"
+                  disabled={savedAccounts.length >= MAX_SAVED_ACCOUNTS}
                   style={{
                     height: 46,
                     borderRadius: 999,
                     fontSize: 15,
                     fontWeight: 700,
+                    opacity: savedAccounts.length >= MAX_SAVED_ACCOUNTS ? 0.5 : 1,
                   }}
                   onClick={() => setAddAccountChoiceOpen(true)}
                 >
-                  Add an account
+                  {savedAccounts.length >= MAX_SAVED_ACCOUNTS
+                    ? `Maximum ${MAX_SAVED_ACCOUNTS} accounts reached`
+                    : 'Add an account'}
                 </button>
               </>
             ) : (

@@ -413,6 +413,7 @@ async function nativePrefs() {
 }
 
 const ACCOUNTS_KEY = 'boo_saved_accounts';
+export const MAX_SAVED_ACCOUNTS = 10;
 
 export interface SavedAccount {
   id: string;
@@ -430,7 +431,7 @@ export function getSavedAccounts(): SavedAccount[] {
     const raw = localStorage.getItem(ACCOUNTS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((a) => a && a.id && a.token) : [];
+    return Array.isArray(parsed) ? parsed.filter((a) => a && a.id && a.token).slice(0, MAX_SAVED_ACCOUNTS) : [];
   } catch {
     return [];
   }
@@ -458,7 +459,7 @@ export function upsertSavedAccount(user: User, token: string): SavedAccount[] {
     affiliated_org: user.affiliated_org || null,
     token,
   };
-  const next = [entry, ...existing];
+  const next = [entry, ...existing].slice(0, MAX_SAVED_ACCOUNTS);
   persistSavedAccounts(next);
   return next;
 }

@@ -47,6 +47,8 @@ export function Avatar({
       <img
         src={avatarUrl}
         alt={name}
+        loading="lazy"
+        decoding="async"
         onClick={onClick}
         style={{
           width: size,
