@@ -1170,7 +1170,7 @@ export default function App() {
           <span>{controlConfig.app.announcementText}</span>
         </div>
       )}
-      {!activePostId && tab !== 'profile' && tab !== 'reels' && (
+      {!activePostId && !activeCommunityId && tab !== 'profile' && tab !== 'reels' && (
       <header className="top-bar">
         <div className="header-left">
           <button
