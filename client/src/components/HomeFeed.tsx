@@ -60,7 +60,7 @@ export function HomeFeed({
     () => [
       { key: 'for_you', label: 'For You', community: null as CommunitySummary | null },
       { key: 'following', label: 'Following', community: null as CommunitySummary | null },
-      ...joinedCommunities.map((c) => ({
+      ...joinedCommunities.slice(0, 10).map((c) => ({
         key: `community:${c.id}`,
         label: c.name,
         community: c,

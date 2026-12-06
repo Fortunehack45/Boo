@@ -37,11 +37,13 @@ import {
   apiRequest,
   GeoPositionError,
   getPublicOrigin,
+  getCached,
   getRealDevicePosition,
   getSavedAccounts,
   getStoredToken,
   MAX_SAVED_ACCOUNTS,
   removeSavedAccount,
+  setCached,
   setStoredToken,
   upsertSavedAccount,
   type Appointment,
@@ -63,6 +65,7 @@ import { AuthView } from './components/AuthView';
 import { Avatar } from './components/Avatar';
 import { BookmarksPanel } from './components/BookmarksPanel';
 import { BooLogo } from './components/BooLogo';
+import { CommunitiesDiscoverModal } from './components/CommunitiesDiscoverModal';
 import { CommunityDetailView } from './components/CommunityDetailView';
 import { ContactsPanel } from './components/ContactsPanel';
 import { Dropdown } from './components/Dropdown';
@@ -179,6 +182,10 @@ export default function App() {
     new URLSearchParams(window.location.search).get('chat')
   );
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCommunitiesOpen, setSidebarCommunitiesOpen] = useState(false);
+  const [sidebarCommunities, setSidebarCommunities] = useState<CommunitySummary[]>(
+    () => getCached<CommunitySummary[]>('communities:joined') || []
+  );
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(() => getSavedAccounts());
   const [showAccountsSheet, setShowAccountsSheet] = useState(false);
   const [addAccountChoiceOpen, setAddAccountChoiceOpen] = useState(false);
@@ -544,6 +551,17 @@ export default function App() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, [sidebarOpen]);
+
+  useEffect(() => {
+    if (!sidebarOpen || !user) return;
+    apiRequest<{ joined: CommunitySummary[] }>('/api/communities')
+      .then((res) => {
+        const list = res.joined || [];
+        setSidebarCommunities(list);
+        setCached('communities:joined', list);
+      })
+      .catch(() => {});
+  }, [sidebarOpen, user]);
 
   useEffect(() => {
     const vv = window.visualViewport;
@@ -1308,6 +1326,21 @@ export default function App() {
               </button>
 
               <button
+                id="btn-open-communities"
+                type="button"
+                className="drawer-item"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setSidebarCommunitiesOpen(true);
+                }}
+              >
+                <span className="drawer-item-left"><Users size={18} /> Communities</span>
+                {sidebarCommunities.length > 0 && (
+                  <span className="muted" style={{ fontSize: 12, fontWeight: 600 }}>{sidebarCommunities.length}</span>
+                )}
+              </button>
+
+              <button
                 id="btn-open-wallet"
                 type="button"
                 className="drawer-item"
@@ -1373,6 +1406,67 @@ export default function App() {
                 <span className="drawer-item-left"><ShieldCheck size={18} /> Verification (18+)</span>
                 {user.kyc_status === 'VERIFIED' && <span className="badge badge-safe">Verified</span>}
               </button>
+
+              {sidebarCommunities.length > 0 && (
+                <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border-hairline)' }}>
+                  <div className="row-between" style={{ padding: '4px 16px 6px' }}>
+                    <span className="muted" style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      Your Communities
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ height: 22, fontSize: 11.5, color: '#10B981', padding: '0 4px' }}
+                      onClick={() => {
+                        setSidebarOpen(false);
+                        setSidebarCommunitiesOpen(true);
+                      }}
+                    >
+                      See all
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    {sidebarCommunities.slice(0, 6).map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className="drawer-item"
+                        style={{ padding: '8px 16px' }}
+                        onClick={() => {
+                          setSidebarOpen(false);
+                          setActivePostId(null);
+                          setActiveCommunityId(c.id);
+                        }}
+                      >
+                        <span className="drawer-item-left" style={{ minWidth: 0 }}>
+                          <span
+                            style={{
+                              width: 24,
+                              height: 24,
+                              borderRadius: 7,
+                              overflow: 'hidden',
+                              background: 'var(--bg-subtle)',
+                              border: '1px solid var(--border-hairline)',
+                              display: 'grid',
+                              placeItems: 'center',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {c.avatar_url ? (
+                              <img src={c.avatar_url} alt={c.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                            ) : (
+                              <Users size={13} color="#10B981" />
+                            )}
+                          </span>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 14 }}>
+                            {c.name}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </nav>
 
             <div className="drawer-footer">
@@ -2434,6 +2528,28 @@ export default function App() {
         onPublished={() => {
           setSubRefreshKey((k) => k + 1);
           refreshAll();
+        }}
+        onToast={showToast}
+      />
+      {/* Sidebar Communities Discover & Shortcuts Modal */}
+      <CommunitiesDiscoverModal
+        open={sidebarCommunitiesOpen}
+        user={user}
+        onClose={() => setSidebarCommunitiesOpen(false)}
+        onJoinedChange={() => {
+          setSubRefreshKey((k) => k + 1);
+          apiRequest<{ joined: CommunitySummary[] }>('/api/communities')
+            .then((res) => {
+              const list = res.joined || [];
+              setSidebarCommunities(list);
+              setCached('communities:joined', list);
+            })
+            .catch(() => {});
+        }}
+        onOpenCommunity={(cid) => {
+          setSidebarCommunitiesOpen(false);
+          setActivePostId(null);
+          setActiveCommunityId(cid);
         }}
         onToast={showToast}
       />
