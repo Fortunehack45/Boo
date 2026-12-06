@@ -232,6 +232,12 @@ export interface GroupChatSummary {
   created_at: string;
 }
 
+export interface MessageReaction {
+  emoji: string;
+  count: number;
+  reacted_by_me: boolean;
+}
+
 export interface GroupChatMessage {
   id: string;
   group_id: string;
@@ -249,6 +255,7 @@ export interface GroupChatMessage {
   is_pinned: boolean;
   pinned_at?: string | null;
   expires_at?: string | null;
+  reactions?: MessageReaction[];
   created_at: string;
 }
 
@@ -447,6 +454,7 @@ export interface DirectMessage {
   is_read: number;
   is_pinned?: boolean;
   expires_at?: string | null;
+  reactions?: MessageReaction[];
   created_at: string;
   escrow?: EscrowPayment | null;
 }

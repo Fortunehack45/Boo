@@ -8,6 +8,7 @@ import {
   rankSearchCreators,
 } from '../services/algorithm.js';
 import { registerCommunityGroupRoutes } from './community_group.js';
+import { loadMessageReactionsMap, toggleMessageReaction } from '../services/reactions.js';
 
 const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
 
@@ -2931,9 +2932,15 @@ export function registerSocialRoutes(app, db, requireAuth) {
     `, req.user.id, peer.id, peer.id, req.user.id, nowIsoMsg);
 
     const msgById = new Map(rawMessages.map((m) => [m.id, m]));
+    const dmReactionsMap = await loadMessageReactionsMap(
+      db,
+      'dm',
+      rawMessages.map((m) => m.id),
+      req.user.id
+    );
     const getEscrowByMsg = { get: (...a) => db.get('SELECT * FROM escrow_payments WHERE message_id = ?', ...a), all: (...a) => db.all('SELECT * FROM escrow_payments WHERE message_id = ?', ...a), run: (...a) => db.run('SELECT * FROM escrow_payments WHERE message_id = ?', ...a) };
     const messages = await Promise.all(rawMessages.map(async (m) => {
-      let enriched = { ...m, is_pinned: Boolean(m.is_pinned) };
+      let enriched = { ...m, is_pinned: Boolean(m.is_pinned), reactions: dmReactionsMap.get(m.id) || [] };
       if (m.media_type === 'payment') {
         const escrow = await getEscrowByMsg.get(m.id) || null;
         enriched = { ...enriched, escrow };
@@ -3003,6 +3010,21 @@ export function registerSocialRoutes(app, db, requireAuth) {
       isBlockedByMe,
       hasBlockedMe,
     });
+  });
+
+  app.post('/api/messages/:id/reactions', requireAuth, async (req, res) => {
+    const msg = await db.get('SELECT id, sender_id, recipient_id FROM messages WHERE id = ?', req.params.id);
+    if (!msg) return res.status(404).json({ error: 'Message not found.' });
+    if (msg.sender_id !== req.user.id && msg.recipient_id !== req.user.id) {
+      return res.status(403).json({ error: 'Not a participant in this conversation.' });
+    }
+    const result = await toggleMessageReaction(db, {
+      messageType: 'dm',
+      messageId: msg.id,
+      userId: req.user.id,
+      emoji: req.body?.emoji,
+    });
+    res.json({ ok: true, ...result });
   });
 
   app.put('/api/messages/thread/:peerId/settings', requireAuth, async (req, res) => {

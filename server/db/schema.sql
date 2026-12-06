@@ -588,3 +588,14 @@ CREATE INDEX IF NOT EXISTS idx_control_config_revisions_cfg ON control_config_re
 CREATE INDEX IF NOT EXISTS idx_control_ui_revisions_scr ON ui_screen_revisions(screen_id, revision);
 CREATE INDEX IF NOT EXISTS idx_control_schedules_due ON control_scheduled_releases(status, publish_at);
 CREATE INDEX IF NOT EXISTS idx_control_audit_created ON control_audit_logs(created_at);
+
+CREATE TABLE IF NOT EXISTS message_reactions (
+  id TEXT PRIMARY KEY,
+  message_type TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  emoji TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (message_type, message_id, user_id, emoji)
+);
+CREATE INDEX IF NOT EXISTS idx_message_reactions_msg ON message_reactions(message_type, message_id);

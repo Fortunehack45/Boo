@@ -25,6 +25,7 @@ const BOO_TABLES = [
   'health_passes',
   'kyc_submissions',
   'location_pings',
+  'message_reactions',
   'messages',
   'notification_logs',
   'notifications',

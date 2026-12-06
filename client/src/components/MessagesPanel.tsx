@@ -27,17 +27,20 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { EmojiPickerModal } from './EmojiPickerModal';
+import { EmojiPickerModal, getCachedCustomEmojis, subscribeCustomEmojis } from './EmojiPickerModal';
 import { GifPickerModal } from './GifPickerModal';
 import { GroupChatView } from './GroupChatView';
+import { MessageReactionPills, QuickReactionBar } from './MessageReactionsBar';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import {
   apiRequest,
   formatNgn,
   formatRelativeTime,
   type AffiliatedOrg,
+  type CustomEmoji,
   type DirectMessage,
   type GroupChatSummary,
+  type MessageReaction,
   type MessageThread,
   type ProfileSummary,
   type User,
@@ -140,6 +143,41 @@ export function MessagesPanel({
   const [hasBlockedMe, setHasBlockedMe] = useState(false);
   const [gifPickerOpen, setGifPickerOpen] = useState(false);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [reactTargetMsgId, setReactTargetMsgId] = useState<string | null>(null);
+  const [customEmojis, setCustomEmojis] = useState<CustomEmoji[]>(() => getCachedCustomEmojis());
+
+  useEffect(() => subscribeCustomEmojis(setCustomEmojis), []);
+
+  const handleToggleDmReaction = async (msgId: string, emoji: string) => {
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== msgId) return m;
+        const list = m.reactions ? [...m.reactions] : [];
+        const idx = list.findIndex((r) => r.emoji === emoji);
+        if (idx >= 0) {
+          const item = list[idx];
+          if (item.reacted_by_me) {
+            if (item.count <= 1) list.splice(idx, 1);
+            else list[idx] = { ...item, count: item.count - 1, reacted_by_me: false };
+          } else {
+            list[idx] = { ...item, count: item.count + 1, reacted_by_me: true };
+          }
+        } else {
+          list.push({ emoji, count: 1, reacted_by_me: true });
+        }
+        return { ...m, reactions: list };
+      })
+    );
+    try {
+      const res = await apiRequest<{ reactions: MessageReaction[] }>(
+        `/api/messages/${encodeURIComponent(msgId)}/reactions`,
+        { method: 'POST', body: { emoji } }
+      );
+      setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, reactions: res.reactions } : m)));
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to react.', true);
+    }
+  };
 
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -1902,6 +1940,12 @@ export function MessagesPanel({
                               )}
                             </div>
                           )}
+                          <MessageReactionPills
+                            reactions={m.reactions}
+                            customEmojis={customEmojis}
+                            align={mine ? 'right' : 'left'}
+                            onToggle={(emoji) => void handleToggleDmReaction(m.id, emoji)}
+                          />
                         </div>
                       </div>
                     </div>
@@ -2090,8 +2134,20 @@ export function MessagesPanel({
             <EmojiPickerModal
               open={emojiPickerOpen}
               currentUserId={user.id}
-              onClose={() => setEmojiPickerOpen(false)}
-              onSelect={(token) => setDraft((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${token} `)}
+              onClose={() => {
+                setEmojiPickerOpen(false);
+                setReactTargetMsgId(null);
+              }}
+              onSelect={(token) => {
+                if (reactTargetMsgId) {
+                  const targetId = reactTargetMsgId;
+                  setReactTargetMsgId(null);
+                  setEmojiPickerOpen(false);
+                  void handleToggleDmReaction(targetId, token);
+                  return;
+                }
+                setDraft((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${token} `);
+              }}
               onToast={onToast}
             />
 
@@ -2249,6 +2305,18 @@ export function MessagesPanel({
             {menuMsg && (
               <div className="modal-backdrop" onClick={() => setMenuMsg(null)}>
                 <div className="modal-sheet" style={{ padding: 12 }} onClick={(e) => e.stopPropagation()}>
+                  <QuickReactionBar
+                    onPick={(em) => {
+                      const targetId = menuMsg.id;
+                      setMenuMsg(null);
+                      void handleToggleDmReaction(targetId, em);
+                    }}
+                    onOpenMore={() => {
+                      setReactTargetMsgId(menuMsg.id);
+                      setMenuMsg(null);
+                      setEmojiPickerOpen(true);
+                    }}
+                  />
                   <button
                     type="button"
                     className="drawer-item"

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Image as ImageIcon, Info, Pin, Reply, Send, Smile, Users, X } from 'lucide-react';
-import { apiRequest, formatRelativeTime, type GroupChatMessage, type GroupChatSummary, type User } from '../api';
+import { apiRequest, formatRelativeTime, type CustomEmoji, type GroupChatMessage, type GroupChatSummary, type MessageReaction, type User } from '../api';
 import { analyzeAndPrepareImage } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
-import { EmojiPickerModal } from './EmojiPickerModal';
+import { EmojiPickerModal, getCachedCustomEmojis, subscribeCustomEmojis } from './EmojiPickerModal';
 import { GifPickerModal } from './GifPickerModal';
 import { GroupInfoModal } from './GroupInfoModal';
+import { MessageReactionPills, QuickReactionBar } from './MessageReactionsBar';
 import { RichPostText } from './RichPostText';
 import { VerifiedBadge } from './VerifiedBadge';
 
@@ -36,8 +37,43 @@ export function GroupChatView({
   const [menuMsg, setMenuMsg] = useState<GroupChatMessage | null>(null);
   const [gifOpen, setGifOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [reactTargetMsgId, setReactTargetMsgId] = useState<string | null>(null);
+  const [customEmojis, setCustomEmojis] = useState<CustomEmoji[]>(() => getCachedCustomEmojis());
   const imgRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => subscribeCustomEmojis(setCustomEmojis), []);
+
+  const handleToggleReaction = async (msgId: string, emoji: string) => {
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== msgId) return m;
+        const list = m.reactions ? [...m.reactions] : [];
+        const idx = list.findIndex((r) => r.emoji === emoji);
+        if (idx >= 0) {
+          const item = list[idx];
+          if (item.reacted_by_me) {
+            if (item.count <= 1) list.splice(idx, 1);
+            else list[idx] = { ...item, count: item.count - 1, reacted_by_me: false };
+          } else {
+            list[idx] = { ...item, count: item.count + 1, reacted_by_me: true };
+          }
+        } else {
+          list.push({ emoji, count: 1, reacted_by_me: true });
+        }
+        return { ...m, reactions: list };
+      })
+    );
+    try {
+      const res = await apiRequest<{ reactions: MessageReaction[] }>(
+        `/api/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(msgId)}/reactions`,
+        { method: 'POST', body: { emoji } }
+      );
+      setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, reactions: res.reactions } : m)));
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to react.', true);
+    }
+  };
 
   const loadGroup = async () => {
     try {
@@ -289,6 +325,12 @@ export function GroupChatView({
                     {formatRelativeTime(m.created_at)}
                   </div>
                 </div>
+                <MessageReactionPills
+                  reactions={m.reactions}
+                  customEmojis={customEmojis}
+                  align={mine ? 'right' : 'left'}
+                  onToggle={(emoji) => void handleToggleReaction(m.id, emoji)}
+                />
               </div>
             </div>
           );
@@ -373,6 +415,18 @@ export function GroupChatView({
               padding: '8px 0 calc(12px + env(safe-area-inset-bottom))',
             }}
           >
+            <QuickReactionBar
+              onPick={(em) => {
+                const targetId = menuMsg.id;
+                setMenuMsg(null);
+                void handleToggleReaction(targetId, em);
+              }}
+              onOpenMore={() => {
+                setReactTargetMsgId(menuMsg.id);
+                setMenuMsg(null);
+                setEmojiOpen(true);
+              }}
+            />
             <button
               type="button"
               className="list-row clickable"
@@ -410,8 +464,20 @@ export function GroupChatView({
       <EmojiPickerModal
         open={emojiOpen}
         currentUserId={currentUser.id}
-        onClose={() => setEmojiOpen(false)}
-        onSelect={(token) => setDraft((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${token} `)}
+        onClose={() => {
+          setEmojiOpen(false);
+          setReactTargetMsgId(null);
+        }}
+        onSelect={(token) => {
+          if (reactTargetMsgId) {
+            const targetId = reactTargetMsgId;
+            setReactTargetMsgId(null);
+            setEmojiOpen(false);
+            void handleToggleReaction(targetId, token);
+            return;
+          }
+          setDraft((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${token} `);
+        }}
         onToast={onToast}
       />
 

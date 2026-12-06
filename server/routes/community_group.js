@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import { generateId } from '../utils/crypto.js';
 import { inspectImagePayloadStrong, inspectVideoPayloadStrong } from '../utils/mediaGuard.js';
+import { loadMessageReactionsMap, toggleMessageReaction } from '../services/reactions.js';
 
 function isVerifiedUser(user) {
   return Boolean(user && (user.kyc_status === 'VERIFIED' || Number(user.org_verified) === 1 || user.org_verified === true));
@@ -591,11 +592,18 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
     );
 
     const msgMap = new Map(rawMessages.map((m) => [m.id, m]));
+    const groupReactionsMap = await loadMessageReactionsMap(
+      db,
+      'group',
+      rawMessages.map((m) => m.id),
+      req.user.id
+    );
     const messages = rawMessages.map((m) => {
       const replyTarget = m.reply_to_id ? msgMap.get(m.reply_to_id) : null;
       return {
         ...m,
         is_pinned: Boolean(m.is_pinned),
+        reactions: groupReactionsMap.get(m.id) || [],
         reply_to: replyTarget
           ? {
               id: replyTarget.id,
@@ -882,6 +890,28 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       req.params.id
     );
     res.json({ pinned: false });
+  });
+
+  app.post('/api/groups/:id/messages/:msgId/reactions', requireAuth, async (req, res) => {
+    const myMem = await db.get(
+      'SELECT role FROM group_chat_members WHERE group_id = ? AND user_id = ?',
+      req.params.id,
+      req.user.id
+    );
+    if (!myMem) return res.status(403).json({ error: 'Not a group member.' });
+    const msg = await db.get(
+      'SELECT id FROM group_chat_messages WHERE id = ? AND group_id = ?',
+      req.params.msgId,
+      req.params.id
+    );
+    if (!msg) return res.status(404).json({ error: 'Message not found.' });
+    const result = await toggleMessageReaction(db, {
+      messageType: 'group',
+      messageId: msg.id,
+      userId: req.user.id,
+      emoji: req.body?.emoji,
+    });
+    res.json({ ok: true, ...result });
   });
 
   app.get('/g/:inviteCode', async (req, res) => {
