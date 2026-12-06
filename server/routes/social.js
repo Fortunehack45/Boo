@@ -9,6 +9,7 @@ import {
 } from '../services/algorithm.js';
 import { registerCommunityGroupRoutes } from './community_group.js';
 import { loadMessageReactionsMap, toggleMessageReaction } from '../services/reactions.js';
+import { extractExternalLinkPreview, fetchExternalLinkPreview } from '../services/linkPreview.js';
 
 const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
 
@@ -648,13 +649,21 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     let resolvedCommunityId = null;
     if (communityId) {
+      const comm = await db.get('SELECT id, is_disabled, only_mods_post FROM communities WHERE id = ?', communityId);
+      if (!comm) return res.status(404).json({ error: 'Community not found.' });
       const mem = await db.get(
-        "SELECT status FROM community_members WHERE community_id = ? AND user_id = ? AND status = 'active'",
+        "SELECT role, status FROM community_members WHERE community_id = ? AND user_id = ? AND status = 'active'",
         communityId,
         req.user.id
       );
       if (!mem) {
         return res.status(403).json({ error: 'Join this community before posting in it.' });
+      }
+      if (Boolean(comm.is_disabled) && mem.role !== 'admin') {
+        return res.status(403).json({ error: 'This community is currently disabled.' });
+      }
+      if (Boolean(comm.only_mods_post) && mem.role !== 'admin' && mem.role !== 'moderator') {
+        return res.status(403).json({ error: 'Only community admins and moderators can post right now.' });
       }
       resolvedCommunityId = communityId;
     }
@@ -788,6 +797,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
           avatarUrl: comm.avatar_url && comm.avatar_url.startsWith('http') ? comm.avatar_url : `${origin}/api/communities/${comm.id}/avatar`,
           memberCount: Number(comm.member_count || 1),
         });
+      }
+    } else if (trimmedContent) {
+      const extPreview = await extractExternalLinkPreview(trimmedContent);
+      if (extPreview) {
+        linkPreviewJson = JSON.stringify(extPreview);
       }
     }
 
@@ -4622,6 +4636,19 @@ export function registerSocialRoutes(app, db, requireAuth) {
   </script>
 </body>
 </html>`);
+  });
+
+  app.get('/api/link-preview', requireAuth, async (req, res) => {
+    const rawUrl = String(req.query?.url || '').trim();
+    if (!rawUrl || rawUrl.length > 2000) {
+      return res.json({ preview: null });
+    }
+    try {
+      const preview = await fetchExternalLinkPreview(rawUrl);
+      return res.json({ preview: preview || null });
+    } catch {
+      return res.json({ preview: null });
+    }
   });
 
   registerCommunityGroupRoutes(app, db, requireAuth, { createNotification, hydratePosts });

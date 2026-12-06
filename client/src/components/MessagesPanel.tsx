@@ -30,6 +30,7 @@ import {
 import { EmojiPickerModal, getCachedCustomEmojis, subscribeCustomEmojis } from './EmojiPickerModal';
 import { GifPickerModal } from './GifPickerModal';
 import { GroupChatView } from './GroupChatView';
+import { LinkPreviewCard } from './LinkPreviewCard';
 import { MessageReactionPills, QuickReactionBar } from './MessageReactionsBar';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import {
@@ -1205,6 +1206,7 @@ export function MessagesPanel({
       <GroupChatView
         groupId={activeGroupId}
         currentUser={user}
+        vpStyle={vpStyle}
         onBack={() => {
           setActiveGroupId(null);
           loadThreads().catch(() => {});
@@ -1865,7 +1867,7 @@ export function MessagesPanel({
                                   ) : null}
                                 </div>
                               )}
-                              {m.body && (
+                                {m.body && (
                                 <div
                                   style={{
                                     wordBreak: 'break-word',
@@ -1878,6 +1880,7 @@ export function MessagesPanel({
                                   ) : (
                                     <RichPostText text={m.body} onOpenProfile={onOpenProfile} />
                                   )}
+                                  <LinkPreviewCard text={m.body} compact onDarkBubble={mine} />
                                 </div>
                               )}
                             </div>

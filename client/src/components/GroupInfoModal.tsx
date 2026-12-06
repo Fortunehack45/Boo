@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Bell, BellOff, Check, Copy, EyeOff, Link2, LogOut, Share2, Shield, UserPlus, Users, X, Clock } from 'lucide-react';
+import { ArrowLeft, Bell, BellOff, Check, Clock, Copy, Edit3, EyeOff, Link2, Lock, LogOut, Pin, Plus, Share2, Shield, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { apiRequest, type GroupChatSummary, type User } from '../api';
 import { Avatar } from './Avatar';
 import { VerifiedBadge } from './VerifiedBadge';
@@ -11,7 +11,7 @@ interface GroupMember {
   avatar_url: string;
   kyc_status: string;
   org_verified?: boolean | number;
-  role: 'admin' | 'member';
+  role: 'admin' | 'moderator' | 'member';
 }
 
 const DISAPPEARING_OPTIONS = [
@@ -46,8 +46,16 @@ export function GroupInfoModal({
   const [searchQ, setSearchQ] = useState('');
   const [searchResults, setSearchResults] = useState<Array<{ id: string; display_alias: string; username: string; avatar_url: string }>>([]);
   const [ttlMenuOpen, setTtlMenuOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState(group.name || '');
+  const [descDraft, setDescDraft] = useState(group.description || '');
+  const [rulesDraft, setRulesDraft] = useState<string[]>(Array.isArray(group.rules) ? [...group.rules] : []);
+  const [newRuleDraft, setNewRuleDraft] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const isAdmin = group.my_role === 'admin';
+  const canInvite = isAdmin || group.allow_member_invites !== false;
   const inviteUrl = `${window.location.origin}/g/${group.invite_code}`;
 
   const updateSettings = async (patch: Record<string, unknown>) => {
@@ -162,8 +170,8 @@ export function GroupInfoModal({
           )}
 
           {/* Quick Action Buttons */}
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 18, marginTop: 18 }}>
-            {isAdmin && (
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 18, marginTop: 18, flexWrap: 'wrap' }}>
+            {canInvite && (
               <button
                 type="button"
                 onClick={() => setAddOpen((v) => !v)}
@@ -173,6 +181,24 @@ export function GroupInfoModal({
                   <UserPlus size={18} />
                 </span>
                 Add
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setNameDraft(group.name || '');
+                  setDescDraft(group.description || '');
+                  setRulesDraft(Array.isArray(group.rules) ? [...group.rules] : []);
+                  setNewRuleDraft('');
+                  setEditOpen((v) => !v);
+                }}
+                style={{ background: 'none', border: 'none', color: 'var(--ink-primary)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, cursor: 'pointer', fontSize: 12 }}
+              >
+                <span style={{ width: 42, height: 42, borderRadius: '50%', background: 'var(--bg-subtle)', border: '1px solid var(--border-hairline)', display: 'grid', placeItems: 'center' }}>
+                  <Edit3 size={18} />
+                </span>
+                Edit
               </button>
             )}
             <button
@@ -218,7 +244,131 @@ export function GroupInfoModal({
           </div>
         </div>
 
-        {/* Settings Card */}
+        {/* Edit Group Name, Description & Rules (Admin) */}
+        {editOpen && isAdmin && (
+          <div style={{ margin: '0 14px 14px', padding: 14, borderRadius: 14, border: '1px solid var(--border-hairline)', background: 'var(--bg-subtle)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="row-between">
+              <strong style={{ fontSize: 13.5 }}>Edit Group Details &amp; Rules</strong>
+              <button type="button" className="btn btn-ghost btn-icon" onClick={() => setEditOpen(false)}><X size={15} /></button>
+            </div>
+            <div>
+              <label className="muted" style={{ display: 'block', fontSize: 11.5, marginBottom: 4 }}>Group name</label>
+              <input
+                className="input"
+                value={nameDraft}
+                maxLength={60}
+                onChange={(e) => setNameDraft(e.target.value)}
+                style={{ width: '100%', height: 36, borderRadius: 10, fontSize: 13.5 }}
+              />
+            </div>
+            <div>
+              <label className="muted" style={{ display: 'block', fontSize: 11.5, marginBottom: 4 }}>Description</label>
+              <textarea
+                className="textarea"
+                rows={2}
+                maxLength={300}
+                value={descDraft}
+                onChange={(e) => setDescDraft(e.target.value)}
+                placeholder="What is this group about?"
+                style={{ width: '100%', borderRadius: 10, fontSize: 13 }}
+              />
+            </div>
+            <div>
+              <label className="muted" style={{ display: 'block', fontSize: 11.5, marginBottom: 4 }}>
+                Group rules ({rulesDraft.length}/10)
+              </label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 6 }}>
+                {rulesDraft.map((rule, idx) => (
+                  <div key={idx} className="row" style={{ gap: 6 }}>
+                    <span className="muted" style={{ fontSize: 12, width: 16 }}>{idx + 1}.</span>
+                    <input
+                      className="input"
+                      value={rule}
+                      maxLength={140}
+                      onChange={(e) => {
+                        const next = [...rulesDraft];
+                        next[idx] = e.target.value;
+                        setRulesDraft(next);
+                      }}
+                      style={{ flex: 1, height: 34, borderRadius: 8, fontSize: 12.5 }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon"
+                      onClick={() => setRulesDraft(rulesDraft.filter((_, i) => i !== idx))}
+                    >
+                      <Trash2 size={13} color="#D92D20" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              {rulesDraft.length < 10 && (
+                <div className="row" style={{ gap: 6 }}>
+                  <input
+                    className="input"
+                    placeholder="Add a rule…"
+                    value={newRuleDraft}
+                    maxLength={140}
+                    onChange={(e) => setNewRuleDraft(e.target.value)}
+                    style={{ flex: 1, height: 34, borderRadius: 8, fontSize: 12.5 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={!newRuleDraft.trim()}
+                    onClick={() => {
+                      if (!newRuleDraft.trim()) return;
+                      setRulesDraft([...rulesDraft, newRuleDraft.trim()]);
+                      setNewRuleDraft('');
+                    }}
+                  >
+                    <Plus size={13} /> Add
+                  </button>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              style={{ borderRadius: 999 }}
+              disabled={savingEdit || nameDraft.trim().length < 2}
+              onClick={async () => {
+                setSavingEdit(true);
+                const finalRules = [
+                  ...rulesDraft.map((r) => r.trim()).filter(Boolean),
+                  ...(newRuleDraft.trim() ? [newRuleDraft.trim()] : []),
+                ].slice(0, 10);
+                await updateSettings({
+                  name: nameDraft.trim(),
+                  description: descDraft.trim(),
+                  rules: finalRules,
+                });
+                setSavingEdit(false);
+                setEditOpen(false);
+                onToast('Group details updated.');
+              }}
+            >
+              {savingEdit ? 'Saving…' : 'Save details'}
+            </button>
+          </div>
+        )}
+
+        {/* Group Rules Card (when present) */}
+        {Array.isArray(group.rules) && group.rules.length > 0 && (
+          <div style={{ margin: '0 14px 14px', padding: 12, borderRadius: 14, border: '1px solid var(--border-hairline)', background: 'var(--bg-subtle)' }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>Group Rules</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {group.rules.map((r, i) => (
+                <div key={i} style={{ fontSize: 13 }}>
+                  <strong style={{ color: '#10B981', marginRight: 6 }}>{i + 1}.</strong>
+                  {r}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Settings & Permissions Card */}
         <div
           style={{
             margin: '8px 14px 16px',
@@ -273,6 +423,45 @@ export function GroupInfoModal({
             <span className="muted" style={{ fontSize: 13 }}>{group.block_screenshots ? 'On' : 'Off'}</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => isAdmin && updateSettings({ onlyAdminsSend: !group.only_admins_send })}
+            className="row-between"
+            style={{ width: '100%', padding: '13px 14px', background: 'transparent', border: 'none', borderBottom: '1px solid var(--border-hairline)', color: 'var(--ink-primary)', cursor: isAdmin ? 'pointer' : 'default' }}
+          >
+            <span className="row" style={{ gap: 10, fontSize: 14 }}>
+              <Lock size={17} className="muted" />
+              Only admins can send messages
+            </span>
+            <span className="muted" style={{ fontSize: 13 }}>{group.only_admins_send ? 'On' : 'Off'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => isAdmin && updateSettings({ onlyAdminsPin: !group.only_admins_pin })}
+            className="row-between"
+            style={{ width: '100%', padding: '13px 14px', background: 'transparent', border: 'none', borderBottom: '1px solid var(--border-hairline)', color: 'var(--ink-primary)', cursor: isAdmin ? 'pointer' : 'default' }}
+          >
+            <span className="row" style={{ gap: 10, fontSize: 14 }}>
+              <Pin size={17} className="muted" />
+              Only admins can pin messages
+            </span>
+            <span className="muted" style={{ fontSize: 13 }}>{group.only_admins_pin ? 'On' : 'Off'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => isAdmin && updateSettings({ allowMemberInvites: group.allow_member_invites === false })}
+            className="row-between"
+            style={{ width: '100%', padding: '13px 14px', background: 'transparent', border: 'none', borderBottom: '1px solid var(--border-hairline)', color: 'var(--ink-primary)', cursor: isAdmin ? 'pointer' : 'default' }}
+          >
+            <span className="row" style={{ gap: 10, fontSize: 14 }}>
+              <UserPlus size={17} className="muted" />
+              Members can add friends
+            </span>
+            <span className="muted" style={{ fontSize: 13 }}>{group.allow_member_invites === false ? 'Off' : 'On'}</span>
+          </button>
+
           <div
             className="row-between"
             style={{ padding: '13px 14px', color: 'var(--ink-primary)' }}
@@ -310,7 +499,7 @@ export function GroupInfoModal({
         </div>
 
         {/* Add Members Search */}
-        {addOpen && isAdmin && (
+        {addOpen && canInvite && (
           <div style={{ margin: '0 14px 14px', padding: 12, borderRadius: 14, border: '1px solid var(--border-hairline)', background: 'var(--bg-subtle)' }}>
             <div className="row-between" style={{ marginBottom: 8 }}>
               <strong style={{ fontSize: 13.5 }}>Add Members</strong>
@@ -352,7 +541,7 @@ export function GroupInfoModal({
                 key={m.id}
                 className="row-between clickable"
                 onClick={() => onOpenProfile(m.username)}
-                style={{ padding: '10px 12px', borderBottom: '1px solid var(--border-hairline)' }}
+                style={{ padding: '10px 12px', borderBottom: '1px solid var(--border-hairline)', gap: 8 }}
               >
                 <div className="row" style={{ gap: 10, minWidth: 0 }}>
                   <Avatar name={m.display_alias} avatarUrl={m.avatar_url || undefined} size={36} />
@@ -362,9 +551,9 @@ export function GroupInfoModal({
                       {(m.kyc_status === 'VERIFIED' || m.org_verified) && (
                         <VerifiedBadge isOrg={Boolean(m.org_verified)} size={13} />
                       )}
-                      {m.role === 'admin' && (
+                      {(m.role === 'admin' || m.role === 'moderator') && (
                         <span className="badge" style={{ fontSize: 10.5, background: 'rgba(16,185,129,0.16)', color: '#10B981' }}>
-                          <Shield size={10} /> Admin
+                          <Shield size={10} /> {m.role === 'admin' ? 'Admin' : 'Mod'}
                         </span>
                       )}
                     </div>
@@ -372,25 +561,109 @@ export function GroupInfoModal({
                   </div>
                 </div>
                 {isAdmin && m.id !== group.creator_id && m.id !== currentUser.id && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    style={{ color: '#D92D20', fontSize: 12 }}
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      await apiRequest(`/api/groups/${encodeURIComponent(group.id)}/members/${encodeURIComponent(m.id)}`, {
-                        method: 'DELETE',
-                      });
-                      await onRefresh();
-                    }}
-                  >
-                    Remove
-                  </button>
+                  <div className="row" style={{ gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }} onClick={(e) => e.stopPropagation()}>
+                    {m.role !== 'admin' && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ height: 26, fontSize: 11, padding: '0 8px' }}
+                        onClick={async () => {
+                          await apiRequest(`/api/groups/${encodeURIComponent(group.id)}/members/${encodeURIComponent(m.id)}/role`, {
+                            method: 'POST',
+                            body: { role: 'admin' },
+                          });
+                          await onRefresh();
+                          onToast(`Made @${m.username} an admin.`);
+                        }}
+                      >
+                        Admin
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ height: 26, fontSize: 11, padding: '0 8px' }}
+                      onClick={async () => {
+                        const nextRole = m.role === 'moderator' || m.role === 'admin' ? 'member' : 'moderator';
+                        await apiRequest(`/api/groups/${encodeURIComponent(group.id)}/members/${encodeURIComponent(m.id)}/role`, {
+                          method: 'POST',
+                          body: { role: nextRole },
+                        });
+                        await onRefresh();
+                      }}
+                    >
+                      {m.role === 'moderator' || m.role === 'admin' ? 'Demote' : 'Mod'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ color: '#D92D20', fontSize: 11.5, height: 26, padding: '0 6px' }}
+                      onClick={async () => {
+                        await apiRequest(`/api/groups/${encodeURIComponent(group.id)}/members/${encodeURIComponent(m.id)}`, {
+                          method: 'DELETE',
+                        });
+                        await onRefresh();
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </div>
                 )}
               </div>
             ))}
           </div>
         </div>
+
+        {/* Admin Danger Zone: Disable / Delete Group */}
+        {isAdmin && (
+          <div style={{ margin: '16px 14px 0', padding: 12, borderRadius: 14, border: '1px solid var(--border-hairline)', background: 'var(--bg-subtle)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: '#D92D20' }}>Admin Controls</div>
+            <button
+              type="button"
+              className="row-between"
+              onClick={() => updateSettings({ isDisabled: !group.is_disabled })}
+              style={{ width: '100%', padding: '6px 2px', background: 'transparent', border: 'none', color: 'var(--ink-primary)', fontSize: 13.5, cursor: 'pointer' }}
+            >
+              <span>Disable group chat</span>
+              <span style={{ fontWeight: 700, color: group.is_disabled ? '#D92D20' : 'var(--ink-muted)' }}>
+                {group.is_disabled ? 'Disabled' : 'Active'}
+              </span>
+            </button>
+            {!confirmDelete ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ color: '#D92D20', justifyContent: 'flex-start', padding: '4px 2px' }}
+                onClick={() => setConfirmDelete(true)}
+              >
+                <Trash2 size={14} /> Delete group permanently
+              </button>
+            ) : (
+              <div className="row" style={{ gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  style={{ flex: 1, borderRadius: 999 }}
+                  onClick={async () => {
+                    try {
+                      await apiRequest(`/api/groups/${encodeURIComponent(group.id)}`, { method: 'DELETE' });
+                      onToast('Group deleted.');
+                      onClose();
+                      onLeftGroup();
+                    } catch (err) {
+                      onToast(err instanceof Error ? err.message : 'Unable to delete group.', true);
+                    }
+                  }}
+                >
+                  Confirm Delete
+                </button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmDelete(false)}>
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

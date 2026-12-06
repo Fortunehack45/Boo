@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Image as ImageIcon, Info, Pin, Reply, Send, Smile, Users, X } from 'lucide-react';
+import { ArrowLeft, Image as ImageIcon, Info, Lock, Pin, Reply, Send, Smile, Users, X } from 'lucide-react';
 import { apiRequest, formatRelativeTime, type CustomEmoji, type GroupChatMessage, type GroupChatSummary, type MessageReaction, type User } from '../api';
 import { analyzeAndPrepareImage } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
 import { EmojiPickerModal, getCachedCustomEmojis, subscribeCustomEmojis } from './EmojiPickerModal';
 import { GifPickerModal } from './GifPickerModal';
 import { GroupInfoModal } from './GroupInfoModal';
+import { LinkPreviewCard } from './LinkPreviewCard';
 import { MessageReactionPills, QuickReactionBar } from './MessageReactionsBar';
 import { RichPostText } from './RichPostText';
 import { VerifiedBadge } from './VerifiedBadge';
@@ -13,6 +14,7 @@ import { VerifiedBadge } from './VerifiedBadge';
 export function GroupChatView({
   groupId,
   currentUser,
+  vpStyle,
   onBack,
   onOpenProfile,
   onShareLinkAsPost,
@@ -20,6 +22,7 @@ export function GroupChatView({
 }: {
   groupId: string;
   currentUser: User;
+  vpStyle?: { height?: number; top?: number };
   onBack: () => void;
   onOpenProfile: (username: string) => void;
   onShareLinkAsPost?: (url: string, groupName: string) => void;
@@ -160,17 +163,12 @@ export function GroupChatView({
   const currentPinned = pinnedMessages.length > 0 ? pinnedMessages[pinIndex % pinnedMessages.length] : null;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100dvh - 60px)' }}>
+    <div
+      className="chat-screen"
+      style={vpStyle?.height ? { height: `${vpStyle.height}px`, top: `${vpStyle.top ?? 0}px` } : undefined}
+    >
       {/* Header */}
-      <div
-        className="row-between"
-        style={{
-          padding: '10px 14px',
-          borderBottom: '1px solid var(--border-hairline)',
-          background: 'var(--bg-canvas)',
-          flexShrink: 0,
-        }}
-      >
+      <div className="chat-header">
         <div
           className="row clickable"
           style={{ gap: 10, minWidth: 0, flex: 1 }}
@@ -320,6 +318,7 @@ export function GroupChatView({
                     />
                   )}
                   {m.content && <RichPostText text={m.content} onOpenProfile={onOpenProfile} />}
+                  {m.content && <LinkPreviewCard text={m.content} compact onDarkBubble={isMine} />}
                   <div style={{ fontSize: 10, opacity: 0.7, marginTop: 3, textAlign: 'right' }}>
                     {m.is_pinned ? '📌 ' : ''}
                     {formatRelativeTime(m.created_at)}
@@ -352,48 +351,67 @@ export function GroupChatView({
       )}
 
       {/* Composer */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (draft.trim()) sendMessage({ content: draft.trim(), mediaType: 'text' });
-        }}
-        className="row"
-        style={{
-          padding: '8px 12px calc(8px + env(safe-area-inset-bottom))',
-          borderTop: '1px solid var(--border-hairline)',
-          background: 'var(--bg-canvas)',
-          gap: 6,
-          flexShrink: 0,
-        }}
-      >
-        <input ref={imgRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleImagePick} />
-        <button type="button" className="btn btn-ghost btn-icon" onClick={() => imgRef.current?.click()} title="Photo">
-          <ImageIcon size={18} />
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost btn-icon"
-          onClick={() => setGifOpen(true)}
-          title="GIF"
-          style={{ fontSize: 10.5, fontWeight: 800, color: '#10B981' }}
+      {group?.only_admins_send && group?.my_role !== 'admin' ? (
+        <div
+          className="row"
+          style={{
+            justifyContent: 'center',
+            gap: 6,
+            padding: '12px 14px calc(12px + env(safe-area-inset-bottom))',
+            borderTop: '1px solid var(--border-hairline)',
+            background: 'var(--bg-subtle)',
+            color: 'var(--ink-secondary)',
+            fontSize: 13,
+            flexShrink: 0,
+          }}
         >
-          GIF
-        </button>
-        <button type="button" className="btn btn-ghost btn-icon" onClick={() => setEmojiOpen(true)} title="Emojis">
-          <Smile size={18} />
-        </button>
-        <input
-          type="text"
-          className="input"
-          placeholder="Message group…"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          style={{ flex: 1, height: 38, borderRadius: 999, padding: '0 14px', fontSize: 14 }}
-        />
-        <button type="submit" className="btn btn-primary btn-icon" disabled={sending || !draft.trim()} style={{ borderRadius: '50%' }}>
-          <Send size={16} />
-        </button>
-      </form>
+          <Lock size={14} />
+          <span>Only group admins can send messages</span>
+        </div>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (draft.trim()) sendMessage({ content: draft.trim(), mediaType: 'text' });
+          }}
+          className="row"
+          style={{
+            padding: '8px 12px calc(8px + env(safe-area-inset-bottom))',
+            borderTop: '1px solid var(--border-hairline)',
+            background: 'var(--bg-canvas)',
+            gap: 6,
+            flexShrink: 0,
+          }}
+        >
+          <input ref={imgRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleImagePick} />
+          <button type="button" className="btn btn-ghost btn-icon" onClick={() => imgRef.current?.click()} title="Photo">
+            <ImageIcon size={18} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            onClick={() => setGifOpen(true)}
+            title="GIF"
+            style={{ fontSize: 10.5, fontWeight: 800, color: '#10B981' }}
+          >
+            GIF
+          </button>
+          <button type="button" className="btn btn-ghost btn-icon" onClick={() => setEmojiOpen(true)} title="Emojis">
+            <Smile size={18} />
+          </button>
+          <input
+            type="text"
+            className="input"
+            placeholder="Message group…"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            style={{ flex: 1, height: 38, borderRadius: 999, padding: '0 14px', fontSize: 14 }}
+          />
+          <button type="submit" className="btn btn-primary btn-icon" disabled={sending || !draft.trim()} style={{ borderRadius: '50%' }}>
+            <Send size={16} />
+          </button>
+        </form>
+      )}
 
       {/* Message Action Sheet (Reply / Pin up to 5) */}
       {menuMsg && (

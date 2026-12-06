@@ -4,6 +4,7 @@ import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatCompactNumber, formatRelativeTime, type FeedPost, type PostMediaItem } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
+import { LinkPreviewCard } from './LinkPreviewCard';
 import { PollCard } from './PollCard';
 import { PostMediaGrid } from './PostMediaGrid';
 import { QuotedPostEmbed } from './QuotedPostEmbed';
@@ -838,23 +839,30 @@ export function PostCard({
                 <PollCard postId={targetId} poll={display.poll} />
               )}
 
-              {!editing && display.link_preview && (
+              {!editing && display.link_preview && display.link_preview.kind === 'link' && (
+                <LinkPreviewCard preview={display.link_preview} />
+              )}
+
+              {!editing && display.link_preview && display.link_preview.kind !== 'link' && (
                 <div
                   className="link-preview-card"
                   onClick={async (e) => {
                     e.stopPropagation();
                     if (display.link_preview!.kind === 'community') {
                       onOpenCommunity?.(display.link_preview!.id);
-                    } else if (onJoinGroupCode) {
-                      onJoinGroupCode(display.link_preview!.code);
-                    } else {
-                      try {
-                        const res = await apiRequest<{ name: string }>(`/api/groups/join/${encodeURIComponent(display.link_preview!.code)}`, {
-                          method: 'POST',
-                        });
-                        onToast?.(`Joined ${res.name}! Open Messages to chat.`);
-                      } catch (err) {
-                        onToast?.(err instanceof Error ? err.message : 'Unable to join group.', true);
+                    } else if (display.link_preview!.kind === 'group') {
+                      const code = display.link_preview!.code;
+                      if (onJoinGroupCode) {
+                        onJoinGroupCode(code);
+                      } else {
+                        try {
+                          const res = await apiRequest<{ name: string }>(`/api/groups/join/${encodeURIComponent(code)}`, {
+                            method: 'POST',
+                          });
+                          onToast?.(`Joined ${res.name}! Open Messages to chat.`);
+                        } catch (err) {
+                          onToast?.(err instanceof Error ? err.message : 'Unable to join group.', true);
+                        }
                       }
                     }
                   }}

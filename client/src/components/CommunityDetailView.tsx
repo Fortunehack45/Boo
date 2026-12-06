@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Check, Edit3, Pin, Plus, Share2, Shield, Users } from 'lucide-react';
-import { apiRequest, type CommunitySummary, type FeedPost, type User } from '../api';
+import { ArrowLeft, Check, Copy, Edit3, Pin, Plus, Search, Send, Settings, Share2, Shield, Trash2, Users, X } from 'lucide-react';
+import { apiRequest, type CommunitySummary, type FeedPost, type ProfileSummary, type User } from '../api';
 import { Avatar } from './Avatar';
 import { PostCard } from './PostCard';
 import { SwipePager } from './SwipePager';
-import { VerifiedBadge } from './VerifiedBadge';
+import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 
 interface CommunityMemberItem {
   id: string;
@@ -86,15 +86,45 @@ export function CommunityDetailView({
     }
   };
 
-  const handleShare = async () => {
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareProfiles, setShareProfiles] = useState<ProfileSummary[]>([]);
+  const [shareQuery, setShareQuery] = useState('');
+  const [shareNote, setShareNote] = useState('');
+  const [shareSentIds, setShareSentIds] = useState<string[]>([]);
+  const [shareSendingId, setShareSendingId] = useState<string | null>(null);
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [joinModeDraft, setJoinModeDraft] = useState<'open' | 'restricted'>('open');
+  const [rulesDraft, setRulesDraft] = useState<string[]>([]);
+  const [newRuleDraft, setNewRuleDraft] = useState('');
+  const [onlyModsPostDraft, setOnlyModsPostDraft] = useState(false);
+  const [isDisabledDraft, setIsDisabledDraft] = useState(false);
+  const [confirmDeleteCommunity, setConfirmDeleteCommunity] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  const handleShare = () => {
     if (!community) return;
-    const url = `${window.location.origin}/c/${community.slug || community.id}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      onToast('Community link copied! Paste it in a post to share.');
-    } catch {
-      onToast(url);
+    setShareOpen(true);
+    setShareQuery('');
+    setShareNote('');
+    setShareSentIds([]);
+    if (shareProfiles.length === 0) {
+      apiRequest<{ profiles: ProfileSummary[] }>('/api/profiles')
+        .then((res) => setShareProfiles((res.profiles || []).filter((p) => p.id !== user.id)))
+        .catch(() => {});
     }
+  };
+
+  const openCommunitySettings = () => {
+    if (!community) return;
+    setBioDraft(community.description || '');
+    setJoinModeDraft(community.join_mode === 'restricted' ? 'restricted' : 'open');
+    setRulesDraft(Array.isArray(community.rules) ? [...community.rules] : []);
+    setNewRuleDraft('');
+    setOnlyModsPostDraft(Boolean(community.only_mods_post));
+    setIsDisabledDraft(Boolean(community.is_disabled));
+    setConfirmDeleteCommunity(false);
+    setSettingsOpen(true);
   };
 
   const handlePinPost = async (postId: string) => {
@@ -267,17 +297,27 @@ export function CommunityDetailView({
                   </p>
                 )}
                 {isMod && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    style={{ height: 26, fontSize: 12, color: '#10B981', padding: '0 4px', marginTop: community.description ? 4 : 0 }}
-                    onClick={() => {
-                      setBioDraft(community.description || '');
-                      setEditingBio(true);
-                    }}
-                  >
-                    <Edit3 size={12} /> {community.description ? 'Edit bio' : 'Add community bio'}
-                  </button>
+                  <div className="row" style={{ gap: 10, marginTop: community.description ? 6 : 2, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ height: 26, fontSize: 12, color: '#10B981', padding: '0 4px' }}
+                      onClick={() => {
+                        setBioDraft(community.description || '');
+                        setEditingBio(true);
+                      }}
+                    >
+                      <Edit3 size={12} /> {community.description ? 'Edit bio' : 'Add community bio'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ height: 26, fontSize: 12, color: '#10B981', padding: '0 4px' }}
+                      onClick={openCommunitySettings}
+                    >
+                      <Settings size={12} /> Rules &amp; settings
+                    </button>
+                  </div>
                 )}
               </div>
             )}
@@ -367,7 +407,19 @@ export function CommunityDetailView({
             </div>
 
             <div style={{ padding: 16 }}>
-              <h3 style={{ margin: '0 0 12px', fontSize: 15, fontWeight: 700 }}>Community Rules</h3>
+              <div className="row-between" style={{ marginBottom: 12 }}>
+                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Community Rules</h3>
+                {isMod && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ height: 28, fontSize: 12, color: '#10B981' }}
+                    onClick={openCommunitySettings}
+                  >
+                    <Edit3 size={12} /> Edit rules
+                  </button>
+                )}
+              </div>
               {community.rules.length === 0 ? (
                 <div className="muted" style={{ fontSize: 13.5 }}>No specific rules set. Follow Boo&apos;s community guidelines.</div>
               ) : (
@@ -417,19 +469,28 @@ export function CommunityDetailView({
                       </div>
                     </div>
                     {isMod && m.id !== community.creator_id && m.id !== user.id && (
-                      <div className="row" style={{ gap: 6 }}>
+                      <div className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                         {m.status === 'pending' && (
                           <button type="button" className="btn btn-primary btn-sm" onClick={() => handleMemberAction(m.id, 'approve')}>
                             Approve
+                          </button>
+                        )}
+                        {community.my_role === 'admin' && m.status === 'active' && m.role !== 'admin' && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => handleMemberAction(m.id, 'promote_admin')}
+                          >
+                            Make Admin
                           </button>
                         )}
                         {community.my_role === 'admin' && m.status === 'active' && (
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
-                            onClick={() => handleMemberAction(m.id, m.role === 'moderator' ? 'demote_member' : 'promote_mod')}
+                            onClick={() => handleMemberAction(m.id, m.role === 'moderator' || m.role === 'admin' ? 'demote_member' : 'promote_mod')}
                           >
-                            {m.role === 'moderator' ? 'Demote' : 'Make Mod'}
+                            {m.role === 'moderator' || m.role === 'admin' ? 'Demote' : 'Make Mod'}
                           </button>
                         )}
                         <button type="button" className="btn btn-ghost btn-sm" style={{ color: '#D92D20' }} onClick={() => handleMemberAction(m.id, 'remove')}>
@@ -444,6 +505,424 @@ export function CommunityDetailView({
           </SwipePager>
         </>
       ) : null}
+
+      {/* Share Community Modal */}
+      {shareOpen && community && (
+        <div className="modal-backdrop" onClick={() => setShareOpen(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
+            <div className="row-between" style={{ marginBottom: 12 }}>
+              <h2 style={{ fontSize: 17, fontWeight: 600, margin: 0 }}>Share community</h2>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={() => setShareOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="card-subtle" style={{ padding: '10px 12px', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 10,
+                  overflow: 'hidden',
+                  background: 'var(--bg-canvas)',
+                  border: '1px solid var(--border-hairline)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                {community.avatar_url ? (
+                  <img src={community.avatar_url} alt={community.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                ) : (
+                  <Users size={18} color="#10B981" />
+                )}
+              </div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontWeight: 700, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {community.name}
+                </div>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  {community.member_count.toLocaleString()} {community.member_count === 1 ? 'member' : 'members'} · {community.join_mode === 'restricted' ? 'Restricted' : 'Open'}
+                </div>
+              </div>
+            </div>
+
+            <input
+              className="input"
+              style={{ marginBottom: 10 }}
+              placeholder="Add a message (optional)…"
+              value={shareNote}
+              onChange={(e) => setShareNote(e.target.value)}
+            />
+
+            <div
+              className="row"
+              style={{
+                background: 'var(--bg-subtle)',
+                border: '1px solid var(--border-hairline)',
+                borderRadius: 'var(--radius-sm)',
+                padding: '0 10px',
+                height: 36,
+                marginBottom: 10,
+              }}
+            >
+              <Search size={14} color="#8C93A0" />
+              <input
+                type="text"
+                placeholder="Search people to send in DMs…"
+                value={shareQuery}
+                onChange={(e) => setShareQuery(e.target.value)}
+                style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', fontSize: 13.5 }}
+              />
+            </div>
+
+            <div style={{ maxHeight: 220, overflowY: 'auto', margin: '0 -4px', padding: '0 4px' }}>
+              {(() => {
+                const q = shareQuery.trim().toLowerCase();
+                const list = q
+                  ? shareProfiles.filter((p) => p.display_alias.toLowerCase().includes(q) || p.username.toLowerCase().includes(q))
+                  : shareProfiles.slice(0, 12);
+                if (list.length === 0) {
+                  return <div className="muted" style={{ textAlign: 'center', padding: 16, fontSize: 13 }}>No matching members.</div>;
+                }
+                return list.map((p) => {
+                  const isSent = shareSentIds.includes(p.id);
+                  const isBusy = shareSendingId === p.id;
+                  return (
+                    <div key={p.id} className="row-between" style={{ padding: '8px 0', borderBottom: '1px solid var(--border-hairline)' }}>
+                      <div className="row" style={{ gap: 10, minWidth: 0, overflow: 'hidden' }}>
+                        <Avatar name={p.display_alias} avatarUrl={p.avatar_url} size={36} />
+                        <div style={{ minWidth: 0, overflow: 'hidden' }}>
+                          <div className="row" style={{ gap: 4, fontSize: 13.5, fontWeight: 600 }}>
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.display_alias}</span>
+                            {(p.kyc_status === 'VERIFIED' || p.org_verified) && (
+                              <VerifiedBadge size={12} isOrg={Boolean(p.org_verified)} />
+                            )}
+                            {p.affiliated_org && <AffiliateBadge org={p.affiliated_org} size={12} />}
+                          </div>
+                          <div className="muted" style={{ fontSize: 12 }}>@{p.username}</div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${isSent ? 'btn-secondary' : 'btn-primary'}`}
+                        disabled={isSent || isBusy}
+                        onClick={async () => {
+                          setShareSendingId(p.id);
+                          const shareUrl = `${window.location.origin}/c/${community.slug || community.id}`;
+                          const body = shareNote.trim()
+                            ? `${shareNote.trim()}\n\nJoin ${community.name} on Boo:\n${shareUrl}`
+                            : `Check out ${community.name} on Boo:\n${shareUrl}`;
+                          try {
+                            await apiRequest('/api/messages', {
+                              method: 'POST',
+                              body: { recipientId: p.id, body },
+                            });
+                            setShareSentIds((prev) => [...prev, p.id]);
+                            onToast(`Shared with @${p.username}`);
+                          } catch (err) {
+                            onToast(err instanceof Error ? err.message : 'Unable to send message.', true);
+                          } finally {
+                            setShareSendingId(null);
+                          }
+                        }}
+                      >
+                        {isSent ? <><Check size={13} /> Sent</> : isBusy ? 'Sending…' : <><Send size={13} /> Send</>}
+                      </button>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+
+            <div className="row" style={{ gap: 8, marginTop: 14 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ flex: 1 }}
+                onClick={async () => {
+                  const shareUrl = `${window.location.origin}/c/${community.slug || community.id}`;
+                  try {
+                    await navigator.clipboard.writeText(shareUrl);
+                    onToast('Community link copied!');
+                  } catch {
+                    onToast(shareUrl);
+                  }
+                }}
+              >
+                <Copy size={14} /> Copy link
+              </button>
+              {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ flex: 1 }}
+                  onClick={async () => {
+                    const shareUrl = `${window.location.origin}/c/${community.slug || community.id}`;
+                    try {
+                      await navigator.share({
+                        title: `${community.name} on Boo`,
+                        text: community.description || `Join ${community.name} on Boo`,
+                        url: shareUrl,
+                      });
+                    } catch {
+                      // cancelled
+                    }
+                  }}
+                >
+                  <Share2 size={14} /> Share…
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Community Rules & Settings Modal (Admins & Mods) */}
+      {settingsOpen && community && isMod && (
+        <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460, maxHeight: '88dvh', overflowY: 'auto' }}>
+            <div className="row-between" style={{ marginBottom: 14 }}>
+              <h2 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>Community Rules &amp; Settings</h2>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={() => setSettingsOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>Community bio</label>
+                <textarea
+                  className="textarea"
+                  rows={3}
+                  maxLength={500}
+                  value={bioDraft}
+                  onChange={(e) => setBioDraft(e.target.value)}
+                  placeholder="Describe what this community is about…"
+                  style={{ width: '100%', borderRadius: 10, fontSize: 13.5 }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>Join policy</label>
+                <div className="row" style={{ gap: 8 }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${joinModeDraft === 'open' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ flex: 1, borderRadius: 10 }}
+                    onClick={() => setJoinModeDraft('open')}
+                  >
+                    Open (Anyone joins)
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${joinModeDraft === 'restricted' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ flex: 1, borderRadius: 10 }}
+                    onClick={() => setJoinModeDraft('restricted')}
+                  >
+                    Restricted (Approval)
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>
+                  Community rules ({rulesDraft.length}/10)
+                </label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 8 }}>
+                  {rulesDraft.map((rule, idx) => (
+                    <div key={idx} className="row" style={{ gap: 6 }}>
+                      <span className="muted" style={{ fontSize: 12, fontWeight: 700, width: 18 }}>{idx + 1}.</span>
+                      <input
+                        className="input"
+                        value={rule}
+                        maxLength={140}
+                        onChange={(e) => {
+                          const next = [...rulesDraft];
+                          next[idx] = e.target.value;
+                          setRulesDraft(next);
+                        }}
+                        style={{ flex: 1, height: 36, borderRadius: 10, fontSize: 13 }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        onClick={() => setRulesDraft(rulesDraft.filter((_, i) => i !== idx))}
+                        title="Remove rule"
+                      >
+                        <Trash2 size={14} color="#D92D20" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                {rulesDraft.length < 10 && (
+                  <div className="row" style={{ gap: 6 }}>
+                    <input
+                      className="input"
+                      placeholder="Add a rule (e.g. Be respectful)…"
+                      value={newRuleDraft}
+                      maxLength={140}
+                      onChange={(e) => setNewRuleDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && newRuleDraft.trim()) {
+                          e.preventDefault();
+                          setRulesDraft([...rulesDraft, newRuleDraft.trim()]);
+                          setNewRuleDraft('');
+                        }
+                      }}
+                      style={{ flex: 1, height: 36, borderRadius: 10, fontSize: 13 }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={!newRuleDraft.trim()}
+                      onClick={() => {
+                        if (!newRuleDraft.trim()) return;
+                        setRulesDraft([...rulesDraft, newRuleDraft.trim()]);
+                        setNewRuleDraft('');
+                      }}
+                    >
+                      <Plus size={14} /> Add
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>Permissions</label>
+                <button
+                  type="button"
+                  onClick={() => setOnlyModsPostDraft((v) => !v)}
+                  className="row-between"
+                  style={{
+                    width: '100%',
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    border: '1px solid var(--border-hairline)',
+                    background: 'var(--bg-subtle)',
+                    color: 'var(--ink-primary)',
+                    fontSize: 13.5,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span>Only admins &amp; mods can post</span>
+                  <span style={{ fontWeight: 700, color: onlyModsPostDraft ? '#10B981' : 'var(--ink-muted)' }}>
+                    {onlyModsPostDraft ? 'On' : 'Off'}
+                  </span>
+                </button>
+              </div>
+
+              {community.my_role === 'admin' && (
+                <div style={{ paddingTop: 6, borderTop: '1px solid var(--border-hairline)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#D92D20' }}>Admin Controls</label>
+                  <button
+                    type="button"
+                    onClick={() => setIsDisabledDraft((v) => !v)}
+                    className="row-between"
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      border: '1px solid var(--border-hairline)',
+                      background: 'var(--bg-subtle)',
+                      color: 'var(--ink-primary)',
+                      fontSize: 13.5,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span>Disable community</span>
+                    <span style={{ fontWeight: 700, color: isDisabledDraft ? '#D92D20' : 'var(--ink-muted)' }}>
+                      {isDisabledDraft ? 'Disabled' : 'Active'}
+                    </span>
+                  </button>
+                  {!confirmDeleteCommunity ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ color: '#D92D20', justifyContent: 'flex-start', padding: '6px 4px' }}
+                      onClick={() => setConfirmDeleteCommunity(true)}
+                    >
+                      <Trash2 size={14} /> Delete community permanently
+                    </button>
+                  ) : (
+                    <div className="row" style={{ gap: 8 }}>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        style={{ flex: 1, borderRadius: 999 }}
+                        disabled={savingSettings}
+                        onClick={async () => {
+                          setSavingSettings(true);
+                          try {
+                            await apiRequest(`/api/communities/${encodeURIComponent(community.id)}`, { method: 'DELETE' });
+                            setSettingsOpen(false);
+                            onJoinedChange();
+                            onToast('Community deleted.');
+                            onBack();
+                          } catch (err) {
+                            onToast(err instanceof Error ? err.message : 'Unable to delete community.', true);
+                          } finally {
+                            setSavingSettings(false);
+                          }
+                        }}
+                      >
+                        Confirm Delete
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setConfirmDeleteCommunity(false)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="row" style={{ gap: 8, marginTop: 4 }}>
+                <button type="button" className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setSettingsOpen(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ flex: 1, borderRadius: 999 }}
+                  disabled={savingSettings}
+                  onClick={async () => {
+                    setSavingSettings(true);
+                    const finalRules = [
+                      ...rulesDraft.map((r) => r.trim()).filter(Boolean),
+                      ...(newRuleDraft.trim() ? [newRuleDraft.trim()] : []),
+                    ].slice(0, 10);
+                    try {
+                      await apiRequest(`/api/communities/${encodeURIComponent(community.id)}`, {
+                        method: 'PATCH',
+                        body: {
+                          description: bioDraft.trim(),
+                          joinMode: joinModeDraft,
+                          rules: finalRules,
+                          onlyModsPost: onlyModsPostDraft,
+                          ...(community.my_role === 'admin' ? { isDisabled: isDisabledDraft } : {}),
+                        },
+                      });
+                      setSettingsOpen(false);
+                      await load();
+                      onToast('Community settings updated.');
+                    } catch (err) {
+                      onToast(err instanceof Error ? err.message : 'Unable to update settings.', true);
+                    } finally {
+                      setSavingSettings(false);
+                    }
+                  }}
+                >
+                  {savingSettings ? 'Saving…' : 'Save changes'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

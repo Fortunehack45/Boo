@@ -133,6 +133,29 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!commentCols.includes('media_items')) {
     db.exec("ALTER TABLE post_comments ADD COLUMN media_items TEXT NOT NULL DEFAULT '[]'");
   }
+  const groupCols = db.prepare('PRAGMA table_info(group_chats)').all().map((c) => c.name);
+  if (!groupCols.includes('rules_json')) {
+    db.exec("ALTER TABLE group_chats ADD COLUMN rules_json TEXT NOT NULL DEFAULT '[]'");
+  }
+  if (!groupCols.includes('only_admins_send')) {
+    db.exec('ALTER TABLE group_chats ADD COLUMN only_admins_send INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!groupCols.includes('only_admins_pin')) {
+    db.exec('ALTER TABLE group_chats ADD COLUMN only_admins_pin INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!groupCols.includes('allow_member_invites')) {
+    db.exec('ALTER TABLE group_chats ADD COLUMN allow_member_invites INTEGER NOT NULL DEFAULT 1');
+  }
+  if (!groupCols.includes('is_disabled')) {
+    db.exec('ALTER TABLE group_chats ADD COLUMN is_disabled INTEGER NOT NULL DEFAULT 0');
+  }
+  const commCols = db.prepare('PRAGMA table_info(communities)').all().map((c) => c.name);
+  if (!commCols.includes('is_disabled')) {
+    db.exec('ALTER TABLE communities ADD COLUMN is_disabled INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!commCols.includes('only_mods_post')) {
+    db.exec('ALTER TABLE communities ADD COLUMN only_mods_post INTEGER NOT NULL DEFAULT 0');
+  }
   return wrapSqlite(db);
 }
 

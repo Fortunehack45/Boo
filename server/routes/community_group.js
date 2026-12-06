@@ -239,6 +239,8 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
         join_mode: c.join_mode || 'open',
         rules,
         member_count: Number(c.live_member_count ?? c.member_count ?? 1),
+        is_disabled: Boolean(c.is_disabled),
+        only_mods_post: Boolean(c.only_mods_post),
         my_role: myMembership?.role || null,
         my_status: myMembership?.status || null,
         created_at: c.created_at,
@@ -251,6 +253,9 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
   app.post('/api/communities/:id/join', requireAuth, async (req, res) => {
     const c = await db.get('SELECT * FROM communities WHERE id = ? OR slug = ?', req.params.id, req.params.id);
     if (!c) return res.status(404).json({ error: 'Community not found.' });
+    if (Boolean(c.is_disabled)) {
+      return res.status(403).json({ error: 'This community is currently disabled.' });
+    }
 
     const existing = await db.get(
       'SELECT role, status FROM community_members WHERE community_id = ? AND user_id = ?',
@@ -315,23 +320,47 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
     if (!myMem || myMem.status !== 'active' || (myMem.role !== 'admin' && myMem.role !== 'moderator')) {
       return res.status(403).json({ error: 'Only community admins or moderators can update community settings.' });
     }
+    if (req.body?.isDisabled !== undefined && myMem.role !== 'admin') {
+      return res.status(403).json({ error: 'Only community admins can disable or enable the community.' });
+    }
     const name = typeof req.body?.name === 'string' && req.body.name.trim().length >= 2 ? req.body.name.trim().slice(0, 60) : c.name;
     const description = typeof req.body?.description === 'string' ? req.body.description.trim().slice(0, 500) : c.description;
     const joinMode = req.body?.joinMode === 'restricted' || req.body?.joinMode === 'open' ? req.body.joinMode : c.join_mode;
+    const isDisabled = typeof req.body?.isDisabled === 'boolean' ? (req.body.isDisabled ? 1 : 0) : Number(c.is_disabled || 0);
+    const onlyModsPost = typeof req.body?.onlyModsPost === 'boolean' ? (req.body.onlyModsPost ? 1 : 0) : Number(c.only_mods_post || 0);
     let rulesJson = c.rules_json;
     if (Array.isArray(req.body?.rules)) {
       const cleanRules = req.body.rules.map((r) => String(r || '').trim().slice(0, 160)).filter(Boolean).slice(0, 10);
       rulesJson = JSON.stringify(cleanRules);
     }
     await db.run(
-      'UPDATE communities SET name = ?, description = ?, join_mode = ?, rules_json = ? WHERE id = ?',
+      'UPDATE communities SET name = ?, description = ?, join_mode = ?, rules_json = ?, is_disabled = ?, only_mods_post = ? WHERE id = ?',
       name,
       description,
       joinMode,
       rulesJson,
+      isDisabled,
+      onlyModsPost,
       c.id
     );
-    res.json({ ok: true });
+    res.json({ ok: true, is_disabled: Boolean(isDisabled), only_mods_post: Boolean(onlyModsPost) });
+  });
+
+  app.delete('/api/communities/:id', requireAuth, async (req, res) => {
+    const c = await db.get('SELECT * FROM communities WHERE id = ?', req.params.id);
+    if (!c) return res.status(404).json({ error: 'Community not found.' });
+    const myMem = await db.get(
+      'SELECT role, status FROM community_members WHERE community_id = ? AND user_id = ?',
+      c.id,
+      req.user.id
+    );
+    if (!myMem || myMem.status !== 'active' || myMem.role !== 'admin') {
+      return res.status(403).json({ error: 'Only community admins can delete this community.' });
+    }
+    await db.run('DELETE FROM posts WHERE community_id = ?', c.id);
+    await db.run('DELETE FROM community_members WHERE community_id = ?', c.id);
+    await db.run('DELETE FROM communities WHERE id = ?', c.id);
+    res.json({ deleted: true });
   });
 
   app.post('/api/communities/:id/members/:userId', requireAuth, async (req, res) => {
@@ -352,6 +381,8 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
     const action = String(req.body?.action || '');
     if (action === 'approve') {
       await db.run("UPDATE community_members SET status = 'active' WHERE community_id = ? AND user_id = ?", c.id, targetId);
+    } else if (action === 'promote_admin' && myMem.role === 'admin') {
+      await db.run("UPDATE community_members SET role = 'admin' WHERE community_id = ? AND user_id = ?", c.id, targetId);
     } else if (action === 'promote_mod' && myMem.role === 'admin') {
       await db.run("UPDATE community_members SET role = 'moderator' WHERE community_id = ? AND user_id = ?", c.id, targetId);
     } else if (action === 'demote_member' && myMem.role === 'admin') {
@@ -460,11 +491,22 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
            LIMIT 3`,
           g.id
         );
+        let parsedRules = [];
+        try {
+          parsedRules = JSON.parse(g.rules_json || '[]');
+          if (!Array.isArray(parsedRules)) parsedRules = [];
+        } catch {
+          parsedRules = [];
+        }
         return {
           ...g,
           member_count: Number(g.member_count || 1),
           invite_enabled: Boolean(g.invite_enabled),
           block_screenshots: Boolean(g.block_screenshots),
+          rules: parsedRules,
+          only_admins_send: Boolean(g.only_admins_send),
+          only_admins_pin: Boolean(g.only_admins_pin),
+          allow_member_invites: g.allow_member_invites === undefined ? true : Boolean(g.allow_member_invites),
           my_muted: Boolean(g.my_muted),
           avatar_url:
             g.avatar_url && g.avatar_url.startsWith('data:')
@@ -629,12 +671,25 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       g.id
     );
 
+    let parsedRules = [];
+    try {
+      parsedRules = JSON.parse(g.rules_json || '[]');
+      if (!Array.isArray(parsedRules)) parsedRules = [];
+    } catch {
+      parsedRules = [];
+    }
+
     const origin = getPublicOrigin(req);
     res.json({
       group: {
         ...g,
         invite_enabled: Boolean(g.invite_enabled),
         block_screenshots: Boolean(g.block_screenshots),
+        rules: parsedRules,
+        only_admins_send: Boolean(g.only_admins_send),
+        only_admins_pin: Boolean(g.only_admins_pin),
+        allow_member_invites: g.allow_member_invites === undefined ? true : Boolean(g.allow_member_invites),
+        is_disabled: Boolean(g.is_disabled),
         my_role: myMem.role,
         my_muted: Boolean(myMem.muted),
         member_count: members.length,
@@ -658,6 +713,12 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       req.user.id
     );
     if (!myMem) return res.status(403).json({ error: 'You are not a member of this group.' });
+    if (Boolean(g.is_disabled)) {
+      return res.status(403).json({ error: 'This group chat is currently disabled.' });
+    }
+    if (Boolean(g.only_admins_send) && myMem.role !== 'admin') {
+      return res.status(403).json({ error: 'Only group admins can send messages in this group.' });
+    }
 
     const content = String(req.body?.content || '').trim();
     const mediaUrl = typeof req.body?.mediaUrl === 'string' ? req.body.mediaUrl.trim() : '';
@@ -745,7 +806,8 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
     const g = await db.get('SELECT * FROM group_chats WHERE id = ?', req.params.id);
     if (!g) return res.status(404).json({ error: 'Group not found.' });
     const myMem = await db.get('SELECT role FROM group_chat_members WHERE group_id = ? AND user_id = ?', g.id, req.user.id);
-    if (!myMem || myMem.role !== 'admin') {
+    const allowMembers = g.allow_member_invites === undefined ? true : Boolean(g.allow_member_invites);
+    if (!myMem || (myMem.role !== 'admin' && !allowMembers)) {
       return res.status(403).json({ error: 'Only group admins can add members.' });
     }
     const userIds = Array.isArray(req.body?.userIds) ? req.body.userIds : req.body?.userId ? [req.body.userId] : [];
@@ -797,13 +859,35 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       );
     }
 
-    const adminFields = ['name', 'disappearingSeconds', 'blockScreenshots', 'inviteEnabled', 'regenerateInvite'];
+    const adminFields = [
+      'name',
+      'description',
+      'rules',
+      'disappearingSeconds',
+      'blockScreenshots',
+      'inviteEnabled',
+      'regenerateInvite',
+      'onlyAdminsSend',
+      'onlyAdminsPin',
+      'allowMemberInvites',
+      'isDisabled',
+    ];
     const touchesAdmin = adminFields.some((f) => req.body?.[f] !== undefined);
     if (touchesAdmin && myMem.role !== 'admin') {
       return res.status(403).json({ error: 'Only group admins can update group settings.' });
     }
 
     const nextName = typeof req.body?.name === 'string' && req.body.name.trim().length >= 2 ? req.body.name.trim().slice(0, 60) : g.name;
+    const nextDescription =
+      typeof req.body?.description === 'string' ? req.body.description.trim().slice(0, 300) : g.description;
+    let nextRulesJson = g.rules_json || '[]';
+    if (Array.isArray(req.body?.rules)) {
+      const cleanRules = req.body.rules
+        .map((r) => String(r || '').trim().slice(0, 140))
+        .filter(Boolean)
+        .slice(0, 10);
+      nextRulesJson = JSON.stringify(cleanRules);
+    }
     const nextDisappearing =
       typeof req.body?.disappearingSeconds === 'number'
         ? Math.max(0, Math.min(2592000, Math.round(req.body.disappearingSeconds)))
@@ -813,25 +897,96 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
     const nextInviteEnabled =
       typeof req.body?.inviteEnabled === 'boolean' ? (req.body.inviteEnabled ? 1 : 0) : g.invite_enabled;
     const nextInviteCode = req.body?.regenerateInvite ? crypto.randomBytes(5).toString('hex') : g.invite_code;
+    const nextOnlyAdminsSend =
+      typeof req.body?.onlyAdminsSend === 'boolean' ? (req.body.onlyAdminsSend ? 1 : 0) : Number(g.only_admins_send || 0);
+    const nextOnlyAdminsPin =
+      typeof req.body?.onlyAdminsPin === 'boolean' ? (req.body.onlyAdminsPin ? 1 : 0) : Number(g.only_admins_pin || 0);
+    const nextAllowMemberInvites =
+      typeof req.body?.allowMemberInvites === 'boolean'
+        ? req.body.allowMemberInvites
+          ? 1
+          : 0
+        : g.allow_member_invites === undefined
+          ? 1
+          : Number(g.allow_member_invites);
+    const nextIsDisabled =
+      typeof req.body?.isDisabled === 'boolean' ? (req.body.isDisabled ? 1 : 0) : Number(g.is_disabled || 0);
 
     await db.run(
       `UPDATE group_chats
-       SET name = ?, disappearing_seconds = ?, block_screenshots = ?, invite_enabled = ?, invite_code = ?
+       SET name = ?, description = ?, rules_json = ?, disappearing_seconds = ?, block_screenshots = ?, invite_enabled = ?, invite_code = ?,
+           only_admins_send = ?, only_admins_pin = ?, allow_member_invites = ?, is_disabled = ?
        WHERE id = ?`,
       nextName,
+      nextDescription,
+      nextRulesJson,
       nextDisappearing,
       nextBlockSs,
       nextInviteEnabled,
       nextInviteCode,
+      nextOnlyAdminsSend,
+      nextOnlyAdminsPin,
+      nextAllowMemberInvites,
+      nextIsDisabled,
       g.id
     );
+    let parsedRules = [];
+    try {
+      parsedRules = JSON.parse(nextRulesJson || '[]');
+    } catch {
+      parsedRules = [];
+    }
     res.json({
       ok: true,
+      name: nextName,
+      description: nextDescription,
+      rules: Array.isArray(parsedRules) ? parsedRules : [],
       invite_code: nextInviteCode,
       invite_enabled: Boolean(nextInviteEnabled),
       disappearing_seconds: nextDisappearing,
       block_screenshots: Boolean(nextBlockSs),
+      only_admins_send: Boolean(nextOnlyAdminsSend),
+      only_admins_pin: Boolean(nextOnlyAdminsPin),
+      allow_member_invites: Boolean(nextAllowMemberInvites),
+      is_disabled: Boolean(nextIsDisabled),
     });
+  });
+
+  app.post('/api/groups/:id/members/:userId/role', requireAuth, async (req, res) => {
+    const g = await db.get('SELECT * FROM group_chats WHERE id = ?', req.params.id);
+    if (!g) return res.status(404).json({ error: 'Group not found.' });
+    const myMem = await db.get('SELECT role FROM group_chat_members WHERE group_id = ? AND user_id = ?', g.id, req.user.id);
+    if (!myMem || myMem.role !== 'admin') {
+      return res.status(403).json({ error: 'Only group admins can change member roles.' });
+    }
+    const targetId = req.params.userId;
+    if (targetId === g.creator_id) {
+      return res.status(400).json({ error: 'Cannot change the group creator role.' });
+    }
+    const role = String(req.body?.role || '');
+    if (!['admin', 'moderator', 'member'].includes(role)) {
+      return res.status(400).json({ error: 'Role must be admin, moderator, or member.' });
+    }
+    await db.run(
+      'UPDATE group_chat_members SET role = ? WHERE group_id = ? AND user_id = ?',
+      role,
+      g.id,
+      targetId
+    );
+    res.json({ ok: true, role });
+  });
+
+  app.delete('/api/groups/:id', requireAuth, async (req, res) => {
+    const g = await db.get('SELECT * FROM group_chats WHERE id = ?', req.params.id);
+    if (!g) return res.status(404).json({ error: 'Group not found.' });
+    const myMem = await db.get('SELECT role FROM group_chat_members WHERE group_id = ? AND user_id = ?', g.id, req.user.id);
+    if (!myMem || myMem.role !== 'admin') {
+      return res.status(403).json({ error: 'Only group admins can delete this group.' });
+    }
+    await db.run('DELETE FROM group_chat_messages WHERE group_id = ?', g.id);
+    await db.run('DELETE FROM group_chat_members WHERE group_id = ?', g.id);
+    await db.run('DELETE FROM group_chats WHERE id = ?', g.id);
+    res.json({ deleted: true });
   });
 
   app.post('/api/groups/join/:inviteCode', requireAuth, async (req, res) => {
@@ -851,12 +1006,17 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
   });
 
   app.post('/api/groups/:id/messages/:msgId/pin', requireAuth, async (req, res) => {
+    const g = await db.get('SELECT id, only_admins_pin FROM group_chats WHERE id = ?', req.params.id);
+    if (!g) return res.status(404).json({ error: 'Group not found.' });
     const myMem = await db.get(
       'SELECT role FROM group_chat_members WHERE group_id = ? AND user_id = ?',
       req.params.id,
       req.user.id
     );
     if (!myMem) return res.status(403).json({ error: 'Not a group member.' });
+    if (Boolean(g.only_admins_pin) && myMem.role !== 'admin') {
+      return res.status(403).json({ error: 'Only group admins can pin messages.' });
+    }
     const msg = await db.get('SELECT id, is_pinned FROM group_chat_messages WHERE id = ? AND group_id = ?', req.params.msgId, req.params.id);
     if (!msg) return res.status(404).json({ error: 'Message not found.' });
     if (msg.is_pinned) return res.json({ pinned: true });
@@ -878,12 +1038,17 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
   });
 
   app.delete('/api/groups/:id/messages/:msgId/pin', requireAuth, async (req, res) => {
+    const g = await db.get('SELECT id, only_admins_pin FROM group_chats WHERE id = ?', req.params.id);
+    if (!g) return res.status(404).json({ error: 'Group not found.' });
     const myMem = await db.get(
       'SELECT role FROM group_chat_members WHERE group_id = ? AND user_id = ?',
       req.params.id,
       req.user.id
     );
     if (!myMem) return res.status(403).json({ error: 'Not a group member.' });
+    if (Boolean(g.only_admins_pin) && myMem.role !== 'admin') {
+      return res.status(403).json({ error: 'Only group admins can unpin messages.' });
+    }
     await db.run(
       'UPDATE group_chat_messages SET is_pinned = 0, pinned_at = NULL, pinned_by = NULL WHERE id = ? AND group_id = ?',
       req.params.msgId,

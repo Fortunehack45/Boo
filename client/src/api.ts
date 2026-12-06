@@ -208,15 +208,26 @@ export interface FeedPost {
   original_post: Omit<FeedPost, 'original_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'bookmarks_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
 }
 
-export interface PostLinkPreview {
-  kind: 'group' | 'community';
-  id: string;
-  code: string;
+export interface ExternalLinkPreview {
+  kind: 'link';
+  url: string;
+  domain: string;
   title: string;
-  description: string;
-  avatarUrl: string;
-  memberCount: number;
+  description?: string | null;
+  image?: string | null;
 }
+
+export type PostLinkPreview =
+  | {
+      kind: 'group' | 'community';
+      id: string;
+      code: string;
+      title: string;
+      description: string;
+      avatarUrl: string;
+      memberCount: number;
+    }
+  | ExternalLinkPreview;
 
 export interface CommunitySummary {
   id: string;
@@ -229,6 +240,8 @@ export interface CommunitySummary {
   join_mode: 'open' | 'restricted';
   rules: string[];
   member_count: number;
+  is_disabled?: boolean;
+  only_mods_post?: boolean;
   my_role?: 'admin' | 'moderator' | 'member' | null;
   my_status?: 'active' | 'pending' | 'banned' | null;
   created_at: string;
@@ -244,7 +257,12 @@ export interface GroupChatSummary {
   invite_enabled: boolean;
   disappearing_seconds: number;
   block_screenshots: boolean;
-  my_role: 'admin' | 'member';
+  rules?: string[];
+  only_admins_send?: boolean;
+  only_admins_pin?: boolean;
+  allow_member_invites?: boolean;
+  is_disabled?: boolean;
+  my_role: 'admin' | 'moderator' | 'member';
   my_muted: boolean;
   member_count: number;
   member_avatars?: Array<{ id: string; display_alias: string; avatar_url: string }>;
