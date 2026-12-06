@@ -104,16 +104,17 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!postCols.includes('community_id')) {
     db.exec('ALTER TABLE posts ADD COLUMN community_id TEXT');
   }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_posts_community_created ON posts(community_id, created_at)');
   if (!postCols.includes('is_community_pinned')) {
     db.exec('ALTER TABLE posts ADD COLUMN is_community_pinned INTEGER NOT NULL DEFAULT 0');
   }
   if (!postCols.includes('link_preview_json')) {
     db.exec('ALTER TABLE posts ADD COLUMN link_preview_json TEXT');
   }
-  if (!userCols.includes('pinned_post_id')) {
+  if (!cols.includes('pinned_post_id')) {
     db.exec('ALTER TABLE users ADD COLUMN pinned_post_id TEXT');
   }
-  if (!userCols.includes('featured_community_id')) {
+  if (!cols.includes('featured_community_id')) {
     db.exec('ALTER TABLE users ADD COLUMN featured_community_id TEXT');
   }
   if (!msgCols.includes('expires_at')) {

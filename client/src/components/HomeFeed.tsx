@@ -7,6 +7,8 @@ import { ProfileComposeModal } from './ProfileComposeModal';
 import type { ReportTarget } from './ReportUserModal';
 import type { SubscribeTarget } from './SubscribeModal';
 import { SwipePager } from './SwipePager';
+import { useControlPlane } from '../lib/controlPlane';
+import { SduiRenderer } from './SduiRenderer';
 
 interface HomeFeedProps {
   user: User;
@@ -36,6 +38,8 @@ export function HomeFeed({
   onReportUser,
   onToast,
 }: HomeFeedProps) {
+  const { config: controlConfig, getScreenComponents } = useControlPlane();
+  const homeSduiComponents = getScreenComponents('home');
   const [joinedCommunities, setJoinedCommunities] = useState<CommunitySummary[]>(
     () => getCached<CommunitySummary[]>('communities:joined') || []
   );
@@ -234,6 +238,43 @@ export function HomeFeed({
           <Plus size={18} />
         </button>
       </div>
+
+      {(controlConfig.ui.showHomepageBanner || homeSduiComponents.length > 0) && (
+        <div style={{ padding: '10px 16px 4px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {controlConfig.ui.showHomepageBanner && (
+            <div
+              style={{
+                borderRadius: 14,
+                border: '1px solid var(--border-hairline)',
+                background: 'var(--bg-subtle)',
+                padding: '12px 14px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 13.5 }}>{controlConfig.ui.homepageBannerTitle}</div>
+                {controlConfig.ui.homepageBannerSubtitle && (
+                  <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{controlConfig.ui.homepageBannerSubtitle}</div>
+                )}
+              </div>
+              {controlConfig.ui.homepageBannerCtaLabel && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  style={{ flexShrink: 0 }}
+                  onClick={() => onOpenCommunity?.(controlConfig.ui.homepageBannerCtaTarget || 'explore')}
+                >
+                  {controlConfig.ui.homepageBannerCtaLabel}
+                </button>
+              )}
+            </div>
+          )}
+          <SduiRenderer components={homeSduiComponents} />
+        </div>
+      )}
 
       {/* Horizontal 60fps Swipe Pager across For You, Following, and Joined Communities */}
       <SwipePager

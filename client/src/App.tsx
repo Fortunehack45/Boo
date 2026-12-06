@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { AffiliateBadge, VerifiedBadge } from './components/VerifiedBadge';
+import { compareSemver, useControlPlane } from './lib/controlPlane';
 import {
   ApiError,
   apiRequest,
@@ -110,6 +111,7 @@ const VALID_TABS = new Set<MainTab>([
 const VALID_SAFETY_TABS = new Set<SafetySubTab>(['hub', 'appointments', 'contacts', 'kyc']);
 
 export default function App() {
+  const { config: controlConfig, appVersion } = useControlPlane();
   const [trackToken, setTrackToken] = useState<string | null>(() => {
     const match = window.location.pathname.match(/^\/track\/([A-Za-z0-9_-]+)/);
     return match ? match[1] : null;
@@ -1102,8 +1104,54 @@ export default function App() {
     sublabel: `@${p.username} · ${p.kyc_status}`,
   }));
 
+  const needsForceUpdate =
+    controlConfig.app.forceUpdate &&
+    compareSemver(appVersion, controlConfig.app.minimumVersion) < 0 &&
+    user.role !== 'admin';
+
+  if ((controlConfig.app.maintenanceMode && user.role !== 'admin') || needsForceUpdate) {
+    return (
+      <div className="app-shell">
+        <main
+          className="main-content"
+          style={{
+            justifyContent: 'center',
+            alignItems: 'center',
+            minHeight: '100dvh',
+            padding: 24,
+            textAlign: 'center',
+            gap: 14,
+          }}
+        >
+          <BooLogo height={44} />
+          <h2 style={{ fontSize: 20, fontWeight: 800, margin: 0 }}>
+            {needsForceUpdate ? 'Update Required' : 'Scheduled Maintenance'}
+          </h2>
+          <p className="muted" style={{ maxWidth: 360, fontSize: 13.5, lineHeight: 1.5, margin: 0 }}>
+            {needsForceUpdate
+              ? `Please update Boo to version ${controlConfig.app.minimumVersion} or newer to continue.`
+              : controlConfig.app.maintenanceMessage}
+          </p>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
+      {controlConfig.app.announcementVisible && controlConfig.app.announcementText && (
+        <div
+          style={{
+            background: 'rgba(16, 185, 129, 0.14)',
+            borderBottom: '1px solid var(--border-hairline)',
+            padding: '8px 14px',
+            fontSize: 12.5,
+            textAlign: 'center',
+          }}
+        >
+          <span>{controlConfig.app.announcementText}</span>
+        </div>
+      )}
       {!activePostId && tab !== 'profile' && tab !== 'reels' && (
       <header className="top-bar">
         <div className="header-left">

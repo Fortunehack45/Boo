@@ -462,9 +462,129 @@ CREATE TABLE IF NOT EXISTS custom_emojis (
   created_at TEXT NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_posts_community_created ON posts(community_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_community_members_user ON community_members(user_id, status);
 CREATE INDEX IF NOT EXISTS idx_group_chat_members_user ON group_chat_members(user_id);
 CREATE INDEX IF NOT EXISTS idx_group_chat_messages_group_created ON group_chat_messages(group_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_notifications_user_type_target ON notifications(user_id, type, target_id, created_at);
 
+
+-- Boo Control Plane Tables
+CREATE TABLE IF NOT EXISTS control_configs (
+  id TEXT PRIMARY KEY,
+  config_key TEXT NOT NULL DEFAULT 'global',
+  environment TEXT NOT NULL DEFAULT 'production',
+  platform TEXT NOT NULL DEFAULT 'all',
+  draft_json TEXT NOT NULL,
+  published_json TEXT NOT NULL,
+  published_revision INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'published',
+  updated_by TEXT,
+  updated_at TEXT NOT NULL,
+  published_at TEXT,
+  UNIQUE(config_key, environment, platform)
+);
+
+CREATE TABLE IF NOT EXISTS control_config_revisions (
+  id TEXT PRIMARY KEY,
+  config_id TEXT NOT NULL REFERENCES control_configs(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL,
+  config_json TEXT NOT NULL,
+  change_summary TEXT NOT NULL DEFAULT '',
+  created_by TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS feature_flags (
+  id TEXT PRIMARY KEY,
+  flag_key TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  value_type TEXT NOT NULL DEFAULT 'boolean',
+  default_value_json TEXT NOT NULL DEFAULT 'false',
+  enabled INTEGER NOT NULL DEFAULT 0,
+  kill_switch INTEGER NOT NULL DEFAULT 0,
+  rollout_percentage INTEGER NOT NULL DEFAULT 100,
+  targeting_json TEXT NOT NULL DEFAULT '{}',
+  start_at TEXT,
+  expires_at TEXT,
+  updated_by TEXT,
+  updated_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_segments (
+  id TEXT PRIMARY KEY,
+  segment_key TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  rules_json TEXT NOT NULL DEFAULT '{}',
+  created_by TEXT,
+  updated_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ui_screens (
+  id TEXT PRIMARY KEY,
+  screen_key TEXT UNIQUE NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  draft_components_json TEXT NOT NULL DEFAULT '[]',
+  published_components_json TEXT NOT NULL DEFAULT '[]',
+  published_revision INTEGER NOT NULL DEFAULT 1,
+  updated_by TEXT,
+  updated_at TEXT NOT NULL,
+  published_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS ui_screen_revisions (
+  id TEXT PRIMARY KEY,
+  screen_id TEXT NOT NULL REFERENCES ui_screens(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL,
+  components_json TEXT NOT NULL,
+  created_by TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS control_scheduled_releases (
+  id TEXT PRIMARY KEY,
+  resource_type TEXT NOT NULL,
+  resource_id TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  publish_at TEXT NOT NULL,
+  expires_at TEXT,
+  status TEXT NOT NULL DEFAULT 'scheduled',
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  executed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS control_experiments (
+  id TEXT PRIMARY KEY,
+  experiment_key TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  flag_key TEXT NOT NULL,
+  variations_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'draft',
+  start_at TEXT,
+  end_at TEXT,
+  exposures_json TEXT NOT NULL DEFAULT '{}',
+  created_by TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS control_audit_logs (
+  id TEXT PRIMARY KEY,
+  actor_id TEXT,
+  actor_email TEXT NOT NULL DEFAULT '',
+  action TEXT NOT NULL,
+  resource_type TEXT NOT NULL,
+  resource_id TEXT NOT NULL DEFAULT '',
+  previous_json TEXT,
+  new_json TEXT,
+  ip_address TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_control_config_revisions_cfg ON control_config_revisions(config_id, revision);
+CREATE INDEX IF NOT EXISTS idx_control_ui_revisions_scr ON ui_screen_revisions(screen_id, revision);
+CREATE INDEX IF NOT EXISTS idx_control_schedules_due ON control_scheduled_releases(status, publish_at);
+CREATE INDEX IF NOT EXISTS idx_control_audit_created ON control_audit_logs(created_at);

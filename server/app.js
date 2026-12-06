@@ -18,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerSocialRoutes } from './routes/social.js';
 import { registerAdminRoutes } from './routes/admin.js';
+import { registerControlRoutes } from './routes/control.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -68,8 +69,8 @@ export function createApp(db, options = {}) {
         return callback(new Error(`CORS blocked for origin: ${origin}`));
       },
       credentials: true,
-      allowedHeaders: ['Content-Type', 'Authorization'],
-      exposedHeaders: ['X-Refresh-Token'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'If-None-Match', 'X-Boo-Platform', 'X-Boo-App-Version', 'X-Boo-Anon-Id'],
+      exposedHeaders: ['X-Refresh-Token', 'ETag'],
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     })
   );
@@ -782,6 +783,9 @@ export function createApp(db, options = {}) {
 
   // Mount Admin API
   registerAdminRoutes(app, db, requireAuth);
+
+  // Mount Boo Control Plane API (Remote Config, Feature Flags, SDUI, Releases)
+  registerControlRoutes(app, db, requireAuth);
 
   // Global JSON error handler
   app.use((err, _req, res, _next) => {

@@ -633,6 +633,187 @@ test('Anti-scam two-sided escrow lifecycle (deliver, release, dispute, refund) &
   assert.equal(visibleToOwner.data.hidden, false);
 });
 
+test('Boo Control Plane: remote config, flags, kill switch, SDUI, schedules, ETag & RBAC', async () => {
+  // 1. Register admin account matching default ADMIN_EMAILS and a non-admin client
+  const adminReg = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'fortunedomination@gmail.com',
+      phone: '+2348099990001',
+      password: 'AdminPassword123!',
+      role: 'client',
+      displayAlias: 'Boo Admin',
+      username: 'booadmin',
+      city: 'Lagos',
+      dob: '1994-03-10',
+    },
+  });
+  assert.equal(adminReg.status, 201);
+  const adminToken = adminReg.data.token;
+
+  const userLogin = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'amara@aegisng.demo', password: 'SafetyFirst2026!' },
+  });
+  assert.equal(userLogin.status, 200);
+  const nonAdminToken = userLogin.data.token;
+
+  // 2. Non-admin is strictly blocked from admin Control Plane endpoints
+  const forbidden = await api('/api/admin/control/overview', { token: nonAdminToken });
+  assert.equal(forbidden.status, 403);
+
+  // 3. Remote Config draft -> publish -> rollback
+  const initialCfg = await api('/api/admin/control/config', { token: adminToken });
+  assert.equal(initialCfg.status, 200);
+  const baseCfg = initialCfg.data.published;
+
+  const updatedCfg = structuredClone(baseCfg);
+  updatedCfg.app.announcementVisible = true;
+  updatedCfg.app.announcementText = 'Control Plane Live: Remote config active without APK rebuild';
+  updatedCfg.ui.showHomepageBanner = true;
+  updatedCfg.ui.homepageBannerTitle = 'Welcome to Boo 2.0';
+
+  const draftRes = await api('/api/admin/control/config/draft', {
+    method: 'PUT',
+    token: adminToken,
+    body: { config: updatedCfg },
+  });
+  assert.equal(draftRes.status, 200);
+
+  const pubRes = await api('/api/admin/control/config/publish', {
+    method: 'POST',
+    token: adminToken,
+    body: { summary: 'Enable live announcement & home banner' },
+  });
+  assert.equal(pubRes.status, 200);
+  assert.equal(pubRes.data.revision, 2);
+
+  // 4. Feature flags, deterministic rollout, targeting & emergency kill switch
+  const flagRes = await api('/api/admin/control/flags', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      flagKey: 'new_poll_ui',
+      name: 'New Poll UI',
+      valueType: 'boolean',
+      defaultValue: false,
+      enabled: true,
+      rolloutPercentage: 100,
+      targeting: {
+        operator: 'AND',
+        platforms: ['android'],
+        conditions: [{ field: 'city', op: 'eq', value: 'Lagos' }],
+      },
+    },
+  });
+  assert.equal(flagRes.status, 201);
+
+  const previewMatch = await api('/api/admin/control/flags/new_poll_ui/preview', {
+    method: 'POST',
+    token: adminToken,
+    body: { platform: 'android', city: 'Lagos', isVerified: true },
+  });
+  assert.equal(previewMatch.data.result.enabled, true);
+
+  const previewMiss = await api('/api/admin/control/flags/new_poll_ui/preview', {
+    method: 'POST',
+    token: adminToken,
+    body: { platform: 'web', city: 'Abuja', isVerified: false },
+  });
+  assert.equal(previewMiss.data.result.enabled, false);
+  assert.equal(previewMiss.data.result.reason, 'targeting_mismatch');
+
+  // Engage kill switch
+  const killRes = await api('/api/admin/control/flags/new_poll_ui/kill', {
+    method: 'POST',
+    token: adminToken,
+    body: { killSwitch: true },
+  });
+  assert.equal(killRes.status, 200);
+
+  const previewKilled = await api('/api/admin/control/flags/new_poll_ui/preview', {
+    method: 'POST',
+    token: adminToken,
+    body: { platform: 'android', city: 'Lagos', isVerified: true },
+  });
+  assert.equal(previewKilled.data.result.enabled, false);
+  assert.equal(previewKilled.data.result.reason, 'kill_switch');
+
+  // 5. Server-Driven UI (SDUI) draft & publish
+  const sduiPublish = await api('/api/admin/control/ui/home/publish', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      components: [
+        {
+          id: 'hero-1',
+          type: 'banner',
+          visible: true,
+          props: { title: 'SDUI Hero', subtitle: 'Rendered dynamically', label: 'Go', actionTab: 'explore' },
+        },
+      ],
+    },
+  });
+  assert.equal(sduiPublish.status, 200);
+  assert.equal(sduiPublish.data.revision, 2);
+
+  // 6. Consolidated /api/control/bootstrap + ETag 304 caching
+  const boot1 = await fetch(`${baseUrl}/api/control/bootstrap?platform=android`, {
+    headers: { Authorization: `Bearer ${nonAdminToken}` },
+  });
+  assert.equal(boot1.status, 200);
+  const etag = boot1.headers.get('etag');
+  assert.ok(etag);
+  const bootJson = await boot1.json();
+  assert.equal(bootJson.configRevision, 2);
+  assert.equal(bootJson.config.app.announcementVisible, true);
+  assert.equal(bootJson.flags.new_poll_ui.enabled, false);
+  assert.equal(bootJson.screens.home.components[0].id, 'hero-1');
+
+  const boot304 = await fetch(`${baseUrl}/api/control/bootstrap?platform=android`, {
+    headers: {
+      Authorization: `Bearer ${nonAdminToken}`,
+      'If-None-Match': etag,
+    },
+  });
+  assert.equal(boot304.status, 304);
+
+  // 7. Scheduled Release & Cron Publisher
+  const schedCfg = structuredClone(updatedCfg);
+  schedCfg.behavior.feedPageSize = 35;
+  const pastIso = new Date(Date.now() - 5000).toISOString();
+  const schedRes = await api('/api/admin/control/schedules', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      resourceType: 'config',
+      payload: schedCfg,
+      publishAt: pastIso,
+    },
+  });
+  assert.equal(schedRes.status, 201);
+
+  const cronRes = await api('/api/control/cron/publish', { token: adminToken });
+  assert.equal(cronRes.status, 200);
+  assert.equal(cronRes.data.published, 1);
+
+  // 8. Rollback to revision 1 & verify audit logs
+  const rollbackRes = await api('/api/admin/control/config/rollback', {
+    method: 'POST',
+    token: adminToken,
+    body: { revision: 1 },
+  });
+  assert.equal(rollbackRes.status, 200);
+  assert.equal(rollbackRes.data.published.app.announcementVisible, false);
+
+  const auditRes = await api('/api/admin/control/audit-logs?limit=20', { token: adminToken });
+  assert.equal(auditRes.status, 200);
+  assert.ok(auditRes.data.logs.some((l) => l.action === 'CONFIG_PUBLISHED'));
+  assert.ok(auditRes.data.logs.some((l) => l.action === 'FLAG_KILL_SWITCH_ENGAGED'));
+  assert.ok(auditRes.data.logs.some((l) => l.action === 'CONFIG_ROLLBACK'));
+});
+
+
 
 
 

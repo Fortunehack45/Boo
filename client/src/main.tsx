@@ -4,6 +4,7 @@ import './index.css';
 import App from './App.tsx';
 import { hydrateStoredToken } from './api';
 import { BooLogo } from './components/BooLogo';
+import { ControlPlaneProvider } from './lib/controlPlane';
 
 // Auto-recover once if a stale JS/CSS chunk fails to load after a new deployment
 window.addEventListener('vite:preloadError', () => {
@@ -184,7 +185,9 @@ void withTimeout(hydrateStoredToken(), 1500).finally(() => {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BooErrorBoundary>
-      <App />
+      <ControlPlaneProvider>
+        <App />
+      </ControlPlaneProvider>
     </BooErrorBoundary>
   </StrictMode>
 );

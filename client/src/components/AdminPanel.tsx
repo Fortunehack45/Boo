@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { VerifiedBadge } from './VerifiedBadge';
+import { ControlPlanePanel } from './ControlPlanePanel';
 import { apiRequest, formatNgn, formatRelativeTime } from '../api';
 
 interface AdminStats {
@@ -109,7 +110,7 @@ interface AdminPanelProps {
 }
 
 export function AdminPanel({ onToast }: AdminPanelProps) {
-  const [subTab, setSubTab] = useState<'overview' | 'orgs' | 'users' | 'posts' | 'messages' | 'safety'>('overview');
+  const [subTab, setSubTab] = useState<'overview' | 'control' | 'orgs' | 'users' | 'posts' | 'messages' | 'safety'>('overview');
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [orgs, setOrgs] = useState<AdminOrg[]>([]);
@@ -188,6 +189,9 @@ export function AdminPanel({ onToast }: AdminPanelProps) {
       <div className="underline-tabs static-tabs scrollable-tabs" role="tablist" aria-label="Admin sections">
         <button type="button" className={`underline-tab ${subTab === 'overview' ? 'active' : ''}`} onClick={() => setSubTab('overview')}>
           Overview
+        </button>
+        <button type="button" className={`underline-tab ${subTab === 'control' ? 'active' : ''}`} onClick={() => setSubTab('control')}>
+          Control Plane
         </button>
         <button type="button" className={`underline-tab ${subTab === 'orgs' ? 'active' : ''}`} onClick={() => setSubTab('orgs')}>
           Orgs ({orgs.length})
@@ -492,6 +496,12 @@ export function AdminPanel({ onToast }: AdminPanelProps) {
                   );
                 })
               )}
+            </div>
+          )}
+
+          {subTab === 'control' && (
+            <div className="section-pad">
+              <ControlPlanePanel />
             </div>
           )}
 
