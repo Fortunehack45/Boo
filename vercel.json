@@ -36,11 +36,5 @@
         "service": "client"
       }
     }
-  ],
-  "crons": [
-    {
-      "path": "/api/control/cron/publish",
-      "schedule": "*/5 * * * *"
-    }
   ]
 }
