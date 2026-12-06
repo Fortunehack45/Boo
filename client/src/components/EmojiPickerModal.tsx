@@ -562,9 +562,11 @@ export function EmojiPickerModal({
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))', gap: 4 }}>
                 {recentTokens.map((tok, i) => {
                   if (typeof tok !== 'string') return null;
-                  const custom = tok.startsWith(':') && tok.endsWith(':')
+                  const isCustomToken = tok.startsWith(':') && tok.endsWith(':');
+                  const custom = isCustomToken
                     ? customEmojis.find((c) => c && `:${c.shortcode}:` === tok)
                     : null;
+                  if (isCustomToken && !custom) return null;
                   return (
                     <button
                       key={`${tok}-${i}`}
