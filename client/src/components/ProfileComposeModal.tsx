@@ -38,6 +38,7 @@ interface ProfileComposeModalProps {
   defaultCommunity?: CommunitySummary | null;
   initialVideoFile?: File | null;
   initialSoundCredit?: string | null;
+  initialMention?: string | null;
   onClose: () => void;
   onPublished: () => Promise<void> | void;
   onToast: (msg: string, isError?: boolean) => void;
@@ -50,6 +51,7 @@ export function ProfileComposeModal({
   defaultCommunity = null,
   initialVideoFile = null,
   initialSoundCredit = null,
+  initialMention = null,
   onClose,
   onPublished,
   onToast,
@@ -123,6 +125,23 @@ export function ProfileComposeModal({
       cancelled = true;
     };
   }, [open, initialVideoFile, initialSoundCredit, onToast]);
+
+  useEffect(() => {
+    const cleanMention = initialMention ? initialMention.replace(/^@+/, '').trim() : '';
+    if (open && cleanMention) {
+      const prefix = `@${cleanMention} `;
+      setContent((prev) => {
+        if (!prev.trim()) return prefix;
+        if (prev.toLowerCase().includes(`@${cleanMention.toLowerCase()}`)) return prev;
+        return `${prefix}${prev}`.slice(0, 500);
+      });
+      window.setTimeout(() => {
+        richComposerRef.current?.focus();
+      }, 40);
+    } else if (!open && cleanMention) {
+      setContent((prev) => (prev.trim().toLowerCase() === `@${cleanMention.toLowerCase()}` ? '' : prev));
+    }
+  }, [open, initialMention]);
 
   if (!open) return null;
 

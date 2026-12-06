@@ -2686,12 +2686,13 @@ export function ProfilePanel({
           }}
         />
       )}
-      {/* Floating + New Post button on own profile */}
-      {isMe && !editing && !subsModal && !composeOpen && (
+      {/* Floating + New Post button on own & other users' profiles */}
+      {!editing && !subsModal && !composeOpen && (
         <button
           id="btn-profile-new-post"
           type="button"
-          aria-label="Create new post"
+          aria-label={isMe ? 'Create new post' : `Post mentioning @${profile.username}`}
+          title={isMe ? 'Create new post' : `Post mentioning @${profile.username}`}
           onClick={() => setComposeOpen(true)}
           style={{
             position: 'fixed',
@@ -2715,18 +2716,17 @@ export function ProfilePanel({
         </button>
       )}
 
-      {isMe && (
-        <ProfileComposeModal
-          user={currentUser}
-          open={composeOpen}
-          onClose={() => setComposeOpen(false)}
-          onPublished={async () => {
-            setSubTab('posts');
-            await loadProfile(true);
-          }}
-          onToast={onToast}
-        />
-      )}
+      <ProfileComposeModal
+        user={currentUser}
+        open={composeOpen}
+        initialMention={!isMe && profile?.username ? profile.username : null}
+        onClose={() => setComposeOpen(false)}
+        onPublished={async () => {
+          if (isMe) setSubTab('posts');
+          await loadProfile(true);
+        }}
+        onToast={onToast}
+      />
 
       {mediaPreview && createPortal(
         <div
