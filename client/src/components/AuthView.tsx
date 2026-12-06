@@ -122,6 +122,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
   const [regRole, setRegRole] = useState<'provider' | 'client'>('provider');
   const [regSex, setRegSex] = useState<'female' | 'male'>('female');
   const [regAlias, setRegAlias] = useState('');
+  const [regUsername, setRegUsername] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regState, setRegState] = useState('Lagos');
@@ -164,6 +165,11 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
     setError(null);
     if (regAlias.trim().length < 2) {
       setError('Enter a display name (at least 2 characters).');
+      return;
+    }
+    const cleanUsername = regUsername.trim().toLowerCase();
+    if (cleanUsername && !/^[a-z0-9_]{3,24}$/.test(cleanUsername)) {
+      setError('Username must be 3–24 lowercase letters, numbers, or underscores.');
       return;
     }
     if (!regDob) {
@@ -259,6 +265,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
           role: regRole,
           sex: regSex,
           displayAlias: regAlias.trim(),
+          ...(regUsername.trim() ? { username: regUsername.trim().toLowerCase() } : {}),
           city: regCity,
           preciseLocation,
           dob: regDob,
@@ -621,6 +628,43 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                     onChange={(e) => setRegAlias(e.target.value)}
                     required
                   />
+                </div>
+
+                <div className="field" style={{ gap: 6 }}>
+                  <label htmlFor="reg-username" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                    Username <span className="muted" style={{ fontWeight: 400 }}>(optional)</span>
+                  </label>
+                  <div style={{ position: 'relative' }}>
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        position: 'absolute',
+                        left: 14,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        color: 'var(--ink-muted)',
+                        fontSize: 15,
+                        fontWeight: 600,
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      @
+                    </span>
+                    <input
+                      id="reg-username"
+                      className="input"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      maxLength={24}
+                      placeholder="your_handle"
+                      style={{ height: 46, borderRadius: 11, padding: '0 14px 0 30px', fontSize: 15, width: '100%' }}
+                      value={regUsername}
+                      onChange={(e) =>
+                        setRegUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 24))
+                      }
+                    />
+                  </div>
                 </div>
 
                 <div className="field" style={{ gap: 6 }}>
