@@ -29,6 +29,7 @@ export function createAuthMiddleware(db) {
       return res.status(401).json({ error: 'User account not found' });
     }
     user.safety_pins_configured = Boolean(user.safety_pins_configured);
+    if (!user.phone || user.phone.startsWith('unset:')) user.phone = '';
 
     // Non-blocking, throttled presence update so auth never adds write latency to reads
     const nowMs = Date.now();

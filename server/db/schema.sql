@@ -4,7 +4,7 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   email TEXT UNIQUE NOT NULL,
-  phone TEXT UNIQUE NOT NULL,
+  phone TEXT UNIQUE,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK(role IN ('provider', 'client', 'admin')),
   sex TEXT NOT NULL DEFAULT 'female' CHECK(sex IN ('male', 'female')),

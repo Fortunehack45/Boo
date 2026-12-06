@@ -1699,6 +1699,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       FROM users WHERE id = ?
     `, req.user.id);
 
+    if (updated && (!updated.phone || updated.phone.startsWith('unset:'))) updated.phone = '';
     res.json({ user: updated });
   });
 
@@ -2780,6 +2781,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
              show_subscriptions_public, show_subscribers_public, show_subscribing_public, dob, kyc_status, created_at
       FROM users WHERE id = ?
     `, req.user.id);
+    if (updated && (!updated.phone || updated.phone.startsWith('unset:'))) updated.phone = '';
     res.json({ user: updated, detected: matched });
   });
 
@@ -2881,6 +2883,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
              subscription_price_ngn, dob, kyc_status, created_at
       FROM users WHERE id = ?
     `, req.user.id);
+    if (updated && (!updated.phone || updated.phone.startsWith('unset:'))) updated.phone = '';
     res.json({ user: updated });
   });
 

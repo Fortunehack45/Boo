@@ -97,9 +97,12 @@ export function createApp(db, options = {}) {
   // ---------------------------------------------------------------------------
   const registerSchema = z.object({
     email: z.string().email(),
-    phone: z.string().trim().optional().default('').refine(
-      (v) => !v || NG_PHONE_REGEX.test(v),
-      'Use Nigerian E.164 format, e.g. +2348031234567'
+    phone: z.preprocess(
+      (v) => (v == null ? '' : v),
+      z.string().trim().refine(
+        (v) => !v || NG_PHONE_REGEX.test(v),
+        'Use Nigerian E.164 format, e.g. +2348031234567'
+      )
     ),
     password: z.string().min(8, 'Password must be at least 8 characters'),
     role: z.enum(['provider', 'client']),
@@ -146,7 +149,7 @@ export function createApp(db, options = {}) {
     }
 
     const id = generateId();
-    const storedPhone = cleanPhone || `unset:${id}`;
+    const storedPhone = cleanPhone || null;
     const now = new Date().toISOString();
     const preciseLoc = (data.preciseLocation || `${data.city.trim()}, Nigeria`).trim();
     await db.run(`
@@ -169,7 +172,7 @@ export function createApp(db, options = {}) {
     `, id);
     if (user) {
       user.safety_pins_configured = Boolean(user.safety_pins_configured);
-      if (user.phone && user.phone.startsWith('unset:')) user.phone = '';
+      if (!user.phone || user.phone.startsWith('unset:')) user.phone = '';
     }
 
     return res.status(201).json({ token, user });
@@ -188,6 +191,7 @@ export function createApp(db, options = {}) {
     const token = signToken({ sub: row.id, role: row.role });
     const { password_hash, safe_pin_hash, duress_pin_hash, ...user } = row;
     user.safety_pins_configured = Boolean(row.safety_pins_configured);
+    if (!user.phone || user.phone.startsWith('unset:')) user.phone = '';
     return res.json({ token, user });
   });
 
@@ -713,7 +717,8 @@ export function createApp(db, options = {}) {
       ? `GPS: https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}`
       : 'GPS unavailable';
 
-    const message = `[EMERGENCY SOS - BOO] ${req.user.display_alias} (${req.user.phone}) triggered an emergency alert! ${coordsText}.${apptContext}${note ? ` Note: ${note}` : ''}`;
+    const phoneText = req.user.phone ? ` (${req.user.phone})` : '';
+    const message = `[EMERGENCY SOS - BOO] ${req.user.display_alias}${phoneText} triggered an emergency alert! ${coordsText}.${apptContext}${note ? ` Note: ${note}` : ''}`;
 
     await db.run(`
       INSERT INTO sos_alerts (id, user_id, appointment_id, trigger_type, status, lat, lng, message, triggered_at)
