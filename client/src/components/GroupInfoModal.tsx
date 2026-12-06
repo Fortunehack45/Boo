@@ -135,7 +135,14 @@ export function GroupInfoModal({
         flexDirection: 'column',
       }}
     >
-      <div className="row-between" style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-hairline)' }}>
+      <div
+        className="row-between"
+        style={{
+          padding: 'calc(12px + var(--safe-top, 0px)) 14px 12px',
+          borderBottom: '1px solid var(--border-hairline)',
+          flexShrink: 0,
+        }}
+      >
         <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Back">
           <ArrowLeft size={20} />
         </button>
@@ -143,7 +150,7 @@ export function GroupInfoModal({
         <div style={{ width: 36 }} />
       </div>
 
-      <div style={{ flex: 1, overflowY: 'auto', paddingBottom: 36 }}>
+      <div style={{ flex: 1, overflowY: 'auto', paddingBottom: 'calc(36px + var(--safe-bottom, 0px))' }}>
         {/* Group Header */}
         <div style={{ textAlign: 'center', padding: '20px 16px 14px' }}>
           <div
