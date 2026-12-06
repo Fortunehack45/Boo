@@ -10,6 +10,7 @@ import {
 import { registerCommunityGroupRoutes } from './community_group.js';
 import { loadMessageReactionDetails, loadMessageReactionsMap, toggleMessageReaction } from '../services/reactions.js';
 import { extractExternalLinkPreview, fetchExternalLinkPreview } from '../services/linkPreview.js';
+import { isPeerDmTyping, setDmTyping } from '../services/typing.js';
 
 const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
 
@@ -3023,7 +3024,15 @@ export function registerSocialRoutes(app, db, requireAuth) {
       },
       isBlockedByMe,
       hasBlockedMe,
+      peerTyping: isPeerDmTyping(req.user.id, peer.id),
     });
+  });
+
+  app.post('/api/messages/typing', requireAuth, async (req, res) => {
+    const peerId = String(req.body?.peerId || '').trim();
+    if (!peerId) return res.status(400).json({ error: 'peerId is required.' });
+    setDmTyping(req.user.id, peerId, Boolean(req.body?.typing));
+    res.json({ ok: true });
   });
 
   app.get('/api/messages/:id/reactions', requireAuth, async (req, res) => {
@@ -3201,6 +3210,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
       INSERT INTO messages (id, sender_id, recipient_id, body, media_type, media_data, duration_sec, reply_to_id, edited_at, is_read, expires_at, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?)
     `, id, req.user.id, peer.id, body, mediaType, mediaData, durationSec, validReplyToId, expiresAt, now);
+
+    setDmTyping(req.user.id, peer.id, false);
 
     const notifPreview =
       body ||

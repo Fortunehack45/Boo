@@ -160,6 +160,9 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!gMsgCols.includes('edited_at')) {
     db.exec('ALTER TABLE group_chat_messages ADD COLUMN edited_at TEXT');
   }
+  if (!gMsgCols.includes('poll_json')) {
+    db.exec('ALTER TABLE group_chat_messages ADD COLUMN poll_json TEXT');
+  }
   return wrapSqlite(db);
 }
 

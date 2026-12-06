@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { generateId } from '../utils/crypto.js';
 import { inspectImagePayloadStrong, inspectVideoPayloadStrong } from '../utils/mediaGuard.js';
 import { loadMessageReactionDetails, loadMessageReactionsMap, toggleMessageReaction } from '../services/reactions.js';
+import { getGroupTypingUsers, setGroupTyping } from '../services/typing.js';
 
 function isVerifiedUser(user) {
   return Boolean(user && (user.kyc_status === 'VERIFIED' || Number(user.org_verified) === 1 || user.org_verified === true));
@@ -12,6 +13,38 @@ function getPublicOrigin(req) {
   const host = req.get('x-forwarded-host') || req.get('host') || 'boo.ng';
   const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
   return `${proto}://${host}`;
+}
+
+function formatGroupPoll(pollJson, currentUserId) {
+  if (!pollJson) return null;
+  try {
+    const parsed = typeof pollJson === 'string' ? JSON.parse(pollJson) : pollJson;
+    if (!parsed || !parsed.question || !Array.isArray(parsed.options)) return null;
+    const votesByUser = parsed.votesByUser && typeof parsed.votesByUser === 'object' ? parsed.votesByUser : {};
+    const counts = parsed.options.map(() => 0);
+    let totalVotes = 0;
+    for (const idx of Object.values(votesByUser)) {
+      const n = Number(idx);
+      if (Number.isInteger(n) && n >= 0 && n < counts.length) {
+        counts[n] += 1;
+        totalVotes += 1;
+      }
+    }
+    const rawMyVote = currentUserId && votesByUser[currentUserId] !== undefined ? Number(votesByUser[currentUserId]) : -1;
+    const myVoteIndex = Number.isInteger(rawMyVote) && rawMyVote >= 0 && rawMyVote < counts.length ? rawMyVote : null;
+    return {
+      question: String(parsed.question),
+      options: parsed.options.map((label, i) => ({
+        label: String(label),
+        count: counts[i],
+        pct: totalVotes > 0 ? Math.round((counts[i] / totalVotes) * 100) : 0,
+      })),
+      totalVotes,
+      myVoteIndex,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function escapeHtml(s) {
@@ -691,6 +724,7 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
         reactions: groupReactionsMap.get(m.id) || [],
         seen_count: seenList.length,
         seen_by: seenList,
+        poll: formatGroupPoll(m.poll_json, req.user.id),
         reply_to: replyTarget
           ? {
               id: replyTarget.id,
@@ -746,7 +780,19 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       messages,
       pinnedMessages,
       members,
+      typingUsers: getGroupTypingUsers(g.id, req.user.id),
     });
+  });
+
+  app.post('/api/groups/:id/typing', requireAuth, async (req, res) => {
+    const myMem = await db.get(
+      'SELECT role FROM group_chat_members WHERE group_id = ? AND user_id = ?',
+      req.params.id,
+      req.user.id
+    );
+    if (!myMem) return res.status(403).json({ error: 'Not a group member.' });
+    setGroupTyping(req.params.id, req.user.id, req.user.display_alias, req.user.avatar_url || '', Boolean(req.body?.typing));
+    res.json({ ok: true });
   });
 
   app.post('/api/groups/:id/messages', requireAuth, async (req, res) => {
@@ -764,17 +810,32 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
     if (Boolean(g.only_admins_send) && myMem.role !== 'admin') {
       return res.status(403).json({ error: 'Only group admins can send messages in this group.' });
     }
+    setGroupTyping(g.id, req.user.id, req.user.display_alias, req.user.avatar_url || '', false);
 
-    const content = String(req.body?.content || '').trim();
+    let content = String(req.body?.content || '').trim();
     const mediaUrl = typeof req.body?.mediaUrl === 'string' ? req.body.mediaUrl.trim() : '';
-    const mediaType = ['text', 'image', 'video', 'gif', 'voice'].includes(req.body?.mediaType)
+    let mediaType = ['text', 'image', 'video', 'gif', 'voice', 'poll'].includes(req.body?.mediaType)
       ? req.body.mediaType
       : mediaUrl
         ? 'image'
         : 'text';
     const replyToId = typeof req.body?.replyToId === 'string' && req.body.replyToId.trim() ? req.body.replyToId.trim() : null;
 
-    if (!content && !mediaUrl) {
+    let pollJson = null;
+    if (req.body?.poll && typeof req.body.poll === 'object') {
+      const q = String(req.body.poll.question || '').trim().slice(0, 180);
+      const opts = Array.isArray(req.body.poll.options)
+        ? req.body.poll.options.map((o) => String(o || '').trim().slice(0, 80)).filter(Boolean).slice(0, 4)
+        : [];
+      if (q.length < 2 || opts.length < 2) {
+        return res.status(400).json({ error: 'Poll question and at least 2 options are required.' });
+      }
+      pollJson = JSON.stringify({ question: q, options: opts, votesByUser: {} });
+      mediaType = 'poll';
+      content = q;
+    }
+
+    if (!content && !mediaUrl && !pollJson) {
       return res.status(400).json({ error: 'Message text or media is required.' });
     }
     if (content.length > 1000) {
@@ -796,8 +857,8 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
     const expiresAt = ttl > 0 ? new Date(Date.now() + ttl * 1000).toISOString() : null;
 
     await db.run(
-      `INSERT INTO group_chat_messages (id, group_id, sender_id, content, media_url, media_type, reply_to_id, is_pinned, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+      `INSERT INTO group_chat_messages (id, group_id, sender_id, content, media_url, media_type, reply_to_id, is_pinned, expires_at, poll_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
       id,
       g.id,
       req.user.id,
@@ -806,6 +867,7 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       mediaType,
       replyToId,
       expiresAt,
+      pollJson,
       now
     );
 
@@ -822,7 +884,7 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
           actorId: req.user.id,
           type: 'MESSAGE',
           title: g.name,
-          body: `${req.user.display_alias}: ${content || (mediaType === 'gif' ? 'Sent a GIF' : 'Sent media')}`,
+          body: `${req.user.display_alias}: ${mediaType === 'poll' ? `📊 ${content}` : content || (mediaType === 'gif' ? 'Sent a GIF' : 'Sent media')}`,
           targetId: g.id,
         });
       }
@@ -842,6 +904,7 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
         reply_to_id: replyToId,
         is_pinned: false,
         expires_at: expiresAt,
+        poll: formatGroupPoll(pollJson, req.user.id),
         created_at: now,
       },
     });
@@ -1132,6 +1195,36 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       msg.id
     );
     res.json({ ok: true, id: msg.id, content, edited_at: now });
+  });
+
+  app.post('/api/groups/:id/messages/:msgId/vote', requireAuth, async (req, res) => {
+    const myMem = await db.get(
+      'SELECT role FROM group_chat_members WHERE group_id = ? AND user_id = ?',
+      req.params.id,
+      req.user.id
+    );
+    if (!myMem) return res.status(403).json({ error: 'Not a group member.' });
+    const msg = await db.get(
+      'SELECT id, poll_json FROM group_chat_messages WHERE id = ? AND group_id = ?',
+      req.params.msgId,
+      req.params.id
+    );
+    if (!msg || !msg.poll_json) return res.status(404).json({ error: 'Poll not found.' });
+    let parsed;
+    try {
+      parsed = JSON.parse(msg.poll_json);
+    } catch {
+      return res.status(400).json({ error: 'Invalid poll data.' });
+    }
+    const optionIndex = Number(req.body?.optionIndex);
+    if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= (parsed.options?.length || 0)) {
+      return res.status(400).json({ error: 'Invalid poll option.' });
+    }
+    const votesByUser = parsed.votesByUser && typeof parsed.votesByUser === 'object' ? { ...parsed.votesByUser } : {};
+    votesByUser[req.user.id] = optionIndex;
+    const nextPollJson = JSON.stringify({ ...parsed, votesByUser });
+    await db.run('UPDATE group_chat_messages SET poll_json = ? WHERE id = ?', nextPollJson, msg.id);
+    res.json({ poll: formatGroupPoll(nextPollJson, req.user.id) });
   });
 
   app.get('/api/groups/:id/messages/:msgId/reactions', requireAuth, async (req, res) => {

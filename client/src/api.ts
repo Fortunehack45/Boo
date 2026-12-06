@@ -296,6 +296,13 @@ export interface GroupMessageSeenUser {
   seen_at: string;
 }
 
+export interface GroupChatPoll {
+  question: string;
+  options: Array<{ label: string; count: number; pct: number }>;
+  totalVotes: number;
+  myVoteIndex: number | null;
+}
+
 export interface GroupChatMessage {
   id: string;
   group_id: string;
@@ -307,7 +314,7 @@ export interface GroupChatMessage {
   sender_org_verified?: boolean;
   content: string;
   media_url: string;
-  media_type: 'text' | 'image' | 'video' | 'gif' | 'voice';
+  media_type: 'text' | 'image' | 'video' | 'gif' | 'voice' | 'poll';
   reply_to_id?: string | null;
   reply_to?: { id: string; sender_alias: string; content: string; media_type: string } | null;
   is_pinned: boolean;
@@ -317,6 +324,7 @@ export interface GroupChatMessage {
   reactions?: MessageReaction[];
   seen_count?: number;
   seen_by?: GroupMessageSeenUser[];
+  poll?: GroupChatPoll | null;
   created_at: string;
 }
 

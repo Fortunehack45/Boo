@@ -2768,3 +2768,23 @@ button, a, [role="button"], .clickable {
   pointer-events: none;
   display: block;
 }
+
+.typing-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-muted);
+  display: inline-block;
+  animation: typingWave 1.1s infinite ease-in-out;
+}
+
+@keyframes typingWave {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-5px);
+    opacity: 1;
+  }
+}

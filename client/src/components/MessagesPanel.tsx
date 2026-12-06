@@ -32,6 +32,7 @@ import { GifPickerModal } from './GifPickerModal';
 import { GroupChatView } from './GroupChatView';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { MessageReactionPills, QuickReactionBar, ReactionDetailsSheet } from './MessageReactionsBar';
+import { TypingBubble } from './TypingBubble';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import {
   apiRequest,
@@ -150,8 +151,33 @@ export function MessagesPanel({
   const [dmReactionDetailsMsg, setDmReactionDetailsMsg] = useState<DirectMessage | null>(null);
   const [dmReactionDetailsList, setDmReactionDetailsList] = useState<MessageReactionDetail[]>([]);
   const [dmReactionDetailsLoading, setDmReactionDetailsLoading] = useState(false);
+  const [peerTyping, setPeerTyping] = useState(false);
+  const lastDmTypingRef = useRef(0);
 
   useEffect(() => subscribeCustomEmojis(setCustomEmojis), []);
+
+  useEffect(() => {
+    if (!activePeerId) return;
+    const hasText = draft.trim().length > 0 && !editingMsg;
+    if (!hasText) {
+      if (lastDmTypingRef.current > 0) {
+        lastDmTypingRef.current = 0;
+        apiRequest('/api/messages/typing', {
+          method: 'POST',
+          body: { peerId: activePeerId, typing: false },
+        }).catch(() => {});
+      }
+      return;
+    }
+    const now = Date.now();
+    if (now - lastDmTypingRef.current >= 2000) {
+      lastDmTypingRef.current = now;
+      apiRequest('/api/messages/typing', {
+        method: 'POST',
+        body: { peerId: activePeerId, typing: true },
+      }).catch(() => {});
+    }
+  }, [draft, activePeerId, editingMsg]);
 
   const openDmReactionDetails = async (msg: DirectMessage) => {
     setDmReactionDetailsMsg(msg);
@@ -346,6 +372,7 @@ export function MessagesPanel({
       threadSettings?: { disappearing_seconds: number; block_screenshots: boolean };
       isBlockedByMe: boolean;
       hasBlockedMe: boolean;
+      peerTyping?: boolean;
     }>(`/api/messages/${peerId}`);
     setPeerInfo(res.peer);
     setMessages(res.messages);
@@ -353,6 +380,7 @@ export function MessagesPanel({
     setDisappearingSeconds(Number(res.threadSettings?.disappearing_seconds || 0));
     setIsBlockedByMe(Boolean(res.isBlockedByMe));
     setHasBlockedMe(Boolean(res.hasBlockedMe));
+    setPeerTyping(Boolean(res.peerTyping));
   };
 
   useEffect(() => {
@@ -378,12 +406,13 @@ export function MessagesPanel({
   useEffect(() => {
     if (!activePeerId) return;
     let active = true;
+    setPeerTyping(false);
     loadChat(activePeerId).catch((err) => {
       if (active) onToast(err instanceof Error ? err.message : 'Unable to load conversation.', true);
     });
     const timer = window.setInterval(() => {
       loadChat(activePeerId).catch(() => {});
-    }, 5000);
+    }, 2500);
     return () => {
       active = false;
       window.clearInterval(timer);
@@ -1980,6 +2009,7 @@ export function MessagesPanel({
                   );
                 })
               )}
+              {peerTyping && <TypingBubble />}
               <div ref={endRef} />
             </div>
 

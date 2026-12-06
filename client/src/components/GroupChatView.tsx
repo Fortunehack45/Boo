@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Edit3, Eye, Image as ImageIcon, Info, Lock, Pin, Reply, Send, Smile, Users, X } from 'lucide-react';
-import { apiRequest, formatRelativeTime, type CustomEmoji, type GroupChatMessage, type GroupChatSummary, type MessageReaction, type MessageReactionDetail, type User } from '../api';
+import { ArrowLeft, BarChart2, Check, Edit3, Eye, Image as ImageIcon, Info, Lock, Pin, Reply, Send, Smile, Users, X } from 'lucide-react';
+import { apiRequest, formatRelativeTime, type CustomEmoji, type GroupChatMessage, type GroupChatPoll, type GroupChatSummary, type MessageReaction, type MessageReactionDetail, type User } from '../api';
 import { analyzeAndPrepareImage } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
 import { EmojiPickerModal, getCachedCustomEmojis, subscribeCustomEmojis } from './EmojiPickerModal';
@@ -9,6 +9,7 @@ import { GroupInfoModal } from './GroupInfoModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { MessageReactionPills, QuickReactionBar, ReactionDetailsSheet } from './MessageReactionsBar';
 import { RichPostText } from './RichPostText';
+import { TypingBubble } from './TypingBubble';
 import { VerifiedBadge } from './VerifiedBadge';
 
 export function GroupChatView({
@@ -47,10 +48,49 @@ export function GroupChatView({
   const [reactionDetailsList, setReactionDetailsList] = useState<MessageReactionDetail[]>([]);
   const [reactionDetailsLoading, setReactionDetailsLoading] = useState(false);
   const [seenDetailsMsg, setSeenDetailsMsg] = useState<GroupChatMessage | null>(null);
+  const [typingUsers, setTypingUsers] = useState<Array<{ user_id: string; display_alias: string; avatar_url?: string }>>([]);
+  const [pollOpen, setPollOpen] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollOptions, setPollOptions] = useState<string[]>(['', '']);
+  const lastTypingSentRef = useRef(0);
   const imgRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
+  const handleVotePoll = async (msgId: string, optionIndex: number) => {
+    try {
+      const res = await apiRequest<{ poll: GroupChatPoll }>(
+        `/api/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(msgId)}/vote`,
+        { method: 'POST', body: { optionIndex } }
+      );
+      setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, poll: res.poll } : m)));
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to vote.', true);
+    }
+  };
+
   useEffect(() => subscribeCustomEmojis(setCustomEmojis), []);
+
+  useEffect(() => {
+    const hasText = draft.trim().length > 0 && !editingMsg;
+    if (!hasText) {
+      if (lastTypingSentRef.current > 0) {
+        lastTypingSentRef.current = 0;
+        apiRequest(`/api/groups/${encodeURIComponent(groupId)}/typing`, {
+          method: 'POST',
+          body: { typing: false },
+        }).catch(() => {});
+      }
+      return;
+    }
+    const now = Date.now();
+    if (now - lastTypingSentRef.current >= 2000) {
+      lastTypingSentRef.current = now;
+      apiRequest(`/api/groups/${encodeURIComponent(groupId)}/typing`, {
+        method: 'POST',
+        body: { typing: true },
+      }).catch(() => {});
+    }
+  }, [draft, groupId, editingMsg]);
 
   const openReactionDetails = async (msg: GroupChatMessage) => {
     setReactionDetailsMsg(msg);
@@ -110,11 +150,13 @@ export function GroupChatView({
         messages: GroupChatMessage[];
         pinnedMessages: GroupChatMessage[];
         members: any[];
+        typingUsers?: Array<{ user_id: string; display_alias: string }>;
       }>(`/api/groups/${encodeURIComponent(groupId)}`);
       setGroup(res.group);
       setMessages(res.messages || []);
       setPinnedMessages(res.pinnedMessages || []);
       setMembers(res.members || []);
+      setTypingUsers(res.typingUsers || []);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to load group.', true);
     }
@@ -122,7 +164,7 @@ export function GroupChatView({
 
   useEffect(() => {
     loadGroup();
-    const timer = window.setInterval(loadGroup, 6000);
+    const timer = window.setInterval(loadGroup, 2500);
     return () => window.clearInterval(timer);
   }, [groupId]);
 
@@ -332,7 +374,22 @@ export function GroupChatView({
                       <strong>{m.reply_to.sender_alias}:</strong> {m.reply_to.content || 'Media'}
                     </div>
                   )}
-                  {m.media_url && (
+                  {m.media_url && (m.media_type === 'video' || /\.(mp4|webm)(\?|$)/i.test(m.media_url)) ? (
+                    <video
+                      src={m.media_url}
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      style={{
+                        maxWidth: '100%',
+                        maxHeight: 220,
+                        borderRadius: 12,
+                        display: 'block',
+                        marginBottom: m.content ? 6 : 0,
+                      }}
+                    />
+                  ) : m.media_url ? (
                     <img
                       src={m.media_url}
                       alt=""
@@ -344,9 +401,73 @@ export function GroupChatView({
                         marginBottom: m.content ? 6 : 0,
                       }}
                     />
+                  ) : null}
+                  {m.poll ? (
+                    <div style={{ minWidth: 210, maxWidth: 260 }}>
+                      <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 8 }}>📊 {m.poll.question}</div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        {m.poll.options.map((opt, idx) => {
+                          const isSelected = m.poll!.myVoteIndex === idx;
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleVotePoll(m.id, idx);
+                              }}
+                              style={{
+                                position: 'relative',
+                                overflow: 'hidden',
+                                textAlign: 'left',
+                                padding: '7px 10px',
+                                borderRadius: 10,
+                                border: isSelected
+                                  ? isMine
+                                    ? '1.5px solid #ffffff'
+                                    : '1.5px solid #10B981'
+                                  : isMine
+                                    ? '1px solid rgba(255,255,255,0.28)'
+                                    : '1px solid var(--border-hairline)',
+                                background: isMine ? 'rgba(0,0,0,0.18)' : 'var(--bg-canvas)',
+                                color: isMine ? '#ffffff' : 'var(--ink-primary)',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <div
+                                style={{
+                                  position: 'absolute',
+                                  top: 0,
+                                  bottom: 0,
+                                  left: 0,
+                                  width: `${opt.pct}%`,
+                                  background: isMine ? 'rgba(255,255,255,0.22)' : 'rgba(16,185,129,0.16)',
+                                  transition: 'width 200ms ease',
+                                }}
+                              />
+                              <div className="row-between" style={{ position: 'relative', zIndex: 1, gap: 8, fontSize: 12.5 }}>
+                                <span className="row" style={{ gap: 5, fontWeight: isSelected ? 700 : 500 }}>
+                                  {isSelected && <Check size={12} />}
+                                  {opt.label}
+                                </span>
+                                <span style={{ fontSize: 11, opacity: 0.85, fontVariantNumeric: 'tabular-nums' }}>
+                                  {opt.pct}% ({opt.count})
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div style={{ fontSize: 11, opacity: 0.78, marginTop: 6 }}>
+                        {m.poll.totalVotes} {m.poll.totalVotes === 1 ? 'vote' : 'votes'}
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {m.content && <RichPostText text={m.content} onOpenProfile={onOpenProfile} />}
+                      {m.content && <LinkPreviewCard text={m.content} compact onDarkBubble={isMine} />}
+                    </>
                   )}
-                  {m.content && <RichPostText text={m.content} onOpenProfile={onOpenProfile} />}
-                  {m.content && <LinkPreviewCard text={m.content} compact onDarkBubble={isMine} />}
                   <div
                     style={{
                       fontSize: 10,
@@ -389,9 +510,10 @@ export function GroupChatView({
                     </span>
                   </div>
                 </div>
+                {isMine && <Avatar name={currentUser.display_alias} avatarUrl={currentUser.avatar_url || undefined} size={26} />}
               </div>
               {m.reactions && m.reactions.length > 0 && (
-                <div style={{ marginLeft: !isMine ? 34 : 0, maxWidth: '82%' }}>
+                <div style={{ marginLeft: !isMine ? 34 : 0, marginRight: isMine ? 34 : 0, maxWidth: '82%' }}>
                   <MessageReactionPills
                     reactions={m.reactions}
                     customEmojis={customEmojis}
@@ -404,6 +526,17 @@ export function GroupChatView({
             </div>
           );
         })}
+        {typingUsers.length > 0 && (
+          <TypingBubble
+            avatarName={typingUsers[0].display_alias}
+            avatarUrl={typingUsers[0].avatar_url}
+            label={
+              typingUsers.length === 1
+                ? `${typingUsers[0].display_alias} is typing…`
+                : `${typingUsers[0].display_alias} and ${typingUsers.length - 1} ${typingUsers.length - 1 === 1 ? 'other' : 'others'} typing…`
+            }
+          />
+        )}
         <div ref={endRef} />
       </div>
 
@@ -510,6 +643,18 @@ export function GroupChatView({
           </button>
           <button type="button" className="btn btn-ghost btn-icon" onClick={() => setEmojiOpen(true)} title="Emojis">
             <Smile size={18} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            onClick={() => {
+              setPollQuestion('');
+              setPollOptions(['', '']);
+              setPollOpen(true);
+            }}
+            title="Create poll"
+          >
+            <BarChart2 size={18} />
           </button>
           <input
             type="text"
@@ -684,7 +829,13 @@ export function GroupChatView({
                       </div>
                     </div>
                     <span className="muted" style={{ fontSize: 11.5, flexShrink: 0 }}>
-                      {formatRelativeTime(viewer.seen_at)}
+                      {(() => {
+                        const d = new Date(viewer.seen_at);
+                        if (Number.isNaN(d.getTime())) return formatRelativeTime(viewer.seen_at);
+                        const isToday = d.toDateString() === new Date().toDateString();
+                        const timeStr = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+                        return isToday ? timeStr : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${timeStr}`;
+                      })()}
                     </span>
                   </div>
                 ))
@@ -738,6 +889,92 @@ export function GroupChatView({
           onShareLinkAsPost={onShareLinkAsPost}
           onToast={onToast}
         />
+      )}
+
+      {pollOpen && (
+        <div className="modal-backdrop" style={{ zIndex: 185 }} onClick={() => setPollOpen(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
+            <div className="row-between" style={{ marginBottom: 12 }}>
+              <h2 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>Create Group Poll</h2>
+              <button type="button" className="btn btn-ghost btn-icon" onClick={() => setPollOpen(false)} aria-label="Close">
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <input
+                className="input"
+                placeholder="Ask a question…"
+                maxLength={180}
+                value={pollQuestion}
+                onChange={(e) => setPollQuestion(e.target.value)}
+              />
+              {pollOptions.map((opt, idx) => (
+                <div key={idx} className="row" style={{ gap: 6 }}>
+                  <input
+                    className="input"
+                    placeholder={`Option ${idx + 1}`}
+                    maxLength={80}
+                    value={opt}
+                    onChange={(e) => {
+                      const next = [...pollOptions];
+                      next[idx] = e.target.value;
+                      setPollOptions(next);
+                    }}
+                    style={{ flex: 1 }}
+                  />
+                  {pollOptions.length > 2 && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon"
+                      onClick={() => setPollOptions(pollOptions.filter((_, i) => i !== idx))}
+                    >
+                      <X size={15} />
+                    </button>
+                  )}
+                </div>
+              ))}
+              {pollOptions.length < 4 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setPollOptions([...pollOptions, ''])}
+                >
+                  + Add option
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ borderRadius: 999, marginTop: 4 }}
+                disabled={sending || pollQuestion.trim().length < 2 || pollOptions.filter((o) => o.trim()).length < 2}
+                onClick={async () => {
+                  if (sending) return;
+                  setSending(true);
+                  try {
+                    await apiRequest(`/api/groups/${encodeURIComponent(groupId)}/messages`, {
+                      method: 'POST',
+                      body: {
+                        mediaType: 'poll',
+                        poll: {
+                          question: pollQuestion.trim(),
+                          options: pollOptions.map((o) => o.trim()).filter(Boolean),
+                        },
+                      },
+                    });
+                    setPollOpen(false);
+                    await loadGroup();
+                  } catch (err) {
+                    onToast(err instanceof Error ? err.message : 'Unable to send poll.', true);
+                  } finally {
+                    setSending(false);
+                  }
+                }}
+              >
+                {sending ? 'Sending…' : 'Send Poll'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
