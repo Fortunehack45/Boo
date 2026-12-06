@@ -384,3 +384,87 @@ CREATE TABLE IF NOT EXISTS poll_votes (
   created_at TEXT NOT NULL,
   PRIMARY KEY (post_id, user_id)
 );
+
+CREATE TABLE IF NOT EXISTS dm_thread_settings (
+  thread_key TEXT PRIMARY KEY,
+  disappearing_seconds INTEGER NOT NULL DEFAULT 0,
+  block_screenshots INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS communities (
+  id TEXT PRIMARY KEY,
+  slug TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  avatar_url TEXT NOT NULL DEFAULT '',
+  banner_url TEXT NOT NULL DEFAULT '',
+  creator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  join_mode TEXT NOT NULL DEFAULT 'open',
+  rules_json TEXT NOT NULL DEFAULT '[]',
+  member_count INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS community_members (
+  community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'member',
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (community_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS group_chats (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  avatar_url TEXT NOT NULL DEFAULT '',
+  creator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  invite_code TEXT UNIQUE NOT NULL,
+  invite_enabled INTEGER NOT NULL DEFAULT 1,
+  disappearing_seconds INTEGER NOT NULL DEFAULT 0,
+  block_screenshots INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS group_chat_members (
+  group_id TEXT NOT NULL REFERENCES group_chats(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'member',
+  muted INTEGER NOT NULL DEFAULT 0,
+  joined_at TEXT NOT NULL,
+  PRIMARY KEY (group_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS group_chat_messages (
+  id TEXT PRIMARY KEY,
+  group_id TEXT NOT NULL REFERENCES group_chats(id) ON DELETE CASCADE,
+  sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  content TEXT NOT NULL DEFAULT '',
+  media_url TEXT NOT NULL DEFAULT '',
+  media_type TEXT NOT NULL DEFAULT '',
+  reply_to_id TEXT,
+  is_pinned INTEGER NOT NULL DEFAULT 0,
+  pinned_at TEXT,
+  pinned_by TEXT,
+  expires_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS custom_emojis (
+  id TEXT PRIMARY KEY,
+  shortcode TEXT UNIQUE NOT NULL,
+  image_url TEXT NOT NULL,
+  is_animated INTEGER NOT NULL DEFAULT 0,
+  creator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  community_id TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_posts_community_created ON posts(community_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_community_members_user ON community_members(user_id, status);
+CREATE INDEX IF NOT EXISTS idx_group_chat_members_user ON group_chat_members(user_id);
+CREATE INDEX IF NOT EXISTS idx_group_chat_messages_group_created ON group_chat_messages(group_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_type_target ON notifications(user_id, type, target_id, created_at);
+

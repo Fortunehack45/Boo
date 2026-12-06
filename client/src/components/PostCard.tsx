@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BarChart2, Bookmark, Edit3, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Repeat2, Share2, Trash2, Users, Video, X } from 'lucide-react';
+import { BarChart2, Bookmark, Edit3, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Pin, Repeat2, Share2, Trash2, Users, Video, X } from 'lucide-react';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatCompactNumber, formatRelativeTime, type FeedPost, type PostMediaItem } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo, type MediaAudit } from '../utils/mediaAuthenticity';
@@ -26,6 +26,10 @@ interface PostCardProps {
   currentUserId?: string;
   onOpenProfile: (usernameOrId: string) => void;
   onOpenPost: (postId: string) => void;
+  onOpenCommunity?: (communityId: string) => void;
+  onJoinGroupCode?: (inviteCode: string) => void;
+  onPinChanged?: () => void;
+  onToast?: (msg: string, isError?: boolean) => void;
   onSharePost: (post: FeedPost) => void;
   onClickHashtag?: (tag: string) => void;
   onLike: (postId: string) => void;
@@ -43,6 +47,10 @@ export function PostCard({
   currentUserId,
   onOpenProfile,
   onOpenPost,
+  onOpenCommunity,
+  onJoinGroupCode,
+  onPinChanged,
+  onToast,
   onSharePost,
   onClickHashtag,
   onLike,
@@ -317,6 +325,45 @@ export function PostCard({
                             <span>Edit post</span>
                           </span>
                           <span className="muted" style={{ fontSize: 11 }}>{editMinsLeft}m left</span>
+                        </button>
+                      )}
+                      {currentUserId && display.author_id === currentUserId && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={async () => {
+                            setMenuOpen(false);
+                            try {
+                              if (post.is_pinned_to_profile) {
+                                await apiRequest(`/api/posts/${encodeURIComponent(targetId)}/pin`, { method: 'DELETE' });
+                                onToast?.('Unpinned from profile.');
+                              } else {
+                                await apiRequest(`/api/posts/${encodeURIComponent(targetId)}/pin`, { method: 'POST' });
+                                onToast?.('Pinned to your profile.');
+                              }
+                              onPinChanged?.();
+                            } catch (err) {
+                              onToast?.(err instanceof Error ? err.message : 'Unable to update pin.', true);
+                            }
+                          }}
+                          style={{
+                            width: '100%',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '10px 12px',
+                            border: 'none',
+                            borderBottom: '1px solid var(--border-hairline)',
+                            background: 'transparent',
+                            color: 'var(--ink-primary)',
+                            fontSize: 13,
+                            fontWeight: 500,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <Pin size={14} />
+                          <span>{post.is_pinned_to_profile ? 'Unpin from profile' : 'Pin to your profile'}</span>
                         </button>
                       )}
                       {canDelete && (
@@ -789,6 +836,67 @@ export function PostCard({
 
               {!editing && display.poll && (
                 <PollCard postId={targetId} poll={display.poll} />
+              )}
+
+              {!editing && display.link_preview && (
+                <div
+                  className="link-preview-card"
+                  onClick={async (e) => {
+                    e.stopPropagation();
+                    if (display.link_preview!.kind === 'community') {
+                      onOpenCommunity?.(display.link_preview!.id);
+                    } else if (onJoinGroupCode) {
+                      onJoinGroupCode(display.link_preview!.code);
+                    } else {
+                      try {
+                        const res = await apiRequest<{ name: string }>(`/api/groups/join/${encodeURIComponent(display.link_preview!.code)}`, {
+                          method: 'POST',
+                        });
+                        onToast?.(`Joined ${res.name}! Open Messages to chat.`);
+                      } catch (err) {
+                        onToast?.(err instanceof Error ? err.message : 'Unable to join group.', true);
+                      }
+                    }
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 48,
+                      height: 48,
+                      borderRadius: display.link_preview.kind === 'community' ? 12 : '50%',
+                      overflow: 'hidden',
+                      background: 'var(--bg-canvas)',
+                      border: '1px solid var(--border-hairline)',
+                      flexShrink: 0,
+                      display: 'grid',
+                      placeItems: 'center',
+                    }}
+                  >
+                    {display.link_preview.avatarUrl ? (
+                      <img
+                        src={display.link_preview.avatarUrl}
+                        alt={display.link_preview.title}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                    ) : (
+                      <Users size={20} color="#10B981" />
+                    )}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {display.link_preview.title}
+                    </div>
+                    <div className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {display.link_preview.description} · {display.link_preview.memberCount.toLocaleString()} {display.link_preview.memberCount === 1 ? 'member' : 'members'}
+                    </div>
+                  </div>
+                  <span
+                    className="btn btn-primary btn-sm"
+                    style={{ borderRadius: 999, height: 28, fontSize: 12, flexShrink: 0 }}
+                  >
+                    {display.link_preview.kind === 'community' ? 'View' : 'Join'}
+                  </span>
+                </div>
               )}
 
               {quotedPost && (

@@ -101,6 +101,33 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!postCols.includes('media_layout')) {
     db.exec("ALTER TABLE posts ADD COLUMN media_layout TEXT NOT NULL DEFAULT 'grid'");
   }
+  if (!postCols.includes('community_id')) {
+    db.exec('ALTER TABLE posts ADD COLUMN community_id TEXT');
+  }
+  if (!postCols.includes('is_community_pinned')) {
+    db.exec('ALTER TABLE posts ADD COLUMN is_community_pinned INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!postCols.includes('link_preview_json')) {
+    db.exec('ALTER TABLE posts ADD COLUMN link_preview_json TEXT');
+  }
+  if (!userCols.includes('pinned_post_id')) {
+    db.exec('ALTER TABLE users ADD COLUMN pinned_post_id TEXT');
+  }
+  if (!userCols.includes('featured_community_id')) {
+    db.exec('ALTER TABLE users ADD COLUMN featured_community_id TEXT');
+  }
+  if (!msgCols.includes('expires_at')) {
+    db.exec('ALTER TABLE messages ADD COLUMN expires_at TEXT');
+  }
+  if (!msgCols.includes('is_pinned')) {
+    db.exec('ALTER TABLE messages ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!msgCols.includes('pinned_at')) {
+    db.exec('ALTER TABLE messages ADD COLUMN pinned_at TEXT');
+  }
+  if (!msgCols.includes('pinned_by')) {
+    db.exec('ALTER TABLE messages ADD COLUMN pinned_by TEXT');
+  }
   const commentCols = db.prepare('PRAGMA table_info(post_comments)').all().map((c) => c.name);
   if (!commentCols.includes('media_items')) {
     db.exec("ALTER TABLE post_comments ADD COLUMN media_items TEXT NOT NULL DEFAULT '[]'");

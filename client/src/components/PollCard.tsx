@@ -164,7 +164,7 @@ export function PollCard({
           })}
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
           {poll.options.map((opt) => {
             const isMine = poll.my_vote === opt.id;
             const isWinner = showResults && opt.pct > 0 && opt.pct === maxPct;
@@ -177,16 +177,16 @@ export function PollCard({
                 style={{
                   position: 'relative',
                   width: '100%',
-                  minHeight: 40,
-                  padding: '9px 14px',
-                  borderRadius: 10,
+                  minHeight: 38,
+                  padding: '8px 12px',
+                  borderRadius: 8,
                   overflow: 'hidden',
                   border: showResults
                     ? isMine
-                      ? '1.5px solid #10B981'
+                      ? '1px solid rgba(16, 185, 129, 0.6)'
                       : '1px solid var(--border-hairline)'
-                    : '1.5px solid rgba(16, 185, 129, 0.55)',
-                  background: 'var(--bg-subtle)',
+                    : '1px solid var(--border-strong)',
+                  background: showResults ? 'transparent' : 'var(--bg-subtle)',
                   color: 'var(--ink-primary)',
                   cursor: showResults ? 'default' : 'pointer',
                   textAlign: 'left',
@@ -194,6 +194,7 @@ export function PollCard({
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 10,
+                  transition: 'background-color 140ms ease, border-color 140ms ease',
                 }}
               >
                 {showResults && (
@@ -203,8 +204,9 @@ export function PollCard({
                       position: 'absolute',
                       inset: '0 auto 0 0',
                       width: `${opt.pct}%`,
-                      background: isWinner ? 'rgba(16, 185, 129, 0.22)' : 'var(--bg-hover)',
-                      transition: 'width 260ms ease',
+                      background: isWinner ? 'rgba(16, 185, 129, 0.2)' : 'var(--bg-hover)',
+                      borderRadius: 6,
+                      transition: 'width 320ms cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
                   />
                 )}
@@ -222,7 +224,22 @@ export function PollCard({
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {opt.label}
                   </span>
-                  {isMine && <Check size={14} strokeWidth={3} style={{ color: '#10B981', flexShrink: 0 }} />}
+                  {showResults && isMine && (
+                    <span
+                      style={{
+                        width: 16,
+                        height: 16,
+                        borderRadius: 999,
+                        background: '#10B981',
+                        color: '#fff',
+                        display: 'inline-grid',
+                        placeItems: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Check size={10} strokeWidth={3} />
+                    </span>
+                  )}
                 </span>
                 {showResults && (
                   <span
@@ -230,8 +247,8 @@ export function PollCard({
                       position: 'relative',
                       zIndex: 1,
                       fontSize: 13.5,
-                      fontWeight: 700,
-                      color: isMine || isWinner ? '#10B981' : 'var(--ink-secondary)',
+                      fontWeight: isMine || isWinner ? 700 : 500,
+                      color: isMine || isWinner ? 'var(--ink-primary)' : 'var(--ink-secondary)',
                       flexShrink: 0,
                     }}
                   >
@@ -245,7 +262,7 @@ export function PollCard({
       )}
 
       <div className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
-        {poll.total_votes} {poll.total_votes === 1 ? 'vote' : 'votes'} · {formatPollRemaining(poll.ends_at, poll.is_ended)}
+        {poll.total_votes.toLocaleString()} {poll.total_votes === 1 ? 'vote' : 'votes'} · {formatPollRemaining(poll.ends_at, poll.is_ended)}
       </div>
     </div>
   );

@@ -1,12 +1,28 @@
+import { useEffect, useMemo, useState } from 'react';
+import { type CustomEmoji } from '../api';
+import { getCachedCustomEmojis, subscribeCustomEmojis } from './EmojiPickerModal';
+
 interface RichPostTextProps {
   text: string;
   onOpenProfile: (username: string) => void;
   onClickHashtag?: (hashtag: string) => void;
 }
 
-const TOKEN_REGEX = /(@[a-zA-Z0-9_]{3,24}|#[a-zA-Z0-9_]{2,32})/g;
+const TOKEN_REGEX = /(@[a-zA-Z0-9_]{3,24}|#[a-zA-Z0-9_]{2,32}|:[a-z0-9_]{2,24}:)/g;
 
 export function RichPostText({ text, onOpenProfile, onClickHashtag }: RichPostTextProps) {
+  const [customEmojis, setCustomEmojis] = useState<CustomEmoji[]>(() => getCachedCustomEmojis());
+
+  useEffect(() => {
+    return subscribeCustomEmojis(setCustomEmojis);
+  }, []);
+
+  const emojiMap = useMemo(() => {
+    const m = new Map<string, CustomEmoji>();
+    for (const e of customEmojis) m.set(e.shortcode.toLowerCase(), e);
+    return m;
+  }, [customEmojis]);
+
   if (!text) return null;
   const parts = text.split(TOKEN_REGEX);
 
@@ -46,6 +62,21 @@ export function RichPostText({ text, onOpenProfile, onClickHashtag }: RichPostTe
               {part}
             </button>
           );
+        }
+        if (part.startsWith(':') && part.endsWith(':') && part.length >= 4) {
+          const code = part.slice(1, -1).toLowerCase();
+          const em = emojiMap.get(code);
+          if (em) {
+            return (
+              <img
+                key={idx}
+                src={em.image_url}
+                alt={part}
+                title={part}
+                className="inline-custom-emoji"
+              />
+            );
+          }
         }
         return <span key={idx}>{part}</span>;
       })}

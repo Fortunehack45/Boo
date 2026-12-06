@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
-import { apiRequest, getCached, setCached, type FeedPost, type ProfileSummary, type User } from '../api';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight, Pin, Plus, Users } from 'lucide-react';
+import { apiRequest, getCached, setCached, type CommunitySummary, type FeedPost, type ProfileSummary, type User } from '../api';
+import { CommunitiesDiscoverModal } from './CommunitiesDiscoverModal';
 import { PostCard } from './PostCard';
 import { ProfileComposeModal } from './ProfileComposeModal';
 import type { ReportTarget } from './ReportUserModal';
 import type { SubscribeTarget } from './SubscribeModal';
+import { SwipePager } from './SwipePager';
 
 interface HomeFeedProps {
   user: User;
@@ -12,6 +14,7 @@ interface HomeFeedProps {
   refreshKey?: number;
   onOpenProfile: (usernameOrId: string) => void;
   onOpenPost: (postId: string) => void;
+  onOpenCommunity?: (communityIdOrSlug: string) => void;
   onSharePost: (post: FeedPost) => void;
   onQuotePost?: (post: FeedPost) => void;
   onClickHashtag: (tag: string) => void;
@@ -25,6 +28,7 @@ export function HomeFeed({
   refreshKey = 0,
   onOpenProfile,
   onOpenPost,
+  onOpenCommunity,
   onSharePost,
   onQuotePost,
   onClickHashtag,
@@ -32,51 +36,98 @@ export function HomeFeed({
   onReportUser,
   onToast,
 }: HomeFeedProps) {
-  const [feedTab, setFeedTab] = useState<'for_you' | 'following'>(() => {
+  const [joinedCommunities, setJoinedCommunities] = useState<CommunitySummary[]>(
+    () => getCached<CommunitySummary[]>('communities:joined') || []
+  );
+  const [activeKey, setActiveKey] = useState<string>(() => {
     const saved = sessionStorage.getItem('aegis_home_tab');
-    return saved === 'following' || saved === 'subscribers' ? 'following' : 'for_you';
+    return saved || 'for_you';
   });
-  const [posts, setPosts] = useState<FeedPost[]>(() => getCached<FeedPost[]>(`feed:${feedTab}`) || []);
-  const [loading, setLoading] = useState(() => !getCached<FeedPost[]>(`feed:${feedTab}`));
+  const [postsByTab, setPostsByTab] = useState<Record<string, FeedPost[]>>(() => ({
+    for_you: getCached<FeedPost[]>('feed:for_you') || [],
+    following: getCached<FeedPost[]>('feed:following') || [],
+  }));
+  const [loadingByTab, setLoadingByTab] = useState<Record<string, boolean>>({});
   const [composeOpen, setComposeOpen] = useState(false);
+  const [discoverOpen, setDiscoverOpen] = useState(false);
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  useEffect(() => {
-    sessionStorage.setItem('aegis_home_tab', feedTab);
-  }, [feedTab]);
+  const tabs = useMemo(
+    () => [
+      { key: 'for_you', label: 'For You', community: null as CommunitySummary | null },
+      { key: 'following', label: 'Following', community: null as CommunitySummary | null },
+      ...joinedCommunities.map((c) => ({
+        key: `community:${c.id}`,
+        label: c.name,
+        community: c,
+      })),
+    ],
+    [joinedCommunities]
+  );
 
-  const loadFeed = async (tab = feedTab, silent = false) => {
-    const cached = getCached<FeedPost[]>(`feed:${tab}`);
-    if (cached && !silent) {
-      setPosts(cached);
-      setLoading(false);
-    } else if (!silent) {
-      setLoading(true);
-    }
+  const activeIndex = Math.max(0, tabs.findIndex((t) => t.key === activeKey));
+  const resolvedKey = tabs[activeIndex]?.key || 'for_you';
+  const activeCommunity = tabs[activeIndex]?.community || null;
+
+  const loadJoinedCommunities = async () => {
     try {
-      const res = await apiRequest<{ posts: FeedPost[] }>(`/api/feed?tab=${tab}`);
-      setPosts(res.posts);
-      setCached(`feed:${tab}`, res.posts);
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Unable to load feed.', true);
-    } finally {
-      setLoading(false);
+      const res = await apiRequest<{ joined: CommunitySummary[] }>('/api/communities');
+      const list = res.joined || [];
+      setJoinedCommunities(list);
+      setCached('communities:joined', list);
+    } catch {
+      // keep cached
     }
   };
 
   useEffect(() => {
-    loadFeed(feedTab, false);
-  }, [feedTab]);
+    loadJoinedCommunities();
+  }, [user.id, refreshKey]);
 
   useEffect(() => {
-    if (refreshKey > 0) loadFeed(feedTab, true);
+    sessionStorage.setItem('aegis_home_tab', resolvedKey);
+    tabRefs.current[resolvedKey]?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, [resolvedKey]);
+
+  const loadFeed = async (tabKey = resolvedKey, silent = false) => {
+    const cached = getCached<FeedPost[]>(`feed:${tabKey}`);
+    if (cached && !silent) {
+      setPostsByTab((prev) => ({ ...prev, [tabKey]: cached }));
+    } else if (!silent) {
+      setLoadingByTab((prev) => ({ ...prev, [tabKey]: true }));
+    }
+    try {
+      const url = tabKey.startsWith('community:')
+        ? `/api/feed?tab=community&communityId=${encodeURIComponent(tabKey.slice('community:'.length))}`
+        : `/api/feed?tab=${tabKey}`;
+      const res = await apiRequest<{ posts: FeedPost[] }>(url);
+      setPostsByTab((prev) => ({ ...prev, [tabKey]: res.posts || [] }));
+      setCached(`feed:${tabKey}`, res.posts || []);
+    } catch (err) {
+      if (!silent) onToast(err instanceof Error ? err.message : 'Unable to load feed.', true);
+    } finally {
+      setLoadingByTab((prev) => ({ ...prev, [tabKey]: false }));
+    }
+  };
+
+  useEffect(() => {
+    loadFeed(resolvedKey, Boolean(postsByTab[resolvedKey]?.length));
+  }, [resolvedKey]);
+
+  useEffect(() => {
+    if (refreshKey > 0) loadFeed(resolvedKey, true);
   }, [refreshKey]);
 
   const patchPostInFeed = (postId: string, updater: (p: FeedPost) => FeedPost) => {
-    setPosts((prev) =>
-      prev.map((item) =>
-        item.id === postId || item.original_post?.id === postId ? updater(item) : item
-      )
-    );
+    setPostsByTab((prev) => {
+      const next: Record<string, FeedPost[]> = {};
+      for (const [k, list] of Object.entries(prev)) {
+        next[k] = list.map((item) =>
+          item.id === postId || item.original_post?.id === postId ? updater(item) : item
+        );
+      }
+      return next;
+    });
   };
 
   const handleLike = async (postId: string) => {
@@ -129,115 +180,171 @@ export function HomeFeed({
 
   return (
     <div>
-      {/* Native Underline Tabs: For You | Following */}
-      <div className="underline-tabs" role="tablist" aria-label="Feed filter">
+      {/* Scrollable Horizontal Underline Tabs: For You | Following | Joined Communities | + */}
+      <div className="underline-tabs scrollable-tabs" role="tablist" aria-label="Feed filter" style={{ alignItems: 'center' }}>
+        {tabs.map((t) => (
+          <button
+            key={t.key}
+            ref={(el) => {
+              tabRefs.current[t.key] = el;
+            }}
+            id={t.key === 'for_you' ? 'tab-for-you' : t.key === 'following' ? 'tab-following' : `tab-${t.key}`}
+            type="button"
+            role="tab"
+            aria-selected={resolvedKey === t.key}
+            className={`underline-tab ${resolvedKey === t.key ? 'active' : ''}`}
+            style={{ flex: '0 0 auto', minWidth: t.community ? undefined : 96 }}
+            onClick={() => setActiveKey(t.key)}
+          >
+            {t.label}
+          </button>
+        ))}
         <button
-          id="tab-for-you"
           type="button"
-          role="tab"
-          aria-selected={feedTab === 'for_you'}
-          className={`underline-tab ${feedTab === 'for_you' ? 'active' : ''}`}
-          onClick={() => setFeedTab('for_you')}
+          className="underline-tab"
+          aria-label="Discover or create communities"
+          title="Discover or create communities"
+          style={{ flex: '0 0 auto', padding: '0 14px', color: '#10B981' }}
+          onClick={() => setDiscoverOpen(true)}
         >
-          For You
-        </button>
-        <button
-          id="tab-following"
-          type="button"
-          role="tab"
-          aria-selected={feedTab === 'following'}
-          className={`underline-tab ${feedTab === 'following' ? 'active' : ''}`}
-          onClick={() => setFeedTab('following')}
-        >
-          Following
+          <Plus size={17} />
         </button>
       </div>
 
-      {/* Feed List */}
-      {loading && posts.length === 0 ? (
-        <div aria-busy="true" aria-label="Loading feed">
-          {[0, 1, 2].map((idx) => (
-            <div
-              key={idx}
-              style={{
-                display: 'flex',
-                gap: 12,
-                padding: '14px 16px',
-                borderBottom: '1px solid var(--border-hairline)',
-              }}
-            >
-              <div className="boo-skeleton" style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0 }} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="row-between" style={{ marginBottom: 8 }}>
-                  <div className="row" style={{ gap: 6 }}>
-                    <div className="boo-skeleton" style={{ width: 92, height: 14, borderRadius: 6 }} />
-                    <div className="boo-skeleton" style={{ width: 64, height: 13, borderRadius: 6 }} />
+      {/* Horizontal 60fps Swipe Pager across For You, Following, and Joined Communities */}
+      <SwipePager
+        activeIndex={activeIndex}
+        onChangeIndex={(idx) => {
+          const target = tabs[idx];
+          if (target) setActiveKey(target.key);
+        }}
+      >
+        {tabs.map((t) => {
+          const list = postsByTab[t.key] || [];
+          const isLoading = Boolean(loadingByTab[t.key]) && list.length === 0;
+          return (
+            <div key={t.key}>
+              {t.community && (
+                <div
+                  className="row-between clickable"
+                  onClick={() => onOpenCommunity?.(t.community!.id)}
+                  style={{
+                    padding: '10px 16px',
+                    borderBottom: '1px solid var(--border-hairline)',
+                    background: 'var(--bg-subtle)',
+                  }}
+                >
+                  <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                    <div
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: 8,
+                        overflow: 'hidden',
+                        background: 'var(--bg-canvas)',
+                        display: 'grid',
+                        placeItems: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {t.community.avatar_url ? (
+                        <img src={t.community.avatar_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      ) : (
+                        <Users size={15} color="#10B981" />
+                      )}
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, fontSize: 13.5 }}>{t.community.name}</div>
+                      <div className="muted" style={{ fontSize: 11.5 }}>
+                        {t.community.member_count.toLocaleString()} {t.community.member_count === 1 ? 'member' : 'members'} · Rules & Info
+                      </div>
+                    </div>
                   </div>
-                  <div className="boo-skeleton" style={{ width: 26, height: 12, borderRadius: 6 }} />
+                  <ChevronRight size={16} className="muted" />
                 </div>
-                <div className="boo-skeleton" style={{ width: '94%', height: 13, borderRadius: 6, marginBottom: 6 }} />
-                <div className="boo-skeleton" style={{ width: idx === 1 ? '82%' : '66%', height: 13, borderRadius: 6, marginBottom: 10 }} />
-                {idx !== 1 && (
-                  <div className="boo-skeleton" style={{ width: '100%', height: 200, borderRadius: 14, marginBottom: 10 }} />
-                )}
-                <div style={{ display: 'flex', justifyContent: 'space-between', maxWidth: 260, paddingTop: 4 }}>
-                  <div className="boo-skeleton" style={{ width: 32, height: 14, borderRadius: 999 }} />
-                  <div className="boo-skeleton" style={{ width: 32, height: 14, borderRadius: 999 }} />
-                  <div className="boo-skeleton" style={{ width: 32, height: 14, borderRadius: 999 }} />
-                  <div className="boo-skeleton" style={{ width: 32, height: 14, borderRadius: 999 }} />
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : posts.length === 0 ? (
-        <div className="section-pad" style={{ textAlign: 'center', padding: 36 }}>
-          <div style={{ fontWeight: 600 }}>No posts yet</div>
-          <p className="muted" style={{ margin: '4px 0 0', fontSize: 13.5 }}>
-            {feedTab === 'following'
-              ? 'Follow people in Search to see their posts here.'
-              : 'Share the first post with the community.'}
-          </p>
-        </div>
-      ) : (
-        posts.map((post) => (
-          <PostCard
-            key={post.id}
-            post={post}
-            currentUserId={user.id}
-            onOpenProfile={onOpenProfile}
-            onOpenPost={onOpenPost}
-            onSharePost={onSharePost}
-            onClickHashtag={onClickHashtag}
-            onLike={handleLike}
-            onRepost={handleRepost}
-            onQuotePost={onQuotePost}
-            onBookmark={handleBookmark}
-            onEdit={async (postId, payload) => {
-              try {
-                await apiRequest(`/api/posts/${postId}`, { method: 'PATCH', body: payload });
-                await loadFeed(feedTab, true);
-                onToast('Post updated.');
-              } catch (err) {
-                onToast(err instanceof Error ? err.message : 'Unable to edit post.', true);
-              }
-            }}
-            onDelete={async (postId) => {
-              try {
-                await apiRequest(`/api/posts/${postId}`, { method: 'DELETE' });
-                await loadFeed(feedTab, true);
-                onToast('Post deleted.');
-              } catch (err) {
-                onToast(err instanceof Error ? err.message : 'Unable to delete post.', true);
-              }
-            }}
-            onReportUser={onReportUser}
-            onRequestSubscribe={onRequestSubscribe}
-          />
-        ))
-      )}
+              )}
 
-      {/* Floating + New Post FAB matching Profile page */}
+              {isLoading ? (
+                <div aria-busy="true" aria-label="Loading feed">
+                  {[0, 1, 2].map((idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        display: 'flex',
+                        gap: 12,
+                        padding: '14px 16px',
+                        borderBottom: '1px solid var(--border-hairline)',
+                      }}
+                    >
+                      <div className="boo-skeleton" style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0 }} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="boo-skeleton" style={{ width: 120, height: 14, borderRadius: 6, marginBottom: 8 }} />
+                        <div className="boo-skeleton" style={{ width: '92%', height: 13, borderRadius: 6, marginBottom: 6 }} />
+                        <div className="boo-skeleton" style={{ width: '66%', height: 13, borderRadius: 6 }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : list.length === 0 ? (
+                <div className="section-pad" style={{ textAlign: 'center', padding: 36 }}>
+                  <div style={{ fontWeight: 600 }}>No posts yet</div>
+                  <p className="muted" style={{ margin: '4px 0 0', fontSize: 13.5 }}>
+                    {t.key === 'following'
+                      ? 'Follow people in Search to see their posts here.'
+                      : t.community
+                        ? `Be the first to post in ${t.community.name}.`
+                        : 'Share the first post with the community.'}
+                  </p>
+                </div>
+              ) : (
+                list.map((post) => (
+                  <div key={post.id}>
+                    {t.community && post.is_community_pinned && (
+                      <div className="muted row" style={{ gap: 6, padding: '8px 16px 0', fontSize: 12, fontWeight: 600 }}>
+                        <Pin size={12} /> Pinned by Community mods
+                      </div>
+                    )}
+                    <PostCard
+                      post={post}
+                      currentUserId={user.id}
+                      onOpenProfile={onOpenProfile}
+                      onOpenPost={onOpenPost}
+                      onOpenCommunity={onOpenCommunity}
+                      onSharePost={onSharePost}
+                      onClickHashtag={onClickHashtag}
+                      onLike={handleLike}
+                      onRepost={handleRepost}
+                      onQuotePost={onQuotePost}
+                      onBookmark={handleBookmark}
+                      onEdit={async (postId, payload) => {
+                        try {
+                          await apiRequest(`/api/posts/${postId}`, { method: 'PATCH', body: payload });
+                          await loadFeed(t.key, true);
+                          onToast('Post updated.');
+                        } catch (err) {
+                          onToast(err instanceof Error ? err.message : 'Unable to edit post.', true);
+                        }
+                      }}
+                      onDelete={async (postId) => {
+                        try {
+                          await apiRequest(`/api/posts/${postId}`, { method: 'DELETE' });
+                          await loadFeed(t.key, true);
+                          onToast('Post deleted.');
+                        } catch (err) {
+                          onToast(err instanceof Error ? err.message : 'Unable to delete post.', true);
+                        }
+                      }}
+                      onReportUser={onReportUser}
+                      onRequestSubscribe={onRequestSubscribe}
+                    />
+                  </div>
+                ))
+              )}
+            </div>
+          );
+        })}
+      </SwipePager>
+
       {!composeOpen && (
         <button
           id="btn-home-new-post"
@@ -269,9 +376,22 @@ export function HomeFeed({
       <ProfileComposeModal
         user={user}
         open={composeOpen}
+        defaultCommunity={activeCommunity}
         onClose={() => setComposeOpen(false)}
         onPublished={async () => {
-          await loadFeed(feedTab, true);
+          await loadFeed(resolvedKey, true);
+        }}
+        onToast={onToast}
+      />
+
+      <CommunitiesDiscoverModal
+        open={discoverOpen}
+        user={user}
+        onClose={() => setDiscoverOpen(false)}
+        onJoinedChange={loadJoinedCommunities}
+        onOpenCommunity={(cid) => {
+          if (onOpenCommunity) onOpenCommunity(cid);
+          else setActiveKey(`community:${cid}`);
         }}
         onToast={onToast}
       />

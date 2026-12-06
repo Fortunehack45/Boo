@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { BarChart2, CheckCircle2, Clapperboard, Globe, Image as ImageIcon, Loader2, Lock, MapPin, Plus, Scissors, Video, X } from 'lucide-react';
-import { apiRequest, type FeedPost, type User } from '../api';
+import { BarChart2, CheckCircle2, Clapperboard, Globe, Image as ImageIcon, Loader2, Lock, MapPin, Plus, Scissors, Smile, Users, Video, X } from 'lucide-react';
+import { apiRequest, type CommunitySummary, type FeedPost, type User } from '../api';
 import {
   analyzeAndPrepareImage,
   analyzeAndPrepareVideo,
@@ -8,6 +8,7 @@ import {
 } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
 import { Dropdown } from './Dropdown';
+import { EmojiPickerModal } from './EmojiPickerModal';
 import { GifPickerModal } from './GifPickerModal';
 import {
   detectTriggerToken,
@@ -33,6 +34,7 @@ interface ProfileComposeModalProps {
   user: User;
   open: boolean;
   quotedPost?: FeedPost | null;
+  defaultCommunity?: CommunitySummary | null;
   initialVideoFile?: File | null;
   initialSoundCredit?: string | null;
   onClose: () => void;
@@ -44,6 +46,7 @@ export function ProfileComposeModal({
   user,
   open,
   quotedPost = null,
+  defaultCommunity = null,
   initialVideoFile = null,
   initialSoundCredit = null,
   onClose,
@@ -61,7 +64,13 @@ export function ProfileComposeModal({
   const [studioOpen, setStudioOpen] = useState(false);
   const [editingMediaItem, setEditingMediaItem] = useState<PendingMediaItem | null>(null);
   const [gifPickerOpen, setGifPickerOpen] = useState(false);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [targetCommunity, setTargetCommunity] = useState<CommunitySummary | null>(defaultCommunity);
   const [pollOpen, setPollOpen] = useState(false);
+
+  useEffect(() => {
+    if (open) setTargetCommunity(defaultCommunity || null);
+  }, [open, defaultCommunity]);
   const [pollOptions, setPollOptions] = useState<Array<{ label: string; imageUrl: string }>>([
     { label: '', imageUrl: '' },
     { label: '', imageUrl: '' },
@@ -386,6 +395,7 @@ export function ProfileComposeModal({
           quotedPostId: resolvedQuoted ? resolvedQuoted.id : null,
           hideLocation,
           subscribersOnly,
+          communityId: targetCommunity ? targetCommunity.id : null,
           ...(hasValidPoll ? { poll: { options: validPollOptions, durationHours: pollDurationHours } } : {}),
         },
       });
@@ -514,6 +524,17 @@ export function ProfileComposeModal({
                     </>
                   )}
                 </button>
+                {targetCommunity && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    style={{ height: 26, fontSize: 12, fontWeight: 600, padding: '0 10px', borderRadius: 999, color: '#10B981' }}
+                    onClick={() => setTargetCommunity(null)}
+                    title="Click to post to main feed instead"
+                  >
+                    <Users size={11} /> {targetCommunity.name} <X size={11} />
+                  </button>
+                )}
                 {subscribersOnly && (
                   <span className="muted" style={{ fontSize: 11.5 }}>
                     Blurred for non-subscribers · ₦{(user.subscription_price_ngn ?? 5000).toLocaleString('en-NG')}/mo
@@ -907,6 +928,14 @@ export function ProfileComposeModal({
             <button
               type="button"
               className="btn btn-ghost btn-icon"
+              title="Insert emoji or custom live emoji"
+              onClick={() => setEmojiPickerOpen(true)}
+            >
+              <Smile size={19} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
               title="Boo Video Studio"
               style={{ color: 'var(--safe-emerald)' }}
               disabled={scanningMedia || pendingMedia.length >= 6}
@@ -946,6 +975,14 @@ export function ProfileComposeModal({
           </span>
         </div>
       </form>
+
+      <EmojiPickerModal
+        open={emojiPickerOpen}
+        currentUserId={user.id}
+        onClose={() => setEmojiPickerOpen(false)}
+        onSelect={(token) => setContent((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${token} `)}
+        onToast={onToast}
+      />
 
       <GifPickerModal
         open={gifPickerOpen}

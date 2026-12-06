@@ -7,6 +7,7 @@ import {
   getTrendingTopics,
   rankSearchCreators,
 } from '../services/algorithm.js';
+import { registerCommunityGroupRoutes } from './community_group.js';
 
 const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
 
@@ -163,6 +164,12 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
     db.all(`SELECT post_id, option_id, COUNT(*) as c FROM poll_votes WHERE post_id IN (${tIn}) GROUP BY post_id, option_id`, ...targetIds).catch(() => []),
     db.all(`SELECT post_id, option_id FROM poll_votes WHERE user_id = ? AND post_id IN (${tIn})`, viewerId, ...targetIds).catch(() => []),
   ]);
+
+  const communityIds = Array.from(new Set(rawPosts.map((r) => r.community_id).filter(Boolean)));
+  const communityRows = communityIds.length > 0
+    ? await db.all(`SELECT id, slug, name, avatar_url FROM communities WHERE id IN (${makeIn(communityIds)})`, ...communityIds).catch(() => [])
+    : [];
+  const communityMap = new Map(communityRows.map((c) => [c.id, c]));
 
   const toCountMap = (rows) => {
     const m = new Map();
@@ -354,9 +361,32 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
 
     const quotedPost = originalPost ? originalPost.quoted_post : hydrateQuotedSync(p.quoted_post_id);
 
+    let parsedLinkPreview = null;
+    if (p.link_preview_json) {
+      try {
+        parsedLinkPreview = JSON.parse(p.link_preview_json);
+      } catch {
+        parsedLinkPreview = null;
+      }
+    }
+    const comm = p.community_id ? communityMap.get(p.community_id) : null;
+
     return {
       ...hydratedSelf,
       poll: resolvedPoll,
+      community: comm
+        ? {
+            id: comm.id,
+            slug: comm.slug,
+            name: comm.name,
+            avatar_url:
+              mediaOrigin && comm.avatar_url && comm.avatar_url.startsWith('data:')
+                ? `${mediaOrigin}/api/communities/${comm.id}/avatar`
+                : comm.avatar_url || '',
+          }
+        : null,
+      is_community_pinned: Boolean(p.is_community_pinned),
+      link_preview: parsedLinkPreview,
       quoted_post: quotedPost || null,
       tagged_users: tagged,
       hashtags,
@@ -463,8 +493,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
   // 1. HOME FEED (For You & Subscribers) + POSTS / REPOSTS / COLLABS
   // ---------------------------------------------------------------------------
   app.get('/api/feed', requireAuth, async (req, res) => {
+    const communityId = typeof req.query.communityId === 'string' ? req.query.communityId.trim() : '';
+    const isCommunityTab = req.query.tab === 'community' && Boolean(communityId);
     const isFollowingTab = req.query.tab === 'following' || req.query.tab === 'subscribers';
-    const tab = isFollowingTab ? 'following' : 'for_you';
+    const tab = isCommunityTab ? 'community' : isFollowingTab ? 'following' : 'for_you';
 
     const baseSelect = `
       SELECT
@@ -478,8 +510,14 @@ export function registerSocialRoutes(app, db, requireAuth) {
       LEFT JOIN users cu ON cu.id = p.collab_user_id
     `;
 
-    const rows =
-      tab === 'following'
+    const rows = isCommunityTab
+      ? await db.all(`
+          ${baseSelect}
+          WHERE p.community_id = ?
+          ORDER BY p.is_community_pinned DESC, p.created_at DESC
+          LIMIT 50
+        `, communityId)
+      : tab === 'following'
         ? await db.all(`
             ${baseSelect}
             WHERE p.author_id IN (SELECT target_user_id FROM follows WHERE follower_id = ?)
@@ -496,7 +534,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const orderedRows = tab === 'for_you' ? await rankForYouFeed(db, rows, req.user) : rows;
 
-    res.json({ tab, posts: await hydratePosts(db, orderedRows, req.user.id, getPublicOrigin(req)) });
+    res.json({ tab, communityId: isCommunityTab ? communityId : null, posts: await hydratePosts(db, orderedRows, req.user.id, getPublicOrigin(req)) });
   });
 
   app.get('/api/reels', requireAuth, async (req, res) => {
@@ -589,6 +627,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     taggedUserIds: z.array(z.string()).max(10).optional().default([]),
     hideLocation: z.boolean().optional(),
     subscribersOnly: z.boolean().optional().default(false),
+    communityId: z.string().nullable().optional(),
     poll: z.object({
       options: z.array(pollOptionInputSchema).min(2, 'Polls need at least 2 options.').max(4, 'Polls support up to 4 options.'),
       durationHours: z.number().int().min(1).max(168).optional().default(24),
@@ -600,10 +639,23 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid post' });
     }
-    const { content, mediaUrl, mediaItems, mediaLayout, collabUserId, quotedPostId, taggedUserIds, hideLocation, subscribersOnly, poll } = parsed.data;
+    const { content, mediaUrl, mediaItems, mediaLayout, collabUserId, quotedPostId, taggedUserIds, hideLocation, subscribersOnly, communityId, poll } = parsed.data;
     const trimmedContent = content.trim();
     if (!trimmedContent && mediaItems.length === 0 && !mediaUrl.trim() && !quotedPostId && !poll) {
       return res.status(400).json({ error: 'Add text, a poll, photo(s), GIF, or video(s) to post.' });
+    }
+
+    let resolvedCommunityId = null;
+    if (communityId) {
+      const mem = await db.get(
+        "SELECT status FROM community_members WHERE community_id = ? AND user_id = ? AND status = 'active'",
+        communityId,
+        req.user.id
+      );
+      if (!mem) {
+        return res.status(403).json({ error: 'Join this community before posting in it.' });
+      }
+      resolvedCommunityId = communityId;
     }
 
     let resolvedQuotedId = null;
@@ -693,10 +745,55 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const id = generateId();
     const now = new Date().toISOString();
+
+    // Detect internal /g/:inviteCode or /c/:slugOrId links for rich link preview cards
+    let linkPreviewJson = null;
+    const origin = getPublicOrigin(req);
+    const groupLinkMatch = trimmedContent.match(/(?:https?:\/\/[^\s]+)?\/g\/([a-zA-Z0-9_-]{4,32})/);
+    const commLinkMatch = !groupLinkMatch && trimmedContent.match(/(?:https?:\/\/[^\s]+)?\/c\/([a-zA-Z0-9_-]{2,64})/);
+    if (groupLinkMatch) {
+      const grp = await db.get(
+        `SELECT g.id, g.name, g.description, g.avatar_url, g.invite_code, g.invite_enabled,
+                (SELECT COUNT(*) FROM group_chat_members m WHERE m.group_id = g.id) as member_count
+         FROM group_chats g WHERE g.invite_code = ?`,
+        groupLinkMatch[1]
+      );
+      if (grp && grp.invite_enabled) {
+        linkPreviewJson = JSON.stringify({
+          kind: 'group',
+          id: grp.id,
+          code: grp.invite_code,
+          title: grp.name,
+          description: grp.description || 'Boo Group Chat',
+          avatarUrl: grp.avatar_url && grp.avatar_url.startsWith('http') ? grp.avatar_url : `${origin}/api/groups/${grp.id}/avatar`,
+          memberCount: Number(grp.member_count || 1),
+        });
+      }
+    } else if (commLinkMatch) {
+      const comm = await db.get(
+        `SELECT c.id, c.slug, c.name, c.description, c.avatar_url,
+                (SELECT COUNT(*) FROM community_members m WHERE m.community_id = c.id AND m.status = 'active') as member_count
+         FROM communities c WHERE c.slug = ? OR c.id = ?`,
+        commLinkMatch[1],
+        commLinkMatch[1]
+      );
+      if (comm) {
+        linkPreviewJson = JSON.stringify({
+          kind: 'community',
+          id: comm.id,
+          code: comm.slug || comm.id,
+          title: comm.name,
+          description: comm.description || 'Boo Community',
+          avatarUrl: comm.avatar_url && comm.avatar_url.startsWith('http') ? comm.avatar_url : `${origin}/api/communities/${comm.id}/avatar`,
+          memberCount: Number(comm.member_count || 1),
+        });
+      }
+    }
+
     await db.run(`
-      INSERT INTO posts (id, author_id, content, media_url, media_items, media_layout, post_type, original_post_id, quoted_post_id, collab_user_id, location_tag, subscribers_only, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
-    `, 
+      INSERT INTO posts (id, author_id, content, media_url, media_items, media_layout, post_type, original_post_id, quoted_post_id, collab_user_id, location_tag, subscribers_only, community_id, link_preview_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)
+    `,
       id,
       req.user.id,
       trimmedContent,
@@ -708,6 +805,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
       isCollab ? collabUserId : null,
       resolvedLocation,
       subscribersOnly ? 1 : 0,
+      resolvedCommunityId,
+      linkPreviewJson,
       now
     );
 
@@ -1532,6 +1631,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         subscription_price_ngn, kyc_status,
         is_organization, org_verified, org_name, org_registration_number, org_status, verified_at,
         website_url, profile_links, avatar_shape,
+        pinned_post_id, featured_community_id,
         created_at
       FROM users
       WHERE id = ? OR lower(username) = lower(?)
@@ -1708,6 +1808,40 @@ export function registerSocialRoutes(app, db, requireAuth) {
           ),
         ]);
 
+    let featuredCommunity = null;
+    if (profile.featured_community_id) {
+      const fc = await db.get(
+        `SELECT c.id, c.slug, c.name, c.description, c.avatar_url,
+                (SELECT COUNT(*) FROM community_members m WHERE m.community_id = c.id AND m.status = 'active') as member_count
+         FROM communities c
+         JOIN community_members cm ON cm.community_id = c.id AND cm.user_id = ? AND cm.status = 'active'
+         WHERE c.id = ?`,
+        profile.id,
+        profile.featured_community_id
+      ).catch(() => null);
+      if (fc) {
+        const origin = getPublicOrigin(req);
+        featuredCommunity = {
+          id: fc.id,
+          slug: fc.slug,
+          name: fc.name,
+          description: fc.description || '',
+          avatar_url:
+            fc.avatar_url && fc.avatar_url.startsWith('data:')
+              ? `${origin}/api/communities/${fc.id}/avatar`
+              : fc.avatar_url || '',
+          member_count: Number(fc.member_count || 1),
+        };
+      }
+    }
+
+    const orderedPosts = profile.pinned_post_id
+      ? [
+          ...posts.filter((p) => p.id === profile.pinned_post_id).map((p) => ({ ...p, is_pinned_to_profile: true })),
+          ...posts.filter((p) => p.id !== profile.pinned_post_id),
+        ]
+      : posts;
+
     res.json({
       profile: {
         ...profile,
@@ -1724,6 +1858,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
         website_url: profile.website_url || '',
         profile_links: profileLinks,
         avatar_shape: profile.avatar_shape || 'auto',
+        pinned_post_id: profile.pinned_post_id || null,
+        featured_community: featuredCommunity,
         known_followers_count: knownFollowerRows.length,
         known_followers: knownFollowerRows.slice(0, 3),
         post_notification_mode: postNotifPref?.mode || 'off',
@@ -1732,12 +1868,49 @@ export function registerSocialRoutes(app, db, requireAuth) {
         health_pass: healthPass || null,
         username_history: usernameHistory,
       },
-      posts,
+      posts: orderedPosts,
       replies,
       reposts: hydratedReposts,
       collabs: hydratedCollabs,
       likes,
     });
+  });
+
+  app.post('/api/posts/:id/pin', requireAuth, async (req, res) => {
+    const post = await db.get('SELECT id, author_id FROM posts WHERE id = ?', req.params.id);
+    if (!post) return res.status(404).json({ error: 'Post not found.' });
+    if (post.author_id !== req.user.id) {
+      return res.status(403).json({ error: 'You can only pin your own posts.' });
+    }
+    await db.run('UPDATE users SET pinned_post_id = ? WHERE id = ?', post.id, req.user.id);
+    res.json({ pinned_post_id: post.id });
+  });
+
+  app.delete('/api/posts/:id/pin', requireAuth, async (req, res) => {
+    await db.run(
+      'UPDATE users SET pinned_post_id = NULL WHERE id = ? AND pinned_post_id = ?',
+      req.user.id,
+      req.params.id
+    );
+    res.json({ pinned_post_id: null });
+  });
+
+  app.put('/api/profile/featured-community', requireAuth, async (req, res) => {
+    const communityId = typeof req.body?.communityId === 'string' ? req.body.communityId.trim() : '';
+    if (!communityId) {
+      await db.run('UPDATE users SET featured_community_id = NULL WHERE id = ?', req.user.id);
+      return res.json({ featured_community_id: null });
+    }
+    const mem = await db.get(
+      "SELECT status FROM community_members WHERE community_id = ? AND user_id = ? AND status = 'active'",
+      communityId,
+      req.user.id
+    );
+    if (!mem) {
+      return res.status(403).json({ error: 'You must be an active member of this community to feature it.' });
+    }
+    await db.run('UPDATE users SET featured_community_id = ? WHERE id = ?', communityId, req.user.id);
+    res.json({ featured_community_id: communityId });
   });
 
   app.put('/api/users/:id/post-notifications', requireAuth, async (req, res) => {
@@ -2450,11 +2623,149 @@ export function registerSocialRoutes(app, db, requireAuth) {
       LEFT JOIN users a ON a.id = n.actor_id
       WHERE n.user_id = ?
       ORDER BY n.created_at DESC
-      LIMIT 40
+      LIMIT 80
     `, req.user.id);
 
     const unreadCount = items.filter((i) => i.is_read === 0).length;
-    res.json({ notifications: items, unreadCount });
+
+    const postIds = Array.from(
+      new Set(
+        items
+          .filter((n) => n.target_id && ['LIKE', 'REPOST', 'COMMENT', 'REPLY', 'TAG', 'COLLAB', 'POST'].includes(n.type))
+          .map((n) => n.target_id)
+      )
+    );
+    const postSnippetMap = new Map();
+    if (postIds.length > 0) {
+      const ph = postIds.map(() => '?').join(',');
+      const pRows = await db.all(`SELECT id, content FROM posts WHERE id IN (${ph})`, ...postIds).catch(() => []);
+      for (const p of pRows) postSnippetMap.set(p.id, String(p.content || '').slice(0, 140));
+    }
+
+    const toActor = (n) => ({
+      id: n.actor_id,
+      display_alias: n.actor_alias || 'Boo Member',
+      username: n.actor_username || '',
+      avatar_url: n.actor_avatar || '',
+      kyc_status: n.actor_kyc || '',
+      org_verified: Boolean(n.actor_org_verified),
+    });
+
+    const grouped = [];
+    const postBellItems = items.filter((n) => n.type === 'POST');
+    if (postBellItems.length > 0) {
+      const actors = [];
+      const seenActors = new Set();
+      for (const n of postBellItems) {
+        if (n.actor_id && !seenActors.has(n.actor_id)) {
+          seenActors.add(n.actor_id);
+          actors.push(toActor(n));
+        }
+      }
+      grouped.push({
+        group_id: 'bell_posts',
+        kind: 'POST_BELL_GROUP',
+        type: 'POST',
+        ids: postBellItems.map((n) => n.id),
+        actors: actors.slice(0, 10),
+        actor_count: actors.length,
+        total_count: postBellItems.length,
+        target_id: postBellItems[0].target_id,
+        target_ids: postBellItems.map((n) => n.target_id).filter(Boolean),
+        snippet: postBellItems[0].body || '',
+        is_read: postBellItems.every((n) => n.is_read === 1) ? 1 : 0,
+        created_at: postBellItems[0].created_at,
+      });
+    }
+
+    const byTypeTarget = new Map();
+    const standalone = [];
+    for (const n of items) {
+      if (n.type === 'POST') continue;
+      if ((n.type === 'LIKE' || n.type === 'REPOST') && n.target_id) {
+        const key = `${n.type}:${n.target_id}`;
+        if (!byTypeTarget.has(key)) byTypeTarget.set(key, []);
+        byTypeTarget.get(key).push(n);
+      } else {
+        standalone.push(n);
+      }
+    }
+
+    const singleActorLikes = [];
+    for (const [key, list] of byTypeTarget.entries()) {
+      if (list[0].type === 'LIKE' && list.length === 1) {
+        singleActorLikes.push(list[0]);
+        continue;
+      }
+      const actors = [];
+      const seen = new Set();
+      for (const n of list) {
+        if (n.actor_id && !seen.has(n.actor_id)) {
+          seen.add(n.actor_id);
+          actors.push(toActor(n));
+        }
+      }
+      grouped.push({
+        group_id: key,
+        kind: 'TARGET_GROUP',
+        type: list[0].type,
+        ids: list.map((n) => n.id),
+        actors: actors.slice(0, 10),
+        actor_count: actors.length,
+        total_count: list.length,
+        target_id: list[0].target_id,
+        target_ids: [list[0].target_id],
+        snippet: postSnippetMap.get(list[0].target_id) || list[0].body || '',
+        is_read: list.every((n) => n.is_read === 1) ? 1 : 0,
+        created_at: list[0].created_at,
+      });
+    }
+
+    const likesByActor = new Map();
+    for (const n of singleActorLikes) {
+      const k = n.actor_id || n.id;
+      if (!likesByActor.has(k)) likesByActor.set(k, []);
+      likesByActor.get(k).push(n);
+    }
+    for (const [actorKey, list] of likesByActor.entries()) {
+      grouped.push({
+        group_id: `like_actor:${actorKey}:${list[0].id}`,
+        kind: list.length > 1 ? 'ACTOR_MULTI_LIKE' : 'SINGLE',
+        type: 'LIKE',
+        ids: list.map((n) => n.id),
+        actors: [toActor(list[0])],
+        actor_count: 1,
+        total_count: list.length,
+        target_id: list[0].target_id,
+        target_ids: list.map((n) => n.target_id).filter(Boolean),
+        title: list[0].title,
+        snippet: postSnippetMap.get(list[0].target_id) || list[0].body || '',
+        is_read: list.every((n) => n.is_read === 1) ? 1 : 0,
+        created_at: list[0].created_at,
+      });
+    }
+
+    for (const n of standalone) {
+      grouped.push({
+        group_id: n.id,
+        kind: 'SINGLE',
+        type: n.type,
+        ids: [n.id],
+        actors: n.actor_id ? [toActor(n)] : [],
+        actor_count: n.actor_id ? 1 : 0,
+        total_count: 1,
+        target_id: n.target_id,
+        target_ids: n.target_id ? [n.target_id] : [],
+        title: n.title,
+        snippet: n.body || postSnippetMap.get(n.target_id) || '',
+        is_read: n.is_read,
+        created_at: n.created_at,
+      });
+    }
+
+    grouped.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+
+    res.json({ notifications: items.slice(0, 40), groupedNotifications: grouped.slice(0, 50), unreadCount });
   });
 
   app.post('/api/notifications/read-all', requireAuth, async (req, res) => {
@@ -2470,6 +2781,19 @@ export function registerSocialRoutes(app, db, requireAuth) {
     );
     res.json({ ok: true });
   });
+
+  app.post('/api/notifications/read-batch', requireAuth, async (req, res) => {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((x) => typeof x === 'string' && x).slice(0, 100) : [];
+    if (ids.length > 0) {
+      const ph = ids.map(() => '?').join(',');
+      await db.run(`UPDATE notifications SET is_read = 1 WHERE user_id = ? AND id IN (${ph})`, req.user.id, ...ids);
+    }
+    res.json({ ok: true });
+  });
+
+  function dmThreadKey(u1, u2) {
+    return u1 < u2 ? `${u1}:${u2}` : `${u2}:${u1}`;
+  }
 
   // ---------------------------------------------------------------------------
   // 5. DIRECT MESSAGES
@@ -2494,14 +2818,16 @@ export function registerSocialRoutes(app, db, requireAuth) {
   }
 
   app.get('/api/messages/threads', requireAuth, async (req, res) => {
+    const nowIsoThreads = new Date().toISOString();
     const rows = await db.all(`
       SELECT
         m.*,
         CASE WHEN m.sender_id = ? THEN m.recipient_id ELSE m.sender_id END as peer_id
       FROM messages m
-      WHERE m.sender_id = ? OR m.recipient_id = ?
+      WHERE (m.sender_id = ? OR m.recipient_id = ?)
+        AND (m.expires_at IS NULL OR m.expires_at > ?)
       ORDER BY m.created_at DESC
-    `, req.user.id, req.user.id, req.user.id);
+    `, req.user.id, req.user.id, req.user.id, nowIsoThreads);
 
     const threadMap = new Map();
     for (const r of rows) {
@@ -2595,17 +2921,19 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     await db.run('UPDATE messages SET is_read = 1 WHERE sender_id = ? AND recipient_id = ?', peer.id, req.user.id);
 
+    const nowIsoMsg = new Date().toISOString();
     const rawMessages = await db.all(`
       SELECT * FROM messages
-      WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
+      WHERE ((sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?))
+        AND (expires_at IS NULL OR expires_at > ?)
       ORDER BY created_at ASC
       LIMIT 100
-    `, req.user.id, peer.id, peer.id, req.user.id);
+    `, req.user.id, peer.id, peer.id, req.user.id, nowIsoMsg);
 
     const msgById = new Map(rawMessages.map((m) => [m.id, m]));
     const getEscrowByMsg = { get: (...a) => db.get('SELECT * FROM escrow_payments WHERE message_id = ?', ...a), all: (...a) => db.all('SELECT * FROM escrow_payments WHERE message_id = ?', ...a), run: (...a) => db.run('SELECT * FROM escrow_payments WHERE message_id = ?', ...a) };
     const messages = await Promise.all(rawMessages.map(async (m) => {
-      let enriched = m;
+      let enriched = { ...m, is_pinned: Boolean(m.is_pinned) };
       if (m.media_type === 'payment') {
         const escrow = await getEscrowByMsg.get(m.id) || null;
         enriched = { ...enriched, escrow };
@@ -2647,6 +2975,16 @@ export function registerSocialRoutes(app, db, requireAuth) {
       return enriched;
     }));
 
+    const tKey = dmThreadKey(req.user.id, peer.id);
+    const threadSettings = (await db.get('SELECT disappearing_seconds, block_screenshots FROM dm_thread_settings WHERE thread_key = ?', tKey).catch(() => null)) || {
+      disappearing_seconds: 0,
+      block_screenshots: 0,
+    };
+    const pinnedMessages = messages
+      .filter((m) => m.is_pinned)
+      .sort((a, b) => String(b.pinned_at || b.created_at).localeCompare(String(a.pinned_at || a.created_at)))
+      .slice(0, 5);
+
     const isBlockedByMe = Boolean(
       await db.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', req.user.id, peer.id)
     );
@@ -2654,7 +2992,77 @@ export function registerSocialRoutes(app, db, requireAuth) {
       await db.get('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?', peer.id, req.user.id)
     );
 
-    res.json({ peer, messages, isBlockedByMe, hasBlockedMe });
+    res.json({
+      peer,
+      messages,
+      pinnedMessages,
+      threadSettings: {
+        disappearing_seconds: Number(threadSettings.disappearing_seconds || 0),
+        block_screenshots: Boolean(threadSettings.block_screenshots),
+      },
+      isBlockedByMe,
+      hasBlockedMe,
+    });
+  });
+
+  app.put('/api/messages/thread/:peerId/settings', requireAuth, async (req, res) => {
+    const tKey = dmThreadKey(req.user.id, req.params.peerId);
+    const existing = await db.get('SELECT * FROM dm_thread_settings WHERE thread_key = ?', tKey).catch(() => null);
+    const nextTtl =
+      typeof req.body?.disappearingSeconds === 'number'
+        ? Math.max(0, Math.min(2592000, Math.round(req.body.disappearingSeconds)))
+        : Number(existing?.disappearing_seconds || 0);
+    const nextBlockSs =
+      typeof req.body?.blockScreenshots === 'boolean'
+        ? (req.body.blockScreenshots ? 1 : 0)
+        : Number(existing?.block_screenshots || 0);
+    const now = new Date().toISOString();
+    await db.run(
+      `INSERT INTO dm_thread_settings (thread_key, disappearing_seconds, block_screenshots, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT (thread_key) DO UPDATE SET disappearing_seconds = excluded.disappearing_seconds, block_screenshots = excluded.block_screenshots, updated_at = excluded.updated_at`,
+      tKey,
+      nextTtl,
+      nextBlockSs,
+      now
+    );
+    res.json({ disappearing_seconds: nextTtl, block_screenshots: Boolean(nextBlockSs) });
+  });
+
+  app.post('/api/messages/:id/pin', requireAuth, async (req, res) => {
+    const msg = await db.get('SELECT * FROM messages WHERE id = ?', req.params.id);
+    if (!msg || (msg.sender_id !== req.user.id && msg.recipient_id !== req.user.id)) {
+      return res.status(404).json({ error: 'Message not found.' });
+    }
+    if (msg.is_pinned) return res.json({ pinned: true });
+    const countRow = await db.get(
+      `SELECT COUNT(*) as c FROM messages
+       WHERE is_pinned = 1
+         AND ((sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?))`,
+      msg.sender_id,
+      msg.recipient_id,
+      msg.recipient_id,
+      msg.sender_id
+    );
+    if (Number(countRow?.c || 0) >= 5) {
+      return res.status(400).json({ error: 'Maximum of 5 pinned messages reached in this chat. Unpin one first.' });
+    }
+    await db.run(
+      'UPDATE messages SET is_pinned = 1, pinned_at = ?, pinned_by = ? WHERE id = ?',
+      new Date().toISOString(),
+      req.user.id,
+      msg.id
+    );
+    res.json({ pinned: true });
+  });
+
+  app.delete('/api/messages/:id/pin', requireAuth, async (req, res) => {
+    const msg = await db.get('SELECT * FROM messages WHERE id = ?', req.params.id);
+    if (!msg || (msg.sender_id !== req.user.id && msg.recipient_id !== req.user.id)) {
+      return res.status(404).json({ error: 'Message not found.' });
+    }
+    await db.run('UPDATE messages SET is_pinned = 0, pinned_at = NULL, pinned_by = NULL WHERE id = ?', msg.id);
+    res.json({ pinned: false });
   });
 
   app.post('/api/messages/:peerId', requireAuth, async (req, res) => {
@@ -2670,10 +3078,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (body.length > 1000) {
       return res.status(400).json({ error: 'Message text cannot exceed 1000 characters.' });
     }
-    if (mediaData && !mediaData.startsWith('data:')) {
+    const isRemoteMedia = mediaData.startsWith('https://') || mediaData.startsWith('http://');
+    if (mediaData && !mediaData.startsWith('data:') && !(mediaType === 'image' && isRemoteMedia)) {
       return res.status(400).json({ error: 'Invalid media payload.' });
     }
-    if (mediaData) {
+    if (mediaData && mediaData.startsWith('data:')) {
       const clientAudit = req.body?.mediaAudit || null;
       const verdict =
         mediaType === 'image'
@@ -2737,10 +3146,15 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const id = generateId();
     const now = new Date().toISOString();
+    const tKey = dmThreadKey(req.user.id, peer.id);
+    const tSet = await db.get('SELECT disappearing_seconds FROM dm_thread_settings WHERE thread_key = ?', tKey).catch(() => null);
+    const ttl = Number(tSet?.disappearing_seconds || 0);
+    const expiresAt = ttl > 0 ? new Date(Date.now() + ttl * 1000).toISOString() : null;
+
     await db.run(`
-      INSERT INTO messages (id, sender_id, recipient_id, body, media_type, media_data, duration_sec, reply_to_id, edited_at, is_read, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)
-    `, id, req.user.id, peer.id, body, mediaType, mediaData, durationSec, validReplyToId, now);
+      INSERT INTO messages (id, sender_id, recipient_id, body, media_type, media_data, duration_sec, reply_to_id, edited_at, is_read, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?)
+    `, id, req.user.id, peer.id, body, mediaType, mediaData, durationSec, validReplyToId, expiresAt, now);
 
     const notifPreview =
       body ||
@@ -3972,45 +4386,88 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
   const fetchExternalGifs = async (q) => {
     const tenorKey = process.env.TENOR_API_KEY;
-    const giphyKey = process.env.GIPHY_API_KEY;
+    const giphyKey = process.env.GIPHY_API_KEY || 'dc6zaTOxFJmzC';
     if (tenorKey) {
-      const endpoint = q
-        ? `https://tenor.googleapis.com/v2/search?q=${encodeURIComponent(q)}&key=${encodeURIComponent(tenorKey)}&limit=24&media_filter=gif,tinygif`
-        : `https://tenor.googleapis.com/v2/featured?key=${encodeURIComponent(tenorKey)}&limit=24&media_filter=gif,tinygif`;
-      const resp = await fetch(endpoint, { signal: AbortSignal.timeout(4500) });
-      if (resp.ok) {
-        const json = await resp.json();
-        const items = (json.results || []).map((r) => ({
-          id: String(r.id),
-          title: r.content_description || 'GIF',
-          url: r.media_formats?.gif?.url || r.media_formats?.tinygif?.url || '',
-          preview: r.media_formats?.tinygif?.url || r.media_formats?.gif?.url || '',
-        })).filter((x) => x.url);
-        if (items.length > 0) return items;
+      try {
+        const endpoint = q
+          ? `https://tenor.googleapis.com/v2/search?q=${encodeURIComponent(q)}&key=${encodeURIComponent(tenorKey)}&limit=24&media_filter=gif,tinygif`
+          : `https://tenor.googleapis.com/v2/featured?key=${encodeURIComponent(tenorKey)}&limit=24&media_filter=gif,tinygif`;
+        const resp = await fetch(endpoint, { signal: AbortSignal.timeout(4500) });
+        if (resp.ok) {
+          const json = await resp.json();
+          const items = (json.results || []).map((r) => ({
+            id: String(r.id),
+            title: r.content_description || 'GIF',
+            url: r.media_formats?.gif?.url || r.media_formats?.tinygif?.url || '',
+            preview: r.media_formats?.tinygif?.url || r.media_formats?.gif?.url || '',
+          })).filter((x) => x.url);
+          if (items.length > 0) return items;
+        }
+      } catch {
+        // fall through to Giphy/Reddit
       }
     }
     if (giphyKey) {
-      const endpoint = q
-        ? `https://api.giphy.com/v1/gifs/search?q=${encodeURIComponent(q)}&api_key=${encodeURIComponent(giphyKey)}&limit=24&rating=pg-13`
-        : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(giphyKey)}&limit=24&rating=pg-13`;
-      const resp = await fetch(endpoint, { signal: AbortSignal.timeout(4500) });
+      try {
+        const endpoint = q
+          ? `https://api.giphy.com/v1/gifs/search?q=${encodeURIComponent(q)}&api_key=${encodeURIComponent(giphyKey)}&limit=24&rating=pg-13`
+          : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(giphyKey)}&limit=24&rating=pg-13`;
+        const resp = await fetch(endpoint, { signal: AbortSignal.timeout(4500) });
+        if (resp.ok) {
+          const json = await resp.json();
+          const items = (json.data || []).map((g) => ({
+            id: String(g.id),
+            title: g.title || 'GIF',
+            url: g.images?.downsized_medium?.url || g.images?.original?.url || '',
+            preview: g.images?.fixed_width_small?.url || g.images?.fixed_width?.url || '',
+          })).filter((x) => x.url);
+          if (items.length > 0) return items;
+        }
+      } catch {
+        // fall through to Reddit public JSON
+      }
+    }
+    try {
+      const redditUrl = q
+        ? `https://www.reddit.com/r/gifs+reactiongifs/search.json?q=${encodeURIComponent(q)}&restrict_sr=1&limit=24&sort=relevance`
+        : 'https://www.reddit.com/r/reactiongifs/hot.json?limit=24';
+      const resp = await fetch(redditUrl, {
+        headers: { 'User-Agent': 'BooSocialApp/1.0' },
+        signal: AbortSignal.timeout(4500),
+      });
       if (resp.ok) {
         const json = await resp.json();
-        const items = (json.data || []).map((g) => ({
-          id: String(g.id),
-          title: g.title || 'GIF',
-          url: g.images?.downsized_medium?.url || g.images?.original?.url || '',
-          preview: g.images?.fixed_width_small?.url || g.images?.fixed_width?.url || '',
-        })).filter((x) => x.url);
-        if (items.length > 0) return items;
+        const children = json?.data?.children || [];
+        const items = [];
+        for (const c of children) {
+          const d = c?.data;
+          if (!d || d.over_18) continue;
+          let url = String(d.url || '');
+          if (url.endsWith('.gifv')) url = url.replace(/\.gifv$/, '.gif');
+          if (!url.endsWith('.gif') && !url.includes('i.giphy.com') && !url.includes('media.giphy.com')) {
+            const imgSrc = d.preview?.images?.[0]?.variants?.gif?.source?.url;
+            if (imgSrc) url = imgSrc.replace(/&amp;/g, '&');
+          }
+          if (url && (url.endsWith('.gif') || url.includes('giphy.com'))) {
+            items.push({
+              id: String(d.id),
+              title: String(d.title || 'GIF').slice(0, 60),
+              url,
+              preview: url,
+            });
+          }
+        }
+        if (items.length > 0) return items.slice(0, 24);
       }
+    } catch {
+      // fall through to curated
     }
     const cleanQ = String(q || '').trim().toLowerCase();
     if (!cleanQ) return CURATED_GIFS;
     const filtered = CURATED_GIFS.filter(
       (g) => g.title.toLowerCase().includes(cleanQ) || g.tags.toLowerCase().includes(cleanQ)
     );
-    return filtered.length > 0 ? filtered : CURATED_GIFS;
+    return filtered;
   };
 
   app.get('/api/gifs/trending', requireAuth, async (_req, res) => {
@@ -4144,5 +4601,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
 </body>
 </html>`);
   });
+
+  registerCommunityGroupRoutes(app, db, requireAuth, { createNotification, hydratePosts });
 }
 

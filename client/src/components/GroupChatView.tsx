@@ -1,0 +1,434 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Image as ImageIcon, Info, Pin, Reply, Send, Smile, Users, X } from 'lucide-react';
+import { apiRequest, formatRelativeTime, type GroupChatMessage, type GroupChatSummary, type User } from '../api';
+import { analyzeAndPrepareImage } from '../utils/mediaAuthenticity';
+import { Avatar } from './Avatar';
+import { EmojiPickerModal } from './EmojiPickerModal';
+import { GifPickerModal } from './GifPickerModal';
+import { GroupInfoModal } from './GroupInfoModal';
+import { RichPostText } from './RichPostText';
+import { VerifiedBadge } from './VerifiedBadge';
+
+export function GroupChatView({
+  groupId,
+  currentUser,
+  onBack,
+  onOpenProfile,
+  onShareLinkAsPost,
+  onToast,
+}: {
+  groupId: string;
+  currentUser: User;
+  onBack: () => void;
+  onOpenProfile: (username: string) => void;
+  onShareLinkAsPost?: (url: string, groupName: string) => void;
+  onToast: (msg: string, isError?: boolean) => void;
+}) {
+  const [group, setGroup] = useState<GroupChatSummary | null>(null);
+  const [messages, setMessages] = useState<GroupChatMessage[]>([]);
+  const [pinnedMessages, setPinnedMessages] = useState<GroupChatMessage[]>([]);
+  const [members, setMembers] = useState<any[]>([]);
+  const [pinIndex, setPinIndex] = useState(0);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [replyTo, setReplyTo] = useState<GroupChatMessage | null>(null);
+  const [menuMsg, setMenuMsg] = useState<GroupChatMessage | null>(null);
+  const [gifOpen, setGifOpen] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const imgRef = useRef<HTMLInputElement | null>(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
+
+  const loadGroup = async () => {
+    try {
+      const res = await apiRequest<{
+        group: GroupChatSummary;
+        messages: GroupChatMessage[];
+        pinnedMessages: GroupChatMessage[];
+        members: any[];
+      }>(`/api/groups/${encodeURIComponent(groupId)}`);
+      setGroup(res.group);
+      setMessages(res.messages || []);
+      setPinnedMessages(res.pinnedMessages || []);
+      setMembers(res.members || []);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to load group.', true);
+    }
+  };
+
+  useEffect(() => {
+    loadGroup();
+    const timer = window.setInterval(loadGroup, 6000);
+    return () => window.clearInterval(timer);
+  }, [groupId]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length]);
+
+  const sendMessage = async (payload: { content?: string; mediaUrl?: string; mediaType?: string }) => {
+    if (sending) return;
+    setSending(true);
+    try {
+      await apiRequest(`/api/groups/${encodeURIComponent(groupId)}/messages`, {
+        method: 'POST',
+        body: {
+          content: payload.content || '',
+          mediaUrl: payload.mediaUrl || '',
+          mediaType: payload.mediaType || 'text',
+          replyToId: replyTo?.id || null,
+        },
+      });
+      setDraft('');
+      setReplyTo(null);
+      await loadGroup();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to send message.', true);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handlePinToggle = async (m: GroupChatMessage) => {
+    setMenuMsg(null);
+    try {
+      if (m.is_pinned) {
+        await apiRequest(`/api/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(m.id)}/pin`, {
+          method: 'DELETE',
+        });
+        onToast('Unpinned message.');
+      } else {
+        await apiRequest(`/api/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(m.id)}/pin`, {
+          method: 'POST',
+        });
+        onToast('Pinned message.');
+      }
+      await loadGroup();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update pin.', true);
+    }
+  };
+
+  const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const res = await analyzeAndPrepareImage(file, { requireFace: false });
+    if (!res.ok || !res.dataUrl) {
+      onToast(res.error || 'Image rejected.', true);
+      return;
+    }
+    await sendMessage({ mediaUrl: res.dataUrl, mediaType: 'image' });
+  };
+
+  const currentPinned = pinnedMessages.length > 0 ? pinnedMessages[pinIndex % pinnedMessages.length] : null;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100dvh - 60px)' }}>
+      {/* Header */}
+      <div
+        className="row-between"
+        style={{
+          padding: '10px 14px',
+          borderBottom: '1px solid var(--border-hairline)',
+          background: 'var(--bg-canvas)',
+          flexShrink: 0,
+        }}
+      >
+        <div
+          className="row clickable"
+          style={{ gap: 10, minWidth: 0, flex: 1 }}
+          onClick={() => group && setInfoOpen(true)}
+        >
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            onClick={(e) => {
+              e.stopPropagation();
+              onBack();
+            }}
+          >
+            <ArrowLeft size={20} />
+          </button>
+          <div
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: '50%',
+              overflow: 'hidden',
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border-hairline)',
+              display: 'grid',
+              placeItems: 'center',
+              flexShrink: 0,
+            }}
+          >
+            {group?.avatar_url ? (
+              <img src={group.avatar_url} alt={group.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            ) : (
+              <Users size={18} color="#10B981" />
+            )}
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 700, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {group?.name || 'Group Chat'}
+            </div>
+            <div className="muted" style={{ fontSize: 11.5 }}>
+              {members.length} {members.length === 1 ? 'member' : 'members'}
+              {group && group.disappearing_seconds > 0 ? ' · Disappearing on' : ''}
+            </div>
+          </div>
+        </div>
+        <button type="button" className="btn btn-ghost btn-icon" onClick={() => setInfoOpen(true)} aria-label="Group info">
+          <Info size={19} />
+        </button>
+      </div>
+
+      {/* Pinned Message #1..#5 Banner (X-style) */}
+      {currentPinned && (
+        <div
+          className="row-between clickable"
+          onClick={() => {
+            if (pinnedMessages.length > 1) setPinIndex((i) => (i + 1) % pinnedMessages.length);
+            else setMenuMsg(currentPinned);
+          }}
+          style={{
+            padding: '8px 14px',
+            borderBottom: '1px solid var(--border-hairline)',
+            background: 'var(--bg-subtle)',
+            gap: 10,
+            flexShrink: 0,
+          }}
+        >
+          <div style={{ borderLeft: '3px solid #10B981', paddingLeft: 10, minWidth: 0, flex: 1 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: '#10B981' }}>
+              Pinned message #{(pinIndex % pinnedMessages.length) + 1}
+              {pinnedMessages.length > 1 ? ` of ${pinnedMessages.length}` : ''}
+            </div>
+            <div className="muted" style={{ fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {currentPinned.content || (currentPinned.media_type === 'gif' ? 'GIF' : 'Media')}
+            </div>
+          </div>
+          <Pin size={14} className="muted" />
+        </div>
+      )}
+
+      {/* Messages */}
+      <div style={{ flex: 1, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {messages.map((m) => {
+          const isMine = m.sender_id === currentUser.id;
+          return (
+            <div
+              key={m.id}
+              onClick={() => setMenuMsg(m)}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: isMine ? 'flex-end' : 'flex-start',
+              }}
+            >
+              {!isMine && (
+                <div
+                  className="row muted"
+                  style={{ gap: 5, fontSize: 11.5, marginBottom: 3, marginLeft: 34, cursor: 'pointer' }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenProfile(m.sender_username);
+                  }}
+                >
+                  <span>{m.sender_alias}</span>
+                  <VerifiedBadge kycStatus={m.sender_kyc} orgVerified={m.sender_org_verified} size={11} />
+                </div>
+              )}
+              <div className="row" style={{ gap: 8, alignItems: 'flex-end', maxWidth: '82%' }}>
+                {!isMine && <Avatar name={m.sender_alias} avatarUrl={m.sender_avatar || undefined} size={26} />}
+                <div
+                  style={{
+                    padding: m.media_url && !m.content ? 4 : '9px 12px',
+                    borderRadius: 16,
+                    background: isMine ? '#10B981' : 'var(--bg-subtle)',
+                    color: isMine ? '#FFFFFF' : 'var(--ink-primary)',
+                    border: isMine ? 'none' : '1px solid var(--border-hairline)',
+                    fontSize: 14,
+                    lineHeight: 1.4,
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {m.reply_to && (
+                    <div
+                      style={{
+                        fontSize: 11.5,
+                        opacity: 0.85,
+                        padding: '4px 8px',
+                        marginBottom: 5,
+                        borderRadius: 8,
+                        background: isMine ? 'rgba(0,0,0,0.18)' : 'var(--bg-hover)',
+                      }}
+                    >
+                      <strong>{m.reply_to.sender_alias}:</strong> {m.reply_to.content || 'Media'}
+                    </div>
+                  )}
+                  {m.media_url && (
+                    <img
+                      src={m.media_url}
+                      alt=""
+                      style={{
+                        maxWidth: '100%',
+                        maxHeight: 220,
+                        borderRadius: 12,
+                        display: 'block',
+                        marginBottom: m.content ? 6 : 0,
+                      }}
+                    />
+                  )}
+                  {m.content && <RichPostText text={m.content} onOpenProfile={onOpenProfile} />}
+                  <div style={{ fontSize: 10, opacity: 0.7, marginTop: 3, textAlign: 'right' }}>
+                    {m.is_pinned ? '📌 ' : ''}
+                    {formatRelativeTime(m.created_at)}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+        <div ref={endRef} />
+      </div>
+
+      {/* Reply Bar */}
+      {replyTo && (
+        <div className="row-between" style={{ padding: '6px 14px', borderTop: '1px solid var(--border-hairline)', background: 'var(--bg-subtle)' }}>
+          <div style={{ fontSize: 12, minWidth: 0 }}>
+            <strong style={{ color: '#10B981' }}>Replying to {replyTo.sender_alias}:</strong>{' '}
+            <span className="muted">{replyTo.content || 'Media'}</span>
+          </div>
+          <button type="button" className="btn btn-ghost btn-icon" onClick={() => setReplyTo(null)}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Composer */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (draft.trim()) sendMessage({ content: draft.trim(), mediaType: 'text' });
+        }}
+        className="row"
+        style={{
+          padding: '8px 12px calc(8px + env(safe-area-inset-bottom))',
+          borderTop: '1px solid var(--border-hairline)',
+          background: 'var(--bg-canvas)',
+          gap: 6,
+          flexShrink: 0,
+        }}
+      >
+        <input ref={imgRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleImagePick} />
+        <button type="button" className="btn btn-ghost btn-icon" onClick={() => imgRef.current?.click()} title="Photo">
+          <ImageIcon size={18} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-icon"
+          onClick={() => setGifOpen(true)}
+          title="GIF"
+          style={{ fontSize: 10.5, fontWeight: 800, color: '#10B981' }}
+        >
+          GIF
+        </button>
+        <button type="button" className="btn btn-ghost btn-icon" onClick={() => setEmojiOpen(true)} title="Emojis">
+          <Smile size={18} />
+        </button>
+        <input
+          type="text"
+          className="input"
+          placeholder="Message group…"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          style={{ flex: 1, height: 38, borderRadius: 999, padding: '0 14px', fontSize: 14 }}
+        />
+        <button type="submit" className="btn btn-primary btn-icon" disabled={sending || !draft.trim()} style={{ borderRadius: '50%' }}>
+          <Send size={16} />
+        </button>
+      </form>
+
+      {/* Message Action Sheet (Reply / Pin up to 5) */}
+      {menuMsg && (
+        <div
+          className="drawer-backdrop"
+          style={{ zIndex: 175, alignItems: 'flex-end', justifyContent: 'center', padding: 0 }}
+          onClick={() => setMenuMsg(null)}
+        >
+          <div
+            className="sheet-slide-up"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: 480,
+              background: 'var(--bg-canvas)',
+              borderTopLeftRadius: 16,
+              borderTopRightRadius: 16,
+              borderTop: '1px solid var(--border-hairline)',
+              padding: '8px 0 calc(12px + env(safe-area-inset-bottom))',
+            }}
+          >
+            <button
+              type="button"
+              className="list-row clickable"
+              style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left' }}
+              onClick={() => {
+                setReplyTo(menuMsg);
+                setMenuMsg(null);
+              }}
+            >
+              <span className="row" style={{ gap: 10 }}><Reply size={16} /> Reply</span>
+            </button>
+            <button
+              type="button"
+              className="list-row clickable"
+              style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left' }}
+              onClick={() => handlePinToggle(menuMsg)}
+            >
+              <span className="row" style={{ gap: 10 }}>
+                <Pin size={16} /> {menuMsg.is_pinned ? 'Unpin message' : 'Pin message (max 5)'}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      <GifPickerModal
+        open={gifOpen}
+        onClose={() => setGifOpen(false)}
+        onSelect={(choice) => {
+          sendMessage({ mediaUrl: choice.url, mediaType: choice.type === 'video' ? 'video' : 'gif' });
+        }}
+        onToast={onToast}
+      />
+
+      <EmojiPickerModal
+        open={emojiOpen}
+        currentUserId={currentUser.id}
+        onClose={() => setEmojiOpen(false)}
+        onSelect={(token) => setDraft((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${token} `)}
+        onToast={onToast}
+      />
+
+      {infoOpen && group && (
+        <GroupInfoModal
+          group={group}
+          members={members}
+          currentUser={currentUser}
+          onClose={() => setInfoOpen(false)}
+          onRefresh={loadGroup}
+          onLeftGroup={() => {
+            setInfoOpen(false);
+            onBack();
+          }}
+          onOpenProfile={onOpenProfile}
+          onShareLinkAsPost={onShareLinkAsPost}
+          onToast={onToast}
+        />
+      )}
+    </div>
+  );
+}

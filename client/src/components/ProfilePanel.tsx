@@ -26,6 +26,7 @@ import {
   MapPin,
   MessageCircle,
   MoreVertical,
+  Pin,
   Plus,
   Repeat2,
   Search,
@@ -39,7 +40,7 @@ import {
   Link2,
 } from 'lucide-react';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
-import { apiRequest, formatCompactNumber, formatRelativeTime, getCached, getPublicOrigin, setCached, type FeedPost, type FullProfileResponse, type ProfileReplyItem, type User } from '../api';
+import { apiRequest, formatCompactNumber, formatRelativeTime, getCached, getPublicOrigin, setCached, type CommunitySummary, type FeedPost, type FullProfileResponse, type ProfileReplyItem, type User } from '../api';
 import { analyzeAndPrepareImage, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar, BANNER_PRESETS, getBannerStyle } from './Avatar';
 import { Dropdown } from './Dropdown';
@@ -50,6 +51,7 @@ import { PullToRefresh } from './PullToRefresh';
 import type { ReportTarget } from './ReportUserModal';
 import { RichPostText } from './RichPostText';
 import type { SubscribeTarget } from './SubscribeModal';
+import { SwipePager } from './SwipePager';
 import { UsernameHistoryPage } from './UsernameHistoryPage';
 
 interface ProfilePanelProps {
@@ -59,6 +61,7 @@ interface ProfilePanelProps {
   onBack?: () => void;
   onOpenProfile: (usernameOrId: string) => void;
   onOpenPost: (postId: string, replyId?: string) => void;
+  onOpenCommunity?: (communityId: string) => void;
   onSharePost: (post: FeedPost) => void;
   onQuotePost?: (post: FeedPost) => void;
   onClickHashtag: (tag: string) => void;
@@ -85,6 +88,7 @@ export function ProfilePanel({
   onBack,
   onOpenProfile,
   onOpenPost,
+  onOpenCommunity,
   onSharePost,
   onQuotePost,
   onClickHashtag,
@@ -98,6 +102,8 @@ export function ProfilePanel({
   onToast,
 }: ProfilePanelProps) {
   const [data, setData] = useState<FullProfileResponse | null>(null);
+  const [featuredModalOpen, setFeaturedModalOpen] = useState(false);
+  const [joinedCommunities, setJoinedCommunities] = useState<CommunitySummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [subTab, setSubTab] = useState<'posts' | 'affiliates' | 'replies' | 'reposts' | 'collabs' | 'likes'>(() => {
     const saved = sessionStorage.getItem(`aegis_profile_subtab_${profileIdentifier}`);
@@ -1889,6 +1895,77 @@ export function ProfilePanel({
             </span>
           </button>
         )}
+        {/* Featured Community Card (Max 1 per profile, X-style) */}
+        {(profile.featured_community || isMe) && (
+          <div style={{ marginTop: 14 }}>
+            <div className="row-between" style={{ marginBottom: 6 }}>
+              <strong style={{ fontSize: 14 }}>Community</strong>
+              {isMe && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ height: 24, fontSize: 12, color: '#10B981', padding: '0 6px' }}
+                  onClick={async () => {
+                    setFeaturedModalOpen(true);
+                    try {
+                      const res = await apiRequest<{ joined: CommunitySummary[] }>('/api/communities');
+                      setJoinedCommunities(res.joined || []);
+                    } catch {
+                      setJoinedCommunities([]);
+                    }
+                  }}
+                >
+                  {profile.featured_community ? 'Change' : '+ Feature a community'}
+                </button>
+              )}
+            </div>
+            {profile.featured_community && (
+              <div
+                className="link-preview-card"
+                style={{ marginTop: 0 }}
+                onClick={() => onOpenCommunity?.(profile.featured_community!.id)}
+              >
+                <div
+                  style={{
+                    width: 48,
+                    height: 48,
+                    borderRadius: 12,
+                    overflow: 'hidden',
+                    background: 'var(--bg-canvas)',
+                    border: '1px solid var(--border-hairline)',
+                    flexShrink: 0,
+                    display: 'grid',
+                    placeItems: 'center',
+                  }}
+                >
+                  {profile.featured_community.avatar_url ? (
+                    <img
+                      src={profile.featured_community.avatar_url}
+                      alt={profile.featured_community.name}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                  ) : (
+                    <Users size={20} color="#10B981" />
+                  )}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {profile.featured_community.name}
+                  </div>
+                  {profile.featured_community.description && (
+                    <div className="muted" style={{ fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {profile.featured_community.description}
+                    </div>
+                  )}
+                  <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                    {profile.featured_community.member_count.toLocaleString()}{' '}
+                    {profile.featured_community.member_count === 1 ? 'member' : 'members'}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* X-style Icon Tabs: icon only when inactive, icon + label when active (pins below collapsed header) */}
@@ -1981,230 +2058,342 @@ export function ProfilePanel({
         )}
       </div>
 
-      {effectiveTab === 'likes' && isMe && (
-        <div
-          className="row muted"
-          style={{
-            gap: 6,
-            padding: '8px 16px',
-            fontSize: 12,
-            background: 'var(--bg-subtle)',
-            borderBottom: '1px solid var(--border-hairline)',
-          }}
-        >
-          <Lock size={12} />
-          <span>Your liked posts are private — only you can see this tab.</span>
-        </div>
-      )}
+      {(() => {
+        const availableTabs: Array<'posts' | 'affiliates' | 'replies' | 'reposts' | 'collabs' | 'likes'> = [
+          'posts',
+          ...((profile.affiliates?.length ?? 0) > 0 ? (['affiliates'] as const) : []),
+          'replies',
+          'reposts',
+          'collabs',
+          ...(isMe ? (['likes'] as const) : []),
+        ];
+        const tabIdx = Math.max(0, availableTabs.indexOf(effectiveTab));
 
-      {effectiveTab === 'affiliates' && (profile.affiliates?.length ?? 0) > 0 ? (
-        <div>
-          {(profile.affiliates || []).map((aff) => (
-            <div
-              key={aff.id}
-              className="list-row clickable"
-              onClick={() => onOpenProfile(aff.username)}
-            >
-              <div className="row-between" style={{ gap: 10, alignItems: 'flex-start' }}>
-                <div className="row" style={{ gap: 11, minWidth: 0, flex: 1, alignItems: 'flex-start' }}>
-                  <Avatar name={aff.display_alias} avatarUrl={aff.avatar_url} size={44} />
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div className="row" style={{ gap: 5, flexWrap: 'wrap' }}>
-                      <strong style={{ fontSize: 14.5 }}>{aff.display_alias}</strong>
-                      <VerifiedBadge size={14} isOrg={Boolean(aff.org_verified)} />
-                      <AffiliateBadge
-                        org={{
-                          id: profile.id,
-                          display_alias: profile.org_name || profile.display_alias,
-                          username: profile.username,
-                          avatar_url: profile.avatar_url,
-                        }}
-                        size={14}
-                      />
-                    </div>
-                    <div className="muted" style={{ fontSize: 12.5 }}>@{aff.username}</div>
-                    {(aff.role_label || aff.bio) && (
-                      <div style={{ fontSize: 13.5, marginTop: 4, color: 'var(--ink-primary)', lineHeight: 1.4 }}>
-                        {aff.role_label || aff.bio}
-                      </div>
-                    )}
-                  </div>
-                </div>
-                {aff.id !== currentUser.id && (
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${aff.is_following ? 'btn-secondary' : 'btn-primary'}`}
-                    style={{ flexShrink: 0 }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleToggleFollowInList(aff.id);
-                    }}
-                  >
-                    {aff.is_following ? 'Following' : 'Follow'}
-                  </button>
-                )}
-              </div>
+        const renderPostList = (list: FeedPost[], emptyLabel: string, allowPinnedBadge = false) =>
+          list.length === 0 ? (
+            <div className="section-pad muted" style={{ textAlign: 'center', padding: 36, fontSize: 13.5 }}>
+              No {emptyLabel} yet.
             </div>
-          ))}
-        </div>
-      ) : effectiveTab === 'replies' ? (
-        (data.replies || []).length === 0 ? (
-          <div className="section-pad muted" style={{ textAlign: 'center', padding: 36, fontSize: 13.5 }}>
-            No replies yet.
-          </div>
-        ) : (
-          (data.replies || []).map((rep) => (
-            <article
-              key={rep.id}
-              className="feed-item"
-              style={{ cursor: 'pointer' }}
-              onClick={() => onOpenPost(rep.post_id, rep.id)}
-            >
-              <div className="row" style={{ alignItems: 'flex-start', gap: 11 }}>
-                <Avatar name={profile.display_alias} avatarUrl={profile.avatar_url} size={40} />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="row-between" style={{ gap: 8 }}>
-                    <div className="row" style={{ gap: 5, minWidth: 0, overflow: 'hidden' }}>
-                      <strong style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {profile.display_alias}
-                      </strong>
-                      {(profile.kyc_status === 'VERIFIED' || profile.org_verified) && (
-                        <VerifiedBadge size={13} isOrg={Boolean(profile.org_verified)} />
-                      )}
-                      {profile.affiliated_org && (
-                        <AffiliateBadge org={profile.affiliated_org} size={13} />
-                      )}
-                      <span className="muted" style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        @{profile.username}
-                      </span>
+          ) : (
+            list.map((post) => (
+              <div key={post.id}>
+                {allowPinnedBadge && post.is_pinned_to_profile && (
+                  <div className="muted row" style={{ gap: 6, padding: '8px 16px 0', fontSize: 12, fontWeight: 600 }}>
+                    <Pin size={12} /> Pinned
+                  </div>
+                )}
+                <PostCard
+                  post={post}
+                  currentUserId={currentUser.id}
+                  onOpenProfile={onOpenProfile}
+                  onOpenPost={onOpenPost}
+                  onOpenCommunity={onOpenCommunity}
+                  onPinChanged={() => loadProfile(false)}
+                  onToast={onToast}
+                  onSharePost={onSharePost}
+                  onClickHashtag={onClickHashtag}
+                  onLike={handleLike}
+                  onRepost={handleRepost}
+                  onQuotePost={onQuotePost}
+                  onBookmark={handleBookmark}
+                  onEdit={async (postId, payload) => {
+                    try {
+                      await apiRequest(`/api/posts/${postId}`, { method: 'PATCH', body: payload });
+                      await loadProfile(true);
+                      onToast('Post updated.');
+                    } catch (err) {
+                      onToast(err instanceof Error ? err.message : 'Unable to edit post.', true);
+                    }
+                  }}
+                  onDelete={async (postId) => {
+                    try {
+                      await apiRequest(`/api/posts/${postId}`, { method: 'DELETE' });
+                      await loadProfile(true);
+                      onToast('Post deleted.');
+                    } catch (err) {
+                      onToast(err instanceof Error ? err.message : 'Unable to delete post.', true);
+                    }
+                  }}
+                  onReportUser={onReportUser}
+                  onRequestSubscribe={onRequestSubscribe}
+                />
+              </div>
+            ))
+          );
+
+        return (
+          <SwipePager
+            activeIndex={tabIdx}
+            onChangeIndex={(nextIdx) => {
+              const t = availableTabs[nextIdx];
+              if (t) setSubTab(t);
+            }}
+          >
+            {availableTabs.map((tKey) => {
+              if (tKey === 'posts') return <div key="posts">{renderPostList(data.posts || [], 'posts', true)}</div>;
+              if (tKey === 'reposts') return <div key="reposts">{renderPostList(data.reposts || [], 'reposts')}</div>;
+              if (tKey === 'collabs') return <div key="collabs">{renderPostList(data.collabs || [], 'collabs')}</div>;
+              if (tKey === 'likes') {
+                return (
+                  <div key="likes">
+                    <div
+                      className="row muted"
+                      style={{
+                        gap: 6,
+                        padding: '8px 16px',
+                        fontSize: 12,
+                        background: 'var(--bg-subtle)',
+                        borderBottom: '1px solid var(--border-hairline)',
+                      }}
+                    >
+                      <Lock size={12} />
+                      <span>Your liked posts are private — only you can see this tab.</span>
                     </div>
-                    <span className="muted" style={{ fontSize: 12, flexShrink: 0 }}>
-                      {formatRelativeTime(rep.created_at)}
-                    </span>
+                    {renderPostList(data.likes || [], 'likes')}
                   </div>
-                  <div className="row muted" style={{ gap: 4, fontSize: 12.5, marginTop: 1 }}>
-                    <CornerDownRight size={12} />
-                    <span>
-                      Replying to <strong style={{ color: 'var(--safe-emerald)' }}>@{rep.post_author_username}</strong>
-                    </span>
+                );
+              }
+              if (tKey === 'affiliates') {
+                return (
+                  <div key="affiliates">
+                    {(profile.affiliates || []).map((aff) => (
+                      <div
+                        key={aff.id}
+                        className="list-row clickable"
+                        onClick={() => onOpenProfile(aff.username)}
+                      >
+                        <div className="row-between" style={{ gap: 10, alignItems: 'flex-start' }}>
+                          <div className="row" style={{ gap: 11, minWidth: 0, flex: 1, alignItems: 'flex-start' }}>
+                            <Avatar name={aff.display_alias} avatarUrl={aff.avatar_url} size={44} />
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div className="row" style={{ gap: 5, flexWrap: 'wrap' }}>
+                                <strong style={{ fontSize: 14.5 }}>{aff.display_alias}</strong>
+                                <VerifiedBadge size={14} isOrg={Boolean(aff.org_verified)} />
+                                <AffiliateBadge
+                                  org={{
+                                    id: profile.id,
+                                    display_alias: profile.org_name || profile.display_alias,
+                                    username: profile.username,
+                                    avatar_url: profile.avatar_url,
+                                  }}
+                                  size={14}
+                                />
+                              </div>
+                              <div className="muted" style={{ fontSize: 12.5 }}>@{aff.username}</div>
+                              {(aff.role_label || aff.bio) && (
+                                <div style={{ fontSize: 13.5, marginTop: 4, color: 'var(--ink-primary)', lineHeight: 1.4 }}>
+                                  {aff.role_label || aff.bio}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          {aff.id !== currentUser.id && (
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${aff.is_following ? 'btn-secondary' : 'btn-primary'}`}
+                              style={{ flexShrink: 0 }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleToggleFollowInList(aff.id);
+                              }}
+                            >
+                              {aff.is_following ? 'Following' : 'Follow'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                  <p className="post-body" style={{ marginTop: 6 }}>
-                    <RichPostText
-                      text={rep.content}
-                      onOpenProfile={onOpenProfile}
-                      onClickHashtag={onClickHashtag}
-                    />
-                  </p>
-                  <div
-                    className="card-subtle muted"
-                    style={{
-                      marginTop: 8,
-                      padding: '8px 10px',
-                      fontSize: 12.5,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
+                );
+              }
+              return (
+                <div key="replies">
+                  {(data.replies || []).length === 0 ? (
+                    <div className="section-pad muted" style={{ textAlign: 'center', padding: 36, fontSize: 13.5 }}>
+                      No replies yet.
+                    </div>
+                  ) : (
+                    (data.replies || []).map((rep) => (
+                      <article
+                        key={rep.id}
+                        className="feed-item"
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => onOpenPost(rep.post_id, rep.id)}
+                      >
+                        <div className="row" style={{ alignItems: 'flex-start', gap: 11 }}>
+                          <Avatar name={profile.display_alias} avatarUrl={profile.avatar_url} size={40} />
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div className="row-between" style={{ gap: 8 }}>
+                              <div className="row" style={{ gap: 5, minWidth: 0, overflow: 'hidden' }}>
+                                <strong style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {profile.display_alias}
+                                </strong>
+                                {(profile.kyc_status === 'VERIFIED' || profile.org_verified) && (
+                                  <VerifiedBadge size={13} isOrg={Boolean(profile.org_verified)} />
+                                )}
+                                {profile.affiliated_org && (
+                                  <AffiliateBadge org={profile.affiliated_org} size={13} />
+                                )}
+                                <span className="muted" style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  @{profile.username}
+                                </span>
+                              </div>
+                              <span className="muted" style={{ fontSize: 12, flexShrink: 0 }}>
+                                {formatRelativeTime(rep.created_at)}
+                              </span>
+                            </div>
+                            <div className="row muted" style={{ gap: 4, fontSize: 12.5, marginTop: 1 }}>
+                              <CornerDownRight size={12} />
+                              <span>
+                                Replying to <strong style={{ color: 'var(--safe-emerald)' }}>@{rep.post_author_username}</strong>
+                              </span>
+                            </div>
+                            <p className="post-body" style={{ marginTop: 6 }}>
+                              <RichPostText
+                                text={rep.content}
+                                onOpenProfile={onOpenProfile}
+                                onClickHashtag={onClickHashtag}
+                              />
+                            </p>
+                            <div
+                              className="card-subtle muted"
+                              style={{
+                                marginTop: 8,
+                                padding: '8px 10px',
+                                fontSize: 12.5,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              <strong>{rep.post_author_alias}:</strong> {rep.post_content || 'Media post'}
+                            </div>
+                            <div
+                              className="post-actions"
+                              style={{ justifyContent: 'space-between', maxWidth: 380 }}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button type="button" className="post-action-btn" onClick={() => onOpenPost(rep.post_id, rep.id)}>
+                                <MessageCircle size={15} />
+                                <span>{rep.replies_count ?? 0}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className={`post-action-btn ${rep.liked_by_me ? 'active-like' : ''}`}
+                                onClick={() => handleLikeReply(rep.id)}
+                              >
+                                <Heart size={15} fill={rep.liked_by_me ? 'currentColor' : 'none'} />
+                                <span>{rep.likes_count}</span>
+                              </button>
+                              <button type="button" className="post-action-btn" onClick={() => onOpenPost(rep.post_id, rep.id)}>
+                                <BarChart2 size={15} />
+                                <span>{formatCompactNumber(rep.views_count ?? 1)}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="post-action-btn"
+                                style={rep.bookmarked_by_me ? { color: 'var(--safe-emerald)' } : undefined}
+                                onClick={() => handleBookmarkReply(rep.id)}
+                              >
+                                <Bookmark size={15} fill={rep.bookmarked_by_me ? 'currentColor' : 'none'} />
+                              </button>
+                              <button type="button" className="post-action-btn" onClick={() => handleShareReply(rep)}>
+                                <Share2 size={14} />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </article>
+                    ))
+                  )}
+                </div>
+              );
+            })}
+          </SwipePager>
+        );
+      })()}
+
+      {featuredModalOpen && isMe && (
+        <div
+          className="drawer-backdrop"
+          style={{ zIndex: 170, alignItems: 'flex-end', justifyContent: 'center', padding: 0 }}
+          onClick={() => setFeaturedModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="sheet-slide-up"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: 520,
+              maxHeight: '70dvh',
+              background: 'var(--bg-canvas)',
+              borderTop: '1px solid var(--border-hairline)',
+              borderTopLeftRadius: 18,
+              borderTopRightRadius: 18,
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              paddingBottom: 'var(--safe-bottom, 0px)',
+            }}
+          >
+            <div className="row-between" style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
+              <strong style={{ fontSize: 15.5 }}>Feature 1 Community on Profile</strong>
+              <button type="button" className="btn btn-ghost btn-icon" onClick={() => setFeaturedModalOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ flex: 1, overflowY: 'auto' }}>
+              {profile.featured_community && (
+                <button
+                  type="button"
+                  className="list-row clickable"
+                  style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left', color: '#D92D20', fontWeight: 600 }}
+                  onClick={async () => {
+                    await apiRequest('/api/profile/featured-community', { method: 'PUT', body: { communityId: '' } });
+                    setFeaturedModalOpen(false);
+                    await loadProfile(false);
+                    onToast('Removed featured community.');
+                  }}
+                >
+                  Remove featured community
+                </button>
+              )}
+              {joinedCommunities.length === 0 ? (
+                <div className="muted" style={{ textAlign: 'center', padding: 28, fontSize: 13 }}>
+                  Join a community first to feature it on your profile.
+                </div>
+              ) : (
+                joinedCommunities.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className="list-row clickable"
+                    style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left' }}
+                    onClick={async () => {
+                      await apiRequest('/api/profile/featured-community', {
+                        method: 'PUT',
+                        body: { communityId: c.id },
+                      });
+                      setFeaturedModalOpen(false);
+                      await loadProfile(false);
+                      onToast(`Featuring ${c.name} on your profile!`);
                     }}
                   >
-                    <strong>{rep.post_author_alias}:</strong> {rep.post_content || 'Media post'}
-                  </div>
-
-                  {/* Full X/Twitter-style Action Bar: Reply · Like · Views · Bookmark · Share */}
-                  <div
-                    className="post-actions"
-                    style={{ justifyContent: 'space-between', maxWidth: 380 }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      type="button"
-                      className="post-action-btn"
-                      aria-label="Reply"
-                      onClick={() => onOpenPost(rep.post_id, rep.id)}
-                    >
-                      <MessageCircle size={15} />
-                      <span>{rep.replies_count ?? 0}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`post-action-btn ${rep.liked_by_me ? 'active-like' : ''}`}
-                      aria-label="Like reply"
-                      onClick={() => handleLikeReply(rep.id)}
-                    >
-                      <Heart size={15} fill={rep.liked_by_me ? 'currentColor' : 'none'} />
-                      <span>{rep.likes_count}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="post-action-btn"
-                      aria-label="Views"
-                      onClick={() => onOpenPost(rep.post_id, rep.id)}
-                    >
-                      <BarChart2 size={15} />
-                      <span>{formatCompactNumber(rep.views_count ?? 1)}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="post-action-btn"
-                      aria-label={rep.bookmarked_by_me ? 'Remove reply bookmark' : 'Bookmark reply'}
-                      style={rep.bookmarked_by_me ? { color: 'var(--safe-emerald)' } : undefined}
-                      onClick={() => handleBookmarkReply(rep.id)}
-                    >
-                      <Bookmark size={15} fill={rep.bookmarked_by_me ? 'currentColor' : 'none'} />
-                    </button>
-                    <button
-                      type="button"
-                      className="post-action-btn"
-                      aria-label="Share reply"
-                      onClick={() => handleShareReply(rep)}
-                    >
-                      <Share2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </article>
-          ))
-        )
-      ) : activePostList.length === 0 ? (
-        <div className="section-pad muted" style={{ textAlign: 'center', padding: 36, fontSize: 13.5 }}>
-          No {effectiveTab} yet.
+                    <div className="row" style={{ gap: 10 }}>
+                      <Users size={18} color="#10B981" />
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: 14 }}>{c.name}</div>
+                        <div className="muted" style={{ fontSize: 12 }}>{c.member_count} members</div>
+                      </div>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
         </div>
-      ) : (
-        activePostList.map((post) => (
-          <PostCard
-            key={post.id}
-            post={post}
-            currentUserId={currentUser.id}
-            onOpenProfile={onOpenProfile}
-            onOpenPost={onOpenPost}
-            onSharePost={onSharePost}
-            onClickHashtag={onClickHashtag}
-            onLike={handleLike}
-            onRepost={handleRepost}
-            onQuotePost={onQuotePost}
-            onBookmark={handleBookmark}
-            onEdit={async (postId, payload) => {
-              try {
-                await apiRequest(`/api/posts/${postId}`, { method: 'PATCH', body: payload });
-                await loadProfile(true);
-                onToast('Post updated.');
-              } catch (err) {
-                onToast(err instanceof Error ? err.message : 'Unable to edit post.', true);
-              }
-            }}
-            onDelete={async (postId) => {
-              try {
-                await apiRequest(`/api/posts/${postId}`, { method: 'DELETE' });
-                await loadProfile(true);
-                onToast('Post deleted.');
-              } catch (err) {
-                onToast(err instanceof Error ? err.message : 'Unable to delete post.', true);
-              }
-            }}
-            onReportUser={onReportUser}
-            onRequestSubscribe={onRequestSubscribe}
-          />
-        ))
       )}
 
       {/* Full-Screen X-Style Edit Profile Page */}

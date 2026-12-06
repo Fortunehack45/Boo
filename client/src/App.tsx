@@ -44,7 +44,9 @@ import {
   setStoredToken,
   upsertSavedAccount,
   type Appointment,
+  type CommunitySummary,
   type FeedPost,
+  type GroupedNotification,
   type HealthPass,
   type KycSubmission,
   type NotificationItem,
@@ -60,6 +62,7 @@ import { AuthView } from './components/AuthView';
 import { Avatar } from './components/Avatar';
 import { BookmarksPanel } from './components/BookmarksPanel';
 import { BooLogo } from './components/BooLogo';
+import { CommunityDetailView } from './components/CommunityDetailView';
 import { ContactsPanel } from './components/ContactsPanel';
 import { Dropdown } from './components/Dropdown';
 import { HoldSosButton } from './components/HoldSosButton';
@@ -123,6 +126,11 @@ export default function App() {
   const [sosAlerts, setSosAlerts] = useState<SosAlert[]>([]);
   const [logs, setLogs] = useState<NotificationLog[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [groupedNotifs, setGroupedNotifs] = useState<GroupedNotification[]>([]);
+  const [activeCommunityId, setActiveCommunityId] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get('community')
+  );
+  const [composeCommunity, setComposeCommunity] = useState<CommunitySummary | null>(null);
   const [unreadNotifs, setUnreadNotifs] = useState(0);
   const [bannerQueue, setBannerQueue] = useState<NotificationItem[]>([]);
   const seenNotifIdsRef = useRef<Set<string> | null>(null);
@@ -442,10 +450,11 @@ export default function App() {
     let cancelled = false;
     const pollNotifications = async () => {
       try {
-        const res = await apiRequest<{ notifications: NotificationItem[]; unreadCount: number }>('/api/notifications');
+        const res = await apiRequest<{ notifications: NotificationItem[]; groupedNotifications?: GroupedNotification[]; unreadCount: number }>('/api/notifications');
         if (cancelled) return;
         const incoming = res.notifications || [];
         setNotifications(incoming);
+        setGroupedNotifs(res.groupedNotifications || []);
         setUnreadNotifs(res.unreadCount || 0);
         markAndroidNotificationsSeen(incoming.map((n) => n.id));
 
@@ -615,7 +624,7 @@ export default function App() {
       apiRequest<{ contacts: TrustedContact[] }>('/api/contacts'),
       apiRequest<{ appointments: Appointment[] }>('/api/appointments'),
       apiRequest<{ alerts: SosAlert[]; notificationLogs: NotificationLog[] }>('/api/sos'),
-      apiRequest<{ notifications: NotificationItem[]; unreadCount: number }>('/api/notifications'),
+      apiRequest<{ notifications: NotificationItem[]; groupedNotifications?: GroupedNotification[]; unreadCount: number }>('/api/notifications'),
     ]);
     setProfiles(pRes.profiles);
     setContacts(cRes.contacts);
@@ -623,6 +632,7 @@ export default function App() {
     setSosAlerts(sRes.alerts);
     setLogs(sRes.notificationLogs);
     setNotifications(nRes.notifications);
+    setGroupedNotifs(nRes.groupedNotifications || []);
     setUnreadNotifs(nRes.unreadCount);
     if (pRes.profiles.length > 0) {
       setApptCounterparty((prev) => prev || pRes.profiles[0].id);
@@ -1750,7 +1760,24 @@ export default function App() {
           </div>
         )}
 
-        {activePostId ? (
+        {activeCommunityId && !activePostId ? (
+          <CommunityDetailView
+            communityId={activeCommunityId}
+            user={user}
+            onBack={() => setActiveCommunityId(null)}
+            onComposeInCommunity={(comm) => setComposeCommunity(comm)}
+            onOpenProfile={(uname) => {
+              setActiveCommunityId(null);
+              openProfile(uname);
+            }}
+            onOpenPost={(pid) => {
+              setActiveCommunityId(null);
+              openPost(pid);
+            }}
+            onJoinedChange={() => setSubRefreshKey((k) => k + 1)}
+            onToast={showToast}
+          />
+        ) : activePostId ? (
           <PostDetailView
             postId={activePostId}
             initialReplyId={activeReplyId}
@@ -1803,6 +1830,7 @@ export default function App() {
                 refreshKey={subRefreshKey}
                 onOpenProfile={openProfile}
                 onOpenPost={openPost}
+                onOpenCommunity={(cid) => setActiveCommunityId(cid)}
                 onSharePost={setSharingPost}
                 onQuotePost={setQuotingPost}
                 onClickHashtag={(tag) => {
@@ -1847,6 +1875,7 @@ export default function App() {
             {tab === 'notifications' && (
               <NotificationsPanel
                 items={notifications}
+                groupedItems={groupedNotifs}
                 onRefresh={refreshAll}
                 onOpenProfile={openProfile}
                 onOpenPost={openPost}
@@ -1864,6 +1893,18 @@ export default function App() {
                 onOpenProfile={openProfile}
                 onOpenPost={(id) => openPost(id)}
                 onBookWithUser={openBookingWith}
+                onShareGroupLink={async (url, groupName) => {
+                  try {
+                    await apiRequest('/api/posts', {
+                      method: 'POST',
+                      body: { content: `Join ${groupName} on Boo: ${url}` },
+                    });
+                    showToast(`Posted ${groupName} invite link to your feed!`);
+                    setSubRefreshKey((k) => k + 1);
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : 'Unable to post group link.', true);
+                  }
+                }}
                 onToast={showToast}
               />
             )}
@@ -1904,6 +1945,7 @@ export default function App() {
                 }}
                 onOpenProfile={openProfile}
                 onOpenPost={openPost}
+                onOpenCommunity={(cid) => setActiveCommunityId(cid)}
                 onSharePost={setSharingPost}
                 onQuotePost={setQuotingPost}
                 onClickHashtag={(tag) => {
@@ -1921,6 +1963,17 @@ export default function App() {
             )}
           </>
         )}
+
+        <ProfileComposeModal
+          user={user}
+          open={Boolean(composeCommunity)}
+          defaultCommunity={composeCommunity}
+          onClose={() => setComposeCommunity(null)}
+          onPublished={() => {
+            setSubRefreshKey((k) => k + 1);
+          }}
+          onToast={showToast}
+        />
 
         {!activePostId && tab === 'safety' && (
           <div>

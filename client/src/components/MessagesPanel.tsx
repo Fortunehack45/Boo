@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   CheckSquare,
   ChevronRight,
+  Clock,
   Copy,
   Edit3,
   Flag,
@@ -15,14 +16,20 @@ import {
   Lock,
   MapPin,
   Mic,
+  Pin,
+  Plus,
   Reply,
   Send,
+  Smile,
   Square,
   Trash2,
   User as UserIcon,
+  Users,
   X,
 } from 'lucide-react';
+import { EmojiPickerModal } from './EmojiPickerModal';
 import { GifPickerModal } from './GifPickerModal';
+import { GroupChatView } from './GroupChatView';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import {
   apiRequest,
@@ -30,6 +37,7 @@ import {
   formatRelativeTime,
   type AffiliatedOrg,
   type DirectMessage,
+  type GroupChatSummary,
   type MessageThread,
   type ProfileSummary,
   type User,
@@ -68,6 +76,7 @@ interface MessagesPanelProps {
   onOpenProfile: (usernameOrId: string) => void;
   onOpenPost: (postId: string) => void;
   onBookWithUser: (userId: string) => void;
+  onShareGroupLink?: (url: string, groupName: string) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -96,9 +105,17 @@ export function MessagesPanel({
   onOpenProfile,
   onOpenPost,
   onBookWithUser,
+  onShareGroupLink,
   onToast,
 }: MessagesPanelProps) {
   const [threads, setThreads] = useState<MessageThread[]>([]);
+  const [groups, setGroups] = useState<GroupChatSummary[]>([]);
+  const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
+  const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [newGroupDesc, setNewGroupDesc] = useState('');
+  const [newGroupAvatar, setNewGroupAvatar] = useState('');
+  const [creatingGroup, setCreatingGroup] = useState(false);
   const [loadingThreads, setLoadingThreads] = useState(true);
   const [mutualSuggestions, setMutualSuggestions] = useState<
     Array<{
@@ -116,9 +133,13 @@ export function MessagesPanel({
   const [activePeerId, setActivePeerId] = useState<string | null>(initialPeerId || null);
   const [peerInfo, setPeerInfo] = useState<(MessageThread['peer'] & { bio?: string }) | null>(null);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
+  const [pinnedMessages, setPinnedMessages] = useState<DirectMessage[]>([]);
+  const [pinIndex, setPinIndex] = useState(0);
+  const [disappearingSeconds, setDisappearingSeconds] = useState(0);
   const [isBlockedByMe, setIsBlockedByMe] = useState(false);
   const [hasBlockedMe, setHasBlockedMe] = useState(false);
   const [gifPickerOpen, setGifPickerOpen] = useState(false);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
 
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -229,20 +250,26 @@ export function MessagesPanel({
 
   const loadThreads = async () => {
     try {
-      const res = await apiRequest<{
-        threads: MessageThread[];
-        mutualSuggestions?: Array<{
-          id: string;
-          display_alias: string;
-          username: string;
-          avatar_url: string;
-          kyc_status: string;
-          city?: string;
-          precise_location?: string;
-        }>;
-      }>('/api/messages/threads');
+      const [res, grpRes] = await Promise.all([
+        apiRequest<{
+          threads: MessageThread[];
+          mutualSuggestions?: Array<{
+            id: string;
+            display_alias: string;
+            username: string;
+            avatar_url: string;
+            kyc_status: string;
+            org_verified?: boolean | number;
+            affiliated_org?: AffiliatedOrg | null;
+            city?: string;
+            precise_location?: string;
+          }>;
+        }>('/api/messages/threads'),
+        apiRequest<{ groups: GroupChatSummary[] }>('/api/groups').catch(() => ({ groups: [] })),
+      ]);
       setThreads(res.threads || []);
       setMutualSuggestions(res.mutualSuggestions || []);
+      setGroups(grpRes.groups || []);
     } finally {
       setLoadingThreads(false);
     }
@@ -252,11 +279,15 @@ export function MessagesPanel({
     const res = await apiRequest<{
       peer: MessageThread['peer'] & { bio?: string };
       messages: DirectMessage[];
+      pinnedMessages?: DirectMessage[];
+      threadSettings?: { disappearing_seconds: number; block_screenshots: boolean };
       isBlockedByMe: boolean;
       hasBlockedMe: boolean;
     }>(`/api/messages/${peerId}`);
     setPeerInfo(res.peer);
     setMessages(res.messages);
+    setPinnedMessages(res.pinnedMessages || []);
+    setDisappearingSeconds(Number(res.threadSettings?.disappearing_seconds || 0));
     setIsBlockedByMe(Boolean(res.isBlockedByMe));
     setHasBlockedMe(Boolean(res.hasBlockedMe));
   };
@@ -1131,6 +1162,22 @@ export function MessagesPanel({
     );
   };
 
+  if (activeGroupId) {
+    return (
+      <GroupChatView
+        groupId={activeGroupId}
+        currentUser={user}
+        onBack={() => {
+          setActiveGroupId(null);
+          loadThreads().catch(() => {});
+        }}
+        onOpenProfile={onOpenProfile}
+        onShareLinkAsPost={onShareGroupLink}
+        onToast={onToast}
+      />
+    );
+  }
+
   if (activePeerId && peerInfo) {
     return (
       <div
@@ -1278,6 +1325,48 @@ export function MessagesPanel({
                 )}
               </div>
 
+              {/* Disappearing Messages Setting (DM) */}
+              <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-hairline)' }}>
+                <div className="row-between" style={{ marginBottom: 8 }}>
+                  <span className="row" style={{ gap: 8, fontSize: 13.5, fontWeight: 600 }}>
+                    <Clock size={15} color="#10B981" /> Disappearing messages
+                  </span>
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    {disappearingSeconds === 86400 ? '24h' : disappearingSeconds === 604800 ? '7d' : disappearingSeconds === 2592000 ? '30d' : 'Off'}
+                  </span>
+                </div>
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  {[
+                    { sec: 0, label: 'Off' },
+                    { sec: 86400, label: '24h' },
+                    { sec: 604800, label: '7 days' },
+                    { sec: 2592000, label: '30 days' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.sec}
+                      type="button"
+                      className={`btn btn-sm ${disappearingSeconds === opt.sec ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{ borderRadius: 999, height: 28, fontSize: 12 }}
+                      onClick={async () => {
+                        if (!activePeerId) return;
+                        try {
+                          await apiRequest(`/api/messages/thread/${encodeURIComponent(activePeerId)}/settings`, {
+                            method: 'PUT',
+                            body: { disappearingSeconds: opt.sec },
+                          });
+                          setDisappearingSeconds(opt.sec);
+                          onToast(opt.sec === 0 ? 'Disappearing messages turned off.' : `Messages will disappear after ${opt.label}.`);
+                        } catch (err) {
+                          onToast(err instanceof Error ? err.message : 'Unable to update setting.', true);
+                        }
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Privacy & Safety Actions: Report & Block */}
               <div style={{ padding: '8px 10px 24px' }}>
                 <button
@@ -1413,6 +1502,38 @@ export function MessagesPanel({
                 </div>
               </div>
             )}
+
+            {/* Pinned Message #1..#5 Banner */}
+            {pinnedMessages.length > 0 && (() => {
+              const cur = pinnedMessages[pinIndex % pinnedMessages.length];
+              return (
+                <div
+                  className="row-between clickable"
+                  onClick={() => {
+                    if (pinnedMessages.length > 1) setPinIndex((i) => (i + 1) % pinnedMessages.length);
+                    else setMenuMsg(cur);
+                  }}
+                  style={{
+                    padding: '8px 14px',
+                    borderBottom: '1px solid var(--border-hairline)',
+                    background: 'var(--bg-subtle)',
+                    gap: 10,
+                    flexShrink: 0,
+                  }}
+                >
+                  <div style={{ borderLeft: '3px solid #10B981', paddingLeft: 10, minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: '#10B981' }}>
+                      Pinned message #{(pinIndex % pinnedMessages.length) + 1}
+                      {pinnedMessages.length > 1 ? ` of ${pinnedMessages.length}` : ''}
+                    </div>
+                    <div className="muted" style={{ fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {cur.body || (cur.media_type === 'image' ? 'Photo / GIF' : 'Media')}
+                    </div>
+                  </div>
+                  <Pin size={14} className="muted" />
+                </div>
+              );
+            })()}
 
             {/* Message Stream */}
             <div className="chat-list">
@@ -1966,6 +2087,14 @@ export function MessagesPanel({
               onToast={onToast}
             />
 
+            <EmojiPickerModal
+              open={emojiPickerOpen}
+              currentUserId={user.id}
+              onClose={() => setEmojiPickerOpen(false)}
+              onSelect={(token) => setDraft((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${token} `)}
+              onToast={onToast}
+            />
+
             <input
               ref={fileInputRef}
               type="file"
@@ -2033,6 +2162,15 @@ export function MessagesPanel({
                       >
                         GIF
                       </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon"
+                      aria-label="Insert emoji"
+                      title="Insert emoji or custom live emoji"
+                      onClick={() => setEmojiPickerOpen(true)}
+                    >
+                      <Smile size={18} />
                     </button>
                   </>
                 )}
@@ -2117,6 +2255,30 @@ export function MessagesPanel({
                     onClick={() => startReplyingTo(menuMsg)}
                   >
                     <span className="drawer-item-left"><Reply size={17} /> Reply</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="drawer-item"
+                    onClick={async () => {
+                      const target = menuMsg;
+                      setMenuMsg(null);
+                      try {
+                        if (target.is_pinned) {
+                          await apiRequest(`/api/messages/${encodeURIComponent(target.id)}/pin`, { method: 'DELETE' });
+                          onToast('Unpinned message.');
+                        } else {
+                          await apiRequest(`/api/messages/${encodeURIComponent(target.id)}/pin`, { method: 'POST' });
+                          onToast('Pinned message.');
+                        }
+                        if (activePeerId) await loadChat(activePeerId);
+                      } catch (err) {
+                        onToast(err instanceof Error ? err.message : 'Unable to update pin.', true);
+                      }
+                    }}
+                  >
+                    <span className="drawer-item-left">
+                      <Pin size={17} /> {menuMsg.is_pinned ? 'Unpin message' : 'Pin message (max 5)'}
+                    </span>
                   </button>
                   {menuMsg.body && menuMsg.media_type !== 'payment' && (
                     <button
@@ -2291,11 +2453,184 @@ export function MessagesPanel({
     );
   }
 
+  const isVerifiedUser = user.kyc_status === 'VERIFIED' || Boolean(user.org_verified);
+
   return (
     <div>
-      <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
+      <div className="row-between" style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
         <h1 className="page-title">Messages</h1>
+        {isVerifiedUser && (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            style={{ borderRadius: 999, height: 30, fontSize: 12.5 }}
+            onClick={() => setCreateGroupOpen(true)}
+          >
+            <Plus size={14} /> New Group
+          </button>
+        )}
       </div>
+
+      {groups.length > 0 && (
+        <div>
+          {groups.map((g) => (
+            <div
+              key={g.id}
+              className="list-row clickable"
+              onClick={() => setActiveGroupId(g.id)}
+            >
+              <div className="row" style={{ gap: 12 }}>
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: '50%',
+                    overflow: 'hidden',
+                    background: 'var(--bg-subtle)',
+                    border: '1px solid var(--border-hairline)',
+                    display: 'grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  {g.avatar_url ? (
+                    <img src={g.avatar_url} alt={g.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  ) : (
+                    <Users size={19} color="#10B981" />
+                  )}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="row-between" style={{ gap: 8 }}>
+                    <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {g.name}
+                    </strong>
+                    <span className="muted" style={{ fontSize: 11.5, flexShrink: 0 }}>
+                      {g.member_count} members
+                    </span>
+                  </div>
+                  <div className="muted" style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {g.last_message ? `${g.last_message.sender_alias}: ${g.last_message.text}` : 'Group chat'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {createGroupOpen && (
+        <div
+          className="drawer-backdrop"
+          style={{ zIndex: 170, alignItems: 'flex-end', justifyContent: 'center', padding: 0 }}
+          onClick={() => setCreateGroupOpen(false)}
+        >
+          <form
+            className="sheet-slide-up"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!newGroupName.trim() || creatingGroup) return;
+              setCreatingGroup(true);
+              try {
+                const res = await apiRequest<{ group: GroupChatSummary }>('/api/groups', {
+                  method: 'POST',
+                  body: {
+                    name: newGroupName.trim(),
+                    description: newGroupDesc.trim(),
+                    avatarUrl: newGroupAvatar,
+                  },
+                });
+                setCreateGroupOpen(false);
+                setNewGroupName('');
+                setNewGroupDesc('');
+                setNewGroupAvatar('');
+                await loadThreads();
+                setActiveGroupId(res.group.id);
+                onToast(`Created group ${res.group.name}!`);
+              } catch (err) {
+                onToast(err instanceof Error ? err.message : 'Unable to create group.', true);
+              } finally {
+                setCreatingGroup(false);
+              }
+            }}
+            style={{
+              width: '100%',
+              maxWidth: 500,
+              background: 'var(--bg-canvas)',
+              borderTop: '1px solid var(--border-hairline)',
+              borderTopLeftRadius: 18,
+              borderTopRightRadius: 18,
+              padding: '16px 16px calc(20px + env(safe-area-inset-bottom))',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div className="row-between">
+              <strong style={{ fontSize: 16 }}>Create Group Chat</strong>
+              <button type="button" className="btn btn-ghost btn-icon" onClick={() => setCreateGroupOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="row" style={{ gap: 12 }}>
+              <label
+                style={{
+                  width: 54,
+                  height: 54,
+                  borderRadius: '50%',
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border-hairline)',
+                  overflow: 'hidden',
+                  display: 'grid',
+                  placeItems: 'center',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                {newGroupAvatar ? (
+                  <img src={newGroupAvatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                ) : (
+                  <ImageIcon size={20} className="muted" />
+                )}
+                <input
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={async (ev) => {
+                    const f = ev.target.files?.[0];
+                    ev.target.value = '';
+                    if (!f) return;
+                    const res = await analyzeAndPrepareImage(f, { requireFace: false });
+                    if (res.ok && res.dataUrl) setNewGroupAvatar(res.dataUrl);
+                  }}
+                />
+              </label>
+              <input
+                type="text"
+                className="input"
+                placeholder="Group name"
+                maxLength={60}
+                value={newGroupName}
+                onChange={(e) => setNewGroupName(e.target.value)}
+                required
+                style={{ flex: 1, height: 42, borderRadius: 10 }}
+              />
+            </div>
+            <input
+              type="text"
+              className="input"
+              placeholder="Description (optional)"
+              maxLength={240}
+              value={newGroupDesc}
+              onChange={(e) => setNewGroupDesc(e.target.value)}
+              style={{ width: '100%', height: 40, borderRadius: 10 }}
+            />
+            <button type="submit" className="btn btn-primary" disabled={creatingGroup || !newGroupName.trim()} style={{ borderRadius: 999, height: 42 }}>
+              {creatingGroup ? 'Creating…' : 'Create Group'}
+            </button>
+          </form>
+        </div>
+      )}
 
       {loadingThreads && threads.length === 0 && (
         <div aria-busy="true">

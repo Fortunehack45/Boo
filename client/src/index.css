@@ -2688,3 +2688,69 @@ button, a, [role="button"], .clickable {
   transition: background-color 80ms ease;
 }
 
+
+/* Smooth GPU-composited motion & new feature styles */
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 24px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.sheet-slide-up {
+  animation: sheetSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+.btn,
+.nav-item,
+.underline-tab {
+  transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease, color 140ms ease, opacity 140ms ease;
+}
+
+.btn:active:not(:disabled),
+.nav-item:active {
+  transform: scale(0.965);
+}
+
+.inline-custom-emoji {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  vertical-align: -4px;
+  margin: 0 1px;
+  object-fit: contain;
+}
+
+.notif-avatar-stack {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+
+.notif-avatar-stack > * {
+  flex-shrink: 0;
+}
+
+.link-preview-card {
+  margin-top: 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  padding: 11px 12px;
+  background: var(--bg-subtle);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.link-preview-card:hover {
+  background: var(--bg-hover);
+}

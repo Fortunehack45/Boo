@@ -180,8 +180,86 @@ export interface FeedPost {
   author_is_following?: boolean;
   author_follows_me?: boolean;
   author_affiliated_org?: AffiliatedOrg | null;
+  community?: { id: string; slug: string; name: string; avatar_url: string } | null;
+  is_community_pinned?: boolean;
+  is_pinned_to_profile?: boolean;
+  link_preview?: PostLinkPreview | null;
   quoted_post?: Omit<FeedPost, 'original_post' | 'quoted_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'bookmarks_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
   original_post: Omit<FeedPost, 'original_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'bookmarks_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
+}
+
+export interface PostLinkPreview {
+  kind: 'group' | 'community';
+  id: string;
+  code: string;
+  title: string;
+  description: string;
+  avatarUrl: string;
+  memberCount: number;
+}
+
+export interface CommunitySummary {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  avatar_url: string;
+  banner_url?: string;
+  creator_id: string;
+  join_mode: 'open' | 'restricted';
+  rules: string[];
+  member_count: number;
+  my_role?: 'admin' | 'moderator' | 'member' | null;
+  my_status?: 'active' | 'pending' | 'banned' | null;
+  created_at: string;
+}
+
+export interface GroupChatSummary {
+  id: string;
+  name: string;
+  description: string;
+  avatar_url: string;
+  creator_id: string;
+  invite_code: string;
+  invite_enabled: boolean;
+  disappearing_seconds: number;
+  block_screenshots: boolean;
+  my_role: 'admin' | 'member';
+  my_muted: boolean;
+  member_count: number;
+  member_avatars?: Array<{ id: string; display_alias: string; avatar_url: string }>;
+  last_message?: { text: string; sender_alias: string; created_at: string } | null;
+  created_at: string;
+}
+
+export interface GroupChatMessage {
+  id: string;
+  group_id: string;
+  sender_id: string;
+  sender_alias: string;
+  sender_username: string;
+  sender_avatar: string;
+  sender_kyc?: string;
+  sender_org_verified?: boolean;
+  content: string;
+  media_url: string;
+  media_type: 'text' | 'image' | 'video' | 'gif' | 'voice';
+  reply_to_id?: string | null;
+  reply_to?: { id: string; sender_alias: string; content: string; media_type: string } | null;
+  is_pinned: boolean;
+  pinned_at?: string | null;
+  expires_at?: string | null;
+  created_at: string;
+}
+
+export interface CustomEmoji {
+  id: string;
+  shortcode: string;
+  image_url: string;
+  is_animated: boolean;
+  creator_id: string;
+  community_id?: string | null;
+  created_at: string;
 }
 
 export interface ProfileReplyItem {
@@ -259,6 +337,8 @@ export interface FullProfileResponse {
     website_url?: string;
     profile_links?: Array<{ label?: string; url: string }>;
     avatar_shape?: 'auto' | 'circle' | 'square';
+    pinned_post_id?: string | null;
+    featured_community?: { id: string; slug: string; name: string; description: string; avatar_url: string; member_count: number } | null;
     known_followers_count?: number;
     known_followers?: Array<{ id: string; display_alias: string; username: string; avatar_url: string }>;
     post_notification_mode?: 'off' | 'all_posts' | 'posts_and_replies';
@@ -276,7 +356,7 @@ export interface FullProfileResponse {
 
 export interface NotificationItem {
   id: string;
-  type: 'FOLLOW' | 'SUBSCRIBE' | 'LIKE' | 'REPOST' | 'COLLAB' | 'TAG' | 'COMMENT' | 'REPLY' | 'MESSAGE' | 'APPOINTMENT' | 'SAFETY';
+  type: 'FOLLOW' | 'SUBSCRIBE' | 'LIKE' | 'REPOST' | 'COLLAB' | 'TAG' | 'COMMENT' | 'REPLY' | 'MESSAGE' | 'APPOINTMENT' | 'SAFETY' | 'POST';
   title: string;
   body: string;
   target_id: string | null;
@@ -287,6 +367,30 @@ export interface NotificationItem {
   actor_username: string | null;
   actor_avatar: string | null;
   actor_kyc: string | null;
+  actor_org_verified?: boolean | number;
+}
+
+export interface GroupedNotification {
+  group_id: string;
+  kind: 'POST_BELL_GROUP' | 'TARGET_GROUP' | 'ACTOR_MULTI_LIKE' | 'SINGLE';
+  type: NotificationItem['type'];
+  ids: string[];
+  actors: Array<{
+    id: string | null;
+    display_alias: string;
+    username: string;
+    avatar_url: string;
+    kyc_status: string;
+    org_verified: boolean;
+  }>;
+  actor_count: number;
+  total_count: number;
+  target_id: string | null;
+  target_ids: string[];
+  title?: string;
+  snippet: string;
+  is_read: number;
+  created_at: string;
 }
 
 export interface MessageThread {
@@ -341,6 +445,8 @@ export interface DirectMessage {
   } | null;
   edited_at?: string | null;
   is_read: number;
+  is_pinned?: boolean;
+  expires_at?: string | null;
   created_at: string;
   escrow?: EscrowPayment | null;
 }
