@@ -12,6 +12,7 @@ export interface User {
   precise_location: string;
   bio: string;
   avatar_url: string;
+  avatar_shape?: 'auto' | 'circle' | 'square';
   banner_url: string;
   show_location_on_posts?: number;
   show_subscriptions_public?: number;
