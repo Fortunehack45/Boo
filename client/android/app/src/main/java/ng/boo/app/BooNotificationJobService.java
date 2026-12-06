@@ -37,6 +37,7 @@ public class BooNotificationJobService extends JobService {
   public static final String KEY_API_BASE = "api_base";
   public static final String KEY_AUTH_TOKEN = "auth_token";
   public static final String KEY_SEEN_IDS = "seen_ids";
+  public static final String KEY_NEEDS_SEED = "needs_seed";
   public static final String NOTIF_CHANNEL_ID = "boo_alerts_v1";
   private static final int JOB_ID = 4501;
 
@@ -72,11 +73,15 @@ public class BooNotificationJobService extends JobService {
   }
 
   public static void markSeenIds(Context context, List<String> ids) {
-    if (ids == null || ids.isEmpty()) return;
     SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-    Set<String> seen = loadSeenIds(prefs);
-    seen.addAll(ids);
-    saveSeenIds(prefs, seen);
+    if (ids != null && !ids.isEmpty()) {
+      Set<String> seen = loadSeenIds(prefs);
+      seen.addAll(ids);
+      saveSeenIds(prefs, seen);
+    }
+    if (prefs.getBoolean(KEY_NEEDS_SEED, false)) {
+      prefs.edit().putBoolean(KEY_NEEDS_SEED, false).apply();
+    }
   }
 
   private static Set<String> loadSeenIds(SharedPreferences prefs) {
@@ -181,6 +186,19 @@ public class BooNotificationJobService extends JobService {
       }
 
       Set<String> seen = loadSeenIds(prefs);
+      boolean needsSeed = prefs.getBoolean(KEY_NEEDS_SEED, false);
+      if (needsSeed) {
+        for (int i = 0; i < items.length(); i++) {
+          JSONObject n = items.optJSONObject(i);
+          if (n == null) continue;
+          String id = n.optString("id", "");
+          if (!id.isEmpty()) seen.add(id);
+        }
+        saveSeenIds(prefs, seen);
+        prefs.edit().putBoolean(KEY_NEEDS_SEED, false).apply();
+        return;
+      }
+
       ensureChannel(context);
 
       List<JSONObject> fresh = new ArrayList<>();

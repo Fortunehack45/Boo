@@ -233,11 +233,16 @@ public class MainActivity extends BridgeActivity {
     @JavascriptInterface
     public void syncSession(String apiBase, String authToken) {
       if (apiBase == null || apiBase.isEmpty() || authToken == null || authToken.isEmpty()) return;
-      getSharedPreferences(BooNotificationJobService.PREFS_NAME, MODE_PRIVATE)
-        .edit()
+      android.content.SharedPreferences prefs = getSharedPreferences(BooNotificationJobService.PREFS_NAME, MODE_PRIVATE);
+      String prevToken = prefs.getString(BooNotificationJobService.KEY_AUTH_TOKEN, "");
+      android.content.SharedPreferences.Editor editor = prefs.edit()
         .putString(BooNotificationJobService.KEY_API_BASE, apiBase)
-        .putString(BooNotificationJobService.KEY_AUTH_TOKEN, authToken)
-        .apply();
+        .putString(BooNotificationJobService.KEY_AUTH_TOKEN, authToken);
+      if (!authToken.equals(prevToken)) {
+        editor.remove(BooNotificationJobService.KEY_SEEN_IDS);
+        editor.putBoolean(BooNotificationJobService.KEY_NEEDS_SEED, true);
+      }
+      editor.apply();
       BooNotificationJobService.schedule(MainActivity.this);
       BooNotificationAlarmReceiver.scheduleNext(MainActivity.this, 15_000L);
     }
@@ -247,6 +252,8 @@ public class MainActivity extends BridgeActivity {
       getSharedPreferences(BooNotificationJobService.PREFS_NAME, MODE_PRIVATE)
         .edit()
         .remove(BooNotificationJobService.KEY_AUTH_TOKEN)
+        .remove(BooNotificationJobService.KEY_SEEN_IDS)
+        .putBoolean(BooNotificationJobService.KEY_NEEDS_SEED, true)
         .apply();
       BooNotificationJobService.cancel(MainActivity.this);
       BooNotificationAlarmReceiver.cancel(MainActivity.this);

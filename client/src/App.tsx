@@ -433,6 +433,9 @@ export default function App() {
       return;
     }
 
+    seenNotifIdsRef.current = null;
+    setBannerQueue([]);
+
     const bgApiBase = (import.meta.env.VITE_API_BASE_URL || getPublicOrigin()).replace(/\/+$/, '');
     syncAndroidNotificationSession(bgApiBase, getStoredToken());
 
@@ -493,15 +496,14 @@ export default function App() {
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('focus', onVisibility);
-    // Seed seen IDs immediately if not already seeded
-    if (seenNotifIdsRef.current === null) {
-      pollNotifications();
-    }
+    // Seed seen IDs immediately for the active account without firing past notifications
+    pollNotifications();
 
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onVisibility);
     };
   }, [user?.id, navigateFromNotification]);
 
