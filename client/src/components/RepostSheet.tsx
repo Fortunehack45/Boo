@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { Edit3, Repeat2 } from 'lucide-react';
 
 interface RepostSheetProps {
@@ -17,7 +18,7 @@ export function RepostSheet({
 }: RepostSheetProps) {
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -130,6 +131,7 @@ export function RepostSheet({
           Cancel
         </button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
