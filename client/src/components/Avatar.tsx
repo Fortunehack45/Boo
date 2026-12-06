@@ -42,6 +42,13 @@ export function Avatar({
     (avatarUrl!.startsWith('http://') || avatarUrl!.startsWith('https://') || avatarUrl!.startsWith('data:image/'));
   const preset = (avatarUrl && AVATAR_PRESETS[avatarUrl]) || AVATAR_PRESETS['preset:emerald'];
 
+  const handleClick = onClick
+    ? (e: React.MouseEvent) => {
+        e.stopPropagation();
+        onClick();
+      }
+    : undefined;
+
   if (isImageSrc) {
     return (
       <img
@@ -49,7 +56,7 @@ export function Avatar({
         alt={name}
         loading="lazy"
         decoding="async"
-        onClick={onClick}
+        onClick={handleClick}
         style={{
           width: size,
           height: size,
@@ -65,7 +72,7 @@ export function Avatar({
 
   return (
     <div
-      onClick={onClick}
+      onClick={handleClick}
       aria-label={name}
       style={{
         width: size,

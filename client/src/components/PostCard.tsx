@@ -205,7 +205,14 @@ export function PostCard({
           )}
 
           <div className="row-between" style={{ gap: 8 }}>
-            <div className="row" style={{ gap: 5, minWidth: 0, overflow: 'hidden' }}>
+            <div
+              className="row"
+              style={{ gap: 5, minWidth: 0, overflow: 'hidden', cursor: 'pointer' }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenProfile(display.author_username);
+              }}
+            >
               <button
                 type="button"
                 className="author-name-btn"
