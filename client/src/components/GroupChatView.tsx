@@ -328,7 +328,7 @@ export function GroupChatView({
                 <MessageReactionPills
                   reactions={m.reactions}
                   customEmojis={customEmojis}
-                  align={mine ? 'right' : 'left'}
+                  align={m.sender_id === currentUser.id ? 'right' : 'left'}
                   onToggle={(emoji) => void handleToggleReaction(m.id, emoji)}
                 />
               </div>
