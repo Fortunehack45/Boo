@@ -196,12 +196,12 @@ export function CommunitiesDiscoverModal({
             </div>
 
             <div>
-              <label className="muted" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Description</label>
+              <label className="muted" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Community Bio</label>
               <textarea
                 className="textarea"
                 rows={3}
-                maxLength={300}
-                placeholder="What is this community about?"
+                maxLength={500}
+                placeholder="Write a bio for your community…"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 style={{ width: '100%', borderRadius: 10 }}

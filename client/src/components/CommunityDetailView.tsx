@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Check, Pin, Plus, Share2, Shield, Users } from 'lucide-react';
+import { ArrowLeft, Check, Edit3, Pin, Plus, Share2, Shield, Users } from 'lucide-react';
 import { apiRequest, type CommunitySummary, type FeedPost, type User } from '../api';
 import { Avatar } from './Avatar';
 import { PostCard } from './PostCard';
@@ -41,6 +41,9 @@ export function CommunityDetailView({
   const [members, setMembers] = useState<CommunityMemberItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [tabIdx, setTabIdx] = useState(0);
+  const [editingBio, setEditingBio] = useState(false);
+  const [bioDraft, setBioDraft] = useState('');
+  const [savingBio, setSavingBio] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -208,10 +211,75 @@ export function CommunityDetailView({
                 </button>
               )}
             </div>
-            {community.description && (
-              <p style={{ margin: '10px 0 0', fontSize: 14, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
-                {community.description}
-              </p>
+            {editingBio && isMod ? (
+              <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <textarea
+                  className="textarea"
+                  rows={3}
+                  maxLength={500}
+                  placeholder="Write a bio for this community…"
+                  value={bioDraft}
+                  onChange={(e) => setBioDraft(e.target.value)}
+                  style={{ width: '100%', borderRadius: 10, fontSize: 13.5 }}
+                />
+                <div className="row-between">
+                  <span className="muted" style={{ fontSize: 11.5 }}>{bioDraft.length}/500</span>
+                  <div className="row" style={{ gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setEditingBio(false)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={savingBio}
+                      style={{ borderRadius: 999 }}
+                      onClick={async () => {
+                        setSavingBio(true);
+                        try {
+                          await apiRequest(`/api/communities/${encodeURIComponent(community.id)}`, {
+                            method: 'PATCH',
+                            body: { description: bioDraft.trim() },
+                          });
+                          setEditingBio(false);
+                          await load();
+                          onToast('Community bio updated.');
+                        } catch (err) {
+                          onToast(err instanceof Error ? err.message : 'Unable to update bio.', true);
+                        } finally {
+                          setSavingBio(false);
+                        }
+                      }}
+                    >
+                      {savingBio ? 'Saving…' : 'Save'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div style={{ marginTop: 10 }}>
+                {community.description && (
+                  <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-secondary)', lineHeight: 1.45, whiteSpace: 'pre-wrap' }}>
+                    {community.description}
+                  </p>
+                )}
+                {isMod && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ height: 26, fontSize: 12, color: '#10B981', padding: '0 4px', marginTop: community.description ? 4 : 0 }}
+                    onClick={() => {
+                      setBioDraft(community.description || '');
+                      setEditingBio(true);
+                    }}
+                  >
+                    <Edit3 size={12} /> {community.description ? 'Edit bio' : 'Add community bio'}
+                  </button>
+                )}
+              </div>
             )}
           </div>
 

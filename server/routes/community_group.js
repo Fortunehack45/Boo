@@ -38,7 +38,7 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
   // ---------------------------------------------------------------------------
   const createCommunitySchema = z.object({
     name: z.string().trim().min(2, 'Community name must be at least 2 characters.').max(60),
-    description: z.string().trim().max(300).optional().default(''),
+    description: z.string().trim().max(500).optional().default(''),
     avatarUrl: z.string().max(2_000_000).optional().default(''),
     bannerUrl: z.string().max(2_500_000).optional().default(''),
     joinMode: z.enum(['open', 'restricted']).optional().default('open'),
@@ -315,7 +315,7 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       return res.status(403).json({ error: 'Only community admins or moderators can update community settings.' });
     }
     const name = typeof req.body?.name === 'string' && req.body.name.trim().length >= 2 ? req.body.name.trim().slice(0, 60) : c.name;
-    const description = typeof req.body?.description === 'string' ? req.body.description.trim().slice(0, 300) : c.description;
+    const description = typeof req.body?.description === 'string' ? req.body.description.trim().slice(0, 500) : c.description;
     const joinMode = req.body?.joinMode === 'restricted' || req.body?.joinMode === 'open' ? req.body.joinMode : c.join_mode;
     let rulesJson = c.rules_json;
     if (Array.isArray(req.body?.rules)) {
