@@ -821,7 +821,7 @@ export function ReelsView({
                     style={{
                       background: 'none',
                       border: 'none',
-                      color: post.liked_by_me ? '#ff2d55' : '#fff',
+                      color: post.liked_by_me ? '#10B981' : '#fff',
                       display: 'flex',
                       flexDirection: 'column',
                       alignItems: 'center',
@@ -829,7 +829,7 @@ export function ReelsView({
                       cursor: 'pointer',
                     }}
                   >
-                    <Heart size={27} fill={post.liked_by_me ? '#ff2d55' : 'none'} />
+                    <Heart size={27} fill={post.liked_by_me ? '#10B981' : 'none'} />
                     <span style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>
                       {formatCompactCount(post.likes_count || 0)}
                     </span>
@@ -1705,7 +1705,7 @@ export function ReelsView({
                             background: 'none',
                             border: 'none',
                             padding: '2px 4px',
-                            color: c.liked_by_me ? '#ff2d55' : 'rgba(255,255,255,0.6)',
+                            color: c.liked_by_me ? '#10B981' : 'rgba(255,255,255,0.6)',
                             display: 'flex',
                             flexDirection: 'column',
                             alignItems: 'center',
@@ -1714,7 +1714,7 @@ export function ReelsView({
                             flexShrink: 0,
                           }}
                         >
-                          <Heart size={15} fill={c.liked_by_me ? '#ff2d55' : 'none'} />
+                          <Heart size={15} fill={c.liked_by_me ? '#10B981' : 'none'} />
                           <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.65)' }}>
                             {formatCompactCount(c.likes_count || 0)}
                           </span>

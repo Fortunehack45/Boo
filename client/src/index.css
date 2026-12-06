@@ -1115,7 +1115,7 @@ h1, h2, h3 {
 }
 
 .post-action-btn.active-like {
-  color: var(--sos-crimson);
+  color: var(--safe-emerald);
 }
 
 .post-action-btn.active-repost {
@@ -1207,7 +1207,7 @@ h1, h2, h3 {
 }
 
 .comment-act-btn.liked {
-  color: var(--sos-crimson);
+  color: var(--safe-emerald);
 }
 
 /* Profile Header */
@@ -1637,7 +1637,7 @@ body::before {
   height: 15px;
   padding: 0 4px;
   border-radius: 999px;
-  background: var(--sos-crimson);
+  background: var(--safe-emerald);
   color: #FFFFFF;
   font-size: 10px;
   font-weight: 600;

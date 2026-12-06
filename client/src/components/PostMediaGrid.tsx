@@ -748,7 +748,7 @@ export function PostMediaGrid({
                   <button
                     type="button"
                     className="post-action-btn"
-                    style={{ color: postMeta.liked_by_me ? '#F43F5E' : '#FFFFFF' }}
+                    style={{ color: postMeta.liked_by_me ? '#10B981' : '#FFFFFF' }}
                     onClick={() => postMeta.onLike?.()}
                   >
                     <Heart size={17} fill={postMeta.liked_by_me ? 'currentColor' : 'none'} />

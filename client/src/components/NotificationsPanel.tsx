@@ -132,7 +132,7 @@ export function NotificationsPanel({
       case 'SUBSCRIBE':
         return <UserPlus size={18} color="#10B981" />;
       case 'LIKE':
-        return <Heart size={18} color="#F91880" fill="#F91880" />;
+        return <Heart size={18} color="#10B981" fill="#10B981" />;
       case 'REPOST':
         return <Repeat2 size={18} color="#10B981" />;
       case 'POST':
