@@ -22,7 +22,7 @@ interface PendingMediaItem {
   type: 'image' | 'video';
   url: string;
   isGif?: boolean;
-  audit: MediaAudit;
+  audit?: MediaAudit;
   sourceFile?: File;
   musicTrack?: MusicTrack | null;
   durationSec?: number;
@@ -342,7 +342,7 @@ export function ProfileComposeModal({
     const idx = pollImgTargetIdxRef.current;
     setScanningMedia(true);
     try {
-      const res = await analyzeAndPrepareImage(file, 4 * 1024 * 1024);
+      const res = await analyzeAndPrepareImage(file, { requireFace: false });
       if (!res.ok || !res.dataUrl) {
         onToast(res.error || 'Image rejected by AI detector.', true);
         return;
@@ -933,7 +933,6 @@ export function ProfileComposeModal({
                 type: choice.type,
                 url: choice.url,
                 isGif: true,
-                audit: { isAiGenerated: false },
               },
             ].slice(0, 6)
           );

@@ -788,7 +788,7 @@ export function PostCard({
               )}
 
               {!editing && display.poll && (
-                <PollCard postId={targetId} poll={display.poll} onToast={onToast} />
+                <PollCard postId={targetId} poll={display.poll} />
               )}
 
               {quotedPost && (

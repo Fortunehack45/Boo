@@ -500,9 +500,9 @@ export function ProfilePanel({
       return {
         ...prev,
         posts: mapList(prev.posts) || prev.posts,
-        reposts: mapList(prev.reposts),
-        collabs: mapList(prev.collabs),
-        likes: mapList(prev.likes),
+        reposts: mapList(prev.reposts) || prev.reposts,
+        collabs: mapList(prev.collabs) || prev.collabs,
+        likes: mapList(prev.likes) || prev.likes,
       };
     });
   };
@@ -567,7 +567,7 @@ export function ProfilePanel({
     const toggleRep = (r: ProfileReplyItem): ProfileReplyItem => {
       const next = !r.bookmarked_by_me;
       nextState = next;
-      return { ...r, bookmarked_by_me: next, bookmarks_count: Math.max(0, (r.bookmarks_count || 0) + (next ? 1 : -1)) };
+      return { ...r, bookmarked_by_me: next };
     };
     setData((prev) => (prev ? { ...prev, replies: (prev.replies || []).map((r) => (r.id === commentId ? toggleRep(r) : r)) } : prev));
     onToast(nextState ? 'Reply saved to Bookmarks.' : 'Reply removed from Bookmarks.');
