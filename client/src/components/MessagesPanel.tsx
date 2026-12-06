@@ -388,7 +388,7 @@ export function MessagesPanel({
     if (activePeerId) return;
     const timer = window.setInterval(() => {
       loadThreads().catch(() => {});
-    }, 6000);
+    }, 3000);
     return () => window.clearInterval(timer);
   }, [activePeerId]);
 
@@ -1566,8 +1566,18 @@ export function MessagesPanel({
                         )}
                         {peerInfo.affiliated_org && <AffiliateBadge org={peerInfo.affiliated_org} size={13} />}
                       </div>
-                      <div className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        @{peerInfo.username}
+                      <div
+                        className={peerTyping ? undefined : 'muted'}
+                        style={{
+                          fontSize: 12,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          color: peerTyping ? '#10B981' : undefined,
+                          fontWeight: peerTyping ? 600 : undefined,
+                        }}
+                      >
+                        {peerTyping ? 'typing…' : `@${peerInfo.username}`}
                       </div>
                     </div>
                   </button>
@@ -2650,8 +2660,24 @@ export function MessagesPanel({
                       {g.member_count} members
                     </span>
                   </div>
-                  <div className="muted" style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {g.last_message ? `${g.last_message.sender_alias}: ${g.last_message.text}` : 'Group chat'}
+                  <div
+                    className={g.typing_users && g.typing_users.length > 0 ? undefined : 'muted'}
+                    style={{
+                      fontSize: 13,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      color: g.typing_users && g.typing_users.length > 0 ? '#10B981' : undefined,
+                      fontWeight: g.typing_users && g.typing_users.length > 0 ? 600 : undefined,
+                    }}
+                  >
+                    {g.typing_users && g.typing_users.length > 0
+                      ? g.typing_users.length === 1
+                        ? `${g.typing_users[0].display_alias} is typing…`
+                        : `${g.typing_users[0].display_alias} & ${g.typing_users.length - 1} other typing…`
+                      : g.last_message
+                        ? `${g.last_message.sender_alias}: ${g.last_message.text}`
+                        : 'Group chat'}
                   </div>
                 </div>
               </div>
@@ -2830,17 +2856,17 @@ export function MessagesPanel({
                   </div>
                   <div className="row-between" style={{ marginTop: 3, gap: 10 }}>
                     <span
-                      className={t.unreadCount > 0 ? undefined : 'muted'}
+                      className={t.peer_typing || t.unreadCount > 0 ? undefined : 'muted'}
                       style={{
                         fontSize: 13.5,
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
                         whiteSpace: 'nowrap',
-                        fontWeight: t.unreadCount > 0 ? 700 : 400,
-                        color: t.unreadCount > 0 ? 'var(--ink-primary)' : undefined,
+                        fontWeight: t.peer_typing ? 600 : t.unreadCount > 0 ? 700 : 400,
+                        color: t.peer_typing ? '#10b981' : t.unreadCount > 0 ? 'var(--ink-primary)' : undefined,
                       }}
                     >
-                      {t.lastMessage}
+                      {t.peer_typing ? `${t.peer.display_alias} is typing…` : t.lastMessage}
                     </span>
                     {t.unreadCount > 0 && (
                       <span

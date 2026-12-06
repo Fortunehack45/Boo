@@ -48,7 +48,7 @@ export function GroupChatView({
   const [reactionDetailsList, setReactionDetailsList] = useState<MessageReactionDetail[]>([]);
   const [reactionDetailsLoading, setReactionDetailsLoading] = useState(false);
   const [seenDetailsMsg, setSeenDetailsMsg] = useState<GroupChatMessage | null>(null);
-  const [typingUsers, setTypingUsers] = useState<Array<{ user_id: string; display_alias: string; avatar_url?: string }>>([]);
+  const [typingUsers, setTypingUsers] = useState<Array<{ user_id: string; display_alias: string; avatar_url?: string; avatar_shape?: 'auto' | 'circle' | 'square' }>>([]);
   const [pollOpen, setPollOpen] = useState(false);
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOptions, setPollOptions] = useState<string[]>(['', '']);
@@ -150,7 +150,7 @@ export function GroupChatView({
         messages: GroupChatMessage[];
         pinnedMessages: GroupChatMessage[];
         members: any[];
-        typingUsers?: Array<{ user_id: string; display_alias: string }>;
+        typingUsers?: Array<{ user_id: string; display_alias: string; avatar_url?: string; avatar_shape?: 'auto' | 'circle' | 'square' }>;
       }>(`/api/groups/${encodeURIComponent(groupId)}`);
       setGroup(res.group);
       setMessages(res.messages || []);
@@ -344,7 +344,14 @@ export function GroupChatView({
                 </div>
               )}
               <div className="row" style={{ gap: 8, alignItems: 'flex-end', maxWidth: '82%' }}>
-                {!isMine && <Avatar name={m.sender_alias} avatarUrl={m.sender_avatar || undefined} size={26} />}
+                {!isMine && (
+                  <Avatar
+                    name={m.sender_alias}
+                    avatarUrl={m.sender_avatar || undefined}
+                    shape={m.sender_avatar_shape === 'square' ? 'square' : m.sender_avatar_shape === 'circle' ? 'circle' : undefined}
+                    size={26}
+                  />
+                )}
                 <div
                   style={{
                     padding: m.media_url && !m.content ? 4 : '9px 12px',
@@ -510,7 +517,14 @@ export function GroupChatView({
                     </span>
                   </div>
                 </div>
-                {isMine && <Avatar name={currentUser.display_alias} avatarUrl={currentUser.avatar_url || undefined} size={26} />}
+                {isMine && (
+                  <Avatar
+                    name={currentUser.display_alias}
+                    avatarUrl={currentUser.avatar_url || undefined}
+                    shape={currentUser.avatar_shape === 'square' ? 'square' : currentUser.avatar_shape === 'circle' ? 'circle' : undefined}
+                    size={26}
+                  />
+                )}
               </div>
               {m.reactions && m.reactions.length > 0 && (
                 <div style={{ marginLeft: !isMine ? 34 : 0, marginRight: isMine ? 34 : 0, maxWidth: '82%' }}>
@@ -530,6 +544,13 @@ export function GroupChatView({
           <TypingBubble
             avatarName={typingUsers[0].display_alias}
             avatarUrl={typingUsers[0].avatar_url}
+            avatarShape={
+              typingUsers[0].avatar_shape === 'square'
+                ? 'square'
+                : typingUsers[0].avatar_shape === 'circle'
+                  ? 'circle'
+                  : undefined
+            }
             label={
               typingUsers.length === 1
                 ? `${typingUsers[0].display_alias} is typing…`

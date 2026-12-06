@@ -2876,6 +2876,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
           lastMessage: previewText,
           lastAt: r.created_at,
           unreadCount: unread,
+          peer_typing: isPeerDmTyping(req.user.id, peerId),
         });
       }
     }

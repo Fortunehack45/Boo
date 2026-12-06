@@ -5,9 +5,10 @@ interface TypingBubbleProps {
   label?: string;
   avatarName?: string;
   avatarUrl?: string;
+  avatarShape?: 'circle' | 'square';
 }
 
-export const TypingBubble: React.FC<TypingBubbleProps> = ({ label, avatarName, avatarUrl }) => {
+export const TypingBubble: React.FC<TypingBubbleProps> = ({ label, avatarName, avatarUrl, avatarShape }) => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', marginTop: 2 }}>
       {label && (
@@ -16,7 +17,7 @@ export const TypingBubble: React.FC<TypingBubbleProps> = ({ label, avatarName, a
         </div>
       )}
       <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
-        {avatarName && <Avatar name={avatarName} avatarUrl={avatarUrl || undefined} size={26} />}
+        {avatarName && <Avatar name={avatarName} avatarUrl={avatarUrl || undefined} shape={avatarShape} size={26} />}
         <div
           style={{
             display: 'inline-flex',

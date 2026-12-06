@@ -266,6 +266,7 @@ export interface GroupChatSummary {
   my_muted: boolean;
   member_count: number;
   member_avatars?: Array<{ id: string; display_alias: string; avatar_url: string }>;
+  typing_users?: Array<{ user_id: string; display_alias: string; avatar_url?: string }>;
   last_message?: { text: string; sender_alias: string; created_at: string } | null;
   created_at: string;
 }
@@ -310,6 +311,7 @@ export interface GroupChatMessage {
   sender_alias: string;
   sender_username: string;
   sender_avatar: string;
+  sender_avatar_shape?: 'auto' | 'circle' | 'square';
   sender_kyc?: string;
   sender_org_verified?: boolean;
   content: string;
@@ -485,6 +487,7 @@ export interface MessageThread {
   lastMessage: string;
   lastAt: string;
   unreadCount: number;
+  peer_typing?: boolean;
 }
 
 export interface EscrowPayment {

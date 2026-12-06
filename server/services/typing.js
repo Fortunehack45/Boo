@@ -39,7 +39,7 @@ export function isPeerDmTyping(userId, peerId) {
   return true;
 }
 
-export function setGroupTyping(groupId, userId, displayAlias, avatarUrl, isTyping) {
+export function setGroupTyping(groupId, userId, displayAlias, avatarUrl, avatarShape, isTyping) {
   if (!isTyping) {
     const entry = groupTypingMap.get(groupId);
     if (entry) {
@@ -57,6 +57,7 @@ export function setGroupTyping(groupId, userId, displayAlias, avatarUrl, isTypin
     user_id: userId,
     display_alias: displayAlias,
     avatar_url: avatarUrl || '',
+    avatar_shape: avatarShape || 'auto',
     expiresAt: Date.now() + TYPING_TTL_MS,
   });
 }
@@ -72,7 +73,12 @@ export function getGroupTypingUsers(groupId, excludeUserId) {
       continue;
     }
     if (uid !== excludeUserId) {
-      active.push({ user_id: info.user_id, display_alias: info.display_alias, avatar_url: info.avatar_url || '' });
+      active.push({
+        user_id: info.user_id,
+        display_alias: info.display_alias,
+        avatar_url: info.avatar_url || '',
+        avatar_shape: info.avatar_shape || 'auto',
+      });
     }
   }
   if (entry.size === 0) groupTypingMap.delete(groupId);

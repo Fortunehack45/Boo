@@ -546,6 +546,7 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
               ? `${origin}/api/groups/${g.id}/avatar`
               : g.avatar_url || '',
           member_avatars: memberAvatars,
+          typing_users: getGroupTypingUsers(g.id, req.user.id),
           last_message: lastMsg
             ? {
                 text:
@@ -656,7 +657,7 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
     const nowIso = new Date().toISOString();
     const rawMessages = await db.all(
       `SELECT m.*, u.display_alias as sender_alias, u.username as sender_username, u.avatar_url as sender_avatar,
-              u.kyc_status as sender_kyc, u.org_verified as sender_org_verified
+              u.avatar_shape as sender_avatar_shape, u.kyc_status as sender_kyc, u.org_verified as sender_org_verified
        FROM group_chat_messages m
        JOIN users u ON u.id = m.sender_id
        WHERE m.group_id = ? AND (m.expires_at IS NULL OR m.expires_at > ?)
@@ -791,7 +792,7 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       req.user.id
     );
     if (!myMem) return res.status(403).json({ error: 'Not a group member.' });
-    setGroupTyping(req.params.id, req.user.id, req.user.display_alias, req.user.avatar_url || '', Boolean(req.body?.typing));
+    setGroupTyping(req.params.id, req.user.id, req.user.display_alias, req.user.avatar_url || '', req.user.avatar_shape || 'auto', Boolean(req.body?.typing));
     res.json({ ok: true });
   });
 
@@ -810,7 +811,7 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
     if (Boolean(g.only_admins_send) && myMem.role !== 'admin') {
       return res.status(403).json({ error: 'Only group admins can send messages in this group.' });
     }
-    setGroupTyping(g.id, req.user.id, req.user.display_alias, req.user.avatar_url || '', false);
+    setGroupTyping(g.id, req.user.id, req.user.display_alias, req.user.avatar_url || '', req.user.avatar_shape || 'auto', false);
 
     let content = String(req.body?.content || '').trim();
     const mediaUrl = typeof req.body?.mediaUrl === 'string' ? req.body.mediaUrl.trim() : '';
