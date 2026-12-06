@@ -97,7 +97,10 @@ export function createApp(db, options = {}) {
   // ---------------------------------------------------------------------------
   const registerSchema = z.object({
     email: z.string().email(),
-    phone: z.string().regex(NG_PHONE_REGEX, 'Use Nigerian E.164 format, e.g. +2348031234567'),
+    phone: z.string().trim().optional().default('').refine(
+      (v) => !v || NG_PHONE_REGEX.test(v),
+      'Use Nigerian E.164 format, e.g. +2348031234567'
+    ),
     password: z.string().min(8, 'Password must be at least 8 characters'),
     role: z.enum(['provider', 'client']),
     sex: z.enum(['male', 'female']).optional().default('female'),
@@ -134,12 +137,16 @@ export function createApp(db, options = {}) {
       finalUsername = candidate;
     }
 
-    const exists = await db.get('SELECT id FROM users WHERE email = ? OR phone = ?', data.email.toLowerCase(), data.phone);
+    const cleanPhone = (data.phone || '').trim();
+    const exists = cleanPhone
+      ? await db.get('SELECT id FROM users WHERE email = ? OR phone = ?', data.email.toLowerCase(), cleanPhone)
+      : await db.get('SELECT id FROM users WHERE email = ?', data.email.toLowerCase());
     if (exists) {
       return res.status(409).json({ error: 'An account with this email or phone number already exists.' });
     }
 
     const id = generateId();
+    const storedPhone = cleanPhone || `unset:${id}`;
     const now = new Date().toISOString();
     const preciseLoc = (data.preciseLocation || `${data.city.trim()}, Nigeria`).trim();
     await db.run(`
@@ -149,7 +156,7 @@ export function createApp(db, options = {}) {
         kyc_status, safe_pin_hash, duress_pin_hash, safety_pins_configured, last_active_at, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'preset:emerald', 'banner:lagos-dusk', ?, 'UNVERIFIED', ?, ?, ?, ?, ?)
     `, 
-      id, data.email.toLowerCase(), data.phone, hashSecret(data.password), data.role, data.sex,
+      id, data.email.toLowerCase(), storedPhone, hashSecret(data.password), data.role, data.sex,
       data.displayAlias.trim(), finalUsername, data.city.trim(), preciseLoc, data.bio.trim(), data.dob,
       hashSecret(data.safePin), hashSecret(data.duressPin), data.safePin && data.duressPin ? 1 : 0, now, now
     );
@@ -160,7 +167,10 @@ export function createApp(db, options = {}) {
              city, precise_location, bio, avatar_url, banner_url, dob, kyc_status, safety_pins_configured, created_at
       FROM users WHERE id = ?
     `, id);
-    if (user) user.safety_pins_configured = Boolean(user.safety_pins_configured);
+    if (user) {
+      user.safety_pins_configured = Boolean(user.safety_pins_configured);
+      if (user.phone && user.phone.startsWith('unset:')) user.phone = '';
+    }
 
     return res.status(201).json({ token, user });
   });

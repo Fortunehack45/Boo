@@ -18,7 +18,7 @@ import java.util.concurrent.Executors;
 public class BooNotificationAlarmReceiver extends BroadcastReceiver {
   public static final String ACTION_POLL = "ng.boo.app.ACTION_POLL_NOTIFS";
   private static final int REQUEST_CODE = 4502;
-  public static final long POLL_INTERVAL_MS = 60_000L;
+  public static final long POLL_INTERVAL_MS = 15_000L;
 
   public static void scheduleNext(Context context, long delayMs) {
     SharedPreferences prefs = context.getSharedPreferences(

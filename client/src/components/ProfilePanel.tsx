@@ -1177,7 +1177,7 @@ export function ProfilePanel({
               role="menuitem"
               onClick={async () => {
                 setProfileMenuOpen(false);
-                const url = `${getPublicOrigin()}/?profile=${encodeURIComponent(profile.username)}`;
+                const url = `${getPublicOrigin()}/u/${encodeURIComponent(profile.username)}`;
                 try {
                   if (navigator.share) {
                     await navigator.share({

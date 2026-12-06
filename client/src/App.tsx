@@ -471,13 +471,14 @@ export default function App() {
       }
     };
 
-    const intervalId = window.setInterval(pollNotifications, 8000);
+    const intervalId = window.setInterval(pollNotifications, 2500);
     const onVisibility = () => {
       if (!document.hidden) {
         pollNotifications();
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onVisibility);
     // Seed seen IDs immediately if not already seeded
     if (seenNotifIdsRef.current === null) {
       pollNotifications();

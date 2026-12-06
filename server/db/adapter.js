@@ -65,7 +65,12 @@ export function createPostgresAdapter(connectionString) {
     max: 10,
   });
 
+  const ready = pool
+    .query("ALTER TABLE boo.users ADD COLUMN IF NOT EXISTS interests TEXT NOT NULL DEFAULT '[]'")
+    .catch(() => {});
+
   async function runQuery(sql, params = []) {
+    await ready;
     const pgSql = toPgPlaceholders(qualifyBooSchema(sql));
     return await pool.query(pgSql, params);
   }

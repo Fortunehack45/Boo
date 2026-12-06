@@ -74,6 +74,9 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!cols.includes('message_privacy')) {
     db.exec("ALTER TABLE users ADD COLUMN message_privacy TEXT NOT NULL DEFAULT 'everyone'");
   }
+  if (!cols.includes('interests')) {
+    db.exec("ALTER TABLE users ADD COLUMN interests TEXT NOT NULL DEFAULT '[]'");
+  }
   const subCols = db.prepare('PRAGMA table_info(subscriptions)').all().map((c) => c.name);
   if (!subCols.includes('amount_paid_ngn')) {
     db.exec('ALTER TABLE subscriptions ADD COLUMN amount_paid_ngn INTEGER NOT NULL DEFAULT 0');

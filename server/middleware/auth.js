@@ -21,7 +21,7 @@ export function createAuthMiddleware(db) {
         show_subscriptions_public, show_subscribers_public, show_subscribing_public,
         subscription_price_ngn, dob, kyc_status, safety_pins_configured,
         is_organization, org_verified, org_name, org_registration_number, org_status, verified_at,
-        allow_tags, message_privacy,
+        allow_tags, message_privacy, interests,
         created_at
       FROM users WHERE id = ?
     `, payload.sub);

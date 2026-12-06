@@ -1,8 +1,43 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
-import { apiRequest, setStoredToken, type User } from '../api';
+import { apiRequest, formatCompactNumber, setStoredToken, type AffiliatedOrg, type User } from '../api';
+import { Avatar } from './Avatar';
 import { BooLogo } from './BooLogo';
 import { Dropdown } from './Dropdown';
+import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
+
+interface OnboardingSuggestion {
+  id: string;
+  display_alias: string;
+  username: string;
+  avatar_url: string;
+  bio: string;
+  kyc_status: string;
+  org_verified?: boolean;
+  affiliated_org?: AffiliatedOrg | null;
+  followers_count: number;
+  is_following: boolean;
+  is_featured?: boolean;
+}
+
+const INTEREST_BUBBLES = [
+  'Afrobeats',
+  'Music',
+  'Tech & AI',
+  'Crypto & Web3',
+  'Comedy',
+  'Fashion',
+  'Football',
+  'Food',
+  'Movies',
+  'Gaming',
+  'Business',
+  'Design',
+  'News',
+  'Photography',
+  'Fitness',
+  'Travel',
+];
 
 export interface AuthViewProps {
   onAuthenticated: (user: User) => void;
@@ -63,7 +98,12 @@ const STATE_OPTIONS = Object.keys(NIGERIA_STATE_CITIES).map((state) => ({
 
 export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: AuthViewProps) {
   const [mode, setMode] = useState<'login' | 'register'>(initialMode ?? 'login');
-  const [regStep, setRegStep] = useState<1 | 2>(1);
+  const [regStep, setRegStep] = useState<1 | 2 | 3 | 4>(1);
+  const [pendingUser, setPendingUser] = useState<User | null>(null);
+  const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
+  const [suggestions, setSuggestions] = useState<OnboardingSuggestion[]>([]);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+  const [followedIds, setFollowedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -83,7 +123,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
   const [regSex, setRegSex] = useState<'female' | 'male'>('female');
   const [regAlias, setRegAlias] = useState('');
   const [regEmail, setRegEmail] = useState('');
-  const [regPhone, setRegPhone] = useState('+23480');
+  const [regPhone, setRegPhone] = useState('');
   const [regState, setRegState] = useState('Lagos');
   const [regCity, setRegCity] = useState('Lagos');
   const [regDob, setRegDob] = useState('1996-05-15');
@@ -133,10 +173,75 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
     setRegStep(2);
   };
 
+  const loadSuggestions = async (interests: string[]) => {
+    setLoadingSuggestions(true);
+    try {
+      const q = interests.length > 0 ? `?interests=${encodeURIComponent(interests.join(','))}` : '';
+      const res = await apiRequest<{ accounts: OnboardingSuggestion[] }>(`/api/onboarding/suggestions${q}`);
+      setSuggestions(res.accounts || []);
+      const already = (res.accounts || []).filter((a) => a.is_following).map((a) => a.id);
+      setFollowedIds(already);
+    } catch {
+      setSuggestions([]);
+    } finally {
+      setLoadingSuggestions(false);
+    }
+  };
+
+  const toggleInterest = (id: string) => {
+    setSelectedInterests((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleContinueFromInterests = async (skip = false) => {
+    const chosen = skip ? [] : selectedInterests;
+    setLoading(true);
+    try {
+      if (chosen.length > 0) {
+        await apiRequest('/api/onboarding/interests', {
+          method: 'POST',
+          body: { interests: chosen },
+        }).catch(() => {});
+      }
+      setRegStep(4);
+      await loadSuggestions(chosen);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleToggleFollowSuggestion = async (accountId: string) => {
+    const isFollowed = followedIds.includes(accountId);
+    setFollowedIds((prev) => (isFollowed ? prev.filter((id) => id !== accountId) : [...prev, accountId]));
+    try {
+      await apiRequest(`/api/users/${accountId}/follow`, { method: 'POST' });
+    } catch {
+      setFollowedIds((prev) => (isFollowed ? [...prev, accountId] : prev.filter((id) => id !== accountId)));
+    }
+  };
+
+  const handleFollowAllSuggestions = async () => {
+    const toFollow = suggestions.filter((s) => !followedIds.includes(s.id)).map((s) => s.id);
+    if (toFollow.length === 0) return;
+    setFollowedIds((prev) => [...new Set([...prev, ...toFollow])]);
+    await Promise.all(
+      toFollow.map((id) => apiRequest(`/api/users/${id}/follow`, { method: 'POST' }).catch(() => {}))
+    );
+  };
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     if (regStep === 1) {
       handleNextStep();
+      return;
+    }
+    if (regStep === 3) {
+      await handleContinueFromInterests(false);
+      return;
+    }
+    if (regStep === 4) {
+      if (pendingUser) onAuthenticated(pendingUser);
       return;
     }
     setLoading(true);
@@ -149,7 +254,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
         auth: false,
         body: {
           email: regEmail,
-          phone: regPhone,
+          phone: regPhone.trim(),
           password: regPassword,
           role: regRole,
           sex: regSex,
@@ -162,7 +267,8 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
         },
       });
       setStoredToken(res.token);
-      onAuthenticated(res.user);
+      setPendingUser(res.user);
+      setRegStep(3);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed.');
     } finally {
@@ -262,51 +368,77 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
         </div>
 
         {/* Crisp Heading */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', marginBottom: 20 }}>
-          <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em', margin: '0 0 4px' }}>
-            {mode === 'login' ? 'Sign in to Boo' : 'Create your account'}
-          </h1>
-          <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
-            {mode === 'login'
-              ? 'Verified 18+ community & personal safety'
-              : regStep === 1
-                ? 'Step 1 of 2 · Tell us about yourself'
-                : 'Step 2 of 2 · Login & safety PINs'}
-          </p>
-
-          {mode === 'register' && (
+        {mode === 'register' && regStep >= 3 ? (
+          <div style={{ marginBottom: 18 }}>
             <div
               aria-hidden="true"
               style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: 6,
-                width: 112,
-                marginTop: 12,
+                height: 3,
+                borderRadius: 999,
+                background: 'var(--border-hairline)',
+                overflow: 'hidden',
+                marginBottom: 18,
               }}
             >
               <div
                 style={{
-                  height: 4,
-                  borderRadius: 999,
+                  width: regStep === 3 ? '75%' : '100%',
+                  height: '100%',
                   background: '#10B981',
-                  transition: 'background 200ms ease',
-                }}
-              />
-              <div
-                style={{
-                  height: 4,
-                  borderRadius: 999,
-                  background: regStep === 2 ? '#0E7C5F' : 'var(--border-hairline)',
-                  transition: 'background 200ms ease',
+                  transition: 'width 220ms ease',
                 }}
               />
             </div>
-          )}
-        </div>
+            <h1 style={{ fontSize: 22, fontWeight: 800, letterSpacing: '-0.02em', margin: '0 0 4px', textAlign: 'left' }}>
+              {regStep === 3 ? 'What are you interested in?' : 'Who to follow'}
+            </h1>
+            <p className="muted" style={{ margin: 0, fontSize: 13.5, textAlign: 'left' }}>
+              {regStep === 3
+                ? 'Topics you pick help shape your For You feed.'
+                : 'Start with these accounts based on your interests.'}
+            </p>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', marginBottom: 20 }}>
+            <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em', margin: '0 0 4px' }}>
+              {mode === 'login' ? 'Sign in to Boo' : 'Create your account'}
+            </h1>
+            <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
+              {mode === 'login'
+                ? 'Verified 18+ community & personal safety'
+                : regStep === 1
+                  ? 'Step 1 of 2 · Tell us about yourself'
+                  : 'Step 2 of 2 · Login & safety PINs'}
+            </p>
+
+            {mode === 'register' && (
+              <div
+                aria-hidden="true"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: 6,
+                  width: 112,
+                  marginTop: 12,
+                }}
+              >
+                <div style={{ height: 4, borderRadius: 999, background: '#10B981' }} />
+                <div
+                  style={{
+                    height: 4,
+                    borderRadius: 999,
+                    background: regStep === 2 ? '#0E7C5F' : 'var(--border-hairline)',
+                    transition: 'background 200ms ease',
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="boo-auth-card">
-          {/* Clean Segmented Mode Switcher */}
+          {/* Clean Segmented Mode Switcher (hidden during post-signup onboarding) */}
+          {(mode === 'login' || regStep <= 2) && (
           <div
             style={{
               display: 'grid',
@@ -365,6 +497,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
               Create account
             </button>
           </div>
+          )}
 
           {error && (
             <div
@@ -473,7 +606,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
             onSubmit={handleRegister}
             autoComplete="on"
           >
-            {regStep === 1 ? (
+            {regStep === 1 && (
               <>
                 <div className="field" style={{ gap: 6 }}>
                   <label htmlFor="reg-alias" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
@@ -572,7 +705,9 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                   Continue
                 </button>
               </>
-            ) : (
+            )}
+
+            {regStep === 2 && (
               <>
                 <div className="field" style={{ gap: 6 }}>
                   <label htmlFor="reg-email" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
@@ -596,16 +731,17 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
 
                 <div className="field" style={{ gap: 6 }}>
                   <label htmlFor="reg-phone" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                    Phone number
+                    Phone number <span className="muted" style={{ fontWeight: 400 }}>(optional)</span>
                   </label>
                   <input
                     id="reg-phone"
                     className="input"
+                    type="tel"
+                    autoComplete="tel"
                     placeholder="+2348031234567"
                     style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
                     value={regPhone}
                     onChange={(e) => setRegPhone(e.target.value)}
-                    required
                   />
                 </div>
 
@@ -705,6 +841,192 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                     disabled={loading}
                   >
                     {loading ? 'Creating account…' : 'Create account'}
+                  </button>
+                </div>
+              </>
+            )}
+
+            {regStep === 3 && (
+              <>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                    gap: 8,
+                  }}
+                >
+                  {INTEREST_BUBBLES.map((topic) => {
+                    const active = selectedInterests.includes(topic);
+                    return (
+                      <button
+                        key={topic}
+                        type="button"
+                        onClick={() => toggleInterest(topic)}
+                        style={{
+                          height: 44,
+                          padding: '0 14px',
+                          borderRadius: 12,
+                          fontSize: 13.5,
+                          fontWeight: active ? 700 : 500,
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          border: active ? '1.5px solid #10B981' : '1px solid var(--border-hairline)',
+                          background: active ? 'rgba(16, 185, 129, 0.14)' : 'var(--bg-subtle)',
+                          color: active ? '#10B981' : 'var(--ink-primary)',
+                          transition: 'all 120ms ease',
+                        }}
+                      >
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{topic}</span>
+                        <span
+                          style={{
+                            width: 16,
+                            height: 16,
+                            borderRadius: '50%',
+                            border: active ? '5px solid #10B981' : '1.5px solid var(--border-strong)',
+                            flexShrink: 0,
+                          }}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="row" style={{ gap: 10, marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ height: 44, borderRadius: 999, padding: '0 18px', fontSize: 14 }}
+                    onClick={() => handleContinueFromInterests(true)}
+                  >
+                    Skip
+                  </button>
+                  <button
+                    id="btn-interests-continue"
+                    type="submit"
+                    className="btn btn-safe boo-auth-cta"
+                    style={{ height: 44, borderRadius: 999, fontSize: 14.5, fontWeight: 600, flex: 1 }}
+                    disabled={loading}
+                  >
+                    {loading ? 'Loading…' : selectedInterests.length > 0 ? `Next (${selectedInterests.length})` : 'Next'}
+                  </button>
+                </div>
+              </>
+            )}
+
+            {regStep === 4 && (
+              <>
+                <div
+                  style={{
+                    margin: '0 -16px',
+                    borderTop: '1px solid var(--border-hairline)',
+                    maxHeight: 360,
+                    overflowY: 'auto',
+                  }}
+                >
+                  {loadingSuggestions ? (
+                    <div className="muted" style={{ textAlign: 'center', padding: '28px 16px', fontSize: 13.5 }}>
+                      Loading accounts…
+                    </div>
+                  ) : suggestions.length === 0 ? (
+                    <div className="muted" style={{ textAlign: 'center', padding: '24px 16px', fontSize: 13.5 }}>
+                      You&apos;re all set.
+                    </div>
+                  ) : (
+                    suggestions.map((acct) => {
+                      const isFollowing = followedIds.includes(acct.id);
+                      return (
+                        <div
+                          key={acct.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 11,
+                            padding: '12px 16px',
+                            borderBottom: '1px solid var(--border-hairline)',
+                          }}
+                        >
+                          <Avatar name={acct.display_alias} avatarUrl={acct.avatar_url} size={42} />
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div className="row" style={{ gap: 5, alignItems: 'center' }}>
+                              <strong
+                                style={{
+                                  fontSize: 14.5,
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {acct.display_alias}
+                              </strong>
+                              {(acct.kyc_status === 'VERIFIED' || acct.org_verified) && (
+                                <VerifiedBadge size={13} isOrg={Boolean(acct.org_verified)} />
+                              )}
+                              {acct.affiliated_org && <AffiliateBadge org={acct.affiliated_org} size={13} />}
+                            </div>
+                            <div className="muted" style={{ fontSize: 12.5 }}>
+                              @{acct.username} · {formatCompactNumber(acct.followers_count)}{' '}
+                              {acct.followers_count === 1 ? 'follower' : 'followers'}
+                            </div>
+                            {acct.bio && (
+                              <div
+                                className="muted"
+                                style={{
+                                  fontSize: 12.5,
+                                  marginTop: 2,
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {acct.bio}
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleFollowSuggestion(acct.id)}
+                            style={{
+                              height: 32,
+                              padding: '0 14px',
+                              borderRadius: 999,
+                              fontSize: 12.5,
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              flexShrink: 0,
+                              border: isFollowing ? '1px solid var(--border-strong)' : 'none',
+                              background: isFollowing ? 'transparent' : 'var(--ink-primary)',
+                              color: isFollowing ? 'var(--ink-primary)' : 'var(--bg-canvas)',
+                            }}
+                          >
+                            {isFollowing ? 'Following' : 'Follow'}
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="row" style={{ gap: 10, marginTop: 6 }}>
+                  {suggestions.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ height: 44, borderRadius: 999, padding: '0 16px', fontSize: 13.5 }}
+                      onClick={handleFollowAllSuggestions}
+                    >
+                      Follow all
+                    </button>
+                  )}
+                  <button
+                    id="btn-finish-onboarding"
+                    type="submit"
+                    className="btn btn-safe boo-auth-cta"
+                    style={{ height: 44, borderRadius: 999, fontSize: 14.5, fontWeight: 600, flex: 1 }}
+                  >
+                    Continue
                   </button>
                 </div>
               </>

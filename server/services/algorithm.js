@@ -58,8 +58,19 @@ export function scorePost(post, context) {
     (post.media_items && post.media_items !== '[]');
   const mediaBoost = hasMedia ? 0.15 : 0;
 
+  // 7. User onboarding interests match
+  let interestBoost = 0;
+  if (context.interestWords && context.interestWords.length > 0) {
+    const hay = `${post.content || ''} ${post.author_alias || ''}`.toLowerCase();
+    let hits = 0;
+    for (const w of context.interestWords) {
+      if (hay.includes(w)) hits += 1;
+    }
+    interestBoost = Math.min(1.8, hits * 0.75);
+  }
+
   // Combine: recency acts as both additive base and multiplier on engagement
-  return (recencyScore * 2.0) + (engagementScore * (0.4 + 0.6 * recencyScore)) + trustBoost + affinityBoost + cityBoost + mediaBoost;
+  return (recencyScore * 2.0) + (engagementScore * (0.4 + 0.6 * recencyScore)) + trustBoost + affinityBoost + cityBoost + mediaBoost + interestBoost;
 }
 
 export async function rankForYouFeed(db, rows, viewer) {
@@ -67,6 +78,21 @@ export async function rankForYouFeed(db, rows, viewer) {
 
   const viewerId = viewer.id;
   const viewerCity = String(viewer.city || '').trim().toLowerCase();
+
+  let parsedInterests = [];
+  try {
+    const raw = typeof viewer.interests === 'string' ? JSON.parse(viewer.interests) : viewer.interests;
+    if (Array.isArray(raw)) parsedInterests = raw;
+  } catch {
+    parsedInterests = [];
+  }
+  const interestWords = Array.from(
+    new Set(
+      parsedInterests
+        .flatMap((t) => String(t || '').toLowerCase().split(/[\s&/,]+/))
+        .filter((w) => w.length >= 3)
+    )
+  );
 
   // Blocked users (bidirectional)
   const blockedRows = await db.all('SELECT blocker_id, blocked_id FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?', viewerId, viewerId);
@@ -76,9 +102,13 @@ export async function rankForYouFeed(db, rows, viewer) {
     if (b.blocked_id !== viewerId) blockedIds.add(b.blocked_id);
   }
 
-  // Subscriptions
+  // Subscriptions & Follows
   const subRows = await db.all('SELECT target_user_id FROM subscriptions WHERE subscriber_id = ?', viewerId);
-  const subscribedIds = new Set(subRows.map((s) => s.target_user_id));
+  const followRows = await db.all('SELECT target_user_id FROM follows WHERE follower_id = ?', viewerId);
+  const subscribedIds = new Set([
+    ...subRows.map((s) => s.target_user_id),
+    ...followRows.map((f) => f.target_user_id),
+  ]);
 
   // Authors the viewer recently liked
   const likedAuthorRows = await db.all(`
@@ -109,7 +139,7 @@ export async function rankForYouFeed(db, rows, viewer) {
   }
 
   const nowMs = Date.now();
-  const context = { nowMs, viewerCity, subscribedIds, likedAuthorIds };
+  const context = { nowMs, viewerCity, subscribedIds, likedAuthorIds, interestWords };
 
   const scored = rows
     .filter((row) => !blockedIds.has(row.author_id))

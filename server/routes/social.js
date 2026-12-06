@@ -2389,10 +2389,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
       if (m.media_type === 'payment') {
         const escrow = await getEscrowByMsg.get(m.id) || null;
         enriched = { ...enriched, escrow };
-      } else if (m.media_type === 'post_share' && m.media_data) {
+      } else if (m.media_type === 'shared_post' && m.media_data) {
         try {
           const snap = JSON.parse(m.media_data);
-          if (snap && snap.authorUsername && snap.authorAffiliatedOrg === undefined) {
+          if (snap && snap.authorUsername) {
             const authorRow = await db.get(
               'SELECT id, kyc_status, org_verified FROM users WHERE LOWER(username) = LOWER(?)',
               snap.authorUsername
@@ -3542,4 +3542,199 @@ export function registerSocialRoutes(app, db, requireAuth) {
       res.status(502).json({ error: 'Unable to search sounds right now.', tracks: [] });
     }
   });
+
+  // ---------------------------------------------------------------------------
+  // 11. ONBOARDING: INTERESTS & WHO TO FOLLOW
+  // ---------------------------------------------------------------------------
+  app.post('/api/onboarding/interests', requireAuth, async (req, res) => {
+    const interests = Array.isArray(req.body?.interests)
+      ? req.body.interests.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 20)
+      : [];
+    try {
+      await db.run('ALTER TABLE users ADD COLUMN interests TEXT DEFAULT \'[]\'');
+    } catch {
+      // Column already exists
+    }
+    try {
+      await db.run('UPDATE users SET interests = ? WHERE id = ?', JSON.stringify(interests), req.user.id);
+    } catch {
+      // Ignore if schema does not allow alter
+    }
+    res.json({ ok: true, interests });
+  });
+
+  app.get('/api/onboarding/suggestions', requireAuth, async (req, res) => {
+    const rawInterests = String(req.query.interests || '').trim();
+    const interestTerms = rawInterests
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter((s) => s.length >= 2);
+
+    const candidates = await db.all(`
+      SELECT
+        u.id, u.email, u.display_alias, u.username, u.avatar_url, u.bio,
+        u.kyc_status, u.org_verified,
+        (SELECT COUNT(*) FROM follows f WHERE f.target_user_id = u.id) as followers_count,
+        (SELECT COUNT(*) FROM posts p WHERE p.author_id = u.id) as posts_count,
+        EXISTS(SELECT 1 FROM follows f2 WHERE f2.follower_id = ? AND f2.target_user_id = u.id) as is_following
+      FROM users u
+      WHERE u.id != ?
+      LIMIT 80
+    `, req.user.id, req.user.id);
+
+    // Pinned #1 account: fortunedomination@gmail.com
+    const pinnedIdx = candidates.findIndex(
+      (u) => String(u.email || '').toLowerCase() === 'fortunedomination@gmail.com'
+    );
+    const pinned = pinnedIdx >= 0 ? candidates.splice(pinnedIdx, 1)[0] : null;
+
+    // Score remaining accounts by interest match + popularity
+    const scored = candidates.map((u) => {
+      const hay = `${u.display_alias || ''} ${u.username || ''} ${u.bio || ''}`.toLowerCase();
+      let interestHits = 0;
+      for (const term of interestTerms) {
+        const words = term.split(/[\s&/]+/).filter((w) => w.length >= 3);
+        if (words.some((w) => hay.includes(w))) interestHits += 1;
+      }
+      const followers = Number(u.followers_count || 0);
+      const posts = Number(u.posts_count || 0);
+      const verifiedBoost = u.org_verified ? 12 : u.kyc_status === 'VERIFIED' ? 6 : 0;
+      const score = interestHits * 50 + followers * 3 + posts + verifiedBoost;
+      return { ...u, _score: score };
+    });
+    scored.sort((a, b) => b._score - a._score);
+
+    const ordered = [...(pinned ? [pinned] : []), ...scored.slice(0, 14)];
+    const enriched = await Promise.all(
+      ordered.map(async (u) => ({
+        id: u.id,
+        display_alias: u.display_alias,
+        username: u.username,
+        avatar_url: u.avatar_url,
+        bio: u.bio || '',
+        kyc_status: u.kyc_status,
+        org_verified: Boolean(u.org_verified),
+        affiliated_org: await getAffiliatedOrg(u.id),
+        followers_count: Number(u.followers_count || 0),
+        is_following: Boolean(u.is_following),
+        is_featured: String(u.email || '').toLowerCase() === 'fortunedomination@gmail.com',
+      }))
+    );
+
+    res.json({ accounts: enriched });
+  });
+
+  // ---------------------------------------------------------------------------
+  // 12. RICH PROFILE SHARE PREVIEWS (/u/:username & /api/og/profile/:username/image)
+  // ---------------------------------------------------------------------------
+  app.get('/api/og/profile/:username/image', async (req, res) => {
+    const uname = String(req.params.username || '').replace(/[^a-zA-Z0-9_.-]/g, '');
+    const user = uname
+      ? await db.get(
+          'SELECT display_alias, username, avatar_url FROM users WHERE LOWER(username) = LOWER(?)',
+          uname
+        )
+      : null;
+
+    const av = String(user?.avatar_url || '').trim();
+    if (av.startsWith('data:image/')) {
+      const match = /^data:(image\/[a-z0-9+.-]+);base64,(.+)$/i.exec(av);
+      if (match) {
+        res.setHeader('Content-Type', match[1]);
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.send(Buffer.from(match[2], 'base64'));
+      }
+    }
+    if (av.startsWith('http://') || av.startsWith('https://')) {
+      return res.redirect(302, av);
+    }
+
+    const initial = escapeHtml(((user?.display_alias || user?.username || 'B').slice(0, 1)).toUpperCase());
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+      <defs>
+        <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#10B981"/>
+          <stop offset="100%" stop-color="#047857"/>
+        </linearGradient>
+      </defs>
+      <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+      <text x="256" y="316" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Arial,sans-serif" font-size="220" font-weight="800">${initial}</text>
+    </svg>`;
+    res.setHeader('Content-Type', 'image/svg+xml');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.send(svg);
+  });
+
+  app.get('/u/:username', async (req, res) => {
+    const uname = String(req.params.username || '').replace(/[^a-zA-Z0-9_.-]/g, '');
+    const origin = getPublicOrigin(req);
+    const webUrl = `${origin}/?profile=${encodeURIComponent(uname)}`;
+    const user = uname
+      ? await db.get(
+          'SELECT id, display_alias, username, bio, precise_location, city, avatar_url FROM users WHERE LOWER(username) = LOWER(?)',
+          uname
+        )
+      : null;
+
+    if (!user) {
+      return res.redirect(302, origin);
+    }
+
+    const title = `${user.display_alias} (@${user.username}) on Boo`;
+    const desc = (user.bio || '').trim() || `${user.display_alias} · ${user.precise_location || user.city || 'Nigeria'} on Boo`;
+    const ogImageUrl = `${origin}/api/og/profile/${encodeURIComponent(user.username)}/image`;
+    const androidIntentUrl = `intent://u/${encodeURIComponent(user.username)}#Intent;scheme=boo;package=ng.boo.app;S.browser_fallback_url=${encodeURIComponent(webUrl)};end`;
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(title)}</title>
+  <meta name="description" content="${escapeHtml(desc)}" />
+  <meta property="og:site_name" content="Boo" />
+  <meta property="og:type" content="profile" />
+  <meta property="og:url" content="${escapeHtml(`${origin}/u/${user.username}`)}" />
+  <meta property="og:title" content="${escapeHtml(title)}" />
+  <meta property="og:description" content="${escapeHtml(desc)}" />
+  <meta property="og:image" content="${escapeHtml(ogImageUrl)}" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="${escapeHtml(title)}" />
+  <meta name="twitter:description" content="${escapeHtml(desc)}" />
+  <meta name="twitter:image" content="${escapeHtml(ogImageUrl)}" />
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif; background: #0E1116; color: #F3F5F8; display: flex; min-height: 100dvh; align-items: center; justify-content: center; padding: 24px; text-align: center; }
+    .box { max-width: 360px; width: 100%; }
+    .brand { font-size: 26px; font-weight: 900; color: #10B981; letter-spacing: -0.04em; margin-bottom: 10px; }
+    .sub { color: #A1AAB8; font-size: 14px; margin: 0 0 22px; line-height: 1.45; }
+    .btn { display: inline-block; width: 100%; box-sizing: border-box; padding: 13px 20px; border-radius: 999px; background: #10B981; color: #FFFFFF; font-weight: 600; font-size: 15px; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div class="brand">BOO</div>
+    <p class="sub">Opening ${escapeHtml(user.display_alias)} (@${escapeHtml(user.username)})…</p>
+    <a class="btn" href="${escapeHtml(webUrl)}">Open in Boo</a>
+  </div>
+  <script>
+    (function () {
+      var ua = navigator.userAgent || '';
+      var isBot = /bot|crawler|spider|whatsapp|facebookexternalhit|twitterbot|telegrambot|slackbot|discordbot|linkedinbot/i.test(ua);
+      if (isBot) return;
+      var isAndroid = /Android/i.test(ua);
+      if (isAndroid) {
+        window.location.replace(${JSON.stringify(androidIntentUrl)});
+      } else {
+        window.location.replace(${JSON.stringify(webUrl)});
+      }
+    })();
+  </script>
+</body>
+</html>`);
+  });
 }
+

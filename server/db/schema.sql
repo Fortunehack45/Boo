@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS users (
   city TEXT NOT NULL DEFAULT 'Lagos',
   precise_location TEXT NOT NULL DEFAULT 'Victoria Island, Eti-Osa, Lagos',
   bio TEXT NOT NULL DEFAULT '',
+  interests TEXT NOT NULL DEFAULT '[]',
   website_url TEXT NOT NULL DEFAULT '',
   profile_links TEXT NOT NULL DEFAULT '[]',
   avatar_shape TEXT NOT NULL DEFAULT 'auto',
