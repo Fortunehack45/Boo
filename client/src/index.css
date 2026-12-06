@@ -127,6 +127,14 @@ html, body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Body must NOT be its own scroll container (html scrolls the viewport). A body with
+   overflow-y:auto becomes the sticky scrollport and silently breaks every position:sticky
+   child (profile banner + pinned tabs). `clip` on x never creates a scroll container. */
+body {
+  overflow-x: clip;
+  overflow-y: visible;
+}
+
 input, textarea, [contenteditable='true'] {
   -webkit-user-select: text;
   user-select: text;

@@ -1850,8 +1850,8 @@ export function ProfilePanel({
         aria-label="Profile content tabs"
         style={{
           position: 'sticky',
-          top: 'calc(56px + var(--safe-top))',
-          zIndex: 24,
+          top: headerH - 1,
+          zIndex: 27,
           background: 'var(--bg-canvas)',
         }}
       >
