@@ -37,6 +37,12 @@ const INTEREST_BUBBLES = [
   'Photography',
   'Fitness',
   'Travel',
+  'Lifestyle',
+  'Finance',
+  'Art',
+  'Science',
+  'Podcasts',
+  'Sports',
 ];
 
 export interface AuthViewProps {
@@ -978,7 +984,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                     style={{
                       display: 'grid',
                       gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                      gap: 10,
+                      gap: 9,
                     }}
                   >
                     {INTEREST_BUBBLES.map((topic) => {
@@ -989,7 +995,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                           type="button"
                           onClick={() => toggleInterest(topic)}
                           style={{
-                            height: 48,
+                            height: 46,
                             padding: '0 13px',
                             borderRadius: 12,
                             fontSize: 13.5,
