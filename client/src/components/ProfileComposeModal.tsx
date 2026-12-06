@@ -7,6 +7,7 @@ import {
   type MediaAudit,
 } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
+import { Dropdown } from './Dropdown';
 import { GifPickerModal } from './GifPickerModal';
 import {
   detectTriggerToken,
@@ -331,7 +332,9 @@ export function ProfileComposeModal({
     });
 
   const validPollOptions = pollOpen
-    ? pollOptions.map((o) => ({ label: o.label.trim(), imageUrl: o.imageUrl })).filter((o) => o.label.length > 0)
+    ? pollOptions
+        .map((o) => ({ label: o.label.trim(), imageUrl: o.imageUrl }))
+        .filter((o) => o.label.length > 0 || Boolean(o.imageUrl))
     : [];
   const hasValidPoll = pollOpen && validPollOptions.length >= 2;
 
@@ -357,7 +360,7 @@ export function ProfileComposeModal({
     e.preventDefault();
     if ((!content.trim() && pendingMedia.length === 0 && !resolvedQuoted && !hasValidPoll) || scanningMedia || posting) return;
     if (pollOpen && !hasValidPoll) {
-      onToast('Fill in at least 2 poll choices.', true);
+      onToast('Add text or an image to at least 2 poll choices.', true);
       return;
     }
     setPosting(true);
@@ -674,25 +677,25 @@ export function ProfileComposeModal({
                     marginTop: 12,
                     border: '1px solid var(--border-hairline)',
                     borderRadius: 14,
-                    padding: 12,
+                    padding: 14,
                     background: 'var(--bg-subtle)',
                   }}
                 >
-                  <div className="row-between" style={{ alignItems: 'center', marginBottom: 10 }}>
+                  <div className="row-between" style={{ alignItems: 'center', marginBottom: 12 }}>
                     <strong style={{ fontSize: 13.5, color: '#10B981' }}>Poll</strong>
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      style={{ height: 26, fontSize: 12, color: 'var(--ink-muted)' }}
+                      style={{ height: 26, fontSize: 12, color: 'var(--ink-muted)', padding: '0 6px' }}
                       onClick={() => setPollOpen(false)}
                     >
                       Remove poll
                     </button>
                   </div>
 
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     {pollOptions.map((opt, idx) => (
-                      <div key={idx} className="row" style={{ gap: 8, alignItems: 'center' }}>
+                      <div key={idx} className="row" style={{ gap: 10, alignItems: 'center' }}>
                         <input
                           type="text"
                           className="input"
@@ -704,14 +707,24 @@ export function ProfileComposeModal({
                               prev.map((o, i) => (i === idx ? { ...o, label: e.target.value } : o))
                             )
                           }
-                          style={{ flex: 1, height: 38, borderRadius: 10, fontSize: 13.5, padding: '0 12px' }}
+                          style={{ flex: 1, height: 42, borderRadius: 10, fontSize: 14, padding: '0 12px' }}
                         />
                         {opt.imageUrl ? (
-                          <div style={{ position: 'relative', width: 38, height: 38, flexShrink: 0 }}>
+                          <div
+                            style={{
+                              position: 'relative',
+                              width: 42,
+                              height: 42,
+                              borderRadius: 10,
+                              overflow: 'hidden',
+                              border: '1px solid var(--border-hairline)',
+                              flexShrink: 0,
+                            }}
+                          >
                             <img
                               src={opt.imageUrl}
                               alt={`Choice ${idx + 1}`}
-                              style={{ width: 38, height: 38, borderRadius: 8, objectFit: 'cover' }}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                             />
                             <button
                               type="button"
@@ -723,13 +736,13 @@ export function ProfileComposeModal({
                               }
                               style={{
                                 position: 'absolute',
-                                top: -5,
-                                right: -5,
-                                width: 18,
-                                height: 18,
+                                top: 2,
+                                right: 2,
+                                width: 17,
+                                height: 17,
                                 borderRadius: 999,
                                 border: 'none',
-                                background: '#000',
+                                background: 'rgba(0,0,0,0.72)',
                                 color: '#fff',
                                 display: 'grid',
                                 placeItems: 'center',
@@ -744,44 +757,57 @@ export function ProfileComposeModal({
                             type="button"
                             className="btn btn-secondary btn-icon"
                             title="Add image to choice"
-                            style={{ width: 38, height: 38, borderRadius: 10, flexShrink: 0 }}
+                            style={{ width: 42, height: 42, borderRadius: 10, flexShrink: 0 }}
                             onClick={() => {
                               pollImgTargetIdxRef.current = idx;
                               pollImgInputRef.current?.click();
                             }}
                           >
-                            <ImageIcon size={16} />
+                            <ImageIcon size={17} />
                           </button>
                         )}
                       </div>
                     ))}
                   </div>
 
-                  <div className="row-between" style={{ marginTop: 10, alignItems: 'center', gap: 8 }}>
+                  <div
+                    className="row-between"
+                    style={{
+                      marginTop: 12,
+                      paddingTop: 10,
+                      borderTop: '1px solid var(--border-hairline)',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
                     {pollOptions.length < 4 ? (
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
-                        style={{ height: 30, fontSize: 12.5, color: '#10B981', fontWeight: 600 }}
+                        style={{ height: 32, fontSize: 13, color: '#10B981', fontWeight: 600, padding: '0 6px' }}
                         onClick={() => setPollOptions((prev) => [...prev, { label: '', imageUrl: '' }])}
                       >
-                        <Plus size={14} /> Add choice
+                        <Plus size={15} /> Add choice
                       </button>
                     ) : (
-                      <span />
+                      <span className="muted" style={{ fontSize: 12 }}>Max 4 choices</span>
                     )}
-                    <select
-                      aria-label="Poll duration"
-                      value={pollDurationHours}
-                      onChange={(e) => setPollDurationHours(Number(e.target.value))}
-                      className="input"
-                      style={{ width: 'auto', height: 30, fontSize: 12.5, padding: '0 10px', borderRadius: 999 }}
-                    >
-                      <option value={12}>12 hours</option>
-                      <option value={24}>1 day</option>
-                      <option value={72}>3 days</option>
-                      <option value={168}>7 days</option>
-                    </select>
+                    <Dropdown
+                      id="dd-poll-duration"
+                      title="Poll length"
+                      ariaLabel="Poll length"
+                      compact
+                      inline
+                      alignRight
+                      value={String(pollDurationHours)}
+                      onChange={(v) => setPollDurationHours(Number(v))}
+                      options={[
+                        { value: '12', label: '12 hours' },
+                        { value: '24', label: '1 day' },
+                        { value: '72', label: '3 days' },
+                        { value: '168', label: '7 days' },
+                      ]}
+                    />
                   </div>
                 </div>
               )}

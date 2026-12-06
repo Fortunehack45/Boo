@@ -572,9 +572,12 @@ export function registerSocialRoutes(app, db, requireAuth) {
   });
 
   const pollOptionInputSchema = z.object({
-    label: z.string().trim().min(1, 'Poll options cannot be empty.').max(60),
+    label: z.string().trim().max(60).optional().default(''),
     imageUrl: z.string().max(2_500_000).optional().default(''),
-  });
+  }).refine(
+    (o) => o.label.length > 0 || Boolean(o.imageUrl && o.imageUrl.trim()),
+    'Each poll choice needs text or an image.'
+  );
 
   const createPostSchema = z.object({
     content: z.string().max(500).optional().default(''),

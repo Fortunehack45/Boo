@@ -63,9 +63,10 @@ export function PollCard({
             gap: 8,
           }}
         >
-          {poll.options.map((opt) => {
+          {poll.options.map((opt, idx) => {
             const isMine = poll.my_vote === opt.id;
             const isWinner = showResults && opt.pct > 0 && opt.pct === maxPct;
+            const displayLabel = opt.label || `Option ${idx + 1}`;
             return (
               <button
                 key={opt.id}
@@ -91,7 +92,7 @@ export function PollCard({
                   <div style={{ width: '100%', aspectRatio: '4 / 3', overflow: 'hidden', background: '#000' }}>
                     <img
                       src={opt.image_url}
-                      alt={opt.label}
+                      alt={displayLabel}
                       loading="lazy"
                       decoding="async"
                       style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
@@ -133,13 +134,13 @@ export function PollCard({
                       style={{
                         fontSize: 13,
                         fontWeight: isMine || isWinner ? 700 : 500,
-                        color: 'var(--ink-primary)',
+                        color: opt.label ? 'var(--ink-primary)' : 'var(--ink-muted)',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {opt.label}
+                      {displayLabel}
                     </span>
                     {showResults && (
                       <span
