@@ -83,7 +83,12 @@ export function SharePostModal({ post, profiles, onClose, onToast }: SharePostMo
         <div className="card-subtle" style={{ padding: '10px 12px', marginBottom: 12 }}>
           <div className="row" style={{ gap: 5, fontSize: 13 }}>
             <strong>{target.author_alias}</strong>
-            {target.author_kyc === 'VERIFIED' && <VerifiedBadge size={12} />}
+            {(target.author_kyc === 'VERIFIED' || target.author_org_verified) && (
+              <VerifiedBadge size={12} isOrg={Boolean(target.author_org_verified)} />
+            )}
+            {target.author_affiliated_org && (
+              <AffiliateBadge org={target.author_affiliated_org} size={12} />
+            )}
             <span className="muted">@{target.author_username}</span>
           </div>
           <div

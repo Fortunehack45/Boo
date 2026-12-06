@@ -2009,7 +2009,12 @@ export function ProfilePanel({
                       <strong style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {profile.display_alias}
                       </strong>
-                      {profile.kyc_status === 'VERIFIED' && <VerifiedBadge size={13} />}
+                      {(profile.kyc_status === 'VERIFIED' || profile.org_verified) && (
+                        <VerifiedBadge size={13} isOrg={Boolean(profile.org_verified)} />
+                      )}
+                      {profile.affiliated_org && (
+                        <AffiliateBadge org={profile.affiliated_org} size={13} />
+                      )}
                       <span className="muted" style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         @{profile.username}
                       </span>

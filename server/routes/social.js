@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { decryptMessage, encryptMessage, generateId, hashSecret } from '../utils/crypto.js';
-import { inspectAudioPayload, inspectImagePayload, inspectVideoPayload } from '../utils/mediaGuard.js';
+import { inspectAudioPayload, inspectImagePayloadStrong, inspectVideoPayloadStrong } from '../utils/mediaGuard.js';
 import {
   rankForYouFeed,
   rankSuggestedCreators,
@@ -389,7 +389,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
   // 1. HOME FEED (For You & Subscribers) + POSTS / REPOSTS / COLLABS
   // ---------------------------------------------------------------------------
   app.get('/api/feed', requireAuth, async (req, res) => {
-    const tab = req.query.tab === 'subscribers' ? 'subscribers' : 'for_you';
+    const isFollowingTab = req.query.tab === 'following' || req.query.tab === 'subscribers';
+    const tab = isFollowingTab ? 'following' : 'for_you';
 
     const baseSelect = `
       SELECT
@@ -404,11 +405,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
     `;
 
     const rows =
-      tab === 'subscribers'
+      tab === 'following'
         ? await db.all(`
             ${baseSelect}
-            WHERE p.author_id IN (SELECT target_user_id FROM subscriptions WHERE subscriber_id = ?)
-               OR p.collab_user_id IN (SELECT target_user_id FROM subscriptions WHERE subscriber_id = ?)
+            WHERE p.author_id IN (SELECT target_user_id FROM follows WHERE follower_id = ?)
+               OR p.collab_user_id IN (SELECT target_user_id FROM follows WHERE follower_id = ?)
                OR p.author_id = ?
             ORDER BY p.created_at DESC
             LIMIT 40
@@ -425,7 +426,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
   });
 
   app.get('/api/reels', requireAuth, async (req, res) => {
-    const tab = req.query.tab === 'subscribers' ? 'subscribers' : 'for_you';
+    const isFollowingTab = req.query.tab === 'following' || req.query.tab === 'subscribers';
+    const tab = isFollowingTab ? 'following' : 'for_you';
     const baseSelect = `
       SELECT
         p.*,
@@ -440,13 +442,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const videoFilter = `(p.media_items LIKE '%"type":"video"%' OR p.media_url LIKE '%.mp4%' OR p.media_url LIKE '%.webm%' OR p.media_url LIKE '%.mov%')`;
 
     const rows =
-      tab === 'subscribers'
+      tab === 'following'
         ? await db.all(`
             ${baseSelect}
             WHERE ${videoFilter}
               AND (
-                p.author_id IN (SELECT target_user_id FROM subscriptions WHERE subscriber_id = ?)
-                OR p.collab_user_id IN (SELECT target_user_id FROM subscriptions WHERE subscriber_id = ?)
+                p.author_id IN (SELECT target_user_id FROM follows WHERE follower_id = ?)
+                OR p.collab_user_id IN (SELECT target_user_id FROM follows WHERE follower_id = ?)
                 OR p.author_id = ?
               )
             ORDER BY p.created_at DESC
@@ -529,7 +531,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const cleanMedia = [];
     for (const item of mediaItems) {
       if (item.type === 'image') {
-        const verdict = inspectImagePayload(item.url, {
+        const verdict = await inspectImagePayloadStrong(item.url, {
           context: 'post',
           requireFace: false,
           clientAudit: item.audit || null,
@@ -539,7 +541,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         }
         cleanMedia.push({ type: 'image', url: item.url });
       } else {
-        const verdict = inspectVideoPayload(item.url, { clientAudit: item.audit || null });
+        const verdict = await inspectVideoPayloadStrong(item.url, { clientAudit: item.audit || null });
         if (!verdict.ok) {
           return res.status(422).json({ error: verdict.error, code: verdict.code });
         }
@@ -554,7 +556,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     }
 
     if (mediaUrl.trim()) {
-      const verdict = inspectImagePayload(mediaUrl.trim(), { context: 'post', requireFace: false });
+      const verdict = await inspectImagePayloadStrong(mediaUrl.trim(), { context: 'post', requireFace: false });
       if (!verdict.ok) {
         return res.status(422).json({ error: verdict.error, code: verdict.code });
       }
@@ -840,7 +842,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         // Skip re-scanning already-saved media URLs; scan any newly uploaded media
         if (!existingUrlSet.has(item.url)) {
           if (type === 'image') {
-            const verdict = inspectImagePayload(item.url, {
+            const verdict = await inspectImagePayloadStrong(item.url, {
               context: 'post',
               requireFace: false,
               clientAudit: item.audit || null,
@@ -849,7 +851,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
               return res.status(422).json({ error: verdict.error, code: verdict.code });
             }
           } else {
-            const verdict = inspectVideoPayload(item.url, { clientAudit: item.audit || null });
+            const verdict = await inspectVideoPayloadStrong(item.url, { clientAudit: item.audit || null });
             if (!verdict.ok) {
               return res.status(422).json({ error: verdict.error, code: verdict.code });
             }
@@ -977,13 +979,14 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const post = await db.get(`
       SELECT p.id, p.content, p.location_tag, p.media_items, p.media_url, p.subscribers_only,
-             u.display_alias, u.username, u.avatar_url, u.kyc_status
+             u.id as author_id, u.display_alias, u.username, u.avatar_url, u.kyc_status, u.org_verified
       FROM posts p
       JOIN users u ON u.id = p.author_id
       WHERE p.id = ?
     `, targetId);
     if (!post) return res.status(404).json({ error: 'Original post not found.' });
 
+    const authorAffiliatedOrg = await getAffiliatedOrg(post.author_id);
     const mediaList = post.subscribers_only ? [] : parseMediaItems(post.media_items, post.media_url);
     const firstMedia = mediaList[0] || null;
     const snapshot = JSON.stringify({
@@ -992,6 +995,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
       authorUsername: post.username,
       authorAvatar: post.avatar_url || '',
       authorKyc: post.kyc_status,
+      authorOrgVerified: Boolean(post.org_verified),
+      authorAffiliatedOrg,
       content: post.subscribers_only ? '' : post.content,
       subscribersOnly: Boolean(post.subscribers_only),
       mediaUrl: firstMedia ? firstMedia.url : '',
@@ -1598,7 +1603,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     // Inspect new profile picture for AI generation (any picture allowed as PFP)
     if (d.avatarUrl !== undefined && d.avatarUrl.trim() !== current.avatar_url) {
-      const verdict = inspectImagePayload(d.avatarUrl.trim(), {
+      const verdict = await inspectImagePayloadStrong(d.avatarUrl.trim(), {
         context: 'avatar',
         requireFace: false,
         clientAudit: d.avatarAudit || null,
@@ -1610,7 +1615,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     // Inspect new profile banner for AI generation
     if (d.bannerUrl !== undefined && d.bannerUrl.trim() !== current.banner_url) {
-      const verdict = inspectImagePayload(d.bannerUrl.trim(), {
+      const verdict = await inspectImagePayloadStrong(d.bannerUrl.trim(), {
         context: 'banner',
         requireFace: false,
         clientAudit: d.bannerAudit || null,
@@ -2384,6 +2389,24 @@ export function registerSocialRoutes(app, db, requireAuth) {
       if (m.media_type === 'payment') {
         const escrow = await getEscrowByMsg.get(m.id) || null;
         enriched = { ...enriched, escrow };
+      } else if (m.media_type === 'post_share' && m.media_data) {
+        try {
+          const snap = JSON.parse(m.media_data);
+          if (snap && snap.authorUsername && snap.authorAffiliatedOrg === undefined) {
+            const authorRow = await db.get(
+              'SELECT id, kyc_status, org_verified FROM users WHERE LOWER(username) = LOWER(?)',
+              snap.authorUsername
+            );
+            if (authorRow) {
+              snap.authorKyc = authorRow.kyc_status;
+              snap.authorOrgVerified = Boolean(authorRow.org_verified);
+              snap.authorAffiliatedOrg = await getAffiliatedOrg(authorRow.id);
+              enriched = { ...enriched, media_data: JSON.stringify(snap) };
+            }
+          }
+        } catch {
+          // Ignore malformed snapshot
+        }
       }
       if (m.reply_to_id) {
         const target =
@@ -2434,9 +2457,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
       const clientAudit = req.body?.mediaAudit || null;
       const verdict =
         mediaType === 'image'
-          ? inspectImagePayload(mediaData, { context: 'dm', requireFace: false, clientAudit })
+          ? await inspectImagePayloadStrong(mediaData, { context: 'dm', requireFace: false, clientAudit })
           : mediaType === 'video'
-            ? inspectVideoPayload(mediaData, { clientAudit })
+            ? await inspectVideoPayloadStrong(mediaData, { clientAudit })
             : mediaType === 'voice'
               ? inspectAudioPayload(mediaData, { clientAudit })
               : { ok: true };

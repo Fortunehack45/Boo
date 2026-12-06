@@ -3,19 +3,22 @@ import {
   ArrowLeft,
   Building2,
   ChevronRight,
+  Copy,
   CreditCard,
   Link2,
   Lock,
   LogOut,
+  Mail,
   MapPin,
   Navigation,
   ShieldCheck,
   Sparkles,
   Trash2,
+  User as UserIcon,
   Users,
 } from 'lucide-react';
 import { apiRequest, getRealDevicePosition, type User } from '../api';
-import { VerifiedBadge } from './VerifiedBadge';
+import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 
 interface SettingsPanelProps {
   user: User;
@@ -28,7 +31,7 @@ interface SettingsPanelProps {
   onToast: (msg: string, isError?: boolean) => void;
 }
 
-type SettingsSection = 'menu' | 'account' | 'organization' | 'affiliates' | 'privacy' | 'pricing' | 'pins' | 'links';
+type SettingsSection = 'menu' | 'profile_details' | 'account' | 'organization' | 'affiliates' | 'privacy' | 'pricing' | 'pins' | 'links';
 
 function SwitchToggle({
   id,
@@ -963,6 +966,105 @@ export function SettingsPanel({
     );
   }
 
+  // Subpage: Account & Profile Details
+  if (section === 'profile_details') {
+    const joinedStr = user.created_at
+      ? new Date(user.created_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+      : '—';
+    const kycLabel = isOrgVerified
+      ? 'Verified Organization'
+      : user.kyc_status === 'VERIFIED'
+        ? 'Verified 18+'
+        : user.kyc_status === 'PENDING'
+          ? 'Pending Review'
+          : 'Not verified';
+    const detailRow = (label: string, value: string, copyValue?: string) => (
+      <div
+        key={label}
+        className="list-row row-between"
+        style={{ padding: '13px 16px', gap: 12 }}
+      >
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div className="muted" style={{ fontSize: 12, fontWeight: 500 }}>{label}</div>
+          <div style={{ fontSize: 14.5, fontWeight: 500, color: 'var(--ink-primary)', marginTop: 2, wordBreak: 'break-word' }}>
+            {value || '—'}
+          </div>
+        </div>
+        {copyValue && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-label={`Copy ${label}`}
+            style={{ flexShrink: 0, color: 'var(--safe-emerald)' }}
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(copyValue);
+                onToast(`${label} copied.`);
+              } catch {
+                onToast(copyValue);
+              }
+            }}
+          >
+            <Copy size={14} />
+          </button>
+        )}
+      </div>
+    );
+
+    return (
+      <div style={{ paddingBottom: 28 }}>
+        {renderSubHeader('Account & Profile Details')}
+        <div style={{ padding: '16px', borderBottom: '1px solid var(--border-hairline)', display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: '50%',
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border-hairline)',
+              overflow: 'hidden',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            {user.avatar_url && (user.avatar_url.startsWith('http') || user.avatar_url.startsWith('data:image/')) ? (
+              <img src={user.avatar_url} alt={user.display_alias} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            ) : (
+              <UserIcon size={22} color="var(--ink-secondary)" />
+            )}
+          </div>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: 16 }}>{user.display_alias}</strong>
+              {(user.kyc_status === 'VERIFIED' || user.org_verified) && (
+                <VerifiedBadge size={15} isOrg={Boolean(user.org_verified)} />
+              )}
+              {user.affiliated_org && <AffiliateBadge org={user.affiliated_org} size={15} />}
+            </div>
+            <div className="muted" style={{ fontSize: 13.5, marginTop: 1 }}>@{user.username}</div>
+          </div>
+        </div>
+
+        <div className="uh-section-label">Sign-in &amp; Contact</div>
+        {detailRow('Account Email', user.email, user.email)}
+        {detailRow('Phone Number', user.phone || 'Not added', user.phone || undefined)}
+
+        <div className="uh-section-label">Account Information</div>
+        {detailRow('Display Name', user.display_alias)}
+        {detailRow('Username', `@${user.username}`, `@${user.username}`)}
+        {detailRow('Account Type', user.role === 'admin' ? 'Administrator' : isCreator ? 'Creator / Provider' : 'Member')}
+        {detailRow('Verification Status', kycLabel)}
+        {user.affiliated_org && detailRow('Affiliated Organization', `${user.affiliated_org.display_alias} (@${user.affiliated_org.username})`)}
+        {detailRow('Location', user.precise_location || user.city || 'Not set')}
+        {detailRow('Safety PINs', user.safety_pins_configured ? 'Configured' : 'Not configured')}
+        {detailRow('Username Changes', `${user.username_change_count ?? 0} ${(user.username_change_count ?? 0) === 1 ? 'time' : 'times'}`)}
+        {detailRow('Account Created', joinedStr)}
+      </div>
+    );
+  }
+
   // Clean Main Settings Menu
   const rowStyle = {
     width: '100%',
@@ -978,6 +1080,23 @@ export function SettingsPanel({
       <div style={{ padding: '16px 16px 14px', borderBottom: '1px solid var(--border-hairline)' }}>
         <h1 className="page-title" style={{ margin: 0 }}>Settings</h1>
       </div>
+
+      <div className="uh-section-label">Account</div>
+
+      <button type="button" className="list-row clickable row-between" style={rowStyle} onClick={() => setSection('profile_details')}>
+        <span className="row" style={{ gap: 12, minWidth: 0 }}>
+          <Mail size={18} color="var(--safe-emerald)" style={{ flexShrink: 0 }} />
+          <span style={{ minWidth: 0 }}>
+            <span style={{ display: 'block', fontWeight: 500, fontSize: 15, color: 'var(--ink-primary)' }}>
+              Account &amp; Profile Details
+            </span>
+            <span className="muted" style={{ display: 'block', fontSize: 12.5, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {user.email} · @{user.username}
+            </span>
+          </span>
+        </span>
+        <ChevronRight size={16} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
+      </button>
 
       <div className="uh-section-label">Preferences</div>
 

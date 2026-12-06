@@ -32,9 +32,10 @@ export function HomeFeed({
   onReportUser,
   onToast,
 }: HomeFeedProps) {
-  const [feedTab, setFeedTab] = useState<'for_you' | 'subscribers'>(() =>
-    sessionStorage.getItem('aegis_home_tab') === 'subscribers' ? 'subscribers' : 'for_you'
-  );
+  const [feedTab, setFeedTab] = useState<'for_you' | 'following'>(() => {
+    const saved = sessionStorage.getItem('aegis_home_tab');
+    return saved === 'following' || saved === 'subscribers' ? 'following' : 'for_you';
+  });
   const [posts, setPosts] = useState<FeedPost[]>(() => getCached<FeedPost[]>(`feed:${feedTab}`) || []);
   const [loading, setLoading] = useState(() => !getCached<FeedPost[]>(`feed:${feedTab}`));
   const [composeOpen, setComposeOpen] = useState(false);
@@ -128,7 +129,7 @@ export function HomeFeed({
 
   return (
     <div>
-      {/* Native Underline Tabs: For You | Subscribers */}
+      {/* Native Underline Tabs: For You | Following */}
       <div className="underline-tabs" role="tablist" aria-label="Feed filter">
         <button
           id="tab-for-you"
@@ -141,14 +142,14 @@ export function HomeFeed({
           For You
         </button>
         <button
-          id="tab-subscribers"
+          id="tab-following"
           type="button"
           role="tab"
-          aria-selected={feedTab === 'subscribers'}
-          className={`underline-tab ${feedTab === 'subscribers' ? 'active' : ''}`}
-          onClick={() => setFeedTab('subscribers')}
+          aria-selected={feedTab === 'following'}
+          className={`underline-tab ${feedTab === 'following' ? 'active' : ''}`}
+          onClick={() => setFeedTab('following')}
         >
-          Subscribers
+          Following
         </button>
       </div>
 
@@ -193,8 +194,8 @@ export function HomeFeed({
         <div className="section-pad" style={{ textAlign: 'center', padding: 36 }}>
           <div style={{ fontWeight: 600 }}>No posts yet</div>
           <p className="muted" style={{ margin: '4px 0 0', fontSize: 13.5 }}>
-            {feedTab === 'subscribers'
-              ? 'Subscribe to verified members in Search to see their updates here.'
+            {feedTab === 'following'
+              ? 'Follow people in Search to see their posts here.'
               : 'Share the first post with the community.'}
           </p>
         </div>

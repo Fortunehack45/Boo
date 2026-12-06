@@ -994,6 +994,8 @@ export function MessagesPanel({
       authorUsername?: string;
       authorAvatar?: string;
       authorKyc?: string;
+      authorOrgVerified?: boolean;
+      authorAffiliatedOrg?: AffiliatedOrg | null;
       content?: string;
       subscribersOnly?: boolean;
       mediaUrl?: string;
@@ -1054,7 +1056,7 @@ export function MessagesPanel({
           <div style={{ padding: '10px 12px' }}>
             <div
               className="row"
-              style={{ gap: 7, minWidth: 0, cursor: snap.authorUsername ? 'pointer' : 'default' }}
+              style={{ gap: 6, minWidth: 0, cursor: snap.authorUsername ? 'pointer' : 'default' }}
               onClick={(e) => {
                 if (!snap.authorUsername) return;
                 e.stopPropagation();
@@ -1065,7 +1067,12 @@ export function MessagesPanel({
               <strong style={{ fontSize: 13, color: 'var(--ink-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {snap.authorAlias || 'Post'}
               </strong>
-              {snap.authorKyc === 'VERIFIED' && <VerifiedBadge size={12} />}
+              {(snap.authorKyc === 'VERIFIED' || snap.authorOrgVerified) && (
+                <VerifiedBadge size={12} isOrg={Boolean(snap.authorOrgVerified)} />
+              )}
+              {snap.authorAffiliatedOrg && (
+                <AffiliateBadge org={snap.authorAffiliatedOrg} size={12} />
+              )}
               {snap.authorUsername && (
                 <span className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   @{snap.authorUsername}

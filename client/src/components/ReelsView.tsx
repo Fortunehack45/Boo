@@ -625,7 +625,7 @@ export function ReelsView({
               paddingBottom: 3,
             }}
           >
-            Subscribers
+            Following
           </button>
         </div>
 

@@ -239,6 +239,7 @@ public class MainActivity extends BridgeActivity {
         .putString(BooNotificationJobService.KEY_AUTH_TOKEN, authToken)
         .apply();
       BooNotificationJobService.schedule(MainActivity.this);
+      BooNotificationAlarmReceiver.scheduleNext(MainActivity.this, 15_000L);
     }
 
     @JavascriptInterface
@@ -248,6 +249,7 @@ public class MainActivity extends BridgeActivity {
         .remove(BooNotificationJobService.KEY_AUTH_TOKEN)
         .apply();
       BooNotificationJobService.cancel(MainActivity.this);
+      BooNotificationAlarmReceiver.cancel(MainActivity.this);
     }
 
     @JavascriptInterface
@@ -265,6 +267,7 @@ public class MainActivity extends BridgeActivity {
   public void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
     createNotificationChannel();
+    BooNotificationAlarmReceiver.scheduleNext(this, 20_000L);
 
     WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
     getWindow().setStatusBarColor(Color.TRANSPARENT);
@@ -278,10 +281,16 @@ public class MainActivity extends BridgeActivity {
       WebView webView = getBridge().getWebView();
       webView.addJavascriptInterface(new ThemeBridge(), "AndroidTheme");
       webView.addJavascriptInterface(new NotifyBridge(), "AndroidNotify");
+      webView.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
+      webView.setVerticalScrollBarEnabled(false);
+      webView.setHorizontalScrollBarEnabled(false);
+      webView.setLongClickable(false);
+      webView.setHapticFeedbackEnabled(true);
       WebSettings settings = webView.getSettings();
       settings.setSupportZoom(false);
       settings.setBuiltInZoomControls(false);
       settings.setDisplayZoomControls(false);
+      settings.setMediaPlaybackRequiresUserGesture(false);
     }
 
     handleDeepLinkIntent(getIntent());

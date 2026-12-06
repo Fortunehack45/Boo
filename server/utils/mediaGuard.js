@@ -234,3 +234,159 @@ export function inspectAudioPayload(urlOrData, { clientAudit = null } = {}) {
   }
   return { ok: true };
 }
+
+const DETECTOR_TIMEOUT_MS = 5000;
+const AI_SCORE_THRESHOLD = 0.80;
+
+async function checkSightengineImage(buffer, mime) {
+  const apiUser = process.env.SIGHTENGINE_API_USER;
+  const apiSecret = process.env.SIGHTENGINE_API_SECRET;
+  if (!apiUser || !apiSecret) return null;
+  try {
+    const form = new FormData();
+    form.append('media', new Blob([buffer], { type: mime || 'image/jpeg' }), 'upload.jpg');
+    form.append('models', 'genai');
+    form.append('api_user', apiUser);
+    form.append('api_secret', apiSecret);
+    const res = await fetch('https://api.sightengine.com/1.0/check.json', {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(DETECTOR_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const score = Number(data?.type?.ai_generated ?? 0);
+    if (score >= AI_SCORE_THRESHOLD) {
+      return { isAi: true, score, provider: 'Sightengine GenAI' };
+    }
+    return { isAi: false, score, provider: 'Sightengine GenAI' };
+  } catch {
+    return null;
+  }
+}
+
+async function checkSightengineVideo(buffer, mime) {
+  const apiUser = process.env.SIGHTENGINE_API_USER;
+  const apiSecret = process.env.SIGHTENGINE_API_SECRET;
+  if (!apiUser || !apiSecret) return null;
+  try {
+    const form = new FormData();
+    form.append('media', new Blob([buffer], { type: mime || 'video/mp4' }), 'upload.mp4');
+    form.append('models', 'genai');
+    form.append('api_user', apiUser);
+    form.append('api_secret', apiSecret);
+    const res = await fetch('https://api.sightengine.com/1.0/video/check-sync.json', {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const frames = Array.isArray(data?.data?.frames) ? data.data.frames : [];
+    const maxScore = frames.reduce((mx, f) => Math.max(mx, Number(f?.type?.ai_generated ?? 0)), 0);
+    if (maxScore >= AI_SCORE_THRESHOLD) {
+      return { isAi: true, score: maxScore, provider: 'Sightengine Video GenAI' };
+    }
+    return { isAi: false, score: maxScore, provider: 'Sightengine Video GenAI' };
+  } catch {
+    return null;
+  }
+}
+
+async function checkHuggingFaceImage(buffer) {
+  const token = process.env.HF_API_TOKEN || process.env.HUGGINGFACE_API_KEY || '';
+  const headers = { 'Content-Type': 'application/octet-stream' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const models = [
+    'https://router.huggingface.co/hf-inference/models/umm-maybe/AI-image-detector',
+    'https://router.huggingface.co/hf-inference/models/Organika/sdxl-detector',
+  ];
+
+  for (const url of models) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: buffer,
+        signal: AbortSignal.timeout(DETECTOR_TIMEOUT_MS),
+      });
+      if (!res.ok) continue;
+      const preds = await res.json();
+      if (!Array.isArray(preds)) continue;
+      const aiPred = preds.find((p) =>
+        /artificial|ai|fake|generated|sdxl/i.test(String(p?.label || ''))
+      );
+      const score = Number(aiPred?.score ?? 0);
+      if (score >= AI_SCORE_THRESHOLD) {
+        return { isAi: true, score, provider: 'HuggingFace AI Detector' };
+      }
+      if (preds.length > 0) {
+        return { isAi: false, score, provider: 'HuggingFace AI Detector' };
+      }
+    } catch {
+      // Try next detector
+    }
+  }
+  return null;
+}
+
+/**
+ * Strong async image authenticity check: local metadata/clientAudit + public AI detector APIs.
+ */
+export async function inspectImagePayloadStrong(urlOrData, opts = {}) {
+  const syncVerdict = inspectImagePayload(urlOrData, opts);
+  if (!syncVerdict.ok) return syncVerdict;
+
+  const val = String(urlOrData || '').trim();
+  if (!val.startsWith('data:image/')) return syncVerdict;
+  const decoded = decodeDataUrl(val);
+  if (!decoded) return syncVerdict;
+
+  const se = await checkSightengineImage(decoded.buffer, decoded.mime);
+  if (se?.isAi) {
+    return {
+      ok: false,
+      code: 'AI_IMAGE_DETECTED',
+      error: `AI-generated image detected (${se.provider} confidence ${Math.round(se.score * 100)}%). Boo requires authentic real-world photos.`,
+    };
+  }
+
+  if (!se) {
+    const hf = await checkHuggingFaceImage(decoded.buffer);
+    if (hf?.isAi) {
+      return {
+        ok: false,
+        code: 'AI_IMAGE_DETECTED',
+        error: `AI-generated image detected (${hf.provider} confidence ${Math.round(hf.score * 100)}%). Boo requires authentic real-world photos.`,
+      };
+    }
+  }
+
+  return syncVerdict;
+}
+
+/**
+ * Strong async video authenticity check: local metadata/clientAudit + Sightengine Video GenAI API.
+ */
+export async function inspectVideoPayloadStrong(urlOrData, opts = {}) {
+  const syncVerdict = inspectVideoPayload(urlOrData, opts);
+  if (!syncVerdict.ok) return syncVerdict;
+
+  const val = String(urlOrData || '').trim();
+  if (!val.startsWith('data:video/')) return syncVerdict;
+  const decoded = decodeDataUrl(val);
+  if (!decoded) return syncVerdict;
+
+  const se = await checkSightengineVideo(decoded.buffer, decoded.mime);
+  if (se?.isAi) {
+    return {
+      ok: false,
+      code: 'AI_VIDEO_DETECTED',
+      error: `AI-generated video detected (${se.provider} confidence ${Math.round(se.score * 100)}%). Boo requires authentic recorded videos.`,
+    };
+  }
+
+  return syncVerdict;
+}
+

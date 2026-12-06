@@ -2635,3 +2635,42 @@ body::before {
   min-width: 0;
 }
 .profile-website:active { text-decoration: underline; }
+
+/* Native Mobile App Feel (eliminate PWA/browser artifacts) */
+html, body {
+  overscroll-behavior-y: contain;
+  touch-action: manipulation;
+  -webkit-overflow-scrolling: touch;
+}
+
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+}
+
+img, video {
+  -webkit-user-drag: none;
+  user-drag: none;
+  -webkit-touch-callout: none;
+}
+
+button, a, [role="button"], .clickable {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn:active:not(:disabled),
+.nav-btn:active,
+.underline-tab:active {
+  transform: scale(0.96);
+  transition: transform 80ms ease;
+}
+
+.list-row.clickable:active {
+  background: var(--bg-subtle);
+  transition: background-color 80ms ease;
+}
+

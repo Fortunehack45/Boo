@@ -100,7 +100,7 @@ public class BooNotificationActionReceiver extends BroadcastReceiver {
     }
   }
 
-  private void postJson(String urlStr, String token, String jsonBody) {
+  private int postJson(String urlStr, String token, String jsonBody) {
     HttpURLConnection conn = null;
     try {
       conn = (HttpURLConnection) new URL(urlStr).openConnection();
@@ -115,9 +115,9 @@ public class BooNotificationActionReceiver extends BroadcastReceiver {
           os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
         }
       }
-      conn.getResponseCode();
+      return conn.getResponseCode();
     } catch (Exception ignored) {
-      // Ignore network errors in background action
+      return -1;
     } finally {
       if (conn != null) conn.disconnect();
     }
@@ -147,26 +147,48 @@ public class BooNotificationActionReceiver extends BroadcastReceiver {
         String apiBase = prefs.getString(BooNotificationJobService.KEY_API_BASE, "");
         String token = prefs.getString(BooNotificationJobService.KEY_AUTH_TOKEN, "");
 
+        boolean actionSucceeded = true;
         if (apiBase != null && !apiBase.isEmpty() && token != null && !token.isEmpty()) {
           String base = apiBase.replaceAll("/+$", "");
 
           if (ACTION_REPLY.equals(action) && !replyText.isEmpty() && targetId != null && !targetId.isEmpty()) {
             JSONObject body = new JSONObject();
-            body.put("content", replyText);
+            int code = -1;
             if ("MESSAGE".equals(type)) {
-              postJson(base + "/api/messages/" + targetId, token, body.toString());
+              body.put("body", replyText);
+              code = postJson(base + "/api/messages/" + targetId, token, body.toString());
             } else if ("COMMENT".equals(type) || "REPLY".equals(type)) {
-              postJson(base + "/api/posts/" + targetId + "/comments", token, body.toString());
+              body.put("content", replyText);
+              code = postJson(base + "/api/posts/" + targetId + "/comments", token, body.toString());
             }
+            actionSucceeded = code >= 200 && code < 300;
           }
 
-          if (notificationId != null && !notificationId.isEmpty()) {
+          if (actionSucceeded && notificationId != null && !notificationId.isEmpty()) {
             postJson(base + "/api/notifications/" + notificationId + "/read", token, "{}");
           }
+        } else {
+          actionSucceeded = false;
         }
 
         if (notifIntId != 0) {
-          NotificationManagerCompat.from(context).cancel(notifIntId);
+          if (actionSucceeded) {
+            NotificationManagerCompat.from(context).cancel(notifIntId);
+          } else {
+            // Re-post notification with failure hint instead of pretending the reply was sent
+            NotificationCompat.Builder errBuilder = new NotificationCompat.Builder(
+              context,
+              BooNotificationJobService.NOTIF_CHANNEL_ID
+            )
+              .setSmallIcon(context.getApplicationInfo().icon)
+              .setContentTitle("Reply could not be sent")
+              .setContentText("Tap to open Boo and retry.")
+              .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+              .setAutoCancel(true);
+            try {
+              NotificationManagerCompat.from(context).notify(notifIntId, errBuilder.build());
+            } catch (SecurityException ignored) {}
+          }
         }
       } catch (Exception ignored) {
         // Ignore
