@@ -2542,7 +2542,7 @@ body::before {
     var(--bg-subtle) 75%
   );
   background-size: 200% 100%;
-  animation: boo-shimmer 1.35s ease-in-out infinite;
+  animation: boo-shimmer 1.25s linear infinite;
   border-radius: 8px;
 }
 
@@ -2554,7 +2554,7 @@ body::before {
     #0E1116 80%
   );
   background-size: 200% 100%;
-  animation: boo-shimmer 1.4s ease-in-out infinite;
+  animation: boo-shimmer 1.25s linear infinite;
 }
 
 @keyframes boo-spin {

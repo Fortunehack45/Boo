@@ -127,7 +127,7 @@ export function BookmarksPanel({
 
       {loading && posts.length === 0 && savedReplies.length === 0 ? (
         <div aria-busy="true" aria-label="Loading saved items">
-          {[0, 1].map((idx) => (
+          {[0, 1, 2, 3, 4, 5].map((idx) => (
             <div key={idx} style={{ display: 'flex', gap: 12, padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
               <div className="boo-skeleton" style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0 }} />
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -137,7 +137,7 @@ export function BookmarksPanel({
                 </div>
                 <div className="boo-skeleton" style={{ width: '90%', height: 13, borderRadius: 6, marginBottom: 6 }} />
                 <div className="boo-skeleton" style={{ width: '64%', height: 13, borderRadius: 6, marginBottom: 10 }} />
-                {idx === 0 && <div className="boo-skeleton" style={{ width: '100%', height: 160, borderRadius: 14 }} />}
+                {(idx === 0 || idx === 3) && <div className="boo-skeleton" style={{ width: '100%', height: 160, borderRadius: 14 }} />}
               </div>
             </div>
           ))}

@@ -360,7 +360,7 @@ export function HomeFeed({
 
               {isLoading ? (
                 <div aria-busy="true" aria-label="Loading feed">
-                  {[0, 1, 2].map((idx) => (
+                  {[0, 1, 2, 3, 4, 5].map((idx) => (
                     <div
                       key={idx}
                       style={{
@@ -372,9 +372,24 @@ export function HomeFeed({
                     >
                       <div className="boo-skeleton" style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0 }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div className="boo-skeleton" style={{ width: 120, height: 14, borderRadius: 6, marginBottom: 8 }} />
-                        <div className="boo-skeleton" style={{ width: '92%', height: 13, borderRadius: 6, marginBottom: 6 }} />
-                        <div className="boo-skeleton" style={{ width: '66%', height: 13, borderRadius: 6 }} />
+                        <div className="row-between" style={{ marginBottom: 8 }}>
+                          <div className="row" style={{ gap: 6 }}>
+                            <div className="boo-skeleton" style={{ width: 96, height: 14, borderRadius: 6 }} />
+                            <div className="boo-skeleton" style={{ width: 68, height: 12, borderRadius: 6 }} />
+                          </div>
+                          <div className="boo-skeleton" style={{ width: 24, height: 12, borderRadius: 6 }} />
+                        </div>
+                        <div className="boo-skeleton" style={{ width: '94%', height: 13, borderRadius: 6, marginBottom: 6 }} />
+                        <div className="boo-skeleton" style={{ width: idx % 2 === 0 ? '72%' : '58%', height: 13, borderRadius: 6, marginBottom: 10 }} />
+                        {(idx === 1 || idx === 4) && (
+                          <div className="boo-skeleton" style={{ width: '100%', height: 190, borderRadius: 14, marginBottom: 10 }} />
+                        )}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', maxWidth: 260, paddingTop: 2 }}>
+                          <div className="boo-skeleton" style={{ width: 30, height: 13, borderRadius: 999 }} />
+                          <div className="boo-skeleton" style={{ width: 30, height: 13, borderRadius: 999 }} />
+                          <div className="boo-skeleton" style={{ width: 30, height: 13, borderRadius: 999 }} />
+                          <div className="boo-skeleton" style={{ width: 30, height: 13, borderRadius: 999 }} />
+                        </div>
                       </div>
                     </div>
                   ))}

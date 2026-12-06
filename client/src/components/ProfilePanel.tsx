@@ -740,7 +740,7 @@ export function ProfilePanel({
         </div>
 
         {/* Exact PostCard Skeletons */}
-        {[0, 1].map((idx) => (
+        {[0, 1, 2, 3, 4].map((idx) => (
           <div key={idx} style={{ display: 'flex', gap: 12, padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
             <div className="boo-skeleton" style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0 }} />
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -753,8 +753,8 @@ export function ProfilePanel({
               </div>
               <div className="boo-skeleton" style={{ width: '92%', height: 13, borderRadius: 6, marginBottom: 6 }} />
               <div className="boo-skeleton" style={{ width: '68%', height: 13, borderRadius: 6, marginBottom: 10 }} />
-              {idx === 0 && (
-                <div className="boo-skeleton" style={{ width: '100%', height: 220, borderRadius: 14, marginBottom: 10 }} />
+              {(idx === 0 || idx === 3) && (
+                <div className="boo-skeleton" style={{ width: '100%', height: 200, borderRadius: 14, marginBottom: 10 }} />
               )}
               <div style={{ display: 'flex', justifyContent: 'space-between', maxWidth: 260, paddingTop: 4 }}>
                 <div className="boo-skeleton" style={{ width: 32, height: 14, borderRadius: 999 }} />
