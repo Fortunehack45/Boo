@@ -108,9 +108,9 @@ export function createApp(db, options = {}) {
     role: z.enum(['provider', 'client']),
     sex: z.enum(['male', 'female']).optional().default('female'),
     displayAlias: z.string().min(2).max(40),
-    username: z.preprocess(
-      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : typeof v === 'string' ? v.trim().toLowerCase() : v),
-      z.string().regex(/^[a-z0-9_]{3,24}$/, 'Username must be 3-24 lowercase letters, numbers, or underscores').optional()
+    username: z.string().trim().toLowerCase().regex(
+      /^[a-z0-9_]{3,24}$/,
+      'Username must be 3-24 lowercase letters, numbers, or underscores'
     ),
     city: z.string().min(2).max(40).default('Lagos'),
     preciseLocation: z.string().min(2).max(100).optional(),

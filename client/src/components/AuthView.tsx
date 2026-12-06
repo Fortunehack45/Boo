@@ -168,8 +168,8 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
       return;
     }
     const cleanUsername = regUsername.trim().toLowerCase();
-    if (cleanUsername && !/^[a-z0-9_]{3,24}$/.test(cleanUsername)) {
-      setError('Username must be 3–24 lowercase letters, numbers, or underscores.');
+    if (!/^[a-z0-9_]{3,24}$/.test(cleanUsername)) {
+      setError('Enter a username (3–24 lowercase letters, numbers, or underscores).');
       return;
     }
     if (!regDob) {
@@ -271,7 +271,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
           role: regRole,
           sex: regSex,
           displayAlias: regAlias.trim(),
-          ...(regUsername.trim() ? { username: regUsername.trim().toLowerCase() } : {}),
+          username: regUsername.trim().toLowerCase(),
           city: regCity,
           preciseLocation,
           dob: regDob,
@@ -703,7 +703,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
 
                 <div className="field" style={{ gap: 6 }}>
                   <label htmlFor="reg-username" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                    Username <span className="muted" style={{ fontWeight: 400 }}>(optional)</span>
+                    Username
                   </label>
                   <div style={{ position: 'relative' }}>
                     <span
@@ -727,6 +727,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
+                      minLength={3}
                       maxLength={24}
                       placeholder="your_handle"
                       style={{ height: 46, borderRadius: 11, padding: '0 14px 0 30px', fontSize: 15, width: '100%' }}
@@ -734,6 +735,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                       onChange={(e) =>
                         setRegUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 24))
                       }
+                      required
                     />
                   </div>
                 </div>
