@@ -244,7 +244,7 @@ public class MainActivity extends BridgeActivity {
       }
       editor.apply();
       BooNotificationJobService.schedule(MainActivity.this);
-      BooNotificationAlarmReceiver.scheduleNext(MainActivity.this, 15_000L);
+      BooNotificationAlarmReceiver.scheduleNext(MainActivity.this, 5_000L);
     }
 
     @JavascriptInterface
@@ -274,7 +274,7 @@ public class MainActivity extends BridgeActivity {
   public void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
     createNotificationChannel();
-    BooNotificationAlarmReceiver.scheduleNext(this, 20_000L);
+    BooNotificationAlarmReceiver.scheduleNext(this, 5_000L);
 
     WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
     getWindow().setStatusBarColor(Color.TRANSPARENT);

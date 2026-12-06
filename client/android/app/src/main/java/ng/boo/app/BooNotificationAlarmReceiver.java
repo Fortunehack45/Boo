@@ -18,7 +18,7 @@ import java.util.concurrent.Executors;
 public class BooNotificationAlarmReceiver extends BroadcastReceiver {
   public static final String ACTION_POLL = "ng.boo.app.ACTION_POLL_NOTIFS";
   private static final int REQUEST_CODE = 4502;
-  public static final long POLL_INTERVAL_MS = 15_000L;
+  public static final long POLL_INTERVAL_MS = 5_000L;
 
   public static void scheduleNext(Context context, long delayMs) {
     SharedPreferences prefs = context.getSharedPreferences(
@@ -41,12 +41,15 @@ public class BooNotificationAlarmReceiver extends BroadcastReceiver {
     }
     PendingIntent pi = PendingIntent.getBroadcast(context, REQUEST_CODE, intent, flags);
 
-    long triggerAt = System.currentTimeMillis() + Math.max(10_000L, delayMs);
+    long triggerAt = System.currentTimeMillis() + Math.max(5_000L, delayMs);
     try {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      boolean canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && canExact) {
+        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
         am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
       } else {
-        am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+        am.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pi);
       }
     } catch (Exception ignored) {
       // Fall back to JobScheduler
