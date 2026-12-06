@@ -535,8 +535,12 @@ export function formatNgn(amount: number): string {
 
 export function formatCompactNumber(n: number): string {
   const num = Number(n || 0);
-  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
-  if (num >= 1_000) return `${(num / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  const trim = (v: number) => v.toFixed(1).replace(/\.0$/, '');
+  if (num >= 999_950) return `${trim(num / 1_000_000)}M`;
+  if (num >= 1_000) {
+    const k = Math.floor(num / 100) / 10; // truncate (X-style): 1,999 -> 1.9K
+    return k >= 1000 ? '1M' : `${trim(k)}K`;
+  }
   return String(num);
 }
 

@@ -1070,7 +1070,7 @@ export function ProfilePanel({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {profile.display_alias}
+                {profile.display_alias?.trim() || profile.username}
               </span>
               {(profile.kyc_status === 'VERIFIED' || profile.org_verified) && (
                 <VerifiedBadge size={14} isOrg={Boolean(profile.org_verified)} />
@@ -1078,7 +1078,7 @@ export function ProfilePanel({
               {profile.affiliated_org && <AffiliateBadge org={profile.affiliated_org} size={13} />}
             </div>
             <div style={{ fontSize: 12, color: 'rgba(255, 255, 255, 0.68)', lineHeight: 1.2 }}>
-              @{profile.username} · {formatCompactNumber(data.posts?.length ?? 0)} {(data.posts?.length ?? 0) === 1 ? 'Post' : 'Posts'}
+              {formatCompactNumber(data.posts?.length ?? 0)} {(data.posts?.length ?? 0) === 1 ? 'post' : 'posts'}
             </div>
             </div>
           </div>
