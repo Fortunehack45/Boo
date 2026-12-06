@@ -244,13 +244,28 @@ export function EmojiPickerModal({
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (id: string, shortcodeToRemove?: string) => {
     try {
       await apiRequest(`/api/emojis/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      const updated = customEmojis.filter((e) => e.id !== id);
+      const updated = (customEmojis || []).filter((e) => e && e.id !== id);
       cachedEmojis = updated;
       setCustomEmojis(updated);
-      listeners.forEach((fn) => fn(updated));
+      if (shortcodeToRemove) {
+        try {
+          const nextRecent = getRecentEmojis().filter((t) => t !== `:${shortcodeToRemove}:`);
+          localStorage.setItem(RECENT_KEY, JSON.stringify(nextRecent));
+          setRecentTokens(nextRecent);
+        } catch {
+          // ignore storage errors
+        }
+      }
+      listeners.forEach((fn) => {
+        try {
+          fn(updated);
+        } catch {
+          // ignore stale listener
+        }
+      });
       onToast?.('Custom emoji removed.');
     } catch (err) {
       onToast?.(err instanceof Error ? err.message : 'Could not delete emoji.', true);
@@ -546,8 +561,9 @@ export function EmojiPickerModal({
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))', gap: 4 }}>
                 {recentTokens.map((tok, i) => {
+                  if (typeof tok !== 'string') return null;
                   const custom = tok.startsWith(':') && tok.endsWith(':')
-                    ? customEmojis.find((c) => `:${c.shortcode}:` === tok)
+                    ? customEmojis.find((c) => c && `:${c.shortcode}:` === tok)
                     : null;
                   return (
                     <button
@@ -611,7 +627,10 @@ export function EmojiPickerModal({
                       {currentUserId && em.creator_id === currentUserId && (
                         <button
                           type="button"
-                          onClick={() => void handleDelete(em.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleDelete(em.id, em.shortcode);
+                          }}
                           aria-label={`Delete ${em.shortcode}`}
                           style={{
                             position: 'absolute',

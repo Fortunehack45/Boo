@@ -170,7 +170,7 @@ export const RichEmojiComposer = forwardRef<RichEmojiComposerHandle, RichEmojiCo
 
     const emojiMap = new Map<string, CustomEmoji>();
     for (const em of customEmojis) {
-      emojiMap.set(em.shortcode.toLowerCase(), em);
+      if (em && em.shortcode) emojiMap.set(em.shortcode.toLowerCase(), em);
     }
 
     useEffect(() => {

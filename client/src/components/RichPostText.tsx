@@ -19,7 +19,9 @@ export function RichPostText({ text, onOpenProfile, onClickHashtag }: RichPostTe
 
   const emojiMap = useMemo(() => {
     const m = new Map<string, CustomEmoji>();
-    for (const e of customEmojis) m.set(e.shortcode.toLowerCase(), e);
+    for (const e of customEmojis) {
+      if (e && e.shortcode) m.set(e.shortcode.toLowerCase(), e);
+    }
     return m;
   }, [customEmojis]);
 
