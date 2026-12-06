@@ -180,34 +180,58 @@ export function HomeFeed({
 
   return (
     <div>
-      {/* Scrollable Horizontal Underline Tabs: For You | Following | Joined Communities | + */}
-      <div className="underline-tabs scrollable-tabs" role="tablist" aria-label="Feed filter" style={{ alignItems: 'center' }}>
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            ref={(el) => {
-              tabRefs.current[t.key] = el;
-            }}
-            id={t.key === 'for_you' ? 'tab-for-you' : t.key === 'following' ? 'tab-following' : `tab-${t.key}`}
-            type="button"
-            role="tab"
-            aria-selected={resolvedKey === t.key}
-            className={`underline-tab ${resolvedKey === t.key ? 'active' : ''}`}
-            style={{ flex: '0 0 auto', minWidth: t.community ? undefined : 96 }}
-            onClick={() => setActiveKey(t.key)}
-          >
-            {t.label}
-          </button>
-        ))}
+      {/* Scrollable Horizontal Underline Tabs: For You | Following | Joined Communities, with + pinned at right edge */}
+      <div className="underline-tabs" style={{ alignItems: 'center' }}>
+        <div
+          role="tablist"
+          aria-label="Feed filter"
+          className="scrollable-tabs"
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: 'flex',
+            alignItems: 'center',
+            overflowX: 'auto',
+            scrollbarWidth: 'none',
+          }}
+        >
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              ref={(el) => {
+                tabRefs.current[t.key] = el;
+              }}
+              id={t.key === 'for_you' ? 'tab-for-you' : t.key === 'following' ? 'tab-following' : `tab-${t.key}`}
+              type="button"
+              role="tab"
+              aria-selected={resolvedKey === t.key}
+              className={`underline-tab ${resolvedKey === t.key ? 'active' : ''}`}
+              style={
+                tabs.length <= 2
+                  ? { flex: '1 0 0' }
+                  : { flex: '0 0 auto', minWidth: '37%', maxWidth: '52%', overflow: 'hidden', textOverflow: 'ellipsis' }
+              }
+              onClick={() => setActiveKey(t.key)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
         <button
           type="button"
           className="underline-tab"
           aria-label="Discover or create communities"
           title="Discover or create communities"
-          style={{ flex: '0 0 auto', padding: '0 14px', color: '#10B981' }}
+          style={{
+            flex: '0 0 auto',
+            width: 44,
+            padding: 0,
+            color: '#10B981',
+            borderLeft: '1px solid var(--border-hairline)',
+          }}
           onClick={() => setDiscoverOpen(true)}
         >
-          <Plus size={17} />
+          <Plus size={18} />
         </button>
       </div>
 
