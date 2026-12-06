@@ -277,6 +277,7 @@ export function EmojiPickerModal({
           <div
             style={{
               flex: 1,
+              minWidth: 0,
               display: 'flex',
               alignItems: 'center',
               gap: 8,
@@ -286,7 +287,7 @@ export function EmojiPickerModal({
               height: 36,
             }}
           >
-            <Search size={15} className="muted" />
+            <Search size={15} className="muted" style={{ flexShrink: 0 }} />
             <input
               type="text"
               value={query}
@@ -294,6 +295,8 @@ export function EmojiPickerModal({
               placeholder="Search emojis…"
               style={{
                 flex: 1,
+                minWidth: 0,
+                width: '100%',
                 border: 'none',
                 background: 'transparent',
                 color: 'var(--ink-primary)',
@@ -305,7 +308,7 @@ export function EmojiPickerModal({
               <button
                 type="button"
                 onClick={() => setQuery('')}
-                style={{ border: 'none', background: 'transparent', padding: 2, color: 'var(--ink-muted)', cursor: 'pointer' }}
+                style={{ border: 'none', background: 'transparent', padding: 2, color: 'var(--ink-muted)', cursor: 'pointer', flexShrink: 0 }}
               >
                 <X size={14} />
               </button>
@@ -317,7 +320,7 @@ export function EmojiPickerModal({
             title="Create custom emoji"
             style={{
               height: 36,
-              padding: '0 12px',
+              padding: '0 10px',
               borderRadius: 10,
               border: '1px solid var(--border-hairline)',
               background: creating ? 'var(--safe-emerald)' : 'var(--bg-subtle)',
@@ -326,8 +329,10 @@ export function EmojiPickerModal({
               fontWeight: 600,
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 5,
+              gap: 4,
               cursor: 'pointer',
+              flexShrink: 0,
+              whiteSpace: 'nowrap',
             }}
           >
             <Plus size={14} />
@@ -338,7 +343,7 @@ export function EmojiPickerModal({
             onClick={onClose}
             aria-label="Close emoji picker"
             style={{
-              width: 36,
+              width: 34,
               height: 36,
               borderRadius: 10,
               border: 'none',
@@ -347,6 +352,7 @@ export function EmojiPickerModal({
               display: 'grid',
               placeItems: 'center',
               cursor: 'pointer',
+              flexShrink: 0,
             }}
           >
             <X size={18} />

@@ -289,10 +289,6 @@ export function NotificationsPanel({
                           alignItems: 'center',
                           justifyContent: 'center',
                           lineHeight: 0,
-                          width: 30,
-                          height: 30,
-                          borderRadius: '50%',
-                          overflow: 'hidden',
                           flexShrink: 0,
                           marginLeft: i > 0 && g.actors.length > 4 ? -8 : 0,
                         }}

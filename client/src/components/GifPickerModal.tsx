@@ -133,6 +133,7 @@ export function GifPickerModal({
           <div
             style={{
               flex: 1,
+              minWidth: 0,
               display: 'flex',
               alignItems: 'center',
               gap: 8,
@@ -142,7 +143,7 @@ export function GifPickerModal({
               height: 36,
             }}
           >
-            <Search size={15} className="muted" />
+            <Search size={15} className="muted" style={{ flexShrink: 0 }} />
             <input
               type="text"
               value={query}
@@ -150,6 +151,8 @@ export function GifPickerModal({
               placeholder="Search GIFs…"
               style={{
                 flex: 1,
+                minWidth: 0,
+                width: '100%',
                 border: 'none',
                 background: 'transparent',
                 color: 'var(--ink-primary)',
@@ -161,7 +164,7 @@ export function GifPickerModal({
               <button
                 type="button"
                 onClick={() => setQuery('')}
-                style={{ border: 'none', background: 'transparent', padding: 2, color: 'var(--ink-muted)', cursor: 'pointer' }}
+                style={{ border: 'none', background: 'transparent', padding: 2, color: 'var(--ink-muted)', cursor: 'pointer', flexShrink: 0 }}
               >
                 <X size={14} />
               </button>
@@ -173,7 +176,7 @@ export function GifPickerModal({
             title="Convert short video to GIF"
             style={{
               height: 36,
-              padding: '0 12px',
+              padding: '0 10px',
               borderRadius: 999,
               border: '1px solid var(--border-hairline)',
               background: 'var(--bg-subtle)',
@@ -182,8 +185,9 @@ export function GifPickerModal({
               fontWeight: 600,
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 5,
+              gap: 4,
               cursor: 'pointer',
+              flexShrink: 0,
             }}
           >
             <Film size={14} />
@@ -194,7 +198,7 @@ export function GifPickerModal({
             onClick={onClose}
             aria-label="Close GIF picker"
             style={{
-              width: 36,
+              width: 34,
               height: 36,
               borderRadius: 999,
               border: 'none',
@@ -203,6 +207,7 @@ export function GifPickerModal({
               display: 'grid',
               placeItems: 'center',
               cursor: 'pointer',
+              flexShrink: 0,
             }}
           >
             <X size={18} />
