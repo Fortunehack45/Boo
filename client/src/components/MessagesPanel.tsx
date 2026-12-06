@@ -156,29 +156,6 @@ export function MessagesPanel({
 
   useEffect(() => subscribeCustomEmojis(setCustomEmojis), []);
 
-  useEffect(() => {
-    if (!activePeerId) return;
-    const hasText = draft.trim().length > 0 && !editingMsg;
-    if (!hasText) {
-      if (lastDmTypingRef.current > 0) {
-        lastDmTypingRef.current = 0;
-        apiRequest('/api/messages/typing', {
-          method: 'POST',
-          body: { peerId: activePeerId, typing: false },
-        }).catch(() => {});
-      }
-      return;
-    }
-    const now = Date.now();
-    if (now - lastDmTypingRef.current >= 2000) {
-      lastDmTypingRef.current = now;
-      apiRequest('/api/messages/typing', {
-        method: 'POST',
-        body: { peerId: activePeerId, typing: true },
-      }).catch(() => {});
-    }
-  }, [draft, activePeerId, editingMsg]);
-
   const openDmReactionDetails = async (msg: DirectMessage) => {
     setDmReactionDetailsMsg(msg);
     setDmReactionDetailsList([]);
@@ -266,6 +243,29 @@ export function MessagesPanel({
   // Long-press action sheet, edit mode, reply mode, multi-select delete, optimistic sends & tap-to-reveal receipt
   const [menuMsg, setMenuMsg] = useState<DirectMessage | null>(null);
   const [editingMsg, setEditingMsg] = useState<DirectMessage | null>(null);
+
+  useEffect(() => {
+    if (!activePeerId) return;
+    const hasText = draft.trim().length > 0 && !editingMsg;
+    if (!hasText) {
+      if (lastDmTypingRef.current > 0) {
+        lastDmTypingRef.current = 0;
+        apiRequest('/api/messages/typing', {
+          method: 'POST',
+          body: { peerId: activePeerId, typing: false },
+        }).catch(() => {});
+      }
+      return;
+    }
+    const now = Date.now();
+    if (now - lastDmTypingRef.current >= 2000) {
+      lastDmTypingRef.current = now;
+      apiRequest('/api/messages/typing', {
+        method: 'POST',
+        body: { peerId: activePeerId, typing: true },
+      }).catch(() => {});
+    }
+  }, [draft, activePeerId, editingMsg]);
   const [replyingTo, setReplyingTo] = useState<DirectMessage | null>(null);
   const [swipeMsgId, setSwipeMsgId] = useState<string | null>(null);
   const [swipeOffset, setSwipeOffset] = useState(0);
