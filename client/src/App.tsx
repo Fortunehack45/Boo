@@ -647,7 +647,7 @@ export default function App() {
       setMinSplashDone(true);
       return;
     }
-    const timer = window.setTimeout(() => setMinSplashDone(true), 950);
+    const timer = window.setTimeout(() => setMinSplashDone(true), 200);
     // A 401 only signs the user out after several spaced retries, so a transient server hiccup
     // (cold start, DB reconnect) never ejects a valid session.
     const attempt = async () => {

@@ -7,6 +7,7 @@ import {
   Heart,
   ImagePlus,
   Lightbulb,
+  Loader2,
   PawPrint,
   Plane,
   Plus,
@@ -20,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, type CustomEmoji } from '../api';
+import { convertShortVideoToGifEmoji } from '../utils/videoToGifEmoji';
 
 interface UnicodeEmojiEntry {
   emoji: string;
@@ -134,6 +136,7 @@ export function EmojiPickerModal({
   const [previewUrl, setPreviewUrl] = useState('');
   const [isAnimated, setIsAnimated] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [convertingVideo, setConvertingVideo] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -177,12 +180,25 @@ export function EmojiPickerModal({
     }
   };
 
-  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (file.type.startsWith('video/')) {
+      setConvertingVideo(true);
+      try {
+        const gifDataUrl = await convertShortVideoToGifEmoji(file);
+        setPreviewUrl(gifDataUrl);
+        setIsAnimated(true);
+      } catch (err) {
+        onToast?.(err instanceof Error ? err.message : 'Unable to convert video to GIF emoji.', true);
+      } finally {
+        setConvertingVideo(false);
+      }
+      return;
+    }
     if (!file.type.startsWith('image/')) {
-      onToast?.('Choose a PNG, WebP, or animated GIF.', true);
+      onToast?.('Choose a PNG, WebP, GIF, or short video.', true);
       return;
     }
     if (file.size > 600 * 1024) {
@@ -388,7 +404,9 @@ export function EmojiPickerModal({
                   cursor: 'pointer',
                 }}
               >
-                {previewUrl ? (
+                {convertingVideo ? (
+                  <Loader2 size={18} className="spin muted" />
+                ) : previewUrl ? (
                   <img src={previewUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
                 ) : (
                   <ImagePlus size={18} className="muted" />
@@ -402,6 +420,7 @@ export function EmojiPickerModal({
                 maxLength={24}
                 style={{
                   flex: 1,
+                  minWidth: 0,
                   height: 38,
                   borderRadius: 10,
                   border: '1px solid var(--border-hairline)',
@@ -414,15 +433,18 @@ export function EmojiPickerModal({
               />
               <button
                 type="button"
-                disabled={saving}
+                disabled={saving || convertingVideo}
                 onClick={() => void handleCreate()}
                 className="btn btn-primary btn-sm"
-                style={{ height: 38, borderRadius: 10, padding: '0 14px', fontWeight: 600 }}
+                style={{ height: 38, borderRadius: 10, padding: '0 14px', fontWeight: 600, flexShrink: 0 }}
               >
-                {saving ? 'Saving…' : 'Save'}
+                {convertingVideo ? 'Converting…' : saving ? 'Saving…' : 'Save'}
               </button>
             </div>
-            <input ref={fileRef} type="file" accept="image/png,image/webp,image/gif,image/jpeg" style={{ display: 'none' }} onChange={handleFile} />
+            <div className="muted" style={{ fontSize: 11.5 }}>
+              Upload PNG, WebP, GIF, or a short video (auto-converted to a looping GIF emoji).
+            </div>
+            <input ref={fileRef} type="file" accept="image/png,image/webp,image/gif,image/jpeg,video/*" style={{ display: 'none' }} onChange={(e) => void handleFile(e)} />
           </div>
         )}
 

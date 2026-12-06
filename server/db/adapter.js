@@ -82,6 +82,8 @@ export function createPostgresAdapter(connectionString) {
       ? false
       : { rejectUnauthorized: false },
     max: 10,
+    idleTimeoutMillis: 20000,
+    connectionTimeoutMillis: 5000,
   });
 
   const ready = pool

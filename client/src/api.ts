@@ -56,18 +56,38 @@ export interface AffiliateMember {
 
 const memoryCache = new Map<string, { data: unknown; ts: number }>();
 
-export function getCached<T>(key: string, maxAgeMs = 5 * 60_000): T | null {
+export function getCached<T>(key: string, maxAgeMs = 15 * 60_000): T | null {
   const entry = memoryCache.get(key);
-  if (!entry) return null;
-  if (Date.now() - entry.ts > maxAgeMs) {
+  if (entry) {
+    if (Date.now() - entry.ts <= maxAgeMs) return entry.data as T;
     memoryCache.delete(key);
+  }
+  try {
+    const raw = localStorage.getItem(`boo_cache:${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { data: T; ts: number };
+    if (!parsed || Date.now() - parsed.ts > maxAgeMs) {
+      localStorage.removeItem(`boo_cache:${key}`);
+      return null;
+    }
+    memoryCache.set(key, parsed);
+    return parsed.data;
+  } catch {
     return null;
   }
-  return entry.data as T;
 }
 
 export function setCached(key: string, data: unknown): void {
-  memoryCache.set(key, { data, ts: Date.now() });
+  const entry = { data, ts: Date.now() };
+  memoryCache.set(key, entry);
+  try {
+    const json = JSON.stringify(entry);
+    if (json.length <= 260_000) {
+      localStorage.setItem(`boo_cache:${key}`, json);
+    }
+  } catch {
+    // ignore quota errors
+  }
 }
 
 export interface KycSubmission {
