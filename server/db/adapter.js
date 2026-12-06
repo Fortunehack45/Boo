@@ -16,6 +16,8 @@ const BOO_TABLES = [
   'notification_logs',
   'notifications',
   'organization_affiliations',
+  'poll_votes',
+  'polls',
   'post_bookmarks',
   'post_comments',
   'post_hashtags',
