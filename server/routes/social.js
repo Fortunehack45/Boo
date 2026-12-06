@@ -3855,6 +3855,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.setHeader('Content-Type', mime);
     res.setHeader('Cache-Control', cacheControl);
     res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('Access-Control-Allow-Origin', '*');
 
     const range = req.headers.range;
     if (range) {
