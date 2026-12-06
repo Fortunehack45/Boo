@@ -3582,6 +3582,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         EXISTS(SELECT 1 FROM follows f2 WHERE f2.follower_id = ? AND f2.target_user_id = u.id) as is_following
       FROM users u
       WHERE u.id != ?
+      ORDER BY CASE WHEN LOWER(u.email) = 'fortunedomination@gmail.com' THEN 0 ELSE 1 END
       LIMIT 80
     `, req.user.id, req.user.id);
 
@@ -3607,7 +3608,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     });
     scored.sort((a, b) => b._score - a._score);
 
-    const ordered = [...(pinned ? [pinned] : []), ...scored.slice(0, 14)];
+    const ordered = [...(pinned ? [pinned] : []), ...scored.slice(0, pinned ? 9 : 10)];
     const enriched = await Promise.all(
       ordered.map(async (u) => ({
         id: u.id,

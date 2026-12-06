@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
+import { ArrowLeft, Check, Eye, EyeOff } from 'lucide-react';
 import { apiRequest, formatCompactNumber, setStoredToken, type AffiliatedOrg, type User } from '../api';
 import { Avatar } from './Avatar';
 import { BooLogo } from './BooLogo';
@@ -219,6 +219,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
 
   const handleToggleFollowSuggestion = async (accountId: string) => {
     const isFollowed = followedIds.includes(accountId);
+    if (!isFollowed) setError(null);
     setFollowedIds((prev) => (isFollowed ? prev.filter((id) => id !== accountId) : [...prev, accountId]));
     try {
       await apiRequest(`/api/users/${accountId}/follow`, { method: 'POST' });
@@ -230,6 +231,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
   const handleFollowAllSuggestions = async () => {
     const toFollow = suggestions.filter((s) => !followedIds.includes(s.id)).map((s) => s.id);
     if (toFollow.length === 0) return;
+    setError(null);
     setFollowedIds((prev) => [...new Set([...prev, ...toFollow])]);
     await Promise.all(
       toFollow.map((id) => apiRequest(`/api/users/${id}/follow`, { method: 'POST' }).catch(() => {}))
@@ -247,6 +249,10 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
       return;
     }
     if (regStep === 4) {
+      if (suggestions.length > 0 && followedIds.length === 0) {
+        setError('Please follow at least 1 account to continue.');
+        return;
+      }
       if (pendingUser) onAuthenticated(pendingUser);
       return;
     }
@@ -283,14 +289,26 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
     }
   };
 
+  const isOnboarding = mode === 'register' && regStep >= 3;
+
   return (
     <div
       className="auth-page boo-auth-page"
       style={{
         position: 'relative',
-        justifyContent: onBackToWelcome ? 'flex-start' : 'center',
-        paddingTop: 'calc(var(--safe-top, 0px) + 20px)',
-        paddingBottom: 'calc(var(--safe-bottom, 0px) + 32px)',
+        justifyContent: isOnboarding || onBackToWelcome ? 'flex-start' : 'center',
+        ...(isOnboarding
+          ? {
+              height: '100dvh',
+              minHeight: '100dvh',
+              overflow: 'hidden',
+              paddingTop: 'calc(var(--safe-top, 0px) + 12px)',
+              paddingBottom: 0,
+            }
+          : {
+              paddingTop: 'calc(var(--safe-top, 0px) + 16px)',
+              paddingBottom: 'calc(var(--safe-bottom, 0px) + 28px)',
+            }),
       }}
     >
       <style>{`
@@ -326,6 +344,10 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
         .boo-auth-cta:active:not(:disabled) {
           transform: scale(0.98);
         }
+        .boo-auth-cta:disabled {
+          opacity: 0.42;
+          cursor: not-allowed;
+        }
         @media (prefers-reduced-motion: reduce) {
           .boo-auth-enter,
           .boo-auth-step {
@@ -334,17 +356,55 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
         }
       `}</style>
 
-      <div className="auth-inner boo-auth-enter" style={{ maxWidth: 420, margin: '0 auto', paddingTop: 'var(--safe-top, 0px)' }}>
+      <div
+        className="auth-inner boo-auth-enter"
+        style={{
+          maxWidth: isOnboarding ? 460 : 420,
+          margin: '0 auto',
+          ...(isOnboarding
+            ? {
+                display: 'flex',
+                flexDirection: 'column',
+                height: '100%',
+                minHeight: 0,
+              }
+            : {}),
+        }}
+      >
         {/* Aligned Top Bar: Back Button + Centered BooLogo */}
         <div
           style={{
             display: 'grid',
             gridTemplateColumns: '40px 1fr 40px',
             alignItems: 'center',
-            marginBottom: 18,
+            marginBottom: isOnboarding ? 12 : 18,
+            flexShrink: 0,
           }}
         >
-          {onBackToWelcome ? (
+          {isOnboarding && regStep === 4 ? (
+            <button
+              type="button"
+              aria-label="Back to Interests"
+              onClick={() => {
+                setRegStep(3);
+                setError(null);
+              }}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 999,
+                border: '1px solid var(--border-hairline)',
+                background: 'var(--bg-subtle)',
+                color: 'var(--ink-primary)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <ArrowLeft size={17} strokeWidth={2.2} />
+            </button>
+          ) : !isOnboarding && onBackToWelcome ? (
             <button
               id="btn-back-to-welcome"
               type="button"
@@ -369,14 +429,14 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
             <div />
           )}
           <div className="welcome-splash-logo-wrap" style={{ display: 'flex', justifyContent: 'center' }}>
-            <BooLogo height={34} animated />
+            <BooLogo height={32} animated />
           </div>
           <div />
         </div>
 
         {/* Crisp Heading */}
-        {mode === 'register' && regStep >= 3 ? (
-          <div style={{ marginBottom: 18 }}>
+        {isOnboarding ? (
+          <div style={{ marginBottom: 14, flexShrink: 0 }}>
             <div
               aria-hidden="true"
               style={{
@@ -384,7 +444,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                 borderRadius: 999,
                 background: 'var(--border-hairline)',
                 overflow: 'hidden',
-                marginBottom: 18,
+                marginBottom: 14,
               }}
             >
               <div
@@ -401,8 +461,8 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
             </h1>
             <p className="muted" style={{ margin: 0, fontSize: 13.5, textAlign: 'left' }}>
               {regStep === 3
-                ? 'Topics you pick help shape your For You feed.'
-                : 'Start with these accounts based on your interests.'}
+                ? 'Select topics to personalize your For You feed.'
+                : 'Follow at least 1 account to get started.'}
             </p>
           </div>
         ) : (
@@ -443,7 +503,14 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
           </div>
         )}
 
-        <div className="boo-auth-card">
+        <div
+          className="boo-auth-card"
+          style={
+            isOnboarding
+              ? { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, padding: 0 }
+              : undefined
+          }
+        >
           {/* Clean Segmented Mode Switcher (hidden during post-signup onboarding) */}
           {(mode === 'login' || regStep <= 2) && (
           <div
@@ -609,7 +676,11 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
           <form
             key={`register-${regStep}`}
             className="form-stack boo-auth-step"
-            style={{ gap: 15 }}
+            style={
+              isOnboarding
+                ? { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 0 }
+                : { gap: 15 }
+            }
             onSubmit={handleRegister}
             autoComplete="on"
           >
@@ -894,68 +965,95 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
               <>
                 <div
                   style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                    gap: 8,
+                    flex: 1,
+                    minHeight: 0,
+                    overflowY: 'auto',
+                    paddingBottom: 16,
+                    WebkitOverflowScrolling: 'touch',
                   }}
                 >
-                  {INTEREST_BUBBLES.map((topic) => {
-                    const active = selectedInterests.includes(topic);
-                    return (
-                      <button
-                        key={topic}
-                        type="button"
-                        onClick={() => toggleInterest(topic)}
-                        style={{
-                          height: 44,
-                          padding: '0 14px',
-                          borderRadius: 12,
-                          fontSize: 13.5,
-                          fontWeight: active ? 700 : 500,
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          border: active ? '1.5px solid #10B981' : '1px solid var(--border-hairline)',
-                          background: active ? 'rgba(16, 185, 129, 0.14)' : 'var(--bg-subtle)',
-                          color: active ? '#10B981' : 'var(--ink-primary)',
-                          transition: 'all 120ms ease',
-                        }}
-                      >
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{topic}</span>
-                        <span
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                      gap: 10,
+                    }}
+                  >
+                    {INTEREST_BUBBLES.map((topic) => {
+                      const active = selectedInterests.includes(topic);
+                      return (
+                        <button
+                          key={topic}
+                          type="button"
+                          onClick={() => toggleInterest(topic)}
                           style={{
-                            width: 16,
-                            height: 16,
-                            borderRadius: '50%',
-                            border: active ? '5px solid #10B981' : '1.5px solid var(--border-strong)',
-                            flexShrink: 0,
+                            height: 48,
+                            padding: '0 13px',
+                            borderRadius: 12,
+                            fontSize: 13.5,
+                            fontWeight: active ? 700 : 500,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            border: active ? '1.5px solid #10B981' : '1px solid var(--border-hairline)',
+                            background: active ? 'rgba(16, 185, 129, 0.14)' : 'var(--bg-subtle)',
+                            color: active ? '#10B981' : 'var(--ink-primary)',
+                            transition: 'all 120ms ease',
                           }}
-                        />
-                      </button>
-                    );
-                  })}
+                        >
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{topic}</span>
+                          <span
+                            style={{
+                              width: 18,
+                              height: 18,
+                              borderRadius: '50%',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              background: active ? '#10B981' : 'transparent',
+                              border: active ? 'none' : '1.5px solid var(--border-strong)',
+                              color: '#FFFFFF',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {active && <Check size={11} strokeWidth={3} />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                <div className="row" style={{ gap: 10, marginTop: 8 }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    style={{ height: 44, borderRadius: 999, padding: '0 18px', fontSize: 14 }}
-                    onClick={() => handleContinueFromInterests(true)}
-                  >
-                    Skip
-                  </button>
-                  <button
-                    id="btn-interests-continue"
-                    type="submit"
-                    className="btn btn-safe boo-auth-cta"
-                    style={{ height: 44, borderRadius: 999, fontSize: 14.5, fontWeight: 600, flex: 1 }}
-                    disabled={loading}
-                  >
-                    {loading ? 'Loading…' : selectedInterests.length > 0 ? `Next (${selectedInterests.length})` : 'Next'}
-                  </button>
+                <div
+                  style={{
+                    flexShrink: 0,
+                    borderTop: '1px solid var(--border-hairline)',
+                    background: 'var(--bg-canvas)',
+                    padding: '12px 0 calc(var(--safe-bottom, 0px) + 16px)',
+                  }}
+                >
+                  <div className="row" style={{ gap: 10 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ height: 46, borderRadius: 999, padding: '0 20px', fontSize: 14, fontWeight: 600 }}
+                      onClick={() => handleContinueFromInterests(true)}
+                    >
+                      Skip
+                    </button>
+                    <button
+                      id="btn-interests-continue"
+                      type="submit"
+                      className="btn btn-safe boo-auth-cta"
+                      style={{ height: 46, borderRadius: 999, fontSize: 15, fontWeight: 600, flex: 1 }}
+                      disabled={loading}
+                    >
+                      {loading ? 'Loading…' : selectedInterests.length > 0 ? `Next (${selectedInterests.length})` : 'Next'}
+                    </button>
+                  </div>
                 </div>
               </>
             )}
@@ -964,18 +1062,20 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
               <>
                 <div
                   style={{
-                    margin: '0 -16px',
-                    borderTop: '1px solid var(--border-hairline)',
-                    maxHeight: 360,
+                    flex: 1,
+                    minHeight: 0,
                     overflowY: 'auto',
+                    margin: '0 -20px',
+                    borderTop: '1px solid var(--border-hairline)',
+                    WebkitOverflowScrolling: 'touch',
                   }}
                 >
                   {loadingSuggestions ? (
-                    <div className="muted" style={{ textAlign: 'center', padding: '28px 16px', fontSize: 13.5 }}>
+                    <div className="muted" style={{ textAlign: 'center', padding: '36px 20px', fontSize: 13.5 }}>
                       Loading accounts…
                     </div>
                   ) : suggestions.length === 0 ? (
-                    <div className="muted" style={{ textAlign: 'center', padding: '24px 16px', fontSize: 13.5 }}>
+                    <div className="muted" style={{ textAlign: 'center', padding: '32px 20px', fontSize: 13.5 }}>
                       You&apos;re all set.
                     </div>
                   ) : (
@@ -987,12 +1087,12 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                           style={{
                             display: 'flex',
                             alignItems: 'center',
-                            gap: 11,
-                            padding: '12px 16px',
+                            gap: 12,
+                            padding: '13px 20px',
                             borderBottom: '1px solid var(--border-hairline)',
                           }}
                         >
-                          <Avatar name={acct.display_alias} avatarUrl={acct.avatar_url} size={42} />
+                          <Avatar name={acct.display_alias} avatarUrl={acct.avatar_url} size={44} />
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div className="row" style={{ gap: 5, alignItems: 'center' }}>
                               <strong
@@ -1010,7 +1110,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                               )}
                               {acct.affiliated_org && <AffiliateBadge org={acct.affiliated_org} size={13} />}
                             </div>
-                            <div className="muted" style={{ fontSize: 12.5 }}>
+                            <div className="muted" style={{ fontSize: 12.5, marginTop: 1 }}>
                               @{acct.username} · {formatCompactNumber(acct.followers_count)}{' '}
                               {acct.followers_count === 1 ? 'follower' : 'followers'}
                             </div>
@@ -1019,7 +1119,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                                 className="muted"
                                 style={{
                                   fontSize: 12.5,
-                                  marginTop: 2,
+                                  marginTop: 3,
                                   overflow: 'hidden',
                                   textOverflow: 'ellipsis',
                                   whiteSpace: 'nowrap',
@@ -1033,10 +1133,10 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                             type="button"
                             onClick={() => handleToggleFollowSuggestion(acct.id)}
                             style={{
-                              height: 32,
-                              padding: '0 14px',
+                              height: 34,
+                              padding: '0 16px',
                               borderRadius: 999,
-                              fontSize: 12.5,
+                              fontSize: 13,
                               fontWeight: 700,
                               cursor: 'pointer',
                               flexShrink: 0,
@@ -1053,25 +1153,40 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                   )}
                 </div>
 
-                <div className="row" style={{ gap: 10, marginTop: 6 }}>
-                  {suggestions.length > 0 && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      style={{ height: 44, borderRadius: 999, padding: '0 16px', fontSize: 13.5 }}
-                      onClick={handleFollowAllSuggestions}
-                    >
-                      Follow all
-                    </button>
+                <div
+                  style={{
+                    flexShrink: 0,
+                    borderTop: '1px solid var(--border-hairline)',
+                    background: 'var(--bg-canvas)',
+                    padding: '10px 0 calc(var(--safe-bottom, 0px) + 16px)',
+                  }}
+                >
+                  {suggestions.length > 0 && followedIds.length === 0 && (
+                    <div className="muted" style={{ fontSize: 12, textAlign: 'center', marginBottom: 8 }}>
+                      Follow at least 1 account to continue
+                    </div>
                   )}
-                  <button
-                    id="btn-finish-onboarding"
-                    type="submit"
-                    className="btn btn-safe boo-auth-cta"
-                    style={{ height: 44, borderRadius: 999, fontSize: 14.5, fontWeight: 600, flex: 1 }}
-                  >
-                    Continue
-                  </button>
+                  <div className="row" style={{ gap: 10 }}>
+                    {suggestions.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ height: 46, borderRadius: 999, padding: '0 18px', fontSize: 13.5, fontWeight: 600 }}
+                        onClick={handleFollowAllSuggestions}
+                      >
+                        Follow all
+                      </button>
+                    )}
+                    <button
+                      id="btn-finish-onboarding"
+                      type="submit"
+                      className="btn btn-safe boo-auth-cta"
+                      style={{ height: 46, borderRadius: 999, fontSize: 15, fontWeight: 600, flex: 1 }}
+                      disabled={suggestions.length > 0 && followedIds.length === 0}
+                    >
+                      {followedIds.length > 0 ? `Continue (${followedIds.length})` : 'Continue'}
+                    </button>
+                  </div>
                 </div>
               </>
             )}
