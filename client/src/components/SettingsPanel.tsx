@@ -99,9 +99,6 @@ export function SettingsPanel({
     }
   }, [initialSection, onClearInitialSection]);
   const [detecting, setDetecting] = useState(false);
-  const [togglingLoc, setTogglingLoc] = useState(false);
-  const [togglingSubscribers, setTogglingSubscribers] = useState(false);
-  const [togglingSubscribing, setTogglingSubscribing] = useState(false);
   const [subPriceInput, setSubPriceInput] = useState(String(user.subscription_price_ngn ?? 5000));
   const [savingSubPrice, setSavingSubPrice] = useState(false);
   const [safePin, setSafePin] = useState('');
@@ -197,9 +194,30 @@ export function SettingsPanel({
     };
   }, [section]);
 
-  const showLocOnPosts = user.show_location_on_posts !== 0;
-  const showSubscribersPublic = (user.show_subscribers_public ?? user.show_subscriptions_public) !== 0;
-  const showSubscribingPublic = (user.show_subscribing_public ?? user.show_subscriptions_public) !== 0;
+  const [optLoc, setOptLoc] = useState(user.show_location_on_posts !== 0);
+  const [optSubscribers, setOptSubscribers] = useState((user.show_subscribers_public ?? user.show_subscriptions_public) !== 0);
+  const [optSubscribing, setOptSubscribing] = useState((user.show_subscribing_public ?? user.show_subscriptions_public) !== 0);
+  const [optAllowTags, setOptAllowTags] = useState(user.allow_tags !== 0);
+  const [optMsgPrivacy, setOptMsgPrivacy] = useState(user.message_privacy || 'everyone');
+
+  useEffect(() => {
+    setOptLoc(user.show_location_on_posts !== 0);
+    setOptSubscribers((user.show_subscribers_public ?? user.show_subscriptions_public) !== 0);
+    setOptSubscribing((user.show_subscribing_public ?? user.show_subscriptions_public) !== 0);
+    setOptAllowTags(user.allow_tags !== 0);
+    setOptMsgPrivacy(user.message_privacy || 'everyone');
+  }, [
+    user.show_location_on_posts,
+    user.show_subscribers_public,
+    user.show_subscribing_public,
+    user.show_subscriptions_public,
+    user.allow_tags,
+    user.message_privacy,
+  ]);
+
+  const showLocOnPosts = optLoc;
+  const showSubscribersPublic = optSubscribers;
+  const showSubscribingPublic = optSubscribing;
   const currentPrice = user.subscription_price_ngn ?? 5000;
 
   const handleDetectLocation = async () => {
@@ -220,53 +238,53 @@ export function SettingsPanel({
   };
 
   const handleTogglePostLocation = async () => {
-    setTogglingLoc(true);
+    const prev = optLoc;
+    const next = !prev;
+    setOptLoc(next);
+    onToast(next ? 'Location will appear on new posts.' : 'Location hidden on new posts.');
     try {
-      const next = !showLocOnPosts;
       await apiRequest('/api/settings', {
         method: 'PATCH',
         body: { showLocationOnPosts: next },
       });
-      await onRefresh();
-      onToast(next ? 'Location will appear on new posts.' : 'Location hidden on new posts.');
+      void onRefresh();
     } catch (err) {
+      setOptLoc(prev);
       onToast(err instanceof Error ? err.message : 'Unable to update setting.', true);
-    } finally {
-      setTogglingLoc(false);
     }
   };
 
   const handleToggleSubscribersPublic = async () => {
-    setTogglingSubscribers(true);
+    const prev = optSubscribers;
+    const next = !prev;
+    setOptSubscribers(next);
+    onToast(next ? 'Subscribers list is now public.' : 'Subscribers list is now private.');
     try {
-      const next = !showSubscribersPublic;
       await apiRequest('/api/settings', {
         method: 'PATCH',
         body: { showSubscribersPublic: next },
       });
-      await onRefresh();
-      onToast(next ? 'Subscribers list is now public.' : 'Subscribers list is now private.');
+      void onRefresh();
     } catch (err) {
+      setOptSubscribers(prev);
       onToast(err instanceof Error ? err.message : 'Unable to update setting.', true);
-    } finally {
-      setTogglingSubscribers(false);
     }
   };
 
   const handleToggleSubscribingPublic = async () => {
-    setTogglingSubscribing(true);
+    const prev = optSubscribing;
+    const next = !prev;
+    setOptSubscribing(next);
+    onToast(next ? 'Subscribing list is now public.' : 'Subscribing list is now private.');
     try {
-      const next = !showSubscribingPublic;
       await apiRequest('/api/settings', {
         method: 'PATCH',
         body: { showSubscribingPublic: next },
       });
-      await onRefresh();
-      onToast(next ? 'Subscribing list is now public.' : 'Subscribing list is now private.');
+      void onRefresh();
     } catch (err) {
+      setOptSubscribing(prev);
       onToast(err instanceof Error ? err.message : 'Unable to update setting.', true);
-    } finally {
-      setTogglingSubscribing(false);
     }
   };
 
@@ -664,7 +682,7 @@ export function SettingsPanel({
             <SwitchToggle
               id="toggle-post-location"
               checked={showLocOnPosts}
-              disabled={togglingLoc}
+              disabled={false}
               onClick={handleTogglePostLocation}
             />
           </div>
@@ -681,7 +699,7 @@ export function SettingsPanel({
             <SwitchToggle
               id="toggle-subscribers-public"
               checked={showSubscribersPublic}
-              disabled={togglingSubscribers}
+              disabled={false}
               onClick={handleToggleSubscribersPublic}
             />
           </div>
@@ -698,7 +716,7 @@ export function SettingsPanel({
             <SwitchToggle
               id="toggle-subscribing-public"
               checked={showSubscribingPublic}
-              disabled={togglingSubscribing}
+              disabled={false}
               onClick={handleToggleSubscribingPublic}
             />
           </div>
@@ -714,15 +732,18 @@ export function SettingsPanel({
             </div>
             <SwitchToggle
               id="toggle-allow-tags"
-              checked={user.allow_tags !== 0}
+              checked={optAllowTags}
               disabled={false}
               onClick={async () => {
-                const next = user.allow_tags === 0;
+                const prev = optAllowTags;
+                const next = !prev;
+                setOptAllowTags(next);
+                onToast(next ? 'Others can now tag you in posts.' : 'Tagging disabled for posts & comments.');
                 try {
                   await apiRequest('/api/settings', { method: 'PATCH', body: { allowTags: next } });
-                  await onRefresh();
-                  onToast(next ? 'Others can now tag you in posts.' : 'Tagging disabled for posts & comments.');
+                  void onRefresh();
                 } catch (err) {
+                  setOptAllowTags(prev);
                   onToast(err instanceof Error ? err.message : 'Unable to update tagging privacy.', true);
                 }
               }}
@@ -741,18 +762,21 @@ export function SettingsPanel({
               { id: 'following', label: 'People you follow', desc: 'Only accounts you follow or subscribe to.' },
               { id: 'verified', label: 'Verified accounts only', desc: 'Only 18+ verified users and verified organizations.' },
             ] as const).map((opt) => {
-              const active = (user.message_privacy || 'everyone') === opt.id;
+              const active = optMsgPrivacy === opt.id;
               return (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={async () => {
                     if (active) return;
+                    const prev = optMsgPrivacy;
+                    setOptMsgPrivacy(opt.id);
+                    onToast(`Message privacy set to ${opt.label}.`);
                     try {
                       await apiRequest('/api/settings', { method: 'PATCH', body: { messagePrivacy: opt.id } });
-                      await onRefresh();
-                      onToast(`Message privacy set to ${opt.label}.`);
+                      void onRefresh();
                     } catch (err) {
+                      setOptMsgPrivacy(prev);
                       onToast(err instanceof Error ? err.message : 'Unable to update message privacy.', true);
                     }
                   }}

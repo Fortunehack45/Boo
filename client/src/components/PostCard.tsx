@@ -4,6 +4,7 @@ import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatCompactNumber, formatRelativeTime, type FeedPost, type PostMediaItem } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
+import { PollCard } from './PollCard';
 import { PostMediaGrid } from './PostMediaGrid';
 import { QuotedPostEmbed } from './QuotedPostEmbed';
 import { RepostSheet } from './RepostSheet';
@@ -784,6 +785,10 @@ export function PostCard({
                     onShare: () => onSharePost(post),
                   }}
                 />
+              )}
+
+              {!editing && display.poll && (
+                <PollCard postId={targetId} poll={display.poll} onToast={onToast} />
               )}
 
               {quotedPost && (

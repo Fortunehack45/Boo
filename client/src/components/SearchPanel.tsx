@@ -323,20 +323,50 @@ export function SearchPanel({
     }
   };
 
+  const patchPost = (postId: string, fn: (p: FeedPost) => FeedPost) => {
+    setPosts((prev) => prev.map((p) => (p.id === postId || p.original_post_id === postId ? fn(p) : p)));
+  };
+
   const handleLike = async (postId: string) => {
-    await apiRequest(`/api/posts/${postId}/like`, { method: 'POST' });
-    await runSearch();
+    const toggle = (p: FeedPost): FeedPost => {
+      const next = !p.liked_by_me;
+      return { ...p, liked_by_me: next, likes_count: Math.max(0, (p.likes_count || 0) + (next ? 1 : -1)) };
+    };
+    patchPost(postId, toggle);
+    try {
+      await apiRequest(`/api/posts/${postId}/like`, { method: 'POST' });
+    } catch {
+      patchPost(postId, toggle);
+    }
   };
 
   const handleRepost = async (postId: string) => {
-    await apiRequest(`/api/posts/${postId}/repost`, { method: 'POST' });
-    await runSearch();
+    const toggle = (p: FeedPost): FeedPost => {
+      const next = !p.reposted_by_me;
+      return { ...p, reposted_by_me: next, reposts_count: Math.max(0, (p.reposts_count || 0) + (next ? 1 : -1)) };
+    };
+    patchPost(postId, toggle);
+    try {
+      await apiRequest(`/api/posts/${postId}/repost`, { method: 'POST' });
+    } catch {
+      patchPost(postId, toggle);
+    }
   };
 
   const handleBookmark = async (postId: string) => {
-    const res = await apiRequest<{ bookmarked: boolean }>(`/api/posts/${postId}/bookmark`, { method: 'POST' });
-    await runSearch();
-    onToast(res.bookmarked ? 'Saved to Bookmarks.' : 'Removed from Bookmarks.');
+    let nextState = true;
+    const toggle = (p: FeedPost): FeedPost => {
+      const next = !p.bookmarked_by_me;
+      nextState = next;
+      return { ...p, bookmarked_by_me: next, bookmarks_count: Math.max(0, (p.bookmarks_count || 0) + (next ? 1 : -1)) };
+    };
+    patchPost(postId, toggle);
+    onToast(nextState ? 'Saved to Bookmarks.' : 'Removed from Bookmarks.');
+    try {
+      await apiRequest<{ bookmarked: boolean }>(`/api/posts/${postId}/bookmark`, { method: 'POST' });
+    } catch {
+      patchPost(postId, toggle);
+    }
   };
 
   const handleHashtagClick = (tag: string) => {

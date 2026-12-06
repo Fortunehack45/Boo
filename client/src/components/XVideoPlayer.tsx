@@ -17,6 +17,7 @@ interface XVideoPlayerProps {
   onOpenFullscreen?: () => void;
   onLoadedMetadata?: (width: number, height: number) => void;
   videoRefCallback?: (el: HTMLVideoElement | null) => void;
+  externalPaused?: boolean;
 }
 
 const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
@@ -40,10 +41,12 @@ export function XVideoPlayer({
   onOpenFullscreen,
   onLoadedMetadata,
   videoRefCallback,
+  externalPaused = false,
 }: XVideoPlayerProps) {
   const internalRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const scrubRef = useRef<HTMLDivElement | null>(null);
+  const instanceIdRef = useRef(`xvid_${Math.random().toString(36).slice(2)}`);
 
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(mode === 'inline');
@@ -53,6 +56,23 @@ export function XVideoPlayer({
   const [speedIdx, setSpeedIdx] = useState(0);
   const [scrubbing, setScrubbing] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
+
+  useEffect(() => {
+    const onOtherActive = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ id: string }>).detail;
+      if (detail && detail.id !== instanceIdRef.current && internalRef.current && !internalRef.current.paused) {
+        internalRef.current.pause();
+      }
+    };
+    window.addEventListener('boo:video-active', onOtherActive);
+    return () => window.removeEventListener('boo:video-active', onOtherActive);
+  }, []);
+
+  useEffect(() => {
+    if (externalPaused && internalRef.current && !internalRef.current.paused) {
+      internalRef.current.pause();
+    }
+  }, [externalPaused]);
 
   useEffect(() => {
     const v = internalRef.current;
@@ -81,7 +101,7 @@ export function XVideoPlayer({
       (entries) => {
         const entry = entries[0];
         if (!entry || !internalRef.current) return;
-        if (entry.isIntersecting && entry.intersectionRatio >= 0.6 && !blackedOut) {
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.6 && !blackedOut && !externalPaused) {
           internalRef.current.play().catch(() => {});
         } else {
           internalRef.current.pause();
@@ -91,11 +111,12 @@ export function XVideoPlayer({
     );
     observer.observe(container);
     return () => observer.disconnect();
-  }, [mode, blackedOut, src]);
+  }, [mode, blackedOut, externalPaused, src]);
 
-  // Auto-play in fullscreen when opened
+  // Auto-play in fullscreen when opened and pause any background/inline video
   useEffect(() => {
     if (mode !== 'fullscreen') return;
+    window.dispatchEvent(new CustomEvent('boo:video-active', { detail: { id: instanceIdRef.current } }));
     const video = internalRef.current;
     if (!video || blackedOut) return;
     video.muted = muted;
@@ -118,6 +139,9 @@ export function XVideoPlayer({
     const v = internalRef.current;
     if (!v) return;
     if (v.paused) {
+      if (!v.muted || mode === 'fullscreen') {
+        window.dispatchEvent(new CustomEvent('boo:video-active', { detail: { id: instanceIdRef.current } }));
+      }
       v.play().catch(() => {});
     } else {
       v.pause();
@@ -131,6 +155,9 @@ export function XVideoPlayer({
     const next = !v.muted;
     v.muted = next;
     setMuted(next);
+    if (!next && !v.paused) {
+      window.dispatchEvent(new CustomEvent('boo:video-active', { detail: { id: instanceIdRef.current } }));
+    }
   };
 
   const cycleSpeed = (e: React.MouseEvent) => {

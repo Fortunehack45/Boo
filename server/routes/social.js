@@ -117,6 +117,9 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
     authorAffilRows,
     viewerFollowingRows,
     followsMeRows,
+    pollRows,
+    pollVoteRows,
+    myPollVoteRows,
   ] = await Promise.all([
     db.all(`SELECT post_id, COUNT(*) as c FROM post_likes WHERE post_id IN (${tIn}) GROUP BY post_id`, ...targetIds),
     db.all(`SELECT original_post_id as post_id, COUNT(*) as c FROM posts WHERE post_type = 'REPOST' AND original_post_id IN (${tIn}) GROUP BY original_post_id`, ...targetIds),
@@ -156,6 +159,9 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
     allAuthorIds.length > 0
       ? db.all(`SELECT follower_id FROM follows WHERE target_user_id = ? AND follower_id IN (${makeIn(allAuthorIds)})`, viewerId, ...allAuthorIds)
       : Promise.resolve([]),
+    db.all(`SELECT post_id, options_json, ends_at FROM polls WHERE post_id IN (${tIn})`, ...targetIds).catch(() => []),
+    db.all(`SELECT post_id, option_id, COUNT(*) as c FROM poll_votes WHERE post_id IN (${tIn}) GROUP BY post_id, option_id`, ...targetIds).catch(() => []),
+    db.all(`SELECT post_id, option_id FROM poll_votes WHERE user_id = ? AND post_id IN (${tIn})`, viewerId, ...targetIds).catch(() => []),
   ]);
 
   const toCountMap = (rows) => {
@@ -205,6 +211,52 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
     arr.push(r.tag);
     hashtagMap.set(r.post_id, arr);
   }
+
+  const pollMap = new Map();
+  for (const pr of pollRows || []) pollMap.set(pr.post_id, pr);
+  const pollVotesMap = new Map();
+  for (const vr of pollVoteRows || []) {
+    const m = pollVotesMap.get(vr.post_id) || new Map();
+    m.set(vr.option_id, Number(vr.c || 0));
+    pollVotesMap.set(vr.post_id, m);
+  }
+  const myPollVoteMap = new Map();
+  for (const mv of myPollVoteRows || []) myPollVoteMap.set(mv.post_id, mv.option_id);
+
+  const buildPollSync = (postId) => {
+    const rawPoll = pollMap.get(postId);
+    if (!rawPoll) return null;
+    let rawOpts = [];
+    try {
+      rawOpts = JSON.parse(rawPoll.options_json || '[]');
+    } catch {
+      rawOpts = [];
+    }
+    if (!Array.isArray(rawOpts) || rawOpts.length < 2) return null;
+    const counts = pollVotesMap.get(postId) || new Map();
+    const totalVotes = rawOpts.reduce((sum, opt) => sum + (counts.get(opt.id) || 0), 0);
+    const isEnded = new Date(rawPoll.ends_at).getTime() <= Date.now();
+    return {
+      options: rawOpts.map((opt, idx) => {
+        const votes = counts.get(opt.id) || 0;
+        const img =
+          mediaOrigin && typeof opt.image_url === 'string' && opt.image_url.startsWith('data:') && opt.image_url.length > 2048
+            ? `${mediaOrigin}/api/media/poll/${postId}/${idx}`
+            : opt.image_url || '';
+        return {
+          id: opt.id,
+          label: opt.label,
+          ...(img ? { image_url: img } : {}),
+          votes,
+          pct: totalVotes > 0 ? Math.round((votes / totalVotes) * 100) : 0,
+        };
+      }),
+      total_votes: totalVotes,
+      my_vote: myPollVoteMap.get(postId) || null,
+      ends_at: rawPoll.ends_at,
+      is_ended: isEnded,
+    };
+  };
 
   const applyPaywallSync = (row, mediaList) => {
     const isSubsOnly = Boolean(row.subscribers_only);
@@ -288,6 +340,7 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
     const tagged = taggedMap.get(targetId) || [];
     const hashtags = hashtagMap.get(targetId) || [];
     const hydratedSelf = applyPaywallSync(p, parseMediaItems(p.media_items, p.media_url));
+    const resolvedPoll = hydratedSelf.is_locked ? null : buildPollSync(targetId);
 
     const originalPost = rawOriginal
       ? {
@@ -295,6 +348,7 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
           quoted_post: hydrateQuotedSync(rawOriginal.quoted_post_id),
           tagged_users: tagged,
           hashtags,
+          poll: resolvedPoll,
         }
       : null;
 
@@ -302,6 +356,7 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
 
     return {
       ...hydratedSelf,
+      poll: resolvedPoll,
       quoted_post: quotedPost || null,
       tagged_users: tagged,
       hashtags,
@@ -506,12 +561,19 @@ export function registerSocialRoutes(app, db, requireAuth) {
   const mediaItemSchema = z.object({
     type: z.enum(['image', 'video']),
     url: z.string().min(10).max(19_000_000),
+    isGif: z.boolean().optional(),
+    poster: z.string().max(700_000).optional(),
     audit: z.object({
       isAiGenerated: z.boolean().optional(),
       reason: z.string().max(240).optional(),
       aiScore: z.number().optional(),
       hasCameraExif: z.boolean().optional(),
     }).optional(),
+  });
+
+  const pollOptionInputSchema = z.object({
+    label: z.string().trim().min(1, 'Poll options cannot be empty.').max(60),
+    imageUrl: z.string().max(2_500_000).optional().default(''),
   });
 
   const createPostSchema = z.object({
@@ -524,6 +586,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
     taggedUserIds: z.array(z.string()).max(10).optional().default([]),
     hideLocation: z.boolean().optional(),
     subscribersOnly: z.boolean().optional().default(false),
+    poll: z.object({
+      options: z.array(pollOptionInputSchema).min(2, 'Polls need at least 2 options.').max(4, 'Polls support up to 4 options.'),
+      durationHours: z.number().int().min(1).max(168).optional().default(24),
+    }).nullable().optional(),
   });
 
   app.post('/api/posts', requireAuth, async (req, res) => {
@@ -531,10 +597,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid post' });
     }
-    const { content, mediaUrl, mediaItems, mediaLayout, collabUserId, quotedPostId, taggedUserIds, hideLocation, subscribersOnly } = parsed.data;
+    const { content, mediaUrl, mediaItems, mediaLayout, collabUserId, quotedPostId, taggedUserIds, hideLocation, subscribersOnly, poll } = parsed.data;
     const trimmedContent = content.trim();
-    if (!trimmedContent && mediaItems.length === 0 && !mediaUrl.trim() && !quotedPostId) {
-      return res.status(400).json({ error: 'Add text, photo(s), or video(s) to post.' });
+    if (!trimmedContent && mediaItems.length === 0 && !mediaUrl.trim() && !quotedPostId && !poll) {
+      return res.status(400).json({ error: 'Add text, a poll, photo(s), GIF, or video(s) to post.' });
     }
 
     let resolvedQuotedId = null;
@@ -558,7 +624,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
         if (!verdict.ok) {
           return res.status(422).json({ error: verdict.error, code: verdict.code });
         }
-        cleanMedia.push({ type: 'image', url: item.url });
+        cleanMedia.push({
+          type: 'image',
+          url: item.url,
+          ...(item.isGif ? { isGif: true } : {}),
+        });
       } else {
         const verdict = await inspectVideoPayloadStrong(item.url, { clientAudit: item.audit || null });
         if (!verdict.ok) {
@@ -567,9 +637,30 @@ export function registerSocialRoutes(app, db, requireAuth) {
         cleanMedia.push({
           type: 'video',
           url: item.url,
+          ...(item.isGif ? { isGif: true } : {}),
           ...(typeof item.poster === 'string' && item.poster.startsWith('data:image/')
             ? { poster: item.poster.slice(0, 600_000) }
             : {}),
+        });
+      }
+    }
+
+    let cleanPollOptions = null;
+    if (poll && Array.isArray(poll.options) && poll.options.length >= 2) {
+      cleanPollOptions = [];
+      for (let i = 0; i < poll.options.length; i += 1) {
+        const opt = poll.options[i];
+        let img = String(opt.imageUrl || '').trim();
+        if (img) {
+          const verdict = await inspectImagePayloadStrong(img, { context: 'post', requireFace: false });
+          if (!verdict.ok) {
+            return res.status(422).json({ error: verdict.error, code: verdict.code });
+          }
+        }
+        cleanPollOptions.push({
+          id: `opt_${i + 1}`,
+          label: opt.label.trim(),
+          ...(img ? { image_url: img } : {}),
         });
       }
     }
@@ -616,6 +707,18 @@ export function registerSocialRoutes(app, db, requireAuth) {
       subscribersOnly ? 1 : 0,
       now
     );
+
+    if (cleanPollOptions && cleanPollOptions.length >= 2) {
+      const durationHours = Number(poll?.durationHours || 24);
+      const endsAt = new Date(Date.now() + durationHours * 3600 * 1000).toISOString();
+      await db.run(
+        'INSERT INTO polls (post_id, options_json, ends_at, created_at) VALUES (?, ?, ?, ?)',
+        id,
+        JSON.stringify(cleanPollOptions),
+        endsAt,
+        now
+      );
+    }
 
     if (quotedTarget && quotedTarget.author_id !== req.user.id) {
       await createNotification(db, {
@@ -710,6 +813,79 @@ export function registerSocialRoutes(app, db, requireAuth) {
       tagged_count: taggedSet.size,
       hashtags: Array.from(hashtagSet),
       created_at: now,
+    });
+  });
+
+  app.post('/api/posts/:id/vote', requireAuth, async (req, res) => {
+    const post = await db.get('SELECT id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
+    if (!post) return res.status(404).json({ error: 'Post not found.' });
+    const targetId = post.post_type === 'REPOST' && post.original_post_id ? post.original_post_id : post.id;
+
+    const pollRow = await db.get('SELECT post_id, options_json, ends_at FROM polls WHERE post_id = ?', targetId);
+    if (!pollRow) return res.status(404).json({ error: 'Poll not found.' });
+    if (new Date(pollRow.ends_at).getTime() <= Date.now()) {
+      return res.status(400).json({ error: 'This poll has ended.' });
+    }
+
+    const optionId = String(req.body?.optionId || '').trim();
+    let options = [];
+    try {
+      options = JSON.parse(pollRow.options_json || '[]');
+    } catch {
+      options = [];
+    }
+    if (!options.some((o) => o.id === optionId)) {
+      return res.status(400).json({ error: 'Invalid poll option.' });
+    }
+
+    const existing = await db.get(
+      'SELECT option_id FROM poll_votes WHERE post_id = ? AND user_id = ?',
+      targetId,
+      req.user.id
+    );
+    if (existing) {
+      return res.status(409).json({ error: 'You have already voted in this poll.' });
+    }
+
+    const now = new Date().toISOString();
+    await db.run(
+      'INSERT INTO poll_votes (post_id, user_id, option_id, created_at) VALUES (?, ?, ?, ?)',
+      targetId,
+      req.user.id,
+      optionId,
+      now
+    );
+
+    const voteCounts = await db.all(
+      'SELECT option_id, COUNT(*) as c FROM poll_votes WHERE post_id = ? GROUP BY option_id',
+      targetId
+    );
+    const countMap = new Map();
+    for (const vc of voteCounts) countMap.set(vc.option_id, Number(vc.c || 0));
+    const totalVotes = options.reduce((sum, opt) => sum + (countMap.get(opt.id) || 0), 0);
+    const origin = getPublicOrigin(req);
+
+    res.json({
+      poll: {
+        options: options.map((opt, idx) => {
+          const votes = countMap.get(opt.id) || 0;
+          const img =
+            typeof opt.image_url === 'string' && opt.image_url.startsWith('data:') && opt.image_url.length > 2048
+              ? `${origin}/api/media/poll/${targetId}/${idx}`
+              : opt.image_url || '';
+          return {
+            id: opt.id,
+            label: opt.label,
+            ...(img ? { image_url: img } : {}),
+            votes,
+            pct: totalVotes > 0 ? Math.round((votes / totalVotes) * 100) : 0,
+          };
+        }),
+        total_votes: totalVotes,
+        my_vote: optionId,
+        ends_at: pollRow.ends_at,
+        is_ended: false,
+      },
     });
   });
 
@@ -3734,6 +3910,121 @@ export function registerSocialRoutes(app, db, requireAuth) {
       if (sent !== false) return;
     }
     return res.status(404).end();
+  });
+
+  app.get('/api/media/poll/:postId/:optIdx', async (req, res) => {
+    const postId = String(req.params.postId || '').trim();
+    const idx = Math.max(0, Math.min(3, Number.parseInt(req.params.optIdx, 10) || 0));
+    const row = postId ? await db.get('SELECT options_json FROM polls WHERE post_id = ?', postId) : null;
+    if (!row) return res.status(404).end();
+    let opts = [];
+    try {
+      opts = JSON.parse(row.options_json || '[]');
+    } catch {
+      opts = [];
+    }
+    const img = String(opts[idx]?.image_url || '').trim();
+    if (!img) return res.status(404).end();
+    if (img.startsWith('http://') || img.startsWith('https://')) {
+      return res.redirect(302, img);
+    }
+    if (img.startsWith('data:')) {
+      const sent = sendDataUriBinary(req, res, img, 'public, max-age=31536000, immutable');
+      if (sent !== false) return;
+    }
+    return res.status(404).end();
+  });
+
+  // ---------------------------------------------------------------------------
+  // 11c. X-STYLE GIF SEARCH & TRENDING (/api/gifs/trending & /api/gifs/search)
+  // ---------------------------------------------------------------------------
+  const CURATED_GIFS = [
+    { id: 'g-laugh', title: 'Laughing', tags: 'laugh lol haha funny crying reaction', url: 'https://media.giphy.com/media/10JhviFuU2gWD6/giphy.gif', preview: 'https://media.giphy.com/media/10JhviFuU2gWD6/200w.gif' },
+    { id: 'g-clap', title: 'Applause', tags: 'clap bravo congrats respect reaction', url: 'https://media.giphy.com/media/l3q2XhfQ8oCkm1Ts4/giphy.gif', preview: 'https://media.giphy.com/media/l3q2XhfQ8oCkm1Ts4/200w.gif' },
+    { id: 'g-fire', title: 'Fire', tags: 'fire lit hot amazing wow reaction', url: 'https://media.giphy.com/media/3o72FfM5HJydzafgUE/giphy.gif', preview: 'https://media.giphy.com/media/3o72FfM5HJydzafgUE/200w.gif' },
+    { id: 'g-shocked', title: 'Shocked', tags: 'wow omg shocked surprised reaction', url: 'https://media.giphy.com/media/5VKbvrjxpVJCM/giphy.gif', preview: 'https://media.giphy.com/media/5VKbvrjxpVJCM/200w.gif' },
+    { id: 'g-mindblown', title: 'Mind Blown', tags: 'mind blown crazy smart genius reaction', url: 'https://media.giphy.com/media/26ufdipQqU2lhNA4g/giphy.gif', preview: 'https://media.giphy.com/media/26ufdipQqU2lhNA4g/200w.gif' },
+    { id: 'g-thumbsup', title: 'Approved', tags: 'yes ok nice good thumbs up agree reaction', url: 'https://media.giphy.com/media/111ebonMs90YLu/giphy.gif', preview: 'https://media.giphy.com/media/111ebonMs90YLu/200w.gif' },
+    { id: 'g-love', title: 'Love It', tags: 'love heart cute sweet kiss', url: 'https://media.giphy.com/media/26FLdmIp6wJr91JAI/giphy.gif', preview: 'https://media.giphy.com/media/26FLdmIp6wJr91JAI/200w.gif' },
+    { id: 'g-dance', title: 'Vibe', tags: 'dance party happy celebrate vibe music', url: 'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif', preview: 'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/200w.gif' },
+    { id: 'g-popcorn', title: 'Popcorn', tags: 'popcorn watching drama tea funny', url: 'https://media.giphy.com/media/tyqcJoNjNv0Fq/giphy.gif', preview: 'https://media.giphy.com/media/tyqcJoNjNv0Fq/200w.gif' },
+    { id: 'g-yes', title: 'Let’s Go', tags: 'yes celebrate win congrats excited', url: 'https://media.giphy.com/media/artj92V8o75VPL7AeQ/giphy.gif', preview: 'https://media.giphy.com/media/artj92V8o75VPL7AeQ/200w.gif' },
+    { id: 'g-micdrop', title: 'Mic Drop', tags: 'mic drop boss win cool', url: 'https://media.giphy.com/media/3o7qDSOvfaCO9b3MlO/giphy.gif', preview: 'https://media.giphy.com/media/3o7qDSOvfaCO9b3MlO/200w.gif' },
+    { id: 'g-shrug', title: 'Shrug', tags: 'shrug dunno idk funny', url: 'https://media.giphy.com/media/SAHGcjT1jNvDBXsiI8/giphy.gif', preview: 'https://media.giphy.com/media/SAHGcjT1jNvDBXsiI8/200w.gif' },
+    { id: 'g-money', title: 'Make It Rain', tags: 'money cash rich business payday', url: 'https://media.giphy.com/media/LCdPNT81vlv3y/giphy.gif', preview: 'https://media.giphy.com/media/LCdPNT81vlv3y/200w.gif' },
+    { id: 'g-goal', title: 'Goal!', tags: 'goal football sports soccer win', url: 'https://media.giphy.com/media/3oEjHGr1Fhz0kyv8Ig/giphy.gif', preview: 'https://media.giphy.com/media/3oEjHGr1Fhz0kyv8Ig/200w.gif' },
+    { id: 'g-wink', title: 'Wink', tags: 'wink flirt love cute smooth', url: 'https://media.giphy.com/media/3o7TKWineS040erh7i/giphy.gif', preview: 'https://media.giphy.com/media/3o7TKWineS040erh7i/200w.gif' },
+    { id: 'g-cry', title: 'Crying Laughing', tags: 'cry tears sad funny emotional', url: 'https://media.giphy.com/media/d2lcHJTG5Tscg/giphy.gif', preview: 'https://media.giphy.com/media/d2lcHJTG5Tscg/200w.gif' },
+    { id: 'g-typing', title: 'Typing Fast', tags: 'typing work tech coding computer', url: 'https://media.giphy.com/media/13HgwGsXF0aiGY/giphy.gif', preview: 'https://media.giphy.com/media/13HgwGsXF0aiGY/200w.gif' },
+    { id: 'g-party', title: 'Celebration', tags: 'party congrats birthday celebration confetti', url: 'https://media.giphy.com/media/26tOZ42Mg6pbTUPHW/giphy.gif', preview: 'https://media.giphy.com/media/26tOZ42Mg6pbTUPHW/200w.gif' },
+    { id: 'g-nod', title: 'Respect', tags: 'nod agree yes respect cool', url: 'https://media.giphy.com/media/NEvPzZ8bd1V4Y/giphy.gif', preview: 'https://media.giphy.com/media/NEvPzZ8bd1V4Y/200w.gif' },
+    { id: 'g-gaming', title: 'GG', tags: 'gaming gg controller play win', url: 'https://media.giphy.com/media/3o85xnoIXebk3xYx4Q/giphy.gif', preview: 'https://media.giphy.com/media/3o85xnoIXebk3xYx4Q/200w.gif' },
+    { id: 'g-hug', title: 'Big Hug', tags: 'hug love comfort friends care', url: 'https://media.giphy.com/media/ZBQhoZC0nqknSviPqT/giphy.gif', preview: 'https://media.giphy.com/media/ZBQhoZC0nqknSviPqT/200w.gif' },
+    { id: 'g-facepalm', title: 'Facepalm', tags: 'facepalm smh no why funny', url: 'https://media.giphy.com/media/3oEjI67Egb8G9jqs3m/giphy.gif', preview: 'https://media.giphy.com/media/3oEjI67Egb8G9jqs3m/200w.gif' },
+    { id: 'g-wave', title: 'Hello!', tags: 'hello hi wave welcome gm', url: 'https://media.giphy.com/media/Cmr1OMJ2FN0B2/giphy.gif', preview: 'https://media.giphy.com/media/Cmr1OMJ2FN0B2/200w.gif' },
+    { id: 'g-cool', title: 'Sunglasses', tags: 'cool swag deal with it vibe', url: 'https://media.giphy.com/media/1jnyRP4DorCh2/giphy.gif', preview: 'https://media.giphy.com/media/1jnyRP4DorCh2/200w.gif' },
+  ];
+
+  const fetchExternalGifs = async (q) => {
+    const tenorKey = process.env.TENOR_API_KEY;
+    const giphyKey = process.env.GIPHY_API_KEY;
+    if (tenorKey) {
+      const endpoint = q
+        ? `https://tenor.googleapis.com/v2/search?q=${encodeURIComponent(q)}&key=${encodeURIComponent(tenorKey)}&limit=24&media_filter=gif,tinygif`
+        : `https://tenor.googleapis.com/v2/featured?key=${encodeURIComponent(tenorKey)}&limit=24&media_filter=gif,tinygif`;
+      const resp = await fetch(endpoint, { signal: AbortSignal.timeout(4500) });
+      if (resp.ok) {
+        const json = await resp.json();
+        const items = (json.results || []).map((r) => ({
+          id: String(r.id),
+          title: r.content_description || 'GIF',
+          url: r.media_formats?.gif?.url || r.media_formats?.tinygif?.url || '',
+          preview: r.media_formats?.tinygif?.url || r.media_formats?.gif?.url || '',
+        })).filter((x) => x.url);
+        if (items.length > 0) return items;
+      }
+    }
+    if (giphyKey) {
+      const endpoint = q
+        ? `https://api.giphy.com/v1/gifs/search?q=${encodeURIComponent(q)}&api_key=${encodeURIComponent(giphyKey)}&limit=24&rating=pg-13`
+        : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(giphyKey)}&limit=24&rating=pg-13`;
+      const resp = await fetch(endpoint, { signal: AbortSignal.timeout(4500) });
+      if (resp.ok) {
+        const json = await resp.json();
+        const items = (json.data || []).map((g) => ({
+          id: String(g.id),
+          title: g.title || 'GIF',
+          url: g.images?.downsized_medium?.url || g.images?.original?.url || '',
+          preview: g.images?.fixed_width_small?.url || g.images?.fixed_width?.url || '',
+        })).filter((x) => x.url);
+        if (items.length > 0) return items;
+      }
+    }
+    const cleanQ = String(q || '').trim().toLowerCase();
+    if (!cleanQ) return CURATED_GIFS;
+    const filtered = CURATED_GIFS.filter(
+      (g) => g.title.toLowerCase().includes(cleanQ) || g.tags.toLowerCase().includes(cleanQ)
+    );
+    return filtered.length > 0 ? filtered : CURATED_GIFS;
+  };
+
+  app.get('/api/gifs/trending', requireAuth, async (_req, res) => {
+    try {
+      const gifs = await fetchExternalGifs('');
+      res.json({ gifs });
+    } catch {
+      res.json({ gifs: CURATED_GIFS });
+    }
+  });
+
+  app.get('/api/gifs/search', requireAuth, async (req, res) => {
+    const q = String(req.query.q || '').trim();
+    try {
+      const gifs = await fetchExternalGifs(q);
+      res.json({ gifs });
+    } catch {
+      res.json({ gifs: CURATED_GIFS });
+    }
   });
 
   // ---------------------------------------------------------------------------

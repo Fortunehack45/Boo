@@ -222,6 +222,57 @@ export function PostMediaGrid({
   };
 
   const renderTile = (item: PostMediaItem, idx: number, extraStyle?: React.CSSProperties) => {
+    if (item.type === 'video' && item.isGif) {
+      return (
+        <div
+          key={`tile-gifvid-${idx}`}
+          className="post-media-tile"
+          style={{
+            position: 'relative',
+            background: '#000000',
+            cursor: 'zoom-in',
+            ...extraStyle,
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            setViewerIndex(idx);
+          }}
+          onContextMenu={blockContext}
+        >
+          <video
+            src={item.url}
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="metadata"
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              display: 'block',
+            }}
+          />
+          <span
+            style={{
+              position: 'absolute',
+              left: 8,
+              bottom: 8,
+              padding: '2px 6px',
+              borderRadius: 5,
+              background: 'rgba(0, 0, 0, 0.72)',
+              color: '#FFFFFF',
+              fontSize: 11,
+              fontWeight: 800,
+              letterSpacing: '0.03em',
+            }}
+          >
+            GIF
+          </span>
+        </div>
+      );
+    }
+
     if (item.type === 'video') {
       return (
         <div
@@ -239,7 +290,12 @@ export function PostMediaGrid({
             mode="inline"
             protectedMedia={protectedMedia}
             blackedOut={blackedOut}
-            onOpenFullscreen={() => setViewerIndex(idx)}
+            externalPaused={viewerIndex !== null}
+            onOpenFullscreen={() => {
+              const inlineVid = videoRefs.current[idx];
+              if (inlineVid && !inlineVid.paused) inlineVid.pause();
+              setViewerIndex(idx);
+            }}
             videoRefCallback={(el) => {
               videoRefs.current[idx] = el;
             }}

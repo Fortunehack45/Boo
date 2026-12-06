@@ -18,23 +18,14 @@ import {
   MentionHashtagSuggest,
   type ActiveTrigger,
 } from './MentionHashtagSuggest';
+import { GifPickerModal } from './GifPickerModal';
+import { PollCard } from './PollCard';
 import { PostMediaGrid } from './PostMediaGrid';
 import { QuotedPostEmbed } from './QuotedPostEmbed';
 import { RepostSheet } from './RepostSheet';
 import type { ReportTarget } from './ReportUserModal';
 import { RichPostText } from './RichPostText';
 import type { SubscribeTarget } from './SubscribeModal';
-
-const REACTION_GIFS: Array<{ id: string; label: string; tags: string; url: string }> = [
-  { id: 'laugh', label: 'Laughing', tags: 'lol haha funny laugh crying', url: 'https://media.giphy.com/media/10JhviFuU2gWD6/giphy.gif' },
-  { id: 'clap', label: 'Applause', tags: 'clap bravo congrats fire respect', url: 'https://media.giphy.com/media/l3q2XhfQ8oCkm1Ts4/giphy.gif' },
-  { id: 'fire', label: 'Fire', tags: 'fire lit hot amazing wow', url: 'https://media.giphy.com/media/3o72FfM5HJydzafgUE/giphy.gif' },
-  { id: 'shocked', label: 'Shocked', tags: 'wow omg shocked surprised', url: 'https://media.giphy.com/media/5VKbvrjxpVJCM/giphy.gif' },
-  { id: 'mindblown', label: 'Mind Blown', tags: 'mind blown crazy smart genius', url: 'https://media.giphy.com/media/26ufdipQqU2lhNA4g/giphy.gif' },
-  { id: 'thumbsup', label: 'Approved', tags: 'yes ok nice good thumbs up agree', url: 'https://media.giphy.com/media/111ebonMs90YLu/giphy.gif' },
-  { id: 'love', label: 'Love it', tags: 'love heart cute sweet', url: 'https://media.giphy.com/media/26FLdmIp6wJr91JAI/giphy.gif' },
-  { id: 'dance', label: 'Vibe', tags: 'dance party happy celebrate vibe', url: 'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif' },
-];
 
 interface CommentTreeNode extends PostComment {
   children: CommentTreeNode[];
@@ -459,7 +450,6 @@ export function PostDetailView({
   const [replyMedia, setReplyMedia] = useState<PostMediaItem[]>([]);
   const [scanningReplyMedia, setScanningReplyMedia] = useState(false);
   const [showGifPicker, setShowGifPicker] = useState(false);
-  const [gifQuery, setGifQuery] = useState('');
   const [replyTrigger, setReplyTrigger] = useState<ActiveTrigger | null>(null);
   const replyInputRef = useRef<HTMLTextAreaElement | null>(null);
   const replyPhotoRef = useRef<HTMLInputElement | null>(null);
@@ -724,22 +714,50 @@ export function PostDetailView({
 
   const handleLikePost = async () => {
     if (!post) return;
-    await apiRequest(`/api/posts/${post.id}/like`, { method: 'POST' });
-    await loadAll();
+    const toggle = (p: FeedPost): FeedPost => {
+      const next = !p.liked_by_me;
+      return { ...p, liked_by_me: next, likes_count: Math.max(0, (p.likes_count || 0) + (next ? 1 : -1)) };
+    };
+    setPost((prev) => (prev ? toggle(prev) : prev));
+    try {
+      await apiRequest(`/api/posts/${post.id}/like`, { method: 'POST' });
+    } catch {
+      setPost((prev) => (prev ? toggle(prev) : prev));
+    }
   };
 
   const handleRepost = async () => {
     if (!post) return;
-    const res = await apiRequest<{ reposted: boolean }>(`/api/posts/${post.id}/repost`, { method: 'POST' });
-    await loadAll();
-    onToast(res.reposted ? 'Reposted to your profile.' : 'Repost removed.');
+    let nextState = true;
+    const toggle = (p: FeedPost): FeedPost => {
+      const next = !p.reposted_by_me;
+      nextState = next;
+      return { ...p, reposted_by_me: next, reposts_count: Math.max(0, (p.reposts_count || 0) + (next ? 1 : -1)) };
+    };
+    setPost((prev) => (prev ? toggle(prev) : prev));
+    onToast(nextState ? 'Reposted to your profile.' : 'Repost removed.');
+    try {
+      await apiRequest<{ reposted: boolean }>(`/api/posts/${post.id}/repost`, { method: 'POST' });
+    } catch {
+      setPost((prev) => (prev ? toggle(prev) : prev));
+    }
   };
 
   const handleBookmark = async () => {
     if (!post) return;
-    const res = await apiRequest<{ bookmarked: boolean }>(`/api/posts/${post.id}/bookmark`, { method: 'POST' });
-    await loadAll();
-    onToast(res.bookmarked ? 'Saved to Bookmarks.' : 'Removed from Bookmarks.');
+    let nextState = true;
+    const toggle = (p: FeedPost): FeedPost => {
+      const next = !p.bookmarked_by_me;
+      nextState = next;
+      return { ...p, bookmarked_by_me: next, bookmarks_count: Math.max(0, (p.bookmarks_count || 0) + (next ? 1 : -1)) };
+    };
+    setPost((prev) => (prev ? toggle(prev) : prev));
+    onToast(nextState ? 'Saved to Bookmarks.' : 'Removed from Bookmarks.');
+    try {
+      await apiRequest<{ bookmarked: boolean }>(`/api/posts/${post.id}/bookmark`, { method: 'POST' });
+    } catch {
+      setPost((prev) => (prev ? toggle(prev) : prev));
+    }
   };
 
   const formatFullTimestamp = (iso: string) =>
@@ -1402,6 +1420,14 @@ export function PostDetailView({
                       onShare: () => onSharePost(post),
                     }}
                   />
+                  {post.poll && (
+                    <PollCard
+                      postId={post.id}
+                      poll={post.poll}
+                      onVoted={(nextPoll) => setPost((prev) => (prev ? { ...prev, poll: nextPoll } : prev))}
+                      onToast={onToast}
+                    />
+                  )}
                   {post.quoted_post && (
                     <QuotedPostEmbed
                       quoted={post.quoted_post}
@@ -1578,98 +1604,18 @@ export function PostDetailView({
             </div>
           )}
 
-          {/* Built-in Reaction GIF Picker Tray */}
-          {showGifPicker && (
-            <div
-              style={{
-                marginBottom: 8,
-                padding: 10,
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--bg-subtle)',
-                border: '1px solid var(--border-hairline)',
-              }}
-            >
-              <div className="row-between" style={{ gap: 8, marginBottom: 8 }}>
-                <input
-                  type="text"
-                  className="input"
-                  style={{ height: 32, fontSize: 13, padding: '0 10px', flex: 1 }}
-                  placeholder="Search reaction GIFs…"
-                  value={gifQuery}
-                  onChange={(e) => setGifQuery(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon"
-                  style={{ width: 28, height: 28 }}
-                  aria-label="Close GIF picker"
-                  onClick={() => setShowGifPicker(false)}
-                >
-                  <X size={15} />
-                </button>
-              </div>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(4, 1fr)',
-                  gap: 6,
-                  maxHeight: 164,
-                  overflowY: 'auto',
-                }}
-              >
-                {REACTION_GIFS.filter((g) => {
-                  const q = gifQuery.trim().toLowerCase();
-                  return !q || g.label.toLowerCase().includes(q) || g.tags.includes(q);
-                }).map((gif) => (
-                  <button
-                    key={gif.id}
-                    type="button"
-                    onClick={() => {
-                      if (replyMedia.length >= 4) {
-                        onToast('You can attach up to 4 media items per reply.', true);
-                        return;
-                      }
-                      setReplyMedia((prev) => [...prev, { type: 'image' as const, url: gif.url }].slice(0, 4));
-                      setShowGifPicker(false);
-                      setGifQuery('');
-                    }}
-                    style={{
-                      border: '1px solid var(--border-hairline)',
-                      borderRadius: 8,
-                      overflow: 'hidden',
-                      padding: 0,
-                      background: '#000000',
-                      aspectRatio: '1 / 1',
-                      position: 'relative',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <img
-                      src={gif.url}
-                      alt={gif.label}
-                      loading="lazy"
-                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                    />
-                    <span
-                      style={{
-                        position: 'absolute',
-                        bottom: 3,
-                        left: 4,
-                        fontSize: 9.5,
-                        fontWeight: 700,
-                        color: '#FFFFFF',
-                        background: 'rgba(0,0,0,0.62)',
-                        padding: '1px 4px',
-                        borderRadius: 4,
-                      }}
-                    >
-                      {gif.label}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          <GifPickerModal
+            open={showGifPicker}
+            onClose={() => setShowGifPicker(false)}
+            onSelect={(choice) => {
+              if (replyMedia.length >= 4) {
+                onToast('You can attach up to 4 media items per reply.', true);
+                return;
+              }
+              setReplyMedia((prev) => [...prev, { type: choice.type, url: choice.url }].slice(0, 4));
+            }}
+            onToast={onToast}
+          />
 
           {scanningReplyMedia && (
             <div className="authenticity-status scanning" style={{ marginBottom: 6 }}>

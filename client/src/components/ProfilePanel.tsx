@@ -492,31 +492,90 @@ export function ProfilePanel({
     }
   };
 
+  const patchProfilePost = (postId: string, fn: (p: FeedPost) => FeedPost) => {
+    setData((prev) => {
+      if (!prev) return prev;
+      const mapList = (arr?: FeedPost[]) =>
+        arr ? arr.map((p) => (p.id === postId || p.original_post_id === postId ? fn(p) : p)) : arr;
+      return {
+        ...prev,
+        posts: mapList(prev.posts) || prev.posts,
+        reposts: mapList(prev.reposts),
+        collabs: mapList(prev.collabs),
+        likes: mapList(prev.likes),
+      };
+    });
+  };
+
   const handleLike = async (postId: string) => {
-    await apiRequest(`/api/posts/${postId}/like`, { method: 'POST' });
-    await loadProfile(true);
+    const toggle = (p: FeedPost): FeedPost => {
+      const next = !p.liked_by_me;
+      return { ...p, liked_by_me: next, likes_count: Math.max(0, (p.likes_count || 0) + (next ? 1 : -1)) };
+    };
+    patchProfilePost(postId, toggle);
+    try {
+      await apiRequest(`/api/posts/${postId}/like`, { method: 'POST' });
+    } catch {
+      patchProfilePost(postId, toggle);
+    }
   };
 
   const handleRepost = async (postId: string) => {
-    await apiRequest(`/api/posts/${postId}/repost`, { method: 'POST' });
-    await loadProfile(true);
+    const toggle = (p: FeedPost): FeedPost => {
+      const next = !p.reposted_by_me;
+      return { ...p, reposted_by_me: next, reposts_count: Math.max(0, (p.reposts_count || 0) + (next ? 1 : -1)) };
+    };
+    patchProfilePost(postId, toggle);
+    try {
+      await apiRequest(`/api/posts/${postId}/repost`, { method: 'POST' });
+    } catch {
+      patchProfilePost(postId, toggle);
+    }
   };
 
   const handleBookmark = async (postId: string) => {
-    const res = await apiRequest<{ bookmarked: boolean }>(`/api/posts/${postId}/bookmark`, { method: 'POST' });
-    await loadProfile(true);
-    onToast(res.bookmarked ? 'Saved to Bookmarks.' : 'Removed from Bookmarks.');
+    let nextState = true;
+    const toggle = (p: FeedPost): FeedPost => {
+      const next = !p.bookmarked_by_me;
+      nextState = next;
+      return { ...p, bookmarked_by_me: next, bookmarks_count: Math.max(0, (p.bookmarks_count || 0) + (next ? 1 : -1)) };
+    };
+    patchProfilePost(postId, toggle);
+    onToast(nextState ? 'Saved to Bookmarks.' : 'Removed from Bookmarks.');
+    try {
+      await apiRequest<{ bookmarked: boolean }>(`/api/posts/${postId}/bookmark`, { method: 'POST' });
+    } catch {
+      patchProfilePost(postId, toggle);
+    }
   };
 
   const handleLikeReply = async (commentId: string) => {
-    await apiRequest(`/api/comments/${commentId}/like`, { method: 'POST' });
-    await loadProfile(true);
+    const toggleRep = (r: ProfileReplyItem): ProfileReplyItem => {
+      const next = !r.liked_by_me;
+      return { ...r, liked_by_me: next, likes_count: Math.max(0, (r.likes_count || 0) + (next ? 1 : -1)) };
+    };
+    setData((prev) => (prev ? { ...prev, replies: (prev.replies || []).map((r) => (r.id === commentId ? toggleRep(r) : r)) } : prev));
+    try {
+      await apiRequest(`/api/comments/${commentId}/like`, { method: 'POST' });
+    } catch {
+      setData((prev) => (prev ? { ...prev, replies: (prev.replies || []).map((r) => (r.id === commentId ? toggleRep(r) : r)) } : prev));
+    }
   };
 
   const handleBookmarkReply = async (commentId: string) => {
-    const res = await apiRequest<{ bookmarked: boolean }>(`/api/comments/${commentId}/bookmark`, { method: 'POST' });
-    await loadProfile(true);
-    onToast(res.bookmarked ? 'Reply saved to Bookmarks.' : 'Reply removed from Bookmarks.');
+    let nextState = true;
+    const toggleRep = (r: ProfileReplyItem): ProfileReplyItem => {
+      const next = !r.bookmarked_by_me;
+      nextState = next;
+      return { ...r, bookmarked_by_me: next, bookmarks_count: Math.max(0, (r.bookmarks_count || 0) + (next ? 1 : -1)) };
+    };
+    setData((prev) => (prev ? { ...prev, replies: (prev.replies || []).map((r) => (r.id === commentId ? toggleRep(r) : r)) } : prev));
+    onToast(nextState ? 'Reply saved to Bookmarks.' : 'Reply removed from Bookmarks.');
+    try {
+      await apiRequest<{ bookmarked: boolean }>(`/api/comments/${commentId}/bookmark`, { method: 'POST' });
+    } catch {
+      setData((prev) => (prev ? { ...prev, replies: (prev.replies || []).map((r) => (r.id === commentId ? toggleRep(r) : r)) } : prev));
+    }
   };
 
   const handleShareReply = async (rep: ProfileReplyItem) => {

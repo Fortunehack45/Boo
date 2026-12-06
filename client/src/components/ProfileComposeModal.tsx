@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Clapperboard, Globe, Image as ImageIcon, Loader2, Lock, MapPin, Scissors, Video, X } from 'lucide-react';
+import { BarChart2, CheckCircle2, Clapperboard, Globe, Image as ImageIcon, Loader2, Lock, MapPin, Plus, Scissors, Video, X } from 'lucide-react';
 import { apiRequest, type FeedPost, type User } from '../api';
 import {
   analyzeAndPrepareImage,
@@ -7,6 +7,7 @@ import {
   type MediaAudit,
 } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
+import { GifPickerModal } from './GifPickerModal';
 import {
   detectTriggerToken,
   MentionHashtagSuggest,
@@ -20,6 +21,7 @@ interface PendingMediaItem {
   id: string;
   type: 'image' | 'video';
   url: string;
+  isGif?: boolean;
   audit: MediaAudit;
   sourceFile?: File;
   musicTrack?: MusicTrack | null;
@@ -57,6 +59,15 @@ export function ProfileComposeModal({
   const [activeTrigger, setActiveTrigger] = useState<ActiveTrigger | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
   const [editingMediaItem, setEditingMediaItem] = useState<PendingMediaItem | null>(null);
+  const [gifPickerOpen, setGifPickerOpen] = useState(false);
+  const [pollOpen, setPollOpen] = useState(false);
+  const [pollOptions, setPollOptions] = useState<Array<{ label: string; imageUrl: string }>>([
+    { label: '', imageUrl: '' },
+    { label: '', imageUrl: '' },
+  ]);
+  const [pollDurationHours, setPollDurationHours] = useState(24);
+  const pollImgTargetIdxRef = useRef(0);
+  const pollImgInputRef = useRef<HTMLInputElement | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
@@ -265,15 +276,7 @@ export function ProfileComposeModal({
           video.src = '';
           resolve(val);
         };
-        const timer = window.setTimeout(() => finish(undefined), 2500);
-        video.onloadeddata = () => {
-          try {
-            video.currentTime = Math.min(0.25, (video.duration || 1) * 0.1);
-          } catch {
-            // draw first frame directly
-          }
-        };
-        video.onseeked = () => {
+        const captureFrame = (): string | undefined => {
           try {
             const vw = video.videoWidth || 720;
             const vh = video.videoHeight || 1280;
@@ -284,15 +287,38 @@ export function ProfileComposeModal({
             const ctx = canvas.getContext('2d');
             if (ctx) {
               ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-              window.clearTimeout(timer);
-              finish(canvas.toDataURL('image/jpeg', 0.78));
-              return;
+              return canvas.toDataURL('image/jpeg', 0.78);
             }
           } catch {
             // ignore
           }
+          return undefined;
+        };
+        const timer = window.setTimeout(() => {
+          finish(video.readyState >= 2 ? captureFrame() : undefined);
+        }, 4000);
+        video.onloadeddata = () => {
+          try {
+            video.currentTime = Math.min(0.25, (video.duration || 1) * 0.1);
+            window.setTimeout(() => {
+              if (!settled && video.readyState >= 2) {
+                const frame = captureFrame();
+                if (frame) {
+                  window.clearTimeout(timer);
+                  finish(frame);
+                }
+              }
+            }, 900);
+          } catch {
+            const frame = captureFrame();
+            window.clearTimeout(timer);
+            finish(frame);
+          }
+        };
+        video.onseeked = () => {
+          const frame = captureFrame();
           window.clearTimeout(timer);
-          finish(undefined);
+          finish(frame);
         };
         video.onerror = () => {
           window.clearTimeout(timer);
@@ -304,9 +330,36 @@ export function ProfileComposeModal({
       }
     });
 
+  const validPollOptions = pollOpen
+    ? pollOptions.map((o) => ({ label: o.label.trim(), imageUrl: o.imageUrl })).filter((o) => o.label.length > 0)
+    : [];
+  const hasValidPoll = pollOpen && validPollOptions.length >= 2;
+
+  const handleSelectPollOptionImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const idx = pollImgTargetIdxRef.current;
+    setScanningMedia(true);
+    try {
+      const res = await analyzeAndPrepareImage(file, 4 * 1024 * 1024);
+      if (!res.ok || !res.dataUrl) {
+        onToast(res.error || 'Image rejected by AI detector.', true);
+        return;
+      }
+      setPollOptions((prev) => prev.map((o, i) => (i === idx ? { ...o, imageUrl: res.dataUrl! } : o)));
+    } finally {
+      setScanningMedia(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if ((!content.trim() && pendingMedia.length === 0 && !resolvedQuoted) || scanningMedia || posting) return;
+    if ((!content.trim() && pendingMedia.length === 0 && !resolvedQuoted && !hasValidPoll) || scanningMedia || posting) return;
+    if (pollOpen && !hasValidPoll) {
+      onToast('Fill in at least 2 poll choices.', true);
+      return;
+    }
     setPosting(true);
     try {
       const preparedMedia = await Promise.all(
@@ -315,6 +368,7 @@ export function ProfileComposeModal({
           return {
             type: m.type,
             url: m.url,
+            ...(m.isGif ? { isGif: true } : {}),
             ...(poster ? { poster } : {}),
             audit: m.audit,
           };
@@ -329,20 +383,26 @@ export function ProfileComposeModal({
           quotedPostId: resolvedQuoted ? resolvedQuoted.id : null,
           hideLocation,
           subscribersOnly,
+          ...(hasValidPoll ? { poll: { options: validPollOptions, durationHours: pollDurationHours } } : {}),
         },
       });
       setContent('');
       setPendingMedia([]);
       setMediaLayout('grid');
       setSubscribersOnly(false);
+      setPollOpen(false);
+      setPollOptions([{ label: '', imageUrl: '' }, { label: '', imageUrl: '' }]);
+      setPollDurationHours(24);
       setActiveTrigger(null);
       await onPublished();
       onToast(
         resolvedQuoted
           ? 'Quote post published.'
-          : subscribersOnly
-            ? 'Subscribers-only post published.'
-            : 'Post published.'
+          : hasValidPoll
+            ? 'Poll published.'
+            : subscribersOnly
+              ? 'Subscribers-only post published.'
+              : 'Post published.'
       );
       onClose();
     } catch (err) {
@@ -403,7 +463,7 @@ export function ProfileComposeModal({
             type="submit"
             className="btn btn-primary btn-sm"
             style={{ borderRadius: 999, padding: '0 18px', height: 34, fontSize: 14, fontWeight: 600 }}
-            disabled={posting || scanningMedia || (!content.trim() && pendingMedia.length === 0 && !resolvedQuoted)}
+            disabled={posting || scanningMedia || (!content.trim() && pendingMedia.length === 0 && !resolvedQuoted && !hasValidPoll)}
           >
             {posting ? 'Posting…' : 'Post'}
           </button>
@@ -601,10 +661,128 @@ export function ProfileComposeModal({
                         <X size={14} />
                       </button>
                       <span className="composer-media-badge">
-                        <CheckCircle2 size={11} /> Authentic
+                        <CheckCircle2 size={11} /> {item.isGif ? 'GIF' : 'Authentic'}
                       </span>
                     </div>
                   ))}
+                </div>
+              )}
+
+              {pollOpen && (
+                <div
+                  style={{
+                    marginTop: 12,
+                    border: '1px solid var(--border-hairline)',
+                    borderRadius: 14,
+                    padding: 12,
+                    background: 'var(--bg-subtle)',
+                  }}
+                >
+                  <div className="row-between" style={{ alignItems: 'center', marginBottom: 10 }}>
+                    <strong style={{ fontSize: 13.5, color: '#10B981' }}>Poll</strong>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ height: 26, fontSize: 12, color: 'var(--ink-muted)' }}
+                      onClick={() => setPollOpen(false)}
+                    >
+                      Remove poll
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {pollOptions.map((opt, idx) => (
+                      <div key={idx} className="row" style={{ gap: 8, alignItems: 'center' }}>
+                        <input
+                          type="text"
+                          className="input"
+                          maxLength={60}
+                          placeholder={`Choice ${idx + 1}${idx >= 2 ? ' (optional)' : ''}`}
+                          value={opt.label}
+                          onChange={(e) =>
+                            setPollOptions((prev) =>
+                              prev.map((o, i) => (i === idx ? { ...o, label: e.target.value } : o))
+                            )
+                          }
+                          style={{ flex: 1, height: 38, borderRadius: 10, fontSize: 13.5, padding: '0 12px' }}
+                        />
+                        {opt.imageUrl ? (
+                          <div style={{ position: 'relative', width: 38, height: 38, flexShrink: 0 }}>
+                            <img
+                              src={opt.imageUrl}
+                              alt={`Choice ${idx + 1}`}
+                              style={{ width: 38, height: 38, borderRadius: 8, objectFit: 'cover' }}
+                            />
+                            <button
+                              type="button"
+                              aria-label="Remove choice image"
+                              onClick={() =>
+                                setPollOptions((prev) =>
+                                  prev.map((o, i) => (i === idx ? { ...o, imageUrl: '' } : o))
+                                )
+                              }
+                              style={{
+                                position: 'absolute',
+                                top: -5,
+                                right: -5,
+                                width: 18,
+                                height: 18,
+                                borderRadius: 999,
+                                border: 'none',
+                                background: '#000',
+                                color: '#fff',
+                                display: 'grid',
+                                placeItems: 'center',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <X size={10} />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-icon"
+                            title="Add image to choice"
+                            style={{ width: 38, height: 38, borderRadius: 10, flexShrink: 0 }}
+                            onClick={() => {
+                              pollImgTargetIdxRef.current = idx;
+                              pollImgInputRef.current?.click();
+                            }}
+                          >
+                            <ImageIcon size={16} />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="row-between" style={{ marginTop: 10, alignItems: 'center', gap: 8 }}>
+                    {pollOptions.length < 4 ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ height: 30, fontSize: 12.5, color: '#10B981', fontWeight: 600 }}
+                        onClick={() => setPollOptions((prev) => [...prev, { label: '', imageUrl: '' }])}
+                      >
+                        <Plus size={14} /> Add choice
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                    <select
+                      aria-label="Poll duration"
+                      value={pollDurationHours}
+                      onChange={(e) => setPollDurationHours(Number(e.target.value))}
+                      className="input"
+                      style={{ width: 'auto', height: 30, fontSize: 12.5, padding: '0 10px', borderRadius: 999 }}
+                    >
+                      <option value={12}>12 hours</option>
+                      <option value={24}>1 day</option>
+                      <option value={72}>3 days</option>
+                      <option value={168}>7 days</option>
+                    </select>
+                  </div>
                 </div>
               )}
 
@@ -615,6 +793,13 @@ export function ProfileComposeModal({
           </div>
         </div>
 
+        <input
+          ref={pollImgInputRef}
+          type="file"
+          accept="image/*"
+          style={{ display: 'none' }}
+          onChange={handleSelectPollOptionImage}
+        />
         <input
           ref={photoInputRef}
           type="file"
@@ -664,6 +849,38 @@ export function ProfileComposeModal({
             <button
               type="button"
               className="btn btn-ghost btn-icon"
+              title="Add GIF or short video as GIF"
+              disabled={scanningMedia || pendingMedia.length >= 6}
+              onClick={() => setGifPickerOpen(true)}
+              style={{
+                fontSize: 10.5,
+                fontWeight: 800,
+                color: 'var(--safe-emerald)',
+              }}
+            >
+              <span
+                style={{
+                  border: '1.5px solid var(--safe-emerald)',
+                  borderRadius: 5,
+                  padding: '1px 4px',
+                  lineHeight: 1.1,
+                }}
+              >
+                GIF
+              </span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              title="Add poll"
+              onClick={() => setPollOpen((v) => !v)}
+              style={{ color: pollOpen ? '#10B981' : undefined }}
+            >
+              <BarChart2 size={19} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
               title="Boo Video Studio"
               style={{ color: 'var(--safe-emerald)' }}
               disabled={scanningMedia || pendingMedia.length >= 6}
@@ -680,7 +897,7 @@ export function ProfileComposeModal({
               style={{
                 fontSize: 12.5,
                 color: hideLocation ? 'var(--ink-muted)' : 'var(--safe-emerald)',
-                maxWidth: 160,
+                maxWidth: 130,
                 overflow: 'hidden',
               }}
               onClick={() => setHideLocation((v) => !v)}
@@ -703,6 +920,26 @@ export function ProfileComposeModal({
           </span>
         </div>
       </form>
+
+      <GifPickerModal
+        open={gifPickerOpen}
+        onClose={() => setGifPickerOpen(false)}
+        onSelect={(choice) => {
+          setPendingMedia((prev) =>
+            [
+              ...prev,
+              {
+                id: `gif_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+                type: choice.type,
+                url: choice.url,
+                isGif: true,
+                audit: { isAiGenerated: false },
+              },
+            ].slice(0, 6)
+          );
+        }}
+        onToast={onToast}
+      />
 
       <VideoStudioModal
         open={studioOpen}

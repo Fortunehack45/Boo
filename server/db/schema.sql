@@ -369,3 +369,18 @@ CREATE INDEX IF NOT EXISTS idx_appointments_share_token ON appointments(share_to
 CREATE INDEX IF NOT EXISTS idx_location_pings_appt ON location_pings(appointment_id, recorded_at);
 CREATE INDEX IF NOT EXISTS idx_sos_user_status ON sos_alerts(user_id, status);
 CREATE INDEX IF NOT EXISTS idx_contacts_user ON trusted_contacts(user_id);
+
+CREATE TABLE IF NOT EXISTS polls (
+  post_id TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
+  options_json TEXT NOT NULL,
+  ends_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS poll_votes (
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  option_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (post_id, user_id)
+);

@@ -22,6 +22,7 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
+import { GifPickerModal } from './GifPickerModal';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import {
   apiRequest,
@@ -117,6 +118,7 @@ export function MessagesPanel({
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [isBlockedByMe, setIsBlockedByMe] = useState(false);
   const [hasBlockedMe, setHasBlockedMe] = useState(false);
+  const [gifPickerOpen, setGifPickerOpen] = useState(false);
 
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -1951,6 +1953,19 @@ export function MessagesPanel({
               onToast={onToast}
             />
 
+            <GifPickerModal
+              open={gifPickerOpen}
+              onClose={() => setGifPickerOpen(false)}
+              onSelect={(choice) =>
+                setPendingMedia({
+                  type: choice.type,
+                  dataUrl: choice.url,
+                  name: choice.label || 'GIF',
+                })
+              }
+              onToast={onToast}
+            />
+
             <input
               ref={fileInputRef}
               type="file"
@@ -1989,15 +2004,37 @@ export function MessagesPanel({
             ) : (
               <div className="chat-composer">
                 {!editingMsg && (
-                  <button
-                    id="btn-attach-media"
-                    type="button"
-                    className="btn btn-ghost btn-icon"
-                    aria-label="Attach image or video"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <ImageIcon size={19} />
-                  </button>
+                  <>
+                    <button
+                      id="btn-attach-media"
+                      type="button"
+                      className="btn btn-ghost btn-icon"
+                      aria-label="Attach image or video"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <ImageIcon size={19} />
+                    </button>
+                    <button
+                      id="btn-attach-dm-gif"
+                      type="button"
+                      className="btn btn-ghost btn-icon"
+                      aria-label="Send GIF"
+                      title="Send GIF"
+                      onClick={() => setGifPickerOpen(true)}
+                      style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--safe-emerald)' }}
+                    >
+                      <span
+                        style={{
+                          border: '1.5px solid var(--safe-emerald)',
+                          borderRadius: 5,
+                          padding: '1px 4px',
+                          lineHeight: 1.1,
+                        }}
+                      >
+                        GIF
+                      </span>
+                    </button>
+                  </>
                 )}
                 <textarea
                   ref={(el) => {

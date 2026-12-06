@@ -59,6 +59,20 @@ a,
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: #10B981;
+}
+
+button,
+a,
+[role='button'],
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
 [data-theme='dark'] {
   color-scheme: dark;
   --bg-outer: #080A0E;

@@ -117,6 +117,24 @@ export interface ProfileSummary {
 export interface PostMediaItem {
   type: 'image' | 'video';
   url: string;
+  isGif?: boolean;
+  poster?: string;
+}
+
+export interface PollOption {
+  id: string;
+  label: string;
+  image_url?: string;
+  votes: number;
+  pct: number;
+}
+
+export interface PostPoll {
+  options: PollOption[];
+  total_votes: number;
+  my_vote: string | null;
+  ends_at: string;
+  is_ended: boolean;
 }
 
 export interface FeedPost {
@@ -131,6 +149,7 @@ export interface FeedPost {
   media_url: string;
   media_items?: PostMediaItem[];
   media_layout?: 'grid' | 'carousel';
+  poll?: PostPoll | null;
   post_type: 'POST' | 'REPOST' | 'COLLAB';
   original_post_id: string | null;
   quoted_post_id?: string | null;
