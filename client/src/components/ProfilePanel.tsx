@@ -102,8 +102,6 @@ export function ProfilePanel({
   onToast,
 }: ProfilePanelProps) {
   const [data, setData] = useState<FullProfileResponse | null>(null);
-  const [featuredModalOpen, setFeaturedModalOpen] = useState(false);
-  const [joinedCommunities, setJoinedCommunities] = useState<CommunitySummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [subTab, setSubTab] = useState<'posts' | 'affiliates' | 'replies' | 'reposts' | 'collabs' | 'likes'>(() => {
     const saved = sessionStorage.getItem(`aegis_profile_subtab_${profileIdentifier}`);
@@ -2284,89 +2282,6 @@ export function ProfilePanel({
           </SwipePager>
         );
       })()}
-
-      {featuredModalOpen && isMe && (
-        <div
-          className="drawer-backdrop"
-          style={{ zIndex: 170, alignItems: 'flex-end', justifyContent: 'center', padding: 0 }}
-          onClick={() => setFeaturedModalOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="sheet-slide-up"
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: '100%',
-              maxWidth: 520,
-              maxHeight: '70dvh',
-              background: 'var(--bg-canvas)',
-              borderTop: '1px solid var(--border-hairline)',
-              borderTopLeftRadius: 18,
-              borderTopRightRadius: 18,
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden',
-              paddingBottom: 'var(--safe-bottom, 0px)',
-            }}
-          >
-            <div className="row-between" style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
-              <strong style={{ fontSize: 15.5 }}>Feature 1 Community on Profile</strong>
-              <button type="button" className="btn btn-ghost btn-icon" onClick={() => setFeaturedModalOpen(false)}>
-                <X size={18} />
-              </button>
-            </div>
-            <div style={{ flex: 1, overflowY: 'auto' }}>
-              {profile.featured_community && (
-                <button
-                  type="button"
-                  className="list-row clickable"
-                  style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left', color: '#D92D20', fontWeight: 600 }}
-                  onClick={async () => {
-                    await apiRequest('/api/profile/featured-community', { method: 'PUT', body: { communityId: '' } });
-                    setFeaturedModalOpen(false);
-                    await loadProfile(false);
-                    onToast('Removed featured community.');
-                  }}
-                >
-                  Remove featured community
-                </button>
-              )}
-              {joinedCommunities.length === 0 ? (
-                <div className="muted" style={{ textAlign: 'center', padding: 28, fontSize: 13 }}>
-                  Join a community first to feature it on your profile.
-                </div>
-              ) : (
-                joinedCommunities.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    className="list-row clickable"
-                    style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left' }}
-                    onClick={async () => {
-                      await apiRequest('/api/profile/featured-community', {
-                        method: 'PUT',
-                        body: { communityId: c.id },
-                      });
-                      setFeaturedModalOpen(false);
-                      await loadProfile(false);
-                      onToast(`Featuring ${c.name} on your profile!`);
-                    }}
-                  >
-                    <div className="row" style={{ gap: 10 }}>
-                      <Users size={18} color="#10B981" />
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: 14 }}>{c.name}</div>
-                        <div className="muted" style={{ fontSize: 12 }}>{c.member_count} members</div>
-                      </div>
-                    </div>
-                  </button>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Full-Screen X-Style Edit Profile Page */}
       {editing && (

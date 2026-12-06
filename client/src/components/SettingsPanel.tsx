@@ -1122,7 +1122,7 @@ export function SettingsPanel({
 
     return (
       <div>
-        {subHeader('Profile Community')}
+        {renderSubHeader('Profile Community')}
         <div style={{ padding: '12px 16px', fontSize: 13 }} className="muted">
           Choose up to 1 community you&apos;ve joined to display on your profile. If none is selected, no community section appears on your profile.
         </div>
