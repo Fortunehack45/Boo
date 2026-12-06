@@ -454,7 +454,7 @@ export function upsertSavedAccount(user: User, token: string): SavedAccount[] {
     display_alias: user.display_alias,
     avatar_url: user.avatar_url || '',
     kyc_status: user.kyc_status,
-    org_verified: user.org_verified,
+    org_verified: Boolean(user.org_verified),
     affiliated_org: user.affiliated_org || null,
     token,
   };

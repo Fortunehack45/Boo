@@ -826,7 +826,7 @@ export default function App() {
           setViewingProfileId(null);
           setActivePostId(null);
           setChatPeerId(null);
-          setTab('feed');
+          setTab('home');
           setUser(newUser);
           await refreshAll();
           showToast(`Signed in as @${newUser.username}`);
@@ -1032,7 +1032,7 @@ export default function App() {
     setViewingProfileId(null);
     setActivePostId(null);
     setChatPeerId(null);
-    setTab('feed');
+    setTab('home');
     try {
       await refreshAll();
       showToast(`Switched to @${acct.username}`);
@@ -1063,7 +1063,7 @@ export default function App() {
       setViewingProfileId(null);
       setActivePostId(null);
       setChatPeerId(null);
-      setTab('feed');
+      setTab('home');
       try {
         await refreshAll();
         showToast(`Switched to @${remaining[0].username}`);
@@ -1427,7 +1427,7 @@ export default function App() {
                           display_alias: user.display_alias,
                           avatar_url: user.avatar_url,
                           kyc_status: user.kyc_status,
-                          org_verified: user.org_verified,
+                          org_verified: Boolean(user.org_verified),
                           affiliated_org: user.affiliated_org || null,
                           token: getStoredToken() || '',
                         },
