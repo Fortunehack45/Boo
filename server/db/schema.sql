@@ -162,6 +162,8 @@ CREATE TABLE IF NOT EXISTS messages (
   reply_to_id TEXT,
   edited_at TEXT,
   is_read INTEGER NOT NULL DEFAULT 0,
+  deleted_for_everyone INTEGER NOT NULL DEFAULT 0,
+  hidden_for_users TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL
 );
 
@@ -458,6 +460,8 @@ CREATE TABLE IF NOT EXISTS group_chat_messages (
   expires_at TEXT,
   edited_at TEXT,
   poll_json TEXT,
+  deleted_for_everyone INTEGER NOT NULL DEFAULT 0,
+  hidden_for_users TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL
 );
 

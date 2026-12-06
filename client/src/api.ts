@@ -324,6 +324,7 @@ export interface GroupChatMessage {
   pinned_at?: string | null;
   expires_at?: string | null;
   edited_at?: string | null;
+  deleted_for_everyone?: boolean;
   reactions?: MessageReaction[];
   seen_count?: number;
   seen_by?: GroupMessageSeenUser[];
@@ -524,6 +525,7 @@ export interface DirectMessage {
     media_type: string;
   } | null;
   edited_at?: string | null;
+  deleted_for_everyone?: boolean;
   is_read: number;
   is_pinned?: boolean;
   expires_at?: string | null;

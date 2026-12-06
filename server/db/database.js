@@ -163,6 +163,18 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!gMsgCols.includes('poll_json')) {
     db.exec('ALTER TABLE group_chat_messages ADD COLUMN poll_json TEXT');
   }
+  if (!gMsgCols.includes('deleted_for_everyone')) {
+    db.exec('ALTER TABLE group_chat_messages ADD COLUMN deleted_for_everyone INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!gMsgCols.includes('hidden_for_users')) {
+    db.exec("ALTER TABLE group_chat_messages ADD COLUMN hidden_for_users TEXT NOT NULL DEFAULT '[]'");
+  }
+  if (!msgCols.includes('deleted_for_everyone')) {
+    db.exec('ALTER TABLE messages ADD COLUMN deleted_for_everyone INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!msgCols.includes('hidden_for_users')) {
+    db.exec("ALTER TABLE messages ADD COLUMN hidden_for_users TEXT NOT NULL DEFAULT '[]'");
+  }
   return wrapSqlite(db);
 }
 

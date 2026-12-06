@@ -523,17 +523,17 @@ export function MessagesPanel({
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const handleDeleteSingle = async (msg: DirectMessage) => {
+  const handleDeleteSingle = async (msg: DirectMessage, scope: 'me' | 'everyone' = 'me') => {
     setMenuMsg(null);
     try {
-      await apiRequest(`/api/messages/${msg.id}`, { method: 'DELETE' });
+      await apiRequest(`/api/messages/${msg.id}?scope=${scope}`, { method: 'DELETE' });
       if (editingMsg?.id === msg.id) {
         setEditingMsg(null);
         setDraft('');
       }
       if (activePeerId) await loadChat(activePeerId);
       await loadThreads();
-      onToast('Message deleted.');
+      onToast(scope === 'everyone' ? 'Deleted for everyone.' : 'Deleted for you.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to delete message.', true);
     }
@@ -1889,62 +1889,71 @@ export function MessagesPanel({
                                 </div>
                               )}
 
-                              {m.media_type === 'image' && m.media_data && (
-                                <img
-                                  src={m.media_data}
-                                  alt="Sent photo"
-                                  className="chat-media-img"
-                                  style={{
-                                    cursor: 'zoom-in',
-                                    marginBottom: m.body ? 6 : 0,
-                                  }}
-                                  onClick={(e) => {
-                                    if (selectMode) return;
-                                    e.stopPropagation();
-                                    setLightboxImg(m.media_data || null);
-                                  }}
-                                />
-                              )}
-                              {m.media_type === 'video' && m.media_data && (
-                                <div
-                                  style={{
-                                    width: 248,
-                                    maxWidth: '100%',
-                                    height: 220,
-                                    borderRadius: 13,
-                                    overflow: 'hidden',
-                                    marginBottom: m.body ? 6 : 0,
-                                    background: '#000000',
-                                  }}
-                                >
-                                  <XVideoPlayer src={m.media_data} mode="inline" />
+                              {m.deleted_for_everyone ? (
+                                <div className="row" style={{ gap: 6, fontStyle: 'italic', opacity: 0.78, fontSize: 13.5 }}>
+                                  <Ban size={13} />
+                                  <span>{mine ? 'You deleted this message' : 'This message was deleted'}</span>
                                 </div>
-                              )}
-                              {m.media_type === 'voice' && m.media_data && (
-                                <div style={{ marginBottom: m.body ? 6 : 0 }}>
-                                  <audio src={m.media_data} controls className="chat-audio" />
-                                  {m.duration_sec ? (
-                                    <div style={{ fontSize: 11, opacity: 0.72, marginTop: 2 }}>
-                                      Voice note · {formatTimer(m.duration_sec)}
-                                    </div>
-                                  ) : null}
-                                </div>
-                              )}
-                                {m.body && (
-                                <div
-                                  style={{
-                                    wordBreak: 'break-word',
-                                    whiteSpace: 'pre-wrap',
-                                    padding: m.media_type === 'image' || m.media_type === 'video' ? '2px 4px 1px' : 0,
-                                  }}
-                                >
-                                  {mine ? (
-                                    m.body
-                                  ) : (
-                                    <RichPostText text={m.body} onOpenProfile={onOpenProfile} />
+                              ) : (
+                                <>
+                                  {m.media_type === 'image' && m.media_data && (
+                                    <img
+                                      src={m.media_data}
+                                      alt="Sent photo"
+                                      className="chat-media-img"
+                                      style={{
+                                        cursor: 'zoom-in',
+                                        marginBottom: m.body ? 6 : 0,
+                                      }}
+                                      onClick={(e) => {
+                                        if (selectMode) return;
+                                        e.stopPropagation();
+                                        setLightboxImg(m.media_data || null);
+                                      }}
+                                    />
                                   )}
-                                  <LinkPreviewCard text={m.body} compact onDarkBubble={mine} />
-                                </div>
+                                  {m.media_type === 'video' && m.media_data && (
+                                    <div
+                                      style={{
+                                        width: 248,
+                                        maxWidth: '100%',
+                                        height: 220,
+                                        borderRadius: 13,
+                                        overflow: 'hidden',
+                                        marginBottom: m.body ? 6 : 0,
+                                        background: '#000000',
+                                      }}
+                                    >
+                                      <XVideoPlayer src={m.media_data} mode="inline" />
+                                    </div>
+                                  )}
+                                  {m.media_type === 'voice' && m.media_data && (
+                                    <div style={{ marginBottom: m.body ? 6 : 0 }}>
+                                      <audio src={m.media_data} controls className="chat-audio" />
+                                      {m.duration_sec ? (
+                                        <div style={{ fontSize: 11, opacity: 0.72, marginTop: 2 }}>
+                                          Voice note · {formatTimer(m.duration_sec)}
+                                        </div>
+                                      ) : null}
+                                    </div>
+                                  )}
+                                  {m.body && (
+                                    <div
+                                      style={{
+                                        wordBreak: 'break-word',
+                                        whiteSpace: 'pre-wrap',
+                                        padding: m.media_type === 'image' || m.media_type === 'video' ? '2px 4px 1px' : 0,
+                                      }}
+                                    >
+                                      {mine ? (
+                                        m.body
+                                      ) : (
+                                        <RichPostText text={m.body} onOpenProfile={onOpenProfile} />
+                                      )}
+                                      <LinkPreviewCard text={m.body} compact onDarkBubble={mine} />
+                                    </div>
+                                  )}
+                                </>
                               )}
                             </div>
                           )}
@@ -2389,77 +2398,81 @@ export function MessagesPanel({
             {menuMsg && (
               <div className="modal-backdrop" onClick={() => setMenuMsg(null)}>
                 <div className="modal-sheet" style={{ padding: 12 }} onClick={(e) => e.stopPropagation()}>
-                  <QuickReactionBar
-                    onPick={(em) => {
-                      const targetId = menuMsg.id;
-                      setMenuMsg(null);
-                      void handleToggleDmReaction(targetId, em);
-                    }}
-                    onOpenMore={() => {
-                      setReactTargetMsgId(menuMsg.id);
-                      setMenuMsg(null);
-                      setEmojiPickerOpen(true);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="drawer-item"
-                    onClick={() => startReplyingTo(menuMsg)}
-                  >
-                    <span className="drawer-item-left"><Reply size={17} /> Reply</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="drawer-item"
-                    onClick={async () => {
-                      const target = menuMsg;
-                      setMenuMsg(null);
-                      try {
-                        if (target.is_pinned) {
-                          await apiRequest(`/api/messages/${encodeURIComponent(target.id)}/pin`, { method: 'DELETE' });
-                          onToast('Unpinned message.');
-                        } else {
-                          await apiRequest(`/api/messages/${encodeURIComponent(target.id)}/pin`, { method: 'POST' });
-                          onToast('Pinned message.');
-                        }
-                        if (activePeerId) await loadChat(activePeerId);
-                      } catch (err) {
-                        onToast(err instanceof Error ? err.message : 'Unable to update pin.', true);
-                      }
-                    }}
-                  >
-                    <span className="drawer-item-left">
-                      <Pin size={17} /> {menuMsg.is_pinned ? 'Unpin message' : 'Pin message (max 5)'}
-                    </span>
-                  </button>
-                  {menuMsg.body && menuMsg.media_type !== 'payment' && (
-                    <button
-                      type="button"
-                      className="drawer-item"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(menuMsg.body).catch(() => {});
-                        setMenuMsg(null);
-                        onToast('Copied.');
-                      }}
-                    >
-                      <span className="drawer-item-left"><Copy size={17} /> Copy text</span>
-                    </button>
-                  )}
-                  {menuMsg.sender_id === user.id &&
-                    menuMsg.media_type !== 'voice' &&
-                    menuMsg.media_type !== 'payment' &&
-                    menuMsg.media_type !== 'shared_post' &&
-                    Date.now() - new Date(menuMsg.created_at).getTime() <= 15 * 60 * 1000 && (
+                  {!menuMsg.deleted_for_everyone && (
+                    <>
+                      <QuickReactionBar
+                        onPick={(em) => {
+                          const targetId = menuMsg.id;
+                          setMenuMsg(null);
+                          void handleToggleDmReaction(targetId, em);
+                        }}
+                        onOpenMore={() => {
+                          setReactTargetMsgId(menuMsg.id);
+                          setMenuMsg(null);
+                          setEmojiPickerOpen(true);
+                        }}
+                      />
                       <button
                         type="button"
                         className="drawer-item"
-                        onClick={() => startEditingMessage(menuMsg)}
+                        onClick={() => startReplyingTo(menuMsg)}
+                      >
+                        <span className="drawer-item-left"><Reply size={17} /> Reply</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="drawer-item"
+                        onClick={async () => {
+                          const target = menuMsg;
+                          setMenuMsg(null);
+                          try {
+                            if (target.is_pinned) {
+                              await apiRequest(`/api/messages/${encodeURIComponent(target.id)}/pin`, { method: 'DELETE' });
+                              onToast('Unpinned message.');
+                            } else {
+                              await apiRequest(`/api/messages/${encodeURIComponent(target.id)}/pin`, { method: 'POST' });
+                              onToast('Pinned message.');
+                            }
+                            if (activePeerId) await loadChat(activePeerId);
+                          } catch (err) {
+                            onToast(err instanceof Error ? err.message : 'Unable to update pin.', true);
+                          }
+                        }}
                       >
                         <span className="drawer-item-left">
-                          <Edit3 size={17} /> {menuMsg.media_type === 'text' ? 'Edit message' : 'Edit caption'}
+                          <Pin size={17} /> {menuMsg.is_pinned ? 'Unpin message' : 'Pin message (max 5)'}
                         </span>
                       </button>
-                    )}
+                      {menuMsg.body && menuMsg.media_type !== 'payment' && (
+                        <button
+                          type="button"
+                          className="drawer-item"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(menuMsg.body).catch(() => {});
+                            setMenuMsg(null);
+                            onToast('Copied.');
+                          }}
+                        >
+                          <span className="drawer-item-left"><Copy size={17} /> Copy text</span>
+                        </button>
+                      )}
+                      {menuMsg.sender_id === user.id &&
+                        menuMsg.media_type !== 'voice' &&
+                        menuMsg.media_type !== 'payment' &&
+                        menuMsg.media_type !== 'shared_post' &&
+                        Date.now() - new Date(menuMsg.created_at).getTime() <= 15 * 60 * 1000 && (
+                          <button
+                            type="button"
+                            className="drawer-item"
+                            onClick={() => startEditingMessage(menuMsg)}
+                          >
+                            <span className="drawer-item-left">
+                              <Edit3 size={17} /> {menuMsg.media_type === 'text' ? 'Edit message' : 'Edit caption'}
+                            </span>
+                          </button>
+                        )}
+                    </>
+                  )}
                   <button
                     type="button"
                     className="drawer-item"
@@ -2471,12 +2484,21 @@ export function MessagesPanel({
                   >
                     <span className="drawer-item-left"><CheckSquare size={17} /> Select messages</span>
                   </button>
+                  {!menuMsg.deleted_for_everyone && menuMsg.sender_id === user.id && (
+                    <button
+                      type="button"
+                      className="drawer-item danger"
+                      onClick={() => handleDeleteSingle(menuMsg, 'everyone')}
+                    >
+                      <span className="drawer-item-left"><Trash2 size={17} /> Delete for everyone</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="drawer-item danger"
-                    onClick={() => handleDeleteSingle(menuMsg)}
+                    onClick={() => handleDeleteSingle(menuMsg, 'me')}
                   >
-                    <span className="drawer-item-left"><Trash2 size={17} /> Delete message</span>
+                    <span className="drawer-item-left"><Trash2 size={17} /> Delete for me</span>
                   </button>
                 </div>
               </div>

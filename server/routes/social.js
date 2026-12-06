@@ -2847,6 +2847,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const threadMap = new Map();
     for (const r of rows) {
+      let hiddenIds = [];
+      try {
+        hiddenIds = JSON.parse(r.hidden_for_users || '[]');
+      } catch {
+        hiddenIds = [];
+      }
+      if (Array.isArray(hiddenIds) && hiddenIds.includes(req.user.id)) continue;
       if (!threadMap.has(r.peer_id)) {
         const peer = await db.get(`
           SELECT id, display_alias, username, avatar_url, kyc_status, org_verified, precise_location
@@ -2858,8 +2865,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
           SELECT COUNT(*) as c FROM messages WHERE sender_id = ? AND recipient_id = ? AND is_read = 0
         `, r.peer_id, req.user.id);
         const unread = Number(unreadRow?.c || 0);
-        const previewText =
-          r.media_type === 'payment'
+        const previewText = r.deleted_for_everyone
+          ? 'This message was deleted'
+          : r.media_type === 'payment'
             ? `₦ Payment: ${r.body || 'Sent payment'}`
             : r.media_type === 'shared_post'
               ? `Shared a post${r.body ? `: ${r.body}` : ''}`
@@ -2876,7 +2884,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
           lastMessage: previewText,
           lastAt: r.created_at,
           unreadCount: unread,
-          peer_typing: isPeerDmTyping(req.user.id, peerId),
+          peer_typing: isPeerDmTyping(req.user.id, r.peer_id),
         });
       }
     }
@@ -2939,13 +2947,22 @@ export function registerSocialRoutes(app, db, requireAuth) {
     await db.run('UPDATE messages SET is_read = 1 WHERE sender_id = ? AND recipient_id = ?', peer.id, req.user.id);
 
     const nowIsoMsg = new Date().toISOString();
-    const rawMessages = await db.all(`
+    const rawMessagesAll = await db.all(`
       SELECT * FROM messages
       WHERE ((sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?))
         AND (expires_at IS NULL OR expires_at > ?)
       ORDER BY created_at ASC
       LIMIT 100
     `, req.user.id, peer.id, peer.id, req.user.id, nowIsoMsg);
+
+    const rawMessages = rawMessagesAll.filter((m) => {
+      try {
+        const hidden = JSON.parse(m.hidden_for_users || '[]');
+        return !Array.isArray(hidden) || !hidden.includes(req.user.id);
+      } catch {
+        return true;
+      }
+    });
 
     const msgById = new Map(rawMessages.map((m) => [m.id, m]));
     const dmReactionsMap = await loadMessageReactionsMap(
@@ -2956,7 +2973,12 @@ export function registerSocialRoutes(app, db, requireAuth) {
     );
     const getEscrowByMsg = { get: (...a) => db.get('SELECT * FROM escrow_payments WHERE message_id = ?', ...a), all: (...a) => db.all('SELECT * FROM escrow_payments WHERE message_id = ?', ...a), run: (...a) => db.run('SELECT * FROM escrow_payments WHERE message_id = ?', ...a) };
     const messages = await Promise.all(rawMessages.map(async (m) => {
-      let enriched = { ...m, is_pinned: Boolean(m.is_pinned), reactions: dmReactionsMap.get(m.id) || [] };
+      let enriched = {
+        ...m,
+        is_pinned: Boolean(m.is_pinned),
+        deleted_for_everyone: Boolean(m.deleted_for_everyone),
+        reactions: dmReactionsMap.get(m.id) || [],
+      };
       if (m.media_type === 'payment') {
         const escrow = await getEscrowByMsg.get(m.id) || null;
         enriched = { ...enriched, escrow };
@@ -3260,8 +3282,28 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (msg.sender_id !== req.user.id && msg.recipient_id !== req.user.id) {
       return res.status(403).json({ error: 'Not authorized to delete this message.' });
     }
-    await db.run('DELETE FROM messages WHERE id = ?', msg.id);
-    res.json({ deleted: true, id: msg.id });
+    const scope = String(req.query?.scope || req.body?.scope || 'me');
+    if (scope === 'everyone') {
+      if (msg.sender_id !== req.user.id) {
+        return res.status(403).json({ error: 'Only the sender can delete for everyone.' });
+      }
+      await db.run(
+        "UPDATE messages SET deleted_for_everyone = 1, body = '', media_data = '', media_type = 'text', is_pinned = 0, pinned_at = NULL, pinned_by = NULL WHERE id = ?",
+        msg.id
+      );
+      await db.run("DELETE FROM message_reactions WHERE message_type = 'dm' AND message_id = ?", msg.id).catch(() => {});
+      return res.json({ deleted: true, scope: 'everyone', id: msg.id });
+    }
+    let hidden = [];
+    try {
+      hidden = JSON.parse(msg.hidden_for_users || '[]');
+      if (!Array.isArray(hidden)) hidden = [];
+    } catch {
+      hidden = [];
+    }
+    if (!hidden.includes(req.user.id)) hidden.push(req.user.id);
+    await db.run('UPDATE messages SET hidden_for_users = ? WHERE id = ?', JSON.stringify(hidden), msg.id);
+    res.json({ deleted: true, scope: 'me', id: msg.id });
   });
 
   // ---------------------------------------------------------------------------

@@ -655,7 +655,7 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
     if (!myMem) return res.status(403).json({ error: 'You are not a member of this group.' });
 
     const nowIso = new Date().toISOString();
-    const rawMessages = await db.all(
+    const rawMessagesAll = await db.all(
       `SELECT m.*, u.display_alias as sender_alias, u.username as sender_username, u.avatar_url as sender_avatar,
               u.avatar_shape as sender_avatar_shape, u.kyc_status as sender_kyc, u.org_verified as sender_org_verified
        FROM group_chat_messages m
@@ -666,6 +666,15 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       g.id,
       nowIso
     );
+
+    const rawMessages = rawMessagesAll.filter((m) => {
+      try {
+        const hidden = JSON.parse(m.hidden_for_users || '[]');
+        return !Array.isArray(hidden) || !hidden.includes(req.user.id);
+      } catch {
+        return true;
+      }
+    });
 
     const msgIds = rawMessages.map((m) => m.id);
     const otherMsgIds = rawMessages.filter((m) => m.sender_id !== req.user.id).map((m) => m.id);
@@ -722,6 +731,7 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       return {
         ...m,
         is_pinned: Boolean(m.is_pinned),
+        deleted_for_everyone: Boolean(m.deleted_for_everyone),
         reactions: groupReactionsMap.get(m.id) || [],
         seen_count: seenList.length,
         seen_by: seenList,
@@ -1196,6 +1206,43 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       msg.id
     );
     res.json({ ok: true, id: msg.id, content, edited_at: now });
+  });
+
+  app.delete('/api/groups/:id/messages/:msgId', requireAuth, async (req, res) => {
+    const myMem = await db.get(
+      'SELECT role FROM group_chat_members WHERE group_id = ? AND user_id = ?',
+      req.params.id,
+      req.user.id
+    );
+    if (!myMem) return res.status(403).json({ error: 'Not a group member.' });
+    const msg = await db.get(
+      'SELECT * FROM group_chat_messages WHERE id = ? AND group_id = ?',
+      req.params.msgId,
+      req.params.id
+    );
+    if (!msg) return res.status(404).json({ error: 'Message not found.' });
+    const scope = String(req.query?.scope || req.body?.scope || 'me');
+    if (scope === 'everyone') {
+      if (msg.sender_id !== req.user.id && myMem.role !== 'admin') {
+        return res.status(403).json({ error: 'Only the sender or group admin can delete for everyone.' });
+      }
+      await db.run(
+        "UPDATE group_chat_messages SET deleted_for_everyone = 1, content = '', media_url = '', media_type = 'text', poll_json = NULL, is_pinned = 0, pinned_at = NULL, pinned_by = NULL WHERE id = ?",
+        msg.id
+      );
+      await db.run("DELETE FROM message_reactions WHERE message_type = 'group' AND message_id = ?", msg.id).catch(() => {});
+      return res.json({ deleted: true, scope: 'everyone', id: msg.id });
+    }
+    let hidden = [];
+    try {
+      hidden = JSON.parse(msg.hidden_for_users || '[]');
+      if (!Array.isArray(hidden)) hidden = [];
+    } catch {
+      hidden = [];
+    }
+    if (!hidden.includes(req.user.id)) hidden.push(req.user.id);
+    await db.run('UPDATE group_chat_messages SET hidden_for_users = ? WHERE id = ?', JSON.stringify(hidden), msg.id);
+    res.json({ deleted: true, scope: 'me', id: msg.id });
   });
 
   app.post('/api/groups/:id/messages/:msgId/vote', requireAuth, async (req, res) => {

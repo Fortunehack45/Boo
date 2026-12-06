@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, BarChart2, Check, Edit3, Eye, Image as ImageIcon, Info, Lock, Pin, Reply, Send, Smile, Users, X } from 'lucide-react';
+import { ArrowLeft, Ban, BarChart2, Check, Edit3, Eye, Image as ImageIcon, Info, Lock, Pin, Reply, Send, Smile, Trash2, Users, X } from 'lucide-react';
 import { apiRequest, formatRelativeTime, type CustomEmoji, type GroupChatMessage, type GroupChatPoll, type GroupChatSummary, type MessageReaction, type MessageReactionDetail, type User } from '../api';
 import { analyzeAndPrepareImage } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
@@ -55,6 +55,23 @@ export function GroupChatView({
   const lastTypingSentRef = useRef(0);
   const imgRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+
+  const handleDeleteGroupMessage = async (msg: GroupChatMessage, scope: 'me' | 'everyone') => {
+    setMenuMsg(null);
+    try {
+      await apiRequest(`/api/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(msg.id)}?scope=${scope}`, {
+        method: 'DELETE',
+      });
+      if (editingMsg?.id === msg.id) {
+        setEditingMsg(null);
+        setDraft('');
+      }
+      await loadGroup();
+      onToast(scope === 'everyone' ? 'Deleted for everyone.' : 'Deleted for you.');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to delete message.', true);
+    }
+  };
 
   const handleVotePoll = async (msgId: string, optionIndex: number) => {
     try {
@@ -381,98 +398,107 @@ export function GroupChatView({
                       <strong>{m.reply_to.sender_alias}:</strong> {m.reply_to.content || 'Media'}
                     </div>
                   )}
-                  {m.media_url && (m.media_type === 'video' || /\.(mp4|webm)(\?|$)/i.test(m.media_url)) ? (
-                    <video
-                      src={m.media_url}
-                      autoPlay
-                      loop
-                      muted
-                      playsInline
-                      style={{
-                        maxWidth: '100%',
-                        maxHeight: 220,
-                        borderRadius: 12,
-                        display: 'block',
-                        marginBottom: m.content ? 6 : 0,
-                      }}
-                    />
-                  ) : m.media_url ? (
-                    <img
-                      src={m.media_url}
-                      alt=""
-                      style={{
-                        maxWidth: '100%',
-                        maxHeight: 220,
-                        borderRadius: 12,
-                        display: 'block',
-                        marginBottom: m.content ? 6 : 0,
-                      }}
-                    />
-                  ) : null}
-                  {m.poll ? (
-                    <div style={{ minWidth: 210, maxWidth: 260 }}>
-                      <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 8 }}>📊 {m.poll.question}</div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        {m.poll.options.map((opt, idx) => {
-                          const isSelected = m.poll!.myVoteIndex === idx;
-                          return (
-                            <button
-                              key={idx}
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleVotePoll(m.id, idx);
-                              }}
-                              style={{
-                                position: 'relative',
-                                overflow: 'hidden',
-                                textAlign: 'left',
-                                padding: '7px 10px',
-                                borderRadius: 10,
-                                border: isSelected
-                                  ? isMine
-                                    ? '1.5px solid #ffffff'
-                                    : '1.5px solid #10B981'
-                                  : isMine
-                                    ? '1px solid rgba(255,255,255,0.28)'
-                                    : '1px solid var(--border-hairline)',
-                                background: isMine ? 'rgba(0,0,0,0.18)' : 'var(--bg-canvas)',
-                                color: isMine ? '#ffffff' : 'var(--ink-primary)',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <div
-                                style={{
-                                  position: 'absolute',
-                                  top: 0,
-                                  bottom: 0,
-                                  left: 0,
-                                  width: `${opt.pct}%`,
-                                  background: isMine ? 'rgba(255,255,255,0.22)' : 'rgba(16,185,129,0.16)',
-                                  transition: 'width 200ms ease',
-                                }}
-                              />
-                              <div className="row-between" style={{ position: 'relative', zIndex: 1, gap: 8, fontSize: 12.5 }}>
-                                <span className="row" style={{ gap: 5, fontWeight: isSelected ? 700 : 500 }}>
-                                  {isSelected && <Check size={12} />}
-                                  {opt.label}
-                                </span>
-                                <span style={{ fontSize: 11, opacity: 0.85, fontVariantNumeric: 'tabular-nums' }}>
-                                  {opt.pct}% ({opt.count})
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div style={{ fontSize: 11, opacity: 0.78, marginTop: 6 }}>
-                        {m.poll.totalVotes} {m.poll.totalVotes === 1 ? 'vote' : 'votes'}
-                      </div>
+                  {m.deleted_for_everyone ? (
+                    <div className="row" style={{ gap: 6, fontStyle: 'italic', opacity: 0.78, fontSize: 13.5 }}>
+                      <Ban size={13} />
+                      <span>{isMine ? 'You deleted this message' : 'This message was deleted'}</span>
                     </div>
                   ) : (
                     <>
-                      {m.content && <RichPostText text={m.content} onOpenProfile={onOpenProfile} />}
-                      {m.content && <LinkPreviewCard text={m.content} compact onDarkBubble={isMine} />}
+                      {m.media_url && (m.media_type === 'video' || /\.(mp4|webm)(\?|$)/i.test(m.media_url)) ? (
+                        <video
+                          src={m.media_url}
+                          autoPlay
+                          loop
+                          muted
+                          playsInline
+                          style={{
+                            maxWidth: '100%',
+                            maxHeight: 220,
+                            borderRadius: 12,
+                            display: 'block',
+                            marginBottom: m.content ? 6 : 0,
+                          }}
+                        />
+                      ) : m.media_url ? (
+                        <img
+                          src={m.media_url}
+                          alt=""
+                          style={{
+                            maxWidth: '100%',
+                            maxHeight: 220,
+                            borderRadius: 12,
+                            display: 'block',
+                            marginBottom: m.content ? 6 : 0,
+                          }}
+                        />
+                      ) : null}
+                      {m.poll ? (
+                        <div style={{ minWidth: 210, maxWidth: 260 }}>
+                          <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 8 }}>📊 {m.poll.question}</div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {m.poll.options.map((opt, idx) => {
+                              const isSelected = m.poll!.myVoteIndex === idx;
+                              return (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleVotePoll(m.id, idx);
+                                  }}
+                                  style={{
+                                    position: 'relative',
+                                    overflow: 'hidden',
+                                    textAlign: 'left',
+                                    padding: '7px 10px',
+                                    borderRadius: 10,
+                                    border: isSelected
+                                      ? isMine
+                                        ? '1.5px solid #ffffff'
+                                        : '1.5px solid #10B981'
+                                      : isMine
+                                        ? '1px solid rgba(255,255,255,0.28)'
+                                        : '1px solid var(--border-hairline)',
+                                    background: isMine ? 'rgba(0,0,0,0.18)' : 'var(--bg-canvas)',
+                                    color: isMine ? '#ffffff' : 'var(--ink-primary)',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  <div
+                                    style={{
+                                      position: 'absolute',
+                                      top: 0,
+                                      bottom: 0,
+                                      left: 0,
+                                      width: `${opt.pct}%`,
+                                      background: isMine ? 'rgba(255,255,255,0.22)' : 'rgba(16,185,129,0.16)',
+                                      transition: 'width 200ms ease',
+                                    }}
+                                  />
+                                  <div className="row-between" style={{ position: 'relative', zIndex: 1, gap: 8, fontSize: 12.5 }}>
+                                    <span className="row" style={{ gap: 5, fontWeight: isSelected ? 700 : 500 }}>
+                                      {isSelected && <Check size={12} />}
+                                      {opt.label}
+                                    </span>
+                                    <span style={{ fontSize: 11, opacity: 0.85, fontVariantNumeric: 'tabular-nums' }}>
+                                      {opt.pct}% ({opt.count})
+                                    </span>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div style={{ fontSize: 11, opacity: 0.78, marginTop: 6 }}>
+                            {m.poll.totalVotes} {m.poll.totalVotes === 1 ? 'vote' : 'votes'}
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          {m.content && <RichPostText text={m.content} onOpenProfile={onOpenProfile} />}
+                          {m.content && <LinkPreviewCard text={m.content} compact onDarkBubble={isMine} />}
+                        </>
+                      )}
                     </>
                   )}
                   <div
@@ -711,66 +737,92 @@ export function GroupChatView({
               padding: '8px 0 calc(12px + env(safe-area-inset-bottom))',
             }}
           >
-            <QuickReactionBar
-              onPick={(em) => {
-                const targetId = menuMsg.id;
-                setMenuMsg(null);
-                void handleToggleReaction(targetId, em);
-              }}
-              onOpenMore={() => {
-                setReactTargetMsgId(menuMsg.id);
-                setMenuMsg(null);
-                setEmojiOpen(true);
-              }}
-            />
-            <button
-              type="button"
-              className="list-row clickable"
-              style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left' }}
-              onClick={() => {
-                setReplyTo(menuMsg);
-                setEditingMsg(null);
-                setMenuMsg(null);
-              }}
-            >
-              <span className="row" style={{ gap: 10 }}><Reply size={16} /> Reply</span>
-            </button>
-            {menuMsg.sender_id === currentUser.id && Boolean(menuMsg.content) && (
+            {!menuMsg.deleted_for_everyone && (
+              <>
+                <QuickReactionBar
+                  onPick={(em) => {
+                    const targetId = menuMsg.id;
+                    setMenuMsg(null);
+                    void handleToggleReaction(targetId, em);
+                  }}
+                  onOpenMore={() => {
+                    setReactTargetMsgId(menuMsg.id);
+                    setMenuMsg(null);
+                    setEmojiOpen(true);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="list-row clickable"
+                  style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left' }}
+                  onClick={() => {
+                    setReplyTo(menuMsg);
+                    setEditingMsg(null);
+                    setMenuMsg(null);
+                  }}
+                >
+                  <span className="row" style={{ gap: 10 }}><Reply size={16} /> Reply</span>
+                </button>
+                {menuMsg.sender_id === currentUser.id && Boolean(menuMsg.content) && !menuMsg.poll && (
+                  <button
+                    type="button"
+                    className="list-row clickable"
+                    style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left' }}
+                    onClick={() => {
+                      setEditingMsg(menuMsg);
+                      setReplyTo(null);
+                      setDraft(menuMsg.content);
+                      setMenuMsg(null);
+                    }}
+                  >
+                    <span className="row" style={{ gap: 10 }}><Edit3 size={16} /> Edit</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="list-row clickable"
+                  style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left' }}
+                  onClick={() => handlePinToggle(menuMsg)}
+                >
+                  <span className="row" style={{ gap: 10 }}>
+                    <Pin size={16} /> {menuMsg.is_pinned ? 'Unpin message' : 'Pin message (max 5)'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="list-row clickable"
+                  style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left' }}
+                  onClick={() => {
+                    setSeenDetailsMsg(menuMsg);
+                    setMenuMsg(null);
+                  }}
+                >
+                  <span className="row" style={{ gap: 10 }}>
+                    <Eye size={16} /> Seen by {menuMsg.seen_count || 0} {(menuMsg.seen_count || 0) === 1 ? 'person' : 'people'}
+                  </span>
+                </button>
+              </>
+            )}
+            {!menuMsg.deleted_for_everyone && (menuMsg.sender_id === currentUser.id || group?.my_role === 'admin') && (
               <button
                 type="button"
                 className="list-row clickable"
-                style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left' }}
-                onClick={() => {
-                  setEditingMsg(menuMsg);
-                  setReplyTo(null);
-                  setDraft(menuMsg.content);
-                  setMenuMsg(null);
-                }}
+                style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left', color: '#D92D20' }}
+                onClick={() => void handleDeleteGroupMessage(menuMsg, 'everyone')}
               >
-                <span className="row" style={{ gap: 10 }}><Edit3 size={16} /> Edit</span>
+                <span className="row" style={{ gap: 10 }}>
+                  <Trash2 size={16} /> Delete for everyone
+                </span>
               </button>
             )}
             <button
               type="button"
               className="list-row clickable"
-              style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left' }}
-              onClick={() => handlePinToggle(menuMsg)}
+              style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left', color: '#D92D20' }}
+              onClick={() => void handleDeleteGroupMessage(menuMsg, 'me')}
             >
               <span className="row" style={{ gap: 10 }}>
-                <Pin size={16} /> {menuMsg.is_pinned ? 'Unpin message' : 'Pin message (max 5)'}
-              </span>
-            </button>
-            <button
-              type="button"
-              className="list-row clickable"
-              style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left' }}
-              onClick={() => {
-                setSeenDetailsMsg(menuMsg);
-                setMenuMsg(null);
-              }}
-            >
-              <span className="row" style={{ gap: 10 }}>
-                <Eye size={16} /> Seen by {menuMsg.seen_count || 0} {(menuMsg.seen_count || 0) === 1 ? 'person' : 'people'}
+                <Trash2 size={16} /> Delete for me
               </span>
             </button>
           </div>
