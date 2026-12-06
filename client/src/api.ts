@@ -418,7 +418,7 @@ export async function hydrateStoredToken(): Promise<void> {
     if (!prefs) return;
     const local = localStorage.getItem(TOKEN_KEY);
     if (local) {
-      await prefs.set({ key: TOKEN_KEY, value: local });
+      void prefs.set({ key: TOKEN_KEY, value: local }).catch(() => {});
       return;
     }
     const { value } = await prefs.get({ key: TOKEN_KEY });

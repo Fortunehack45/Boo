@@ -177,7 +177,10 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-void hydrateStoredToken().finally(() => {
+// Never let native-storage restore block the first paint: render as soon as it finishes or after 1.5s.
+const withTimeout = (p: Promise<unknown>, ms: number) =>
+  Promise.race([p.catch(() => undefined), new Promise((r) => window.setTimeout(r, ms))]);
+void withTimeout(hydrateStoredToken(), 1500).finally(() => {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BooErrorBoundary>
