@@ -61,6 +61,12 @@ export async function toggleMessageReaction(db, { messageType, messageId, userId
     reacted = false;
   } else {
     await db.run(
+      'DELETE FROM message_reactions WHERE message_type = ? AND message_id = ? AND user_id = ?',
+      messageType,
+      messageId,
+      userId
+    );
+    await db.run(
       'INSERT INTO message_reactions (id, message_type, message_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       generateId(),
       messageType,

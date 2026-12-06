@@ -293,6 +293,7 @@ export interface GroupChatMessage {
   is_pinned: boolean;
   pinned_at?: string | null;
   expires_at?: string | null;
+  edited_at?: string | null;
   reactions?: MessageReaction[];
   created_at: string;
 }

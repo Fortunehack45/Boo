@@ -456,6 +456,7 @@ CREATE TABLE IF NOT EXISTS group_chat_messages (
   pinned_at TEXT,
   pinned_by TEXT,
   expires_at TEXT,
+  edited_at TEXT,
   created_at TEXT NOT NULL
 );
 

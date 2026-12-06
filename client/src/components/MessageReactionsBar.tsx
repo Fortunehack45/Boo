@@ -16,69 +16,88 @@ export function MessageReactionPills({
 }) {
   if (!reactions || reactions.length === 0) return null;
 
+  const totalCount = reactions.reduce((sum, r) => sum + Number(r.count || 0), 0);
+  const anyMine = reactions.some((r) => r.reacted_by_me);
+
   return (
     <div
       style={{
         display: 'flex',
-        flexWrap: 'wrap',
-        gap: 4,
-        marginTop: -6,
-        marginBottom: 2,
-        paddingLeft: align === 'left' ? 8 : 0,
-        paddingRight: align === 'right' ? 8 : 0,
+        marginTop: -8,
+        marginBottom: 4,
+        paddingLeft: align === 'left' ? 6 : 0,
+        paddingRight: align === 'right' ? 6 : 0,
         position: 'relative',
         zIndex: 2,
         justifyContent: align === 'right' ? 'flex-end' : 'flex-start',
       }}
     >
-      {reactions.map((r) => {
-        const custom =
-          r.emoji.startsWith(':') && r.emoji.endsWith(':')
-            ? customEmojis.find((em) => `:${em.shortcode}:` === r.emoji)
-            : null;
-        return (
-          <button
-            key={r.emoji}
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggle(r.emoji);
-            }}
+      <div
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 3,
+          height: 24,
+          padding: '0 8px',
+          borderRadius: 999,
+          border: anyMine ? '1.5px solid rgba(16, 185, 129, 0.55)' : '1.5px solid var(--bg-canvas)',
+          background: 'var(--bg-subtle)',
+          boxShadow: '0 2px 6px rgba(0, 0, 0, 0.28)',
+          color: 'var(--ink-primary)',
+          fontSize: 12,
+          fontWeight: 600,
+        }}
+      >
+        {reactions.map((r) => {
+          const custom =
+            r.emoji.startsWith(':') && r.emoji.endsWith(':')
+              ? customEmojis.find((em) => `:${em.shortcode}:` === r.emoji)
+              : null;
+          return (
+            <button
+              key={r.emoji}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggle(r.emoji);
+              }}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 0,
+                border: 'none',
+                background: 'transparent',
+                cursor: 'pointer',
+                touchAction: 'manipulation',
+                WebkitTapHighlightColor: 'transparent',
+              }}
+            >
+              {custom ? (
+                <img
+                  src={custom.image_url}
+                  alt={custom.shortcode}
+                  style={{ width: 15, height: 15, objectFit: 'contain' }}
+                />
+              ) : (
+                <span style={{ fontSize: 14, lineHeight: 1 }}>{r.emoji}</span>
+              )}
+            </button>
+          );
+        })}
+        {totalCount > 1 && (
+          <span
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              height: 22,
-              padding: '0 7px',
-              borderRadius: 999,
-              border: r.reacted_by_me
-                ? '1px solid rgba(16, 185, 129, 0.6)'
-                : '1px solid var(--border-hairline)',
-              background: r.reacted_by_me ? 'var(--bg-canvas)' : 'var(--bg-canvas)',
-              boxShadow: '0 1px 4px rgba(0, 0, 0, 0.22)',
-              color: r.reacted_by_me ? '#10B981' : 'var(--ink-secondary)',
-              fontSize: 12,
-              fontWeight: 600,
-              cursor: 'pointer',
-              touchAction: 'manipulation',
-              WebkitTapHighlightColor: 'transparent',
+              fontVariantNumeric: 'tabular-nums',
+              fontSize: 11.5,
+              marginLeft: 2,
+              color: anyMine ? '#10B981' : 'var(--ink-secondary)',
             }}
           >
-            {custom ? (
-              <img
-                src={custom.image_url}
-                alt={custom.shortcode}
-                style={{ width: 14, height: 14, objectFit: 'contain' }}
-              />
-            ) : (
-              <span style={{ fontSize: 13, lineHeight: 1 }}>{r.emoji}</span>
-            )}
-            {r.count > 1 && (
-              <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 11 }}>{r.count}</span>
-            )}
-          </button>
-        );
-      })}
+            {totalCount}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

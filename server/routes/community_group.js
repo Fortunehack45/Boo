@@ -1057,6 +1057,38 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
     res.json({ pinned: false });
   });
 
+  app.patch('/api/groups/:id/messages/:msgId', requireAuth, async (req, res) => {
+    const g = await db.get('SELECT id, is_disabled FROM group_chats WHERE id = ?', req.params.id);
+    if (!g) return res.status(404).json({ error: 'Group not found.' });
+    if (Boolean(g.is_disabled)) {
+      return res.status(403).json({ error: 'This group chat is currently disabled.' });
+    }
+    const msg = await db.get(
+      'SELECT id, sender_id FROM group_chat_messages WHERE id = ? AND group_id = ?',
+      req.params.msgId,
+      req.params.id
+    );
+    if (!msg) return res.status(404).json({ error: 'Message not found.' });
+    if (msg.sender_id !== req.user.id) {
+      return res.status(403).json({ error: 'You can only edit your own messages.' });
+    }
+    const content = String(req.body?.content || '').trim();
+    if (!content) {
+      return res.status(400).json({ error: 'Message text cannot be empty.' });
+    }
+    if (content.length > 1000) {
+      return res.status(400).json({ error: 'Message cannot exceed 1000 characters.' });
+    }
+    const now = new Date().toISOString();
+    await db.run(
+      'UPDATE group_chat_messages SET content = ?, edited_at = ? WHERE id = ?',
+      content,
+      now,
+      msg.id
+    );
+    res.json({ ok: true, id: msg.id, content, edited_at: now });
+  });
+
   app.post('/api/groups/:id/messages/:msgId/reactions', requireAuth, async (req, res) => {
     const myMem = await db.get(
       'SELECT role FROM group_chat_members WHERE group_id = ? AND user_id = ?',

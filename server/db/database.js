@@ -156,6 +156,10 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!commCols.includes('only_mods_post')) {
     db.exec('ALTER TABLE communities ADD COLUMN only_mods_post INTEGER NOT NULL DEFAULT 0');
   }
+  const gMsgCols = db.prepare('PRAGMA table_info(group_chat_messages)').all().map((c) => c.name);
+  if (!gMsgCols.includes('edited_at')) {
+    db.exec('ALTER TABLE group_chat_messages ADD COLUMN edited_at TEXT');
+  }
   return wrapSqlite(db);
 }
 

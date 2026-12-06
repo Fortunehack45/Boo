@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Image as ImageIcon, Info, Lock, Pin, Reply, Send, Smile, Users, X } from 'lucide-react';
+import { ArrowLeft, Edit3, Image as ImageIcon, Info, Lock, Pin, Reply, Send, Smile, Users, X } from 'lucide-react';
 import { apiRequest, formatRelativeTime, type CustomEmoji, type GroupChatMessage, type GroupChatSummary, type MessageReaction, type User } from '../api';
 import { analyzeAndPrepareImage } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
@@ -37,6 +37,7 @@ export function GroupChatView({
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [replyTo, setReplyTo] = useState<GroupChatMessage | null>(null);
+  const [editingMsg, setEditingMsg] = useState<GroupChatMessage | null>(null);
   const [menuMsg, setMenuMsg] = useState<GroupChatMessage | null>(null);
   const [gifOpen, setGifOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -51,20 +52,24 @@ export function GroupChatView({
     setMessages((prev) =>
       prev.map((m) => {
         if (m.id !== msgId) return m;
-        const list = m.reactions ? [...m.reactions] : [];
-        const idx = list.findIndex((r) => r.emoji === emoji);
-        if (idx >= 0) {
-          const item = list[idx];
-          if (item.reacted_by_me) {
-            if (item.count <= 1) list.splice(idx, 1);
-            else list[idx] = { ...item, count: item.count - 1, reacted_by_me: false };
-          } else {
-            list[idx] = { ...item, count: item.count + 1, reacted_by_me: true };
-          }
-        } else {
-          list.push({ emoji, count: 1, reacted_by_me: true });
+        const prevList = m.reactions ? [...m.reactions] : [];
+        const target = prevList.find((r) => r.emoji === emoji);
+        if (target?.reacted_by_me) {
+          const next = prevList
+            .map((r) => (r.emoji === emoji ? { ...r, count: r.count - 1, reacted_by_me: false } : r))
+            .filter((r) => r.count > 0);
+          return { ...m, reactions: next };
         }
-        return { ...m, reactions: list };
+        const stripped = prevList
+          .map((r) => (r.reacted_by_me ? { ...r, count: r.count - 1, reacted_by_me: false } : r))
+          .filter((r) => r.count > 0);
+        const existingIdx = stripped.findIndex((r) => r.emoji === emoji);
+        if (existingIdx >= 0) {
+          stripped[existingIdx] = { ...stripped[existingIdx], count: stripped[existingIdx].count + 1, reacted_by_me: true };
+        } else {
+          stripped.push({ emoji, count: 1, reacted_by_me: true });
+        }
+        return { ...m, reactions: stripped };
       })
     );
     try {
@@ -324,6 +329,7 @@ export function GroupChatView({
                   {m.content && <LinkPreviewCard text={m.content} compact onDarkBubble={isMine} />}
                   <div style={{ fontSize: 10, opacity: 0.7, marginTop: 3, textAlign: 'right' }}>
                     {m.is_pinned ? '📌 ' : ''}
+                    {m.edited_at ? 'Edited · ' : ''}
                     {formatRelativeTime(m.created_at)}
                   </div>
                 </div>
@@ -357,6 +363,26 @@ export function GroupChatView({
         </div>
       )}
 
+      {/* Editing Bar */}
+      {editingMsg && (
+        <div className="row-between" style={{ padding: '6px 14px', borderTop: '1px solid var(--border-hairline)', background: 'var(--bg-subtle)' }}>
+          <div style={{ fontSize: 12, minWidth: 0 }}>
+            <strong style={{ color: '#10B981' }}>Editing message:</strong>{' '}
+            <span className="muted">{editingMsg.content}</span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            onClick={() => {
+              setEditingMsg(null);
+              setDraft('');
+            }}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       {/* Composer */}
       {group?.only_admins_send && group?.my_role !== 'admin' ? (
         <div
@@ -377,9 +403,31 @@ export function GroupChatView({
         </div>
       ) : (
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            if (draft.trim()) sendMessage({ content: draft.trim(), mediaType: 'text' });
+            const text = draft.trim();
+            if (!text) return;
+            if (editingMsg) {
+              const target = editingMsg;
+              setSending(true);
+              try {
+                const res = await apiRequest<{ content: string; edited_at: string }>(
+                  `/api/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(target.id)}`,
+                  { method: 'PATCH', body: { content: text } }
+                );
+                setMessages((prev) =>
+                  prev.map((m) => (m.id === target.id ? { ...m, content: res.content, edited_at: res.edited_at } : m))
+                );
+                setEditingMsg(null);
+                setDraft('');
+              } catch (err) {
+                onToast(err instanceof Error ? err.message : 'Unable to edit message.', true);
+              } finally {
+                setSending(false);
+              }
+              return;
+            }
+            sendMessage({ content: text, mediaType: 'text' });
           }}
           className="row"
           style={{
@@ -458,11 +506,27 @@ export function GroupChatView({
               style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left' }}
               onClick={() => {
                 setReplyTo(menuMsg);
+                setEditingMsg(null);
                 setMenuMsg(null);
               }}
             >
               <span className="row" style={{ gap: 10 }}><Reply size={16} /> Reply</span>
             </button>
+            {menuMsg.sender_id === currentUser.id && Boolean(menuMsg.content) && (
+              <button
+                type="button"
+                className="list-row clickable"
+                style={{ width: '100%', border: 'none', background: 'transparent', textAlign: 'left' }}
+                onClick={() => {
+                  setEditingMsg(menuMsg);
+                  setReplyTo(null);
+                  setDraft(menuMsg.content);
+                  setMenuMsg(null);
+                }}
+              >
+                <span className="row" style={{ gap: 10 }}><Edit3 size={16} /> Edit</span>
+              </button>
+            )}
             <button
               type="button"
               className="list-row clickable"

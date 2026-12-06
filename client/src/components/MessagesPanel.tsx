@@ -153,20 +153,24 @@ export function MessagesPanel({
     setMessages((prev) =>
       prev.map((m) => {
         if (m.id !== msgId) return m;
-        const list = m.reactions ? [...m.reactions] : [];
-        const idx = list.findIndex((r) => r.emoji === emoji);
-        if (idx >= 0) {
-          const item = list[idx];
-          if (item.reacted_by_me) {
-            if (item.count <= 1) list.splice(idx, 1);
-            else list[idx] = { ...item, count: item.count - 1, reacted_by_me: false };
-          } else {
-            list[idx] = { ...item, count: item.count + 1, reacted_by_me: true };
-          }
-        } else {
-          list.push({ emoji, count: 1, reacted_by_me: true });
+        const prevList = m.reactions ? [...m.reactions] : [];
+        const target = prevList.find((r) => r.emoji === emoji);
+        if (target?.reacted_by_me) {
+          const next = prevList
+            .map((r) => (r.emoji === emoji ? { ...r, count: r.count - 1, reacted_by_me: false } : r))
+            .filter((r) => r.count > 0);
+          return { ...m, reactions: next };
         }
-        return { ...m, reactions: list };
+        const stripped = prevList
+          .map((r) => (r.reacted_by_me ? { ...r, count: r.count - 1, reacted_by_me: false } : r))
+          .filter((r) => r.count > 0);
+        const existingIdx = stripped.findIndex((r) => r.emoji === emoji);
+        if (existingIdx >= 0) {
+          stripped[existingIdx] = { ...stripped[existingIdx], count: stripped[existingIdx].count + 1, reacted_by_me: true };
+        } else {
+          stripped.push({ emoji, count: 1, reacted_by_me: true });
+        }
+        return { ...m, reactions: stripped };
       })
     );
     try {
