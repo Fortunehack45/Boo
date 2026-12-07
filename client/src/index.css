@@ -1178,13 +1178,13 @@ h1, h2, h3 {
 .comment-children {
   margin-left: 14px;
   padding-left: 12px;
-  border-left: 1.5px solid var(--border-hairline);
+  border-left: 2px solid var(--border-strong);
 }
 
 .comment-children.deep-cap {
   margin-left: 6px;
   padding-left: 10px;
-  border-left-color: #D0D5DD;
+  border-left-color: var(--border-strong);
 }
 
 .comment-text {

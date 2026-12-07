@@ -1,6 +1,7 @@
 import { createDatabase, purgeDemoData, seedReferenceData } from './db/database.js';
 import { createApp } from './app.js';
 import { runOverdueCheck } from './services/escalation.js';
+import { processScheduledPostsAndReminders } from './services/scheduledPosts.js';
 
 const PORT = Number(process.env.PORT || 4000);
 const vercelUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
@@ -26,10 +27,14 @@ if (!process.env.VERCEL) {
       if (escalated.length > 0) {
         console.log(`[AegisNG Escalation] Escalated ${escalated.length} overdue appointment(s).`);
       }
+      const sched = await processScheduledPostsAndReminders(db);
+      if (sched.published > 0 || sched.upcomingReminders > 0 || sched.draftReminders > 0) {
+        console.log(`[Boo Scheduler] Published: ${sched.published}, Upcoming: ${sched.upcomingReminders}, DraftReminders: ${sched.draftReminders}`);
+      }
     } catch (err) {
-      console.error('[AegisNG Escalation Error]', err);
+      console.error('[AegisNG Background Loop Error]', err);
     }
-  }, 30_000);
+  }, 20_000);
 
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`AegisNG Safety API listening on http://localhost:${PORT}`);

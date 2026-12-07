@@ -194,6 +194,23 @@ export interface FeedPost {
   bookmarked_by_me?: boolean;
   tagged_users?: { id: string; display_alias: string; username: string }[];
   hashtags?: string[];
+  thread_preview?: {
+    id: string;
+    post_id: string;
+    author_id: string;
+    author_alias: string;
+    author_username: string;
+    author_avatar: string;
+    author_avatar_shape?: 'auto' | 'circle' | 'square';
+    author_kyc: string;
+    author_org_verified?: boolean;
+    author_affiliated_org?: AffiliatedOrg | null;
+    content: string;
+    created_at: string;
+    is_self_thread?: boolean;
+    likes_count: number;
+  } | null;
+  thread_more_count?: number;
   subscribers_only?: boolean;
   is_locked?: boolean;
   unlock_price_ngn?: number;
@@ -208,6 +225,30 @@ export interface FeedPost {
   link_preview?: PostLinkPreview | null;
   quoted_post?: Omit<FeedPost, 'original_post' | 'quoted_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'bookmarks_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
   original_post: Omit<FeedPost, 'original_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'bookmarks_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
+}
+
+export type RepeatRule = 'once' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly';
+
+export interface PostDraft {
+  id: string;
+  user_id: string;
+  status: 'DRAFT' | 'SCHEDULED' | 'PAUSED' | 'PUBLISHED' | 'FAILED';
+  content: string;
+  thread_items: Array<{ content?: string } | string>;
+  media_items: PostMediaItem[];
+  media_layout: 'grid' | 'carousel';
+  poll?: { question?: string; options?: string[]; durationHours?: number } | null;
+  location_tag?: string;
+  subscribers_only?: boolean;
+  community_id?: string | null;
+  reply_to_post_id?: string | null;
+  reply_to_username?: string | null;
+  quoted_post_id?: string | null;
+  scheduled_for?: string | null;
+  repeat_rule: RepeatRule;
+  published_post_id?: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ExternalLinkPreview {
@@ -437,7 +478,24 @@ export interface FullProfileResponse {
 
 export interface NotificationItem {
   id: string;
-  type: 'FOLLOW' | 'SUBSCRIBE' | 'LIKE' | 'REPOST' | 'COLLAB' | 'TAG' | 'COMMENT' | 'REPLY' | 'MESSAGE' | 'APPOINTMENT' | 'SAFETY' | 'POST';
+  user_id?: string;
+  type:
+    | 'FOLLOW'
+    | 'SUBSCRIBE'
+    | 'LIKE'
+    | 'REPOST'
+    | 'COLLAB'
+    | 'TAG'
+    | 'COMMENT'
+    | 'REPLY'
+    | 'MESSAGE'
+    | 'APPOINTMENT'
+    | 'SAFETY'
+    | 'POST'
+    | 'DRAFT_REMINDER'
+    | 'DM_DRAFT_REMINDER'
+    | 'SCHEDULED_POST_UPCOMING'
+    | 'SCHEDULED_POST_PUBLISHED';
   title: string;
   body: string;
   target_id: string | null;

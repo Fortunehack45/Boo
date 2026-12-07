@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, AtSign, BarChart2, Bookmark, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Repeat2, Share2, Trash2, Users, Video, X } from 'lucide-react';
+import { ArrowLeft, AtSign, BarChart2, Bookmark, CheckCircle2, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Repeat2, Share2, Trash2, Users, Video, X } from 'lucide-react';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import {
   apiRequest,
   formatCompactNumber,
   formatRelativeTime,
   getPublicOrigin,
+  getSavedAccounts,
   type FeedPost,
   type PostComment,
   type PostMediaItem,
+  type SavedAccount,
   type User,
 } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo } from '../utils/mediaAuthenticity';
@@ -50,6 +52,7 @@ interface XReplyRowProps {
   node: CommentTreeNode;
   parentUsername: string;
   depth: number;
+  alignedToParent?: boolean;
   currentUserId: string;
   postAuthorId: string;
   replyingToId: string | null;
@@ -68,6 +71,7 @@ function XReplyRow({
   node,
   parentUsername,
   depth,
+  alignedToParent = false,
   currentUserId,
   postAuthorId,
   replyingToId,
@@ -89,6 +93,14 @@ function XReplyRow({
   const hasChildren = node.children.length > 0;
   const isReplying = replyingToId === node.id;
   const canDelete = node.author_id === currentUserId || postAuthorId === currentUserId;
+  const isAuthor = node.author_id === postAuthorId;
+  const isSelfReply = isAuthor && node.author_username === parentUsername;
+  const useSameAxis = depth === 0 || alignedToParent;
+  const avatarSize = useSameAxis ? 40 : 34;
+  const nextChildAligned =
+    hasChildren &&
+    !collapsed &&
+    (node.children.length === 1 || node.children[0].author_id === postAuthorId);
 
   const submit = async () => {
     if (!draft.trim() || busy) return;
@@ -112,35 +124,54 @@ function XReplyRow({
         style={{
           display: 'flex',
           gap: 11,
-          padding: depth === 0 ? '14px 16px' : '10px 16px 8px 0',
-          paddingLeft: depth === 0 ? 16 : Math.min(depth, 4) * 20 + 16,
+          padding: useSameAxis
+            ? (nextChildAligned ? '12px 16px 6px 16px' : '12px 16px')
+            : '10px 16px 8px 0',
+          paddingLeft: useSameAxis ? 16 : Math.min(depth, 4) * 20 + 16,
           cursor: 'pointer',
         }}
       >
-        {/* Left Avatar + X-style vertical thread line when replies exist */}
+        {/* Left Avatar + crisp X-style vertical thread line when replies exist */}
         <div
-          style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0 }}
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            width: avatarSize,
+            flexShrink: 0,
+          }}
           onClick={(e) => e.stopPropagation()}
         >
           <Avatar
             name={node.author_alias}
             avatarUrl={node.author_avatar}
-            size={depth === 0 ? 40 : 34}
+            size={avatarSize}
             onClick={() => onOpenProfile(node.author_username)}
           />
           {hasChildren && !collapsed && (
-            <div style={{ width: 2, flex: 1, minHeight: 18, background: 'var(--border-hairline)', marginTop: 6, borderRadius: 2 }} />
+            <div
+              aria-hidden="true"
+              style={{
+                width: 2,
+                flex: 1,
+                minHeight: 18,
+                background: 'var(--border-strong)',
+                marginTop: 5,
+                marginBottom: nextChildAligned ? -16 : 0,
+                borderRadius: 2,
+              }}
+            />
           )}
         </div>
 
         {/* Right Content */}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="row-between" style={{ gap: 8 }}>
-            <div className="row" style={{ gap: 5, minWidth: 0, overflow: 'hidden' }}>
+            <div className="row" style={{ gap: 5, minWidth: 0, flex: 1, overflow: 'hidden', flexWrap: 'nowrap' }}>
               <button
                 type="button"
                 className="author-name-btn"
-                style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                style={{ fontSize: 14.5, flexShrink: 0, whiteSpace: 'nowrap' }}
                 onClick={(e) => {
                   e.stopPropagation();
                   onOpenProfile(node.author_username);
@@ -149,15 +180,19 @@ function XReplyRow({
                 {node.author_alias}
               </button>
               {(node.author_kyc === 'VERIFIED' || node.author_org_verified) && (
-                <VerifiedBadge size={13} isOrg={Boolean(node.author_org_verified)} />
+                <span style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}>
+                  <VerifiedBadge size={13} isOrg={Boolean(node.author_org_verified)} />
+                </span>
               )}
               {node.author_affiliated_org && (
-                <AffiliateBadge org={node.author_affiliated_org} size={13} />
+                <span style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}>
+                  <AffiliateBadge org={node.author_affiliated_org} size={13} />
+                </span>
               )}
               <button
                 type="button"
                 className="link-inline muted"
-                style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                style={{ fontSize: 13, minWidth: 0, flexShrink: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                 onClick={(e) => {
                   e.stopPropagation();
                   onOpenProfile(node.author_username);
@@ -245,20 +280,22 @@ function XReplyRow({
             </div>
           </div>
 
-          <div className="muted" style={{ fontSize: 12.5, marginTop: 1 }}>
-            Replying to{' '}
-            <button
-              type="button"
-              className="link-inline"
-              style={{ color: 'var(--safe-emerald)', fontSize: 12.5 }}
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenProfile(parentUsername);
-              }}
-            >
-              @{parentUsername}
-            </button>
-          </div>
+          {!isSelfReply && (
+            <div className="muted" style={{ fontSize: 12.5, marginTop: 1 }}>
+              Replying to{' '}
+              <button
+                type="button"
+                className="link-inline"
+                style={{ color: 'var(--safe-emerald)', fontSize: 12.5 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenProfile(parentUsername);
+                }}
+              >
+                @{parentUsername}
+              </button>
+            </div>
+          )}
 
           {node.content && (
             <p className="post-body" style={{ margin: '6px 0 6px', fontSize: 14.5 }}>
@@ -382,12 +419,13 @@ function XReplyRow({
 
       {hasChildren && !collapsed && (
         <div>
-          {node.children.map((child) => (
+          {node.children.map((child, idx) => (
             <XReplyRow
               key={child.id}
               node={child}
               parentUsername={node.author_username}
               depth={depth + 1}
+              alignedToParent={nextChildAligned && idx === 0}
               currentUserId={currentUserId}
               postAuthorId={postAuthorId}
               replyingToId={replyingToId}
@@ -447,6 +485,10 @@ export function PostDetailView({
   const postMenuRef = useRef<HTMLDivElement | null>(null);
   const [repostMenuOpen, setRepostMenuOpen] = useState(false);
   const [replyDraft, setReplyDraft] = useState('');
+  const [replyExpanded, setReplyExpanded] = useState(false);
+  const [replyAccountMenuOpen, setReplyAccountMenuOpen] = useState(false);
+  const [savedAccounts] = useState<SavedAccount[]>(() => getSavedAccounts());
+  const [replyAsAccount, setReplyAsAccount] = useState<SavedAccount | null>(null);
   const [replyMedia, setReplyMedia] = useState<PostMediaItem[]>([]);
   const [scanningReplyMedia, setScanningReplyMedia] = useState(false);
   const [showGifPicker, setShowGifPicker] = useState(false);
@@ -638,17 +680,37 @@ export function PostDetailView({
     if ((!replyDraft.trim() && replyMedia.length === 0) || submitting || scanningReplyMedia) return;
     setSubmitting(true);
     try {
-      await apiRequest(`/api/posts/${postId}/comments`, {
-        method: 'POST',
-        body: {
-          content: replyDraft.trim(),
-          parentCommentId: focusedNode ? focusedNode.id : null,
-          mediaItems: replyMedia,
-        },
-      });
+      const payload = {
+        content: replyDraft.trim(),
+        parentCommentId: focusedNode ? focusedNode.id : null,
+        mediaItems: replyMedia,
+      };
+      if (replyAsAccount && replyAsAccount.id !== currentUser.id && replyAsAccount.token) {
+        const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+        const resp = await fetch(`${apiBase}/api/posts/${postId}/comments`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${replyAsAccount.token}`,
+          },
+          body: JSON.stringify(payload),
+        });
+        if (!resp.ok) {
+          const errData = (await resp.json().catch(() => ({}))) as { error?: string };
+          throw new Error(errData.error || 'Failed to post reply.');
+        }
+        onToast(`Replied as @${replyAsAccount.username}`);
+      } else {
+        await apiRequest(`/api/posts/${postId}/comments`, {
+          method: 'POST',
+          body: payload,
+        });
+      }
       setReplyDraft('');
       setReplyMedia([]);
       setShowGifPicker(false);
+      setReplyExpanded(false);
+      setReplyAccountMenuOpen(false);
       const cRes = await apiRequest<{ comments: PostComment[] }>(`/api/posts/${postId}/comments`);
       setComments(cRes.comments);
     } catch (err) {
@@ -1673,140 +1735,351 @@ export function PostDetailView({
             </div>
           )}
 
-          <div
-            className="row-between"
-            style={{
-              marginBottom: 6,
-              paddingLeft: 44,
-            }}
-          >
-            <div className="muted" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
-              <span>Replying to</span>
-              <span style={{ color: 'var(--safe-emerald)', fontWeight: 600 }}>
-                @{focusedNode ? focusedNode.author_username : post.author_username}
-              </span>
-            </div>
-            <div className="row" style={{ gap: 4 }}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-icon"
-                style={{ width: 28, height: 28, color: 'var(--safe-emerald)' }}
-                aria-label="Attach photo or GIF"
-                title="Attach photo"
-                disabled={scanningReplyMedia || replyMedia.length >= 4}
-                onClick={() => replyPhotoRef.current?.click()}
-              >
-                <ImageIcon size={16} />
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-icon"
-                style={{ width: 28, height: 28, color: 'var(--safe-emerald)' }}
-                aria-label="Attach video"
-                title="Attach video"
-                disabled={scanningReplyMedia || replyMedia.length >= 4}
-                onClick={() => replyVideoRef.current?.click()}
-              >
-                <Video size={16} />
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                style={{
-                  height: 24,
-                  padding: '0 6px',
-                  fontSize: 10.5,
-                  fontWeight: 800,
-                  borderRadius: 6,
-                  border: '1.5px solid var(--safe-emerald)',
-                  color: showGifPicker ? '#FFFFFF' : 'var(--safe-emerald)',
-                  background: showGifPicker ? 'var(--safe-emerald)' : 'transparent',
-                }}
-                aria-label="Add GIF"
-                title="Add GIF"
-                disabled={replyMedia.length >= 4}
-                onClick={() => setShowGifPicker((v) => !v)}
-              >
-                GIF
-              </button>
-            </div>
-          </div>
+          {(() => {
+            const activeAuthor = replyAsAccount || {
+              id: currentUser.id,
+              username: currentUser.username,
+              display_alias: currentUser.display_alias,
+              avatar_url: currentUser.avatar_url || '',
+              kyc_status: currentUser.kyc_status,
+              org_verified: Boolean(currentUser.org_verified),
+              affiliated_org: currentUser.affiliated_org || null,
+              token: '',
+            };
+            const accountChoices: SavedAccount[] = [
+              {
+                id: currentUser.id,
+                username: currentUser.username,
+                display_alias: currentUser.display_alias,
+                avatar_url: currentUser.avatar_url || '',
+                kyc_status: currentUser.kyc_status,
+                org_verified: Boolean(currentUser.org_verified),
+                affiliated_org: currentUser.affiliated_org || null,
+                token: '',
+              },
+              ...savedAccounts.filter((a) => a.id !== currentUser.id && a.token),
+            ];
+            const isExpanded = replyExpanded || replyDraft.trim().length > 0 || replyMedia.length > 0;
 
-          <div className="row" style={{ alignItems: 'flex-end', gap: 10 }}>
-            <div style={{ flexShrink: 0, paddingBottom: 2 }}>
-              <Avatar name={currentUser.display_alias} avatarUrl={currentUser.avatar_url} size={34} />
-            </div>
-            <textarea
-              ref={(el) => {
-                replyInputRef.current = el;
-                if (el) {
-                  el.style.height = 'auto';
-                  const next = Math.min(el.scrollHeight, 120);
-                  el.style.height = `${next}px`;
-                  el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden';
-                }
-              }}
-              id="input-x-reply"
-              className="chat-textarea"
-              rows={1}
-              style={{
-                minHeight: 38,
-                maxHeight: 120,
-                padding: '8px 14px',
-                fontSize: 15.5,
-                lineHeight: 1.4,
-                borderRadius: 20,
-                resize: 'none',
-              }}
-              placeholder="Post your reply"
-              autoComplete="off"
-              enterKeyHint="enter"
-              value={replyDraft}
-              onChange={(e) => {
-                const el = e.currentTarget;
-                el.style.height = 'auto';
-                const next = Math.min(el.scrollHeight, 120);
-                el.style.height = `${next}px`;
-                el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden';
-                const nextVal = el.value;
-                setReplyDraft(nextVal);
-                setReplyTrigger(detectTriggerToken(nextVal, el.selectionStart ?? nextVal.length));
-              }}
-              onClick={(e) => {
-                const el = e.currentTarget;
-                setReplyTrigger(detectTriggerToken(el.value, el.selectionStart ?? el.value.length));
-              }}
-              onKeyUp={(e) => {
-                if (e.key === 'Escape') {
-                  setReplyTrigger(null);
-                  return;
-                }
-                const el = e.currentTarget;
-                setReplyTrigger(detectTriggerToken(el.value, el.selectionStart ?? el.value.length));
-              }}
-              onBlur={() => {
-                window.setTimeout(() => setReplyTrigger(null), 120);
-              }}
-            />
-            <button
-              type="button"
-              className="btn btn-safe btn-sm"
-              style={{
-                borderRadius: 999,
-                flexShrink: 0,
-                height: 36,
-                padding: '0 16px',
-                fontWeight: 600,
-              }}
-              disabled={submitting || scanningReplyMedia || (!replyDraft.trim() && replyMedia.length === 0)}
-              onClick={() => {
-                setReplyTrigger(null);
-                handleReplyFocal();
-              }}
-            >
-              {submitting ? '…' : 'Reply'}
-            </button>
-          </div>
+            return (
+              <div style={{ position: 'relative' }}>
+                {/* Floating Reply-As Account Switcher Popover (matches X inline switcher in Boo tonal theme) */}
+                {replyAccountMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Choose account to reply as"
+                    style={{
+                      position: 'absolute',
+                      bottom: 'calc(100% + 10px)',
+                      left: 0,
+                      zIndex: 60,
+                      minWidth: 245,
+                      maxWidth: 310,
+                      background: 'var(--bg-subtle)',
+                      color: 'var(--ink-primary)',
+                      borderRadius: 18,
+                      padding: '6px 0',
+                      boxShadow: '0 12px 32px rgba(0, 0, 0, 0.24)',
+                    }}
+                  >
+                    {accountChoices.map((acct) => {
+                      const selected = activeAuthor.id === acct.id;
+                      return (
+                        <button
+                          key={acct.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={selected}
+                          onClick={() => {
+                            setReplyAsAccount(acct.id === currentUser.id ? null : acct);
+                            setReplyAccountMenuOpen(false);
+                          }}
+                          style={{
+                            width: '100%',
+                            border: 'none',
+                            background: selected ? 'var(--bg-canvas)' : 'transparent',
+                            color: 'var(--ink-primary)',
+                            padding: '9px 14px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 10,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <Avatar
+                            name={acct.display_alias}
+                            avatarUrl={acct.avatar_url}
+                            size={34}
+                            shape={acct.org_verified ? 'square' : undefined}
+                          />
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div
+                              className="row"
+                              style={{ gap: 4, flexWrap: 'nowrap', minWidth: 0, overflow: 'hidden' }}
+                            >
+                              <span
+                                style={{
+                                  fontSize: 13.5,
+                                  fontWeight: 700,
+                                  flexShrink: 0,
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {acct.display_alias}
+                              </span>
+                              {(acct.kyc_status === 'VERIFIED' || acct.org_verified) && (
+                                <span style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}>
+                                  <VerifiedBadge size={13} isOrg={Boolean(acct.org_verified)} />
+                                </span>
+                              )}
+                              {acct.affiliated_org && (
+                                <span style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}>
+                                  <AffiliateBadge org={acct.affiliated_org} size={13} />
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              className="muted"
+                              style={{
+                                fontSize: 12,
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              @{acct.username}
+                            </div>
+                          </div>
+                          {selected && (
+                            <CheckCircle2 size={18} style={{ color: 'var(--safe-emerald)', flexShrink: 0 }} />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Tonal Reply Container (zero heavy borders, collapses to pill / expands smoothly on focus) */}
+                <div
+                  style={{
+                    background: 'var(--bg-subtle)',
+                    borderRadius: isExpanded ? 20 : 999,
+                    padding: isExpanded ? '10px 12px' : '6px 10px',
+                    transition: 'border-radius 140ms ease',
+                  }}
+                >
+                  <div className="row" style={{ alignItems: isExpanded ? 'flex-start' : 'center', gap: 10 }}>
+                    <button
+                      id="btn-reply-account-switcher"
+                      type="button"
+                      aria-label={`Replying as @${activeAuthor.username}. Tap to switch account`}
+                      title={
+                        accountChoices.length > 1
+                          ? `Replying as @${activeAuthor.username} · Tap to switch`
+                          : `Replying as @${activeAuthor.username}`
+                      }
+                      onClick={() => setReplyAccountMenuOpen((v) => !v)}
+                      style={{
+                        border: 'none',
+                        background: 'transparent',
+                        padding: 0,
+                        flexShrink: 0,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        position: 'relative',
+                        marginTop: isExpanded ? 2 : 0,
+                      }}
+                    >
+                      <Avatar
+                        name={activeAuthor.display_alias}
+                        avatarUrl={activeAuthor.avatar_url}
+                        size={30}
+                        shape={activeAuthor.org_verified ? 'square' : undefined}
+                      />
+                    </button>
+
+                    <textarea
+                      ref={(el) => {
+                        replyInputRef.current = el;
+                        if (el) {
+                          el.style.height = 'auto';
+                          const next = Math.min(el.scrollHeight, 120);
+                          el.style.height = `${next}px`;
+                          el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden';
+                        }
+                      }}
+                      id="input-x-reply"
+                      rows={1}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        minHeight: 30,
+                        maxHeight: 120,
+                        border: 'none',
+                        outline: 'none',
+                        background: 'transparent',
+                        color: 'var(--ink-primary)',
+                        padding: '4px 2px',
+                        fontSize: 15,
+                        lineHeight: 1.4,
+                        resize: 'none',
+                        fontFamily: 'inherit',
+                      }}
+                      placeholder={
+                        replyAsAccount && replyAsAccount.id !== currentUser.id
+                          ? `Reply as @${replyAsAccount.username}…`
+                          : 'Post your reply'
+                      }
+                      autoComplete="off"
+                      enterKeyHint="enter"
+                      value={replyDraft}
+                      onFocus={() => setReplyExpanded(true)}
+                      onChange={(e) => {
+                        const el = e.currentTarget;
+                        el.style.height = 'auto';
+                        const next = Math.min(el.scrollHeight, 120);
+                        el.style.height = `${next}px`;
+                        el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden';
+                        const nextVal = el.value;
+                        setReplyDraft(nextVal);
+                        setReplyTrigger(detectTriggerToken(nextVal, el.selectionStart ?? nextVal.length));
+                      }}
+                      onClick={(e) => {
+                        setReplyExpanded(true);
+                        const el = e.currentTarget;
+                        setReplyTrigger(detectTriggerToken(el.value, el.selectionStart ?? el.value.length));
+                      }}
+                      onKeyUp={(e) => {
+                        if (e.key === 'Escape') {
+                          setReplyTrigger(null);
+                          setReplyAccountMenuOpen(false);
+                          return;
+                        }
+                        const el = e.currentTarget;
+                        setReplyTrigger(detectTriggerToken(el.value, el.selectionStart ?? el.value.length));
+                      }}
+                      onBlur={() => {
+                        window.setTimeout(() => setReplyTrigger(null), 120);
+                      }}
+                    />
+
+                    {/* Collapsed right-side quick media buttons */}
+                    {!isExpanded && (
+                      <div className="row" style={{ gap: 2, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          style={{ width: 30, height: 30, color: 'var(--ink-secondary)' }}
+                          aria-label="Attach photo"
+                          disabled={scanningReplyMedia || replyMedia.length >= 4}
+                          onClick={() => replyPhotoRef.current?.click()}
+                        >
+                          <ImageIcon size={17} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          style={{
+                            height: 24,
+                            padding: '0 6px',
+                            fontSize: 10.5,
+                            fontWeight: 800,
+                            borderRadius: 6,
+                            border: 'none',
+                            color: showGifPicker ? '#FFFFFF' : 'var(--ink-secondary)',
+                            background: showGifPicker ? 'var(--safe-emerald)' : 'var(--bg-canvas)',
+                          }}
+                          aria-label="Add GIF"
+                          disabled={replyMedia.length >= 4}
+                          onClick={() => setShowGifPicker((v) => !v)}
+                        >
+                          GIF
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Expanded bottom action row inside the tonal card */}
+                  {isExpanded && (
+                    <div
+                      className="row-between"
+                      style={{ marginTop: 8, paddingTop: 6 }}
+                    >
+                      <div className="row" style={{ gap: 4 }}>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          style={{ width: 30, height: 30, color: 'var(--safe-emerald)' }}
+                          aria-label="Attach photo"
+                          disabled={scanningReplyMedia || replyMedia.length >= 4}
+                          onClick={() => replyPhotoRef.current?.click()}
+                        >
+                          <ImageIcon size={17} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          style={{ width: 30, height: 30, color: 'var(--safe-emerald)' }}
+                          aria-label="Attach video"
+                          disabled={scanningReplyMedia || replyMedia.length >= 4}
+                          onClick={() => replyVideoRef.current?.click()}
+                        >
+                          <Video size={17} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          style={{
+                            height: 24,
+                            padding: '0 7px',
+                            fontSize: 10.5,
+                            fontWeight: 800,
+                            borderRadius: 6,
+                            border: 'none',
+                            color: showGifPicker ? '#FFFFFF' : 'var(--safe-emerald)',
+                            background: showGifPicker ? 'var(--safe-emerald)' : 'var(--bg-canvas)',
+                          }}
+                          aria-label="Add GIF"
+                          disabled={replyMedia.length >= 4}
+                          onClick={() => setShowGifPicker((v) => !v)}
+                        >
+                          GIF
+                        </button>
+                      </div>
+
+                      <div className="row" style={{ gap: 8 }}>
+                        {replyDraft.length > 0 && (
+                          <span className="muted tabular" style={{ fontSize: 11.5 }}>
+                            {replyDraft.length}/500
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-safe btn-sm"
+                          style={{
+                            borderRadius: 999,
+                            flexShrink: 0,
+                            height: 32,
+                            padding: '0 16px',
+                            fontWeight: 700,
+                            fontSize: 13.5,
+                          }}
+                          disabled={submitting || scanningReplyMedia || (!replyDraft.trim() && replyMedia.length === 0)}
+                          onClick={() => {
+                            setReplyTrigger(null);
+                            handleReplyFocal();
+                          }}
+                        >
+                          {submitting ? '…' : 'Reply'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
     </div>

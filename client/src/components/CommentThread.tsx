@@ -3,6 +3,7 @@ import { CornerDownRight, Heart, Send } from 'lucide-react';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatRelativeTime, type PostComment } from '../api';
 import { Avatar } from './Avatar';
+import { RichPostText } from './RichPostText';
 
 interface CommentTreeNode extends PostComment {
   children: CommentTreeNode[];
@@ -52,6 +53,8 @@ function CommentNode({
   const [collapsed, setCollapsed] = useState(false);
 
   const isReplying = replyingToId === node.id;
+  const hasVisibleChildren = !collapsed && node.children.length > 0;
+  const avatarSize = depth === 0 ? 30 : 26;
 
   const handleReplySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,31 +72,56 @@ function CommentNode({
 
   return (
     <div className="comment-node">
-      <div className="row" style={{ alignItems: 'flex-start', gap: 9 }}>
-        <Avatar
-          name={node.author_alias}
-          avatarUrl={node.author_avatar}
-          size={depth === 0 ? 30 : 26}
-          onClick={() => onOpenProfile(node.author_username)}
-        />
+      <div className="row" style={{ alignItems: 'stretch', gap: 9 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: avatarSize, flexShrink: 0 }}>
+          <Avatar
+            name={node.author_alias}
+            avatarUrl={node.author_avatar}
+            size={avatarSize}
+            onClick={() => onOpenProfile(node.author_username)}
+          />
+          {hasVisibleChildren && (
+            <div
+              aria-hidden="true"
+              style={{
+                width: 2,
+                flex: 1,
+                minHeight: 12,
+                background: 'var(--border-strong)',
+                marginTop: 4,
+                borderRadius: 2,
+              }}
+            />
+          )}
+        </div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="row" style={{ gap: 5, flexWrap: 'wrap' }}>
+          <div className="row" style={{ gap: 5, flexWrap: 'nowrap', minWidth: 0, overflow: 'hidden' }}>
             <button
               type="button"
               className="author-name-btn"
-              style={{ fontSize: 13 }}
+              style={{ fontSize: 13, flexShrink: 0, whiteSpace: 'nowrap' }}
               onClick={() => onOpenProfile(node.author_username)}
             >
               {node.author_alias}
             </button>
             {(node.author_kyc === 'VERIFIED' || node.author_org_verified) && (
-              <VerifiedBadge size={12} isOrg={Boolean(node.author_org_verified)} />
+              <span style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}>
+                <VerifiedBadge size={12} isOrg={Boolean(node.author_org_verified)} />
+              </span>
             )}
             {node.author_affiliated_org && (
-              <AffiliateBadge org={node.author_affiliated_org} size={12} />
+              <span style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}>
+                <AffiliateBadge org={node.author_affiliated_org} size={12} />
+              </span>
             )}
-            <span className="muted" style={{ fontSize: 12 }}>
-              @{node.author_username} · {formatRelativeTime(node.created_at)}
+            <span
+              className="muted"
+              style={{ fontSize: 12, minWidth: 0, flexShrink: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            >
+              @{node.author_username}
+            </span>
+            <span className="muted" style={{ fontSize: 12, flexShrink: 0, whiteSpace: 'nowrap' }}>
+              · {formatRelativeTime(node.created_at)}
             </span>
           </div>
 
@@ -103,7 +131,9 @@ function CommentNode({
             </div>
           )}
 
-          <p className="comment-text">{node.content}</p>
+          <p className="comment-text">
+            <RichPostText text={node.content} onOpenProfile={onOpenProfile} />
+          </p>
 
           <div className="comment-actions">
             <button

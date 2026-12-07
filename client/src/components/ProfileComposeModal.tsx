@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { BarChart2, CheckCircle2, Clapperboard, Globe, Image as ImageIcon, Loader2, Lock, MapPin, Plus, Scissors, Smile, Users, Video, X } from 'lucide-react';
-import { apiRequest, type CommunitySummary, type FeedPost, type User } from '../api';
+import { BarChart2, CalendarClock, CheckCircle2, Clapperboard, Globe, Image as ImageIcon, Loader2, Lock, MapPin, Plus, Scissors, Smile, Users, Video, X } from 'lucide-react';
+import { apiRequest, type CommunitySummary, type FeedPost, type PostDraft, type RepeatRule, type User } from '../api';
 import {
   analyzeAndPrepareImage,
   analyzeAndPrepareVideo,
@@ -21,6 +21,9 @@ import { VideoStudioModal, type MusicTrack, type VideoStudioResult } from './Vid
 import { RichEmojiComposer, type RichEmojiComposerHandle } from './RichEmojiComposer';
 import { CashtagInlineCard, extractFirstCashtag } from './CashtagInlineCard';
 import { LinkPreviewCard } from './LinkPreviewCard';
+import { formatScheduleSummary, SchedulePostSheet } from './SchedulePostSheet';
+
+const UNFINISHED_DRAFT_KEY = 'boo_unfinished_draft_v1';
 
 interface PendingMediaItem {
   id: string;
@@ -41,6 +44,8 @@ interface ProfileComposeModalProps {
   initialVideoFile?: File | null;
   initialSoundCredit?: string | null;
   initialMention?: string | null;
+  initialDraft?: PostDraft | null;
+  onOpenDrafts?: () => void;
   onClose: () => void;
   onPublished: () => Promise<void> | void;
   onToast: (msg: string, isError?: boolean) => void;
@@ -54,6 +59,8 @@ export function ProfileComposeModal({
   initialVideoFile = null,
   initialSoundCredit = null,
   initialMention = null,
+  initialDraft = null,
+  onOpenDrafts,
   onClose,
   onPublished,
   onToast,
@@ -72,10 +79,67 @@ export function ProfileComposeModal({
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [targetCommunity, setTargetCommunity] = useState<CommunitySummary | null>(defaultCommunity);
   const [pollOpen, setPollOpen] = useState(false);
+  const [threadPosts, setThreadPosts] = useState<Array<{ id: string; text: string }>>([]);
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [scheduledFor, setScheduledFor] = useState<string | null>(null);
+  const [repeatRule, setRepeatRule] = useState<RepeatRule>('once');
+  const [scheduleSheetOpen, setScheduleSheetOpen] = useState(false);
+  const [savePromptOpen, setSavePromptOpen] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
 
   useEffect(() => {
     if (open) setTargetCommunity(defaultCommunity || null);
   }, [open, defaultCommunity]);
+
+  // Hydrate composer when opening a saved draft or scheduled post
+  useEffect(() => {
+    if (!open || !initialDraft) return;
+    setDraftId(initialDraft.id);
+    setContent(initialDraft.content || '');
+    setThreadPosts(
+      (initialDraft.thread_items || []).map((item, idx) => ({
+        id: `tp_draft_${idx}_${Date.now()}`,
+        text: typeof item === 'string' ? item : String(item?.content || ''),
+      }))
+    );
+    setPendingMedia(
+      (initialDraft.media_items || []).map((m, idx) => ({
+        id: `m_draft_${idx}_${Date.now()}`,
+        type: m.type === 'video' ? 'video' : 'image',
+        url: m.url,
+      }))
+    );
+    setMediaLayout(initialDraft.media_layout === 'carousel' ? 'carousel' : 'grid');
+    setSubscribersOnly(Boolean(initialDraft.subscribers_only));
+    setScheduledFor(initialDraft.scheduled_for || null);
+    setRepeatRule(initialDraft.repeat_rule || 'once');
+  }, [open, initialDraft]);
+
+  // Auto-save unfinished draft snapshot if user leaves/backgrounds app so 5-min reminder fires
+  useEffect(() => {
+    if (!open) return;
+    const onVisChange = () => {
+      if (document.visibilityState === 'hidden' && content.trim()) {
+        try {
+          localStorage.setItem(
+            UNFINISHED_DRAFT_KEY,
+            JSON.stringify({
+              userId: user.id,
+              draftId,
+              content: content.trim(),
+              threadPosts: threadPosts.map((tp) => tp.text).filter(Boolean),
+              savedAt: Date.now(),
+              reminded: false,
+            })
+          );
+        } catch {
+          // ignore quota errors
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => document.removeEventListener('visibilitychange', onVisChange);
+  }, [open, content, threadPosts, draftId, user.id]);
   const [pollOptions, setPollOptions] = useState<Array<{ label: string; imageUrl: string }>>([
     { label: '', imageUrl: '' },
     { label: '', imageUrl: '' },
@@ -412,7 +476,36 @@ export function ProfileComposeModal({
           };
         })
       );
-      await apiRequest('/api/posts', {
+      const nonEmptyThread = threadPosts.map((tp) => tp.text.trim()).filter(Boolean);
+
+      // If user scheduled this post, save it to /api/drafts as SCHEDULED instead of publishing now
+      if (scheduledFor) {
+        await apiRequest('/api/drafts', {
+          method: 'POST',
+          body: {
+            id: draftId,
+            status: 'SCHEDULED',
+            content: content.trim(),
+            threadItems: nonEmptyThread.map((text) => ({ content: text })),
+            mediaItems: preparedMedia,
+            mediaLayout,
+            quotedPostId: resolvedQuoted ? resolvedQuoted.id : null,
+            locationTag: hideLocation ? '' : locationTag,
+            subscribersOnly,
+            communityId: targetCommunity ? targetCommunity.id : null,
+            poll: hasValidPoll ? { options: validPollOptions, durationHours: pollDurationHours } : null,
+            scheduledFor,
+            repeatRule,
+          },
+        });
+        try { localStorage.removeItem(UNFINISHED_DRAFT_KEY); } catch {}
+        resetComposerState();
+        onToast(`Post scheduled · ${formatScheduleSummary(scheduledFor, repeatRule)}`);
+        onClose();
+        return;
+      }
+
+      const created = await apiRequest<{ post?: { id: string }; id?: string }>('/api/posts', {
         method: 'POST',
         body: {
           content: content.trim(),
@@ -425,29 +518,132 @@ export function ProfileComposeModal({
           ...(hasValidPoll ? { poll: { options: validPollOptions, durationHours: pollDurationHours } } : {}),
         },
       });
-      setContent('');
-      setPendingMedia([]);
-      setMediaLayout('grid');
-      setSubscribersOnly(false);
-      setPollOpen(false);
-      setPollOptions([{ label: '', imageUrl: '' }, { label: '', imageUrl: '' }]);
-      setPollDurationHours(24);
-      setActiveTrigger(null);
+      const rootPostId = created?.post?.id || created?.id;
+      if (rootPostId && nonEmptyThread.length > 0) {
+        let parentCommentId: string | null = null;
+        for (const replyText of nonEmptyThread) {
+          const replyRes: { comment?: { id: string }; id?: string } = await apiRequest(
+            `/api/posts/${encodeURIComponent(rootPostId)}/comments`,
+            {
+              method: 'POST',
+              body: {
+                content: replyText,
+                ...(parentCommentId ? { parentCommentId } : {}),
+              },
+            }
+          );
+          parentCommentId = replyRes?.comment?.id || replyRes?.id || parentCommentId;
+        }
+      }
+      // If published from a saved draft, remove the draft row
+      if (draftId) {
+        apiRequest(`/api/drafts/${encodeURIComponent(draftId)}`, { method: 'DELETE' }).catch(() => {});
+      }
+      try { localStorage.removeItem(UNFINISHED_DRAFT_KEY); } catch {}
+      resetComposerState();
       await onPublished();
       onToast(
-        resolvedQuoted
-          ? 'Quote post published.'
-          : hasValidPoll
-            ? 'Poll published.'
-            : subscribersOnly
-              ? 'Subscribers-only post published.'
-              : 'Post published.'
+        nonEmptyThread.length > 0
+          ? `Thread published (${nonEmptyThread.length + 1} posts).`
+          : resolvedQuoted
+            ? 'Quote post published.'
+            : hasValidPoll
+              ? 'Poll published.'
+              : subscribersOnly
+                ? 'Subscribers-only post published.'
+                : 'Post published.'
       );
       onClose();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to publish post.', true);
     } finally {
       setPosting(false);
+    }
+  };
+
+  const resetComposerState = () => {
+    setDraftId(null);
+    setContent('');
+    setThreadPosts([]);
+    setPendingMedia([]);
+    setMediaLayout('grid');
+    setSubscribersOnly(false);
+    setPollOpen(false);
+    setPollOptions([{ label: '', imageUrl: '' }, { label: '', imageUrl: '' }]);
+    setPollDurationHours(24);
+    setActiveTrigger(null);
+    setScheduledFor(null);
+    setRepeatRule('once');
+    setSavePromptOpen(false);
+  };
+
+  const hasUnsavedContent = Boolean(
+    content.trim() ||
+    pendingMedia.length > 0 ||
+    threadPosts.some((tp) => tp.text.trim()) ||
+    hasValidPoll
+  );
+
+  const handleRequestClose = () => {
+    if (hasUnsavedContent && !posting) {
+      setSavePromptOpen(true);
+      return;
+    }
+    resetComposerState();
+    onClose();
+  };
+
+  const handleDiscardAndClose = () => {
+    try { localStorage.removeItem(UNFINISHED_DRAFT_KEY); } catch {}
+    resetComposerState();
+    onClose();
+  };
+
+  const handleSaveDraftAndClose = async () => {
+    if (savingDraft) return;
+    setSavingDraft(true);
+    try {
+      const nonEmptyThread = threadPosts.map((tp) => tp.text.trim()).filter(Boolean);
+      const savedRes = await apiRequest<{ draft?: PostDraft }>('/api/drafts', {
+        method: 'POST',
+        body: {
+          id: draftId,
+          status: scheduledFor ? 'SCHEDULED' : 'DRAFT',
+          content: content.trim(),
+          threadItems: nonEmptyThread.map((text) => ({ content: text })),
+          mediaItems: pendingMedia.map((m) => ({ type: m.type, url: m.url })),
+          mediaLayout,
+          quotedPostId: resolvedQuoted ? resolvedQuoted.id : null,
+          locationTag: hideLocation ? '' : locationTag,
+          subscribersOnly,
+          communityId: targetCommunity ? targetCommunity.id : null,
+          poll: hasValidPoll ? { options: validPollOptions, durationHours: pollDurationHours } : null,
+          scheduledFor: scheduledFor || null,
+          repeatRule,
+        },
+      });
+      // Also record local timestamp for 5-minute unfinished draft dropdown reminder
+      if (!scheduledFor) {
+        try {
+          localStorage.setItem(
+            UNFINISHED_DRAFT_KEY,
+            JSON.stringify({
+              userId: user.id,
+              draftId: savedRes?.draft?.id || draftId,
+              content: content.trim(),
+              savedAt: Date.now(),
+              reminded: false,
+            })
+          );
+        } catch {}
+      }
+      resetComposerState();
+      onToast(scheduledFor ? 'Scheduled post saved.' : 'Saved to Drafts.');
+      onClose();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not save draft.', true);
+    } finally {
+      setSavingDraft(false);
     }
   };
 
@@ -493,19 +689,59 @@ export function ProfileComposeModal({
             type="button"
             className="btn btn-ghost btn-sm"
             style={{ padding: '0 6px', fontSize: 15, fontWeight: 500, color: 'var(--ink-primary)' }}
-            onClick={onClose}
+            onClick={handleRequestClose}
           >
             Cancel
           </button>
-          <button
-            id="btn-profile-publish-post"
-            type="submit"
-            className="btn btn-primary btn-sm"
-            style={{ borderRadius: 999, padding: '0 18px', height: 34, fontSize: 14, fontWeight: 600 }}
-            disabled={posting || scanningMedia || (!content.trim() && pendingMedia.length === 0 && !resolvedQuoted && !hasValidPoll)}
-          >
-            {posting ? 'Posting…' : 'Post'}
-          </button>
+          <div className="row" style={{ gap: 10 }}>
+            <button
+              type="button"
+              id="btn-composer-open-drafts"
+              className="btn btn-ghost btn-sm"
+              style={{
+                padding: '0 8px',
+                fontSize: 14,
+                fontWeight: 700,
+                color: 'var(--safe-emerald)',
+              }}
+              onClick={() => {
+                onClose();
+                if (onOpenDrafts) onOpenDrafts();
+                else window.dispatchEvent(new CustomEvent('boo:open-drafts'));
+              }}
+            >
+              Drafts
+            </button>
+            <button
+              id="btn-profile-publish-post"
+              type="submit"
+              className="btn btn-primary btn-sm"
+              style={{
+                borderRadius: 999,
+                padding: '0 16px',
+                height: 34,
+                fontSize: 14,
+                fontWeight: 600,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+              disabled={posting || scanningMedia || (!content.trim() && pendingMedia.length === 0 && !resolvedQuoted && !hasValidPoll)}
+            >
+              {scheduledFor && <CalendarClock size={14} />}
+              <span>
+                {posting
+                  ? scheduledFor
+                    ? 'Scheduling…'
+                    : 'Posting…'
+                  : scheduledFor
+                    ? 'Schedule'
+                    : threadPosts.some((tp) => tp.text.trim())
+                      ? 'Post all'
+                      : 'Post'}
+              </span>
+            </button>
+          </div>
         </div>
 
         {/* Scrollable Compose Area */}
@@ -517,8 +753,24 @@ export function ProfileComposeModal({
             WebkitOverflowScrolling: 'touch',
           }}
         >
-          <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}>
-            <Avatar name={user.display_alias} avatarUrl={user.avatar_url} size={40} />
+          <div className="row" style={{ alignItems: threadPosts.length > 0 ? 'stretch' : 'flex-start', gap: 12 }}>
+            <div style={{ width: 40, flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+              <Avatar name={user.display_alias} avatarUrl={user.avatar_url} size={40} />
+              {threadPosts.length > 0 && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    width: 2,
+                    flex: 1,
+                    minHeight: 24,
+                    marginTop: 6,
+                    marginBottom: -12,
+                    borderRadius: 2,
+                    background: 'var(--border-strong)',
+                  }}
+                />
+              )}
+            </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               {/* X-style Audience Pill above text */}
               <div className="row" style={{ gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
@@ -845,6 +1097,75 @@ export function ProfileComposeModal({
               )}
             </div>
           </div>
+
+          {/* Chained Thread Posts */}
+          {threadPosts.map((tp, idx) => {
+            const isLast = idx === threadPosts.length - 1;
+            return (
+              <div
+                key={tp.id}
+                className="row"
+                style={{ alignItems: isLast ? 'flex-start' : 'stretch', gap: 12, marginTop: 14 }}
+              >
+                <div style={{ width: 40, flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                  <Avatar name={user.display_alias} avatarUrl={user.avatar_url} size={40} />
+                  {!isLast && (
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        width: 2,
+                        flex: 1,
+                        minHeight: 20,
+                        marginTop: 6,
+                        marginBottom: -12,
+                        borderRadius: 2,
+                        background: 'var(--border-strong)',
+                      }}
+                    />
+                  )}
+                </div>
+                <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                  <textarea
+                    rows={3}
+                    maxLength={500}
+                    autoFocus={isLast}
+                    placeholder="Add another post"
+                    value={tp.text}
+                    onChange={(e) => {
+                      const el = e.currentTarget;
+                      el.style.height = 'auto';
+                      el.style.height = `${Math.max(72, el.scrollHeight)}px`;
+                      const val = el.value;
+                      setThreadPosts((prev) => prev.map((item) => (item.id === tp.id ? { ...item, text: val } : item)));
+                    }}
+                    style={{
+                      flex: 1,
+                      minHeight: 72,
+                      border: 'none',
+                      outline: 'none',
+                      resize: 'none',
+                      overflow: 'hidden',
+                      background: 'transparent',
+                      color: 'var(--ink-primary)',
+                      fontSize: 16,
+                      lineHeight: 1.45,
+                      fontFamily: 'inherit',
+                      padding: '4px 0',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Remove thread post"
+                    className="btn btn-ghost btn-icon"
+                    style={{ width: 28, height: 28, color: 'var(--ink-muted)', flexShrink: 0, marginTop: 2 }}
+                    onClick={() => setThreadPosts((prev) => prev.filter((item) => item.id !== tp.id))}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         <input
@@ -955,11 +1276,22 @@ export function ProfileComposeModal({
             </button>
             <button
               type="button"
+              id="btn-composer-schedule"
+              className="btn btn-ghost btn-icon"
+              title="Schedule post"
+              aria-label="Schedule post"
+              style={{ color: scheduledFor ? 'var(--safe-emerald)' : 'var(--ink-secondary)' }}
+              onClick={() => setScheduleSheetOpen(true)}
+            >
+              <CalendarClock size={19} />
+            </button>
+            <button
+              type="button"
               className="btn btn-ghost btn-sm"
               style={{
                 fontSize: 12.5,
                 color: hideLocation ? 'var(--ink-muted)' : 'var(--safe-emerald)',
-                maxWidth: 130,
+                maxWidth: 112,
                 overflow: 'hidden',
               }}
               onClick={() => setHideLocation((v) => !v)}
@@ -970,18 +1302,219 @@ export function ProfileComposeModal({
               </span>
             </button>
           </div>
-          <span
-            className="muted tabular"
+          <div className="row" style={{ gap: 8, flexShrink: 0 }}>
+            <span
+              className="muted tabular"
+              style={{
+                fontSize: 12,
+                color: content.length >= 460 ? 'var(--warn-amber)' : 'var(--ink-muted)',
+                flexShrink: 0,
+              }}
+            >
+              {content.length}/500
+            </span>
+            {(() => {
+              const canAddThread =
+                threadPosts.length === 0
+                  ? Boolean(content.trim() || pendingMedia.length > 0 || hasValidPoll)
+                  : threadPosts.length < 15 && threadPosts[threadPosts.length - 1].text.trim().length > 0;
+              return (
+                <button
+                  id="btn-add-thread-post"
+                  type="button"
+                  title={canAddThread ? 'Add another post to thread' : 'Write something first to add a thread post'}
+                  aria-label="Add another post to thread"
+                  disabled={!canAddThread}
+                  onClick={() => {
+                    if (!canAddThread) return;
+                    setThreadPosts((prev) => [...prev, { id: `tp_${Date.now()}_${prev.length}`, text: '' }]);
+                  }}
+                  style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: '50%',
+                    border: 'none',
+                    background: canAddThread ? 'var(--safe-emerald)' : 'var(--bg-subtle)',
+                    color: canAddThread ? '#FFFFFF' : 'var(--ink-muted)',
+                    opacity: canAddThread ? 1 : 0.45,
+                    cursor: canAddThread ? 'pointer' : 'not-allowed',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    transition: 'opacity 140ms ease, background 140ms ease',
+                  }}
+                >
+                  <Plus size={15} strokeWidth={2.5} />
+                </button>
+              );
+            })()}
+          </div>
+        </div>
+
+        {/* Scheduled Post Tonal Bar (Boo theme) */}
+        {scheduledFor && (
+          <div
             style={{
-              fontSize: 12,
-              color: content.length >= 460 ? 'var(--warn-amber)' : 'var(--ink-muted)',
-              flexShrink: 0,
+              order: -1,
+              margin: '0 14px 10px',
+              padding: '10px 14px',
+              borderRadius: 14,
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border-hairline)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
             }}
           >
-            {content.length}/500
-          </span>
-        </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              <div
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 10,
+                  background: 'var(--bg-canvas)',
+                  border: '1px solid var(--border-hairline)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: 'var(--safe-emerald)',
+                  flexShrink: 0,
+                }}
+              >
+                <CalendarClock size={17} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--ink-primary)' }}>
+                  Scheduled
+                </div>
+                <div
+                  style={{
+                    fontSize: 12.5,
+                    color: 'var(--ink-secondary)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {formatScheduleSummary(scheduledFor, repeatRule)}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setScheduleSheetOpen(true)}
+              style={{
+                border: '1px solid var(--border-strong)',
+                background: 'var(--bg-canvas)',
+                color: 'var(--ink-primary)',
+                borderRadius: 999,
+                padding: '6px 14px',
+                fontSize: 13,
+                fontWeight: 700,
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            >
+              Edit
+            </button>
+          </div>
+        )}
       </form>
+
+      {/* Schedule Post 2-step Bottom Sheet */}
+      {scheduleSheetOpen && (
+        <SchedulePostSheet
+          initialScheduledFor={scheduledFor}
+          initialRepeatRule={repeatRule}
+          onConfirm={({ scheduledFor: iso, repeatRule: rep }) => {
+            setScheduledFor(iso);
+            setRepeatRule(rep);
+            setScheduleSheetOpen(false);
+          }}
+          onClear={() => {
+            setScheduledFor(null);
+            setRepeatRule('once');
+            setScheduleSheetOpen(false);
+          }}
+          onClose={() => setScheduleSheetOpen(false)}
+        />
+      )}
+
+      {/* Save post? Dialog (Boo theme) */}
+      {savePromptOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1500,
+            background: 'rgba(0, 0, 0, 0.56)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 24,
+          }}
+          onClick={() => setSavePromptOpen(false)}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Save post?"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: 320,
+              background: 'var(--bg-canvas)',
+              color: 'var(--ink-primary)',
+              borderRadius: 20,
+              border: '1px solid var(--border-hairline)',
+              padding: '20px 20px 16px',
+              boxShadow: '0 16px 48px rgba(0,0,0,0.32)',
+            }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 6 }}>Save post?</div>
+            <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', lineHeight: 1.45, marginBottom: 20 }}>
+              You can save this to send later from your Drafts.
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button
+                type="button"
+                onClick={handleDiscardAndClose}
+                style={{
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--sos-crimson)',
+                  fontSize: 14,
+                  fontWeight: 700,
+                  padding: '8px 14px',
+                  borderRadius: 999,
+                  cursor: 'pointer',
+                }}
+              >
+                Delete
+              </button>
+              <button
+                type="button"
+                disabled={savingDraft}
+                onClick={handleSaveDraftAndClose}
+                style={{
+                  border: 'none',
+                  background: 'var(--ink-primary)',
+                  color: 'var(--bg-canvas)',
+                  fontSize: 14,
+                  fontWeight: 700,
+                  padding: '8px 18px',
+                  borderRadius: 999,
+                  cursor: 'pointer',
+                }}
+              >
+                {savingDraft ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <EmojiPickerModal
         open={emojiPickerOpen}

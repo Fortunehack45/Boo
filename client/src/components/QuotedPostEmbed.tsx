@@ -67,20 +67,24 @@ export function QuotedPostEmbed({
           <strong
             style={{
               fontSize: 13.5,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
+              flexShrink: 0,
               whiteSpace: 'nowrap',
             }}
           >
             {quoted.author_alias}
           </strong>
-          {quoted.author_kyc === 'VERIFIED' && (
-            <><VerifiedBadge size={13} isOrg={Boolean(quoted.author_org_verified)} />{quoted.author_affiliated_org && <AffiliateBadge org={quoted.author_affiliated_org} size={13} />}</>
+          {(quoted.author_kyc === 'VERIFIED' || quoted.author_org_verified) && (
+            <VerifiedBadge size={13} isOrg={Boolean(quoted.author_org_verified)} />
+          )}
+          {quoted.author_affiliated_org && (
+            <AffiliateBadge org={quoted.author_affiliated_org} size={13} />
           )}
           <span
             className="muted"
             style={{
               fontSize: 12.5,
+              minWidth: 0,
+              flexShrink: 1,
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',

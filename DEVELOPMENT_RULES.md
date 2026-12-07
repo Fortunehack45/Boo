@@ -18,3 +18,11 @@
 - **Whenever a user profile with an approved `affiliated_org` appears anywhere in the app**, their `<AffiliateBadge org={...} />` MUST be rendered right next to their name/verification badge — including feeds, replies, Reels, Search, Share Post modal, DMs, Group Chats, Community member lists, Cashtag market sheets, Notifications, and Profile headers.
 - Do not gate `<AffiliateBadge />` behind `kyc_status === 'VERIFIED'`; render it independently whenever `affiliated_org` (or `author_affiliated_org`) is present.
 - Every server endpoint returning user/profile rows (such as `/api/profiles`, `/api/search`, `/api/posts`, `/api/messages`, `/api/groups`) MUST attach `org_verified`, `avatar_shape`, and `affiliated_org`.
+
+## 4. Clean Native Design — No Glows, No Unnecessary Borders, Tonal Separation (Mandatory)
+- **Never use AI-ish design patterns**: no neon glows, no colored outer glow `box-shadow`s, no decorative gradients, and no excessive 1px border boxes around every card, pill, icon, or input.
+- **Prefer tonal surface color differences over border lines** to separate adjacent elements and containers — e.g. `var(--bg-subtle)` or `var(--chat-card-bg)` against `var(--bg-canvas)` in both Light Mode and Dark Mode.
+- Reserve hairline dividers strictly for structural list/feed separators where needed; avoid boxing cards, chips, or modal surfaces with redundant borders.
+- **No broken, incomplete, badly sized, or misaligned UI/UX components anywhere in the app**: verify spacing, alignment, overflow/truncation, touch targets, and both Light & Dark modes visually before shipping.
+- Every new screen or component MUST work natively in both Light Mode and Dark Mode using Boo's CSS tokens.
+

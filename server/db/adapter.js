@@ -35,6 +35,7 @@ const BOO_TABLES = [
   'polls',
   'post_bookmarks',
   'post_comments',
+  'post_drafts',
   'post_hashtags',
   'post_likes',
   'post_notification_prefs',

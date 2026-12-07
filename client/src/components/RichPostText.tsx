@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { type CustomEmoji } from '../api';
 import { getCachedCustomEmojis, subscribeCustomEmojis } from './EmojiPickerModal';
+import { isInternalBooUrl, normalizeExternalUrl, openExternalLink } from '../utils/externalLinks';
 
 interface RichPostTextProps {
   text: string;
+  sourcePost?: unknown;
   onOpenProfile?: (username: string) => void;
   onClickHashtag?: (hashtag: string) => void;
   onClickCashtag?: (symbol: string) => void;
@@ -11,10 +13,11 @@ interface RichPostTextProps {
   emojiSize?: number;
 }
 
-const TOKEN_REGEX = /(@[a-zA-Z0-9_]{3,24}|#[a-zA-Z0-9_]{2,32}|\$[a-zA-Z]{1,10}\b|:[a-zA-Z0-9_]{2,24}:)/g;
+const TOKEN_REGEX = /(https?:\/\/[^\s<>"{}|\\^`[\]]+|@[a-zA-Z0-9_]{3,24}|#[a-zA-Z0-9_]{2,32}|\$[a-zA-Z]{1,10}\b|:[a-zA-Z0-9_]{2,24}:)/g;
 
 export function RichPostText({
   text,
+  sourcePost,
   onOpenProfile,
   onClickHashtag,
   onClickCashtag,
@@ -41,6 +44,46 @@ export function RichPostText({
   return (
     <>
       {parts.map((part, idx) => {
+        if (/^https?:\/\//i.test(part)) {
+          const clean = part.replace(/[),.!?;:'"]+$/, '');
+          const trailing = part.slice(clean.length);
+          const normalized = normalizeExternalUrl(clean);
+          if (disableLinks || !normalized) {
+            return <span key={idx}>{part}</span>;
+          }
+          const displayLabel = clean.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
+          return (
+            <span key={idx}>
+              <a
+                href={normalized}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="link-inline"
+                style={{ color: 'var(--safe-emerald)', fontWeight: 500, wordBreak: 'break-all' }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (isInternalBooUrl(normalized)) {
+                    try {
+                      const u = new URL(normalized);
+                      if (/^\/(p|u|c|g)\//i.test(u.pathname)) {
+                        e.preventDefault();
+                        window.dispatchEvent(new CustomEvent('boo:internal-link', { detail: { pathname: u.pathname, search: u.search } }));
+                        return;
+                      }
+                    } catch {
+                      // fall through
+                    }
+                  }
+                  e.preventDefault();
+                  void openExternalLink(normalized, { post: sourcePost });
+                }}
+              >
+                {displayLabel.length > 44 ? `${displayLabel.slice(0, 41)}…` : displayLabel}
+              </a>
+              {trailing}
+            </span>
+          );
+        }
         if (part.startsWith('@') && part.length >= 4) {
           if (disableLinks || !onOpenProfile) {
             return <span key={idx}>{part}</span>;

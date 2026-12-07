@@ -5,6 +5,9 @@ import App from './App.tsx';
 import { hydrateStoredToken } from './api';
 import { BooLogo } from './components/BooLogo';
 import { ControlPlaneProvider } from './lib/controlPlane';
+import { installExternalLinkInterceptor } from './utils/externalLinks';
+
+installExternalLinkInterceptor();
 
 // Auto-recover once if a stale JS/CSS chunk fails to load after a new deployment
 window.addEventListener('vite:preloadError', () => {

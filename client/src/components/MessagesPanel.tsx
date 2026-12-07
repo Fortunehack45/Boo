@@ -269,7 +269,48 @@ export function MessagesPanel({
 
   useEffect(() => {
     if (!activePeerId) return;
-    const hasText = draft.trim().length > 0 && !editingMsg;
+    // Restore saved draft message for this peer
+    try {
+      const raw = localStorage.getItem('boo_dm_drafts_v1');
+      if (raw) {
+        const map = JSON.parse(raw) as Record<string, { userId?: string; text?: string }>;
+        const entry = map[activePeerId];
+        if (entry && entry.userId === user.id && entry.text) {
+          setDraft(entry.text);
+        } else {
+          setDraft('');
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, [activePeerId, user.id]);
+
+  useEffect(() => {
+    if (!activePeerId || editingMsg) return;
+    // Persist or clear DM draft in localStorage (also feeds 5-min reminder dropdown)
+    try {
+      const raw = localStorage.getItem('boo_dm_drafts_v1');
+      const map: Record<string, { userId: string; peerId: string; peerAlias: string; text: string; savedAt: number; reminded: boolean }> = raw ? JSON.parse(raw) : {};
+      const trimmed = draft.trim();
+      if (trimmed) {
+        map[activePeerId] = {
+          userId: user.id,
+          peerId: activePeerId,
+          peerAlias: peerInfo?.display_alias || 'chat',
+          text: draft,
+          savedAt: Date.now(),
+          reminded: false,
+        };
+      } else {
+        delete map[activePeerId];
+      }
+      localStorage.setItem('boo_dm_drafts_v1', JSON.stringify(map));
+    } catch {
+      // ignore storage errors
+    }
+
+    const hasText = draft.trim().length > 0;
     if (!hasText) {
       if (lastDmTypingRef.current > 0) {
         lastDmTypingRef.current = 0;
@@ -288,7 +329,7 @@ export function MessagesPanel({
         body: { peerId: activePeerId, typing: true },
       }).catch(() => {});
     }
-  }, [draft, activePeerId, editingMsg]);
+  }, [draft, activePeerId, editingMsg, peerInfo?.display_alias, user.id]);
   const [replyingTo, setReplyingTo] = useState<DirectMessage | null>(null);
   const [swipeMsgId, setSwipeMsgId] = useState<string | null>(null);
   const [swipeOffset, setSwipeOffset] = useState(0);
@@ -1244,7 +1285,7 @@ export function MessagesPanel({
               }}
             >
               <Avatar name={snap.authorAlias || 'User'} avatarUrl={snap.authorAvatar} size={22} />
-              <strong style={{ fontSize: 13, color: 'var(--ink-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <strong style={{ fontSize: 13, color: 'var(--ink-primary)', flexShrink: 0, whiteSpace: 'nowrap' }}>
                 {snap.authorAlias || 'Post'}
               </strong>
               {(snap.authorKyc === 'VERIFIED' || snap.authorOrgVerified) && (
@@ -1254,7 +1295,7 @@ export function MessagesPanel({
                 <AffiliateBadge org={snap.authorAffiliatedOrg} size={12} />
               )}
               {snap.authorUsername && (
-                <span className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span className="muted" style={{ fontSize: 12, minWidth: 0, flexShrink: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   @{snap.authorUsername}
                 </span>
               )}
@@ -3267,13 +3308,35 @@ export function MessagesPanel({
                         color: t.peer_typing ? '#10b981' : t.unreadCount > 0 ? 'var(--ink-primary)' : undefined,
                       }}
                     >
-                      {t.peer_typing ? (
-                        `${t.peer.display_alias} is typing…`
-                      ) : t.lastMessage ? (
-                        <RichPostText text={t.lastMessage} disableLinks emojiSize={15} />
-                      ) : (
-                        ''
-                      )}
+                      {(() => {
+                        if (t.peer_typing) return `${t.peer.display_alias} is typing…`;
+                        let savedDraftText = '';
+                        try {
+                          const raw = localStorage.getItem('boo_dm_drafts_v1');
+                          if (raw) {
+                            const map = JSON.parse(raw) as Record<string, { userId?: string; text?: string }>;
+                            const entry = map[t.peer.id];
+                            if (entry && entry.userId === user.id && entry.text?.trim()) {
+                              savedDraftText = entry.text.trim();
+                            }
+                          }
+                        } catch {
+                          savedDraftText = '';
+                        }
+                        if (savedDraftText) {
+                          return (
+                            <>
+                              <span style={{ color: 'var(--safe-emerald)', fontWeight: 700 }}>Draft: </span>
+                              <span>{savedDraftText}</span>
+                            </>
+                          );
+                        }
+                        return t.lastMessage ? (
+                          <RichPostText text={t.lastMessage} disableLinks emojiSize={15} />
+                        ) : (
+                          ''
+                        );
+                      })()}
                     </span>
                     {t.unreadCount > 0 && (
                       <span

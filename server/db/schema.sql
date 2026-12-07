@@ -622,3 +622,32 @@ CREATE TABLE IF NOT EXISTS message_reactions (
   UNIQUE (message_type, message_id, user_id, emoji)
 );
 CREATE INDEX IF NOT EXISTS idx_message_reactions_msg ON message_reactions(message_type, message_id);
+
+CREATE TABLE IF NOT EXISTS post_drafts (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'DRAFT',
+  content TEXT NOT NULL DEFAULT '',
+  thread_items_json TEXT NOT NULL DEFAULT '[]',
+  media_items_json TEXT NOT NULL DEFAULT '[]',
+  media_layout TEXT NOT NULL DEFAULT 'grid',
+  poll_json TEXT,
+  location_tag TEXT NOT NULL DEFAULT '',
+  subscribers_only INTEGER NOT NULL DEFAULT 0,
+  community_id TEXT,
+  reply_to_post_id TEXT,
+  reply_to_username TEXT,
+  quoted_post_id TEXT,
+  scheduled_for TEXT,
+  repeat_rule TEXT NOT NULL DEFAULT 'once',
+  reminder_5m_sent INTEGER NOT NULL DEFAULT 0,
+  reminder_upcoming_sent INTEGER NOT NULL DEFAULT 0,
+  published_post_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_post_drafts_user_status ON post_drafts(user_id, status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_post_drafts_due ON post_drafts(status, scheduled_for);
+CREATE INDEX IF NOT EXISTS idx_post_drafts_reminders ON post_drafts(status, reminder_5m_sent, updated_at);
+

@@ -184,30 +184,46 @@ export function PostCard({
         </div>
       )}
 
-      <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}>
-        <button
-          type="button"
-          aria-label={`View @${display.author_username}'s profile`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenProfile(display.author_username);
-          }}
-          style={{
-            border: 'none',
-            background: 'transparent',
-            padding: 2,
-            margin: -2,
-            lineHeight: 0,
-            cursor: 'pointer',
-            flexShrink: 0,
-          }}
-        >
-          <Avatar
-            name={display.author_alias}
-            avatarUrl={display.author_avatar}
-            size={40}
-          />
-        </button>
+      <div className="row" style={{ alignItems: (post.thread_preview || display.thread_preview) ? 'stretch' : 'flex-start', gap: 12 }}>
+        <div style={{ width: 40, flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          <button
+            type="button"
+            aria-label={`View @${display.author_username}'s profile`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenProfile(display.author_username);
+            }}
+            style={{
+              border: 'none',
+              background: 'transparent',
+              padding: 2,
+              margin: -2,
+              lineHeight: 0,
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            <Avatar
+              name={display.author_alias}
+              avatarUrl={display.author_avatar}
+              size={40}
+            />
+          </button>
+          {(post.thread_preview || display.thread_preview) && (
+            <div
+              aria-hidden="true"
+              style={{
+                width: 2,
+                flex: 1,
+                minHeight: 16,
+                marginTop: 5,
+                marginBottom: -12,
+                borderRadius: 2,
+                background: 'var(--border-strong)',
+              }}
+            />
+          )}
+        </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           {display.post_type === 'COLLAB' && display.collab_alias && (
             <div className="collab-strip" onClick={(e) => e.stopPropagation()}>
@@ -238,7 +254,7 @@ export function PostCard({
               <button
                 type="button"
                 className="author-name-btn"
-                style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                 onClick={(e) => {
                   e.stopPropagation();
                   onOpenProfile(display.author_username);
@@ -262,7 +278,7 @@ export function PostCard({
               <button
                 type="button"
                 className="link-inline muted"
-                style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                style={{ fontSize: 13, minWidth: 0, flexShrink: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                 onClick={(e) => {
                   e.stopPropagation();
                   onOpenProfile(display.author_username);
@@ -840,6 +856,7 @@ export function PostCard({
                       >
                         <RichPostText
                           text={display.content}
+                          sourcePost={display}
                           onOpenProfile={onOpenProfile}
                           onClickHashtag={onClickHashtag}
                         />
@@ -1068,6 +1085,107 @@ export function PostCard({
           </div>
         </div>
       </div>
+
+      {(() => {
+        const tp = post.thread_preview || display.thread_preview;
+        const moreCount = post.thread_more_count ?? display.thread_more_count ?? 0;
+        if (!tp) return null;
+        return (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 10,
+              marginTop: 12,
+              cursor: 'pointer',
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenPost(targetId);
+            }}
+          >
+            <div style={{ width: 40, flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+              <button
+                type="button"
+                aria-label={`Open ${tp.author_alias}'s profile`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenProfile(tp.author_username);
+                }}
+                style={{ background: 'none', border: 'none', padding: 0, lineHeight: 0, cursor: 'pointer' }}
+              >
+                <Avatar
+                  name={tp.author_alias}
+                  avatarUrl={tp.author_avatar}
+                  shape={tp.author_avatar_shape === 'square' ? 'square' : tp.author_avatar_shape === 'circle' ? 'circle' : undefined}
+                  size={40}
+                />
+              </button>
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="row-between" style={{ gap: 6 }}>
+                <div
+                  className="row"
+                  style={{ gap: 5, minWidth: 0, overflow: 'hidden' }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenProfile(tp.author_username);
+                  }}
+                >
+                  <strong style={{ fontSize: 14, flexShrink: 0, whiteSpace: 'nowrap', color: 'var(--ink-primary)' }}>
+                    {tp.author_alias}
+                  </strong>
+                  {(tp.author_kyc === 'VERIFIED' || tp.author_org_verified) && (
+                    <VerifiedBadge size={14} isOrg={Boolean(tp.author_org_verified)} />
+                  )}
+                  {tp.author_affiliated_org && (
+                    <AffiliateBadge
+                      org={tp.author_affiliated_org}
+                      size={14}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenProfile(tp.author_affiliated_org!.username);
+                      }}
+                    />
+                  )}
+                  <span
+                    className="muted"
+                    style={{ fontSize: 13, minWidth: 0, flexShrink: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  >
+                    @{tp.author_username}
+                  </span>
+                </div>
+                <span className="muted" style={{ fontSize: 12, flexShrink: 0, whiteSpace: 'nowrap' }}>
+                  {formatRelativeTime(tp.created_at)}
+                </span>
+              </div>
+              <p className="post-body" style={{ marginTop: 3, marginBottom: 4 }}>
+                <RichPostText text={tp.content} onOpenProfile={onOpenProfile} onClickHashtag={onClickHashtag} />
+              </p>
+              {moreCount > 0 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenPost(targetId);
+                  }}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: '4px 0 0',
+                    color: 'var(--safe-emerald)',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {tp.is_self_thread ? `Show this thread (+${moreCount})` : `View ${moreCount} more ${moreCount === 1 ? 'reply' : 'replies'}`}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </article>
   );
 }

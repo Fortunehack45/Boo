@@ -3,6 +3,7 @@ import { ExternalLink, Globe, Link2, X } from 'lucide-react';
 import { apiRequest, type ExternalLinkPreview } from '../api';
 import { CashtagInlineCard, extractFirstCashtag } from './CashtagInlineCard';
 import { RichPostText } from './RichPostText';
+import { isInternalBooUrl, openExternalLink } from '../utils/externalLinks';
 
 const clientPreviewCache = new Map<string, ExternalLinkPreview | null>();
 const inflightRequests = new Map<string, Promise<ExternalLinkPreview | null>>();
@@ -130,13 +131,31 @@ export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({
 
   const showImage = Boolean(preview.image) && !imgFailed;
 
+  const handleOpenPreview = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (isInternalBooUrl(preview.url)) {
+      try {
+        const u = new URL(preview.url);
+        if (/^\/(p|u|c|g)\//i.test(u.pathname)) {
+          e.preventDefault();
+          window.dispatchEvent(new CustomEvent('boo:internal-link', { detail: { pathname: u.pathname, search: u.search } }));
+          return;
+        }
+      } catch {
+        // fall through
+      }
+    }
+    e.preventDefault();
+    void openExternalLink(preview.url);
+  };
+
   if (chatBubble) {
     return (
       <a
         href={preview.url}
         target="_blank"
         rel="noopener noreferrer"
-        onClick={(e) => e.stopPropagation()}
+        onClick={handleOpenPreview}
         style={{
           display: 'block',
           textDecoration: 'none',
@@ -239,7 +258,7 @@ export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({
         href={preview.url}
         target="_blank"
         rel="noopener noreferrer"
-        onClick={(e) => e.stopPropagation()}
+        onClick={handleOpenPreview}
         style={{
           display: 'block',
           textDecoration: 'none',

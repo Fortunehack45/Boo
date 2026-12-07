@@ -20,6 +20,7 @@ import { registerSocialRoutes } from './routes/social.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerControlRoutes } from './routes/control.js';
 import { registerMarketRoutes } from './routes/markets.js';
+import { registerDraftsRoutes } from './routes/drafts.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -822,6 +823,9 @@ export function createApp(db, options = {}) {
 
   // Mount Smart Cashtags Market Data API
   registerMarketRoutes(app);
+
+  // Mount Drafts & Scheduled Posts API
+  registerDraftsRoutes(app, db, requireAuth);
 
   // Global JSON error handler
   app.use((err, _req, res, _next) => {

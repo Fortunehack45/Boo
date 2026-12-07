@@ -348,6 +348,100 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
     return applyPaywallSync(resolved, parseMediaItems(resolved.media_items, resolved.media_url));
   };
 
+  // X-style Thread Previews (max 1 shown in feed: author self-thread OR followed account's reply)
+  const threadPreviewMap = new Map();
+  const threadMoreCountMap = new Map();
+  if (targetIds.length > 0) {
+    const phT = targetIds.map(() => '?').join(',');
+    const targetAuthorMap = new Map();
+    for (const p of rawPosts) {
+      const tid = p.post_type === 'REPOST' && p.original_post_id ? p.original_post_id : p.id;
+      const orig = p.post_type === 'REPOST' && p.original_post_id ? extraPostsMap.get(p.original_post_id) : p;
+      if (orig) targetAuthorMap.set(tid, orig.author_id);
+    }
+
+    const allThreadComments = await db.all(
+      `SELECT c.id, c.post_id, c.parent_comment_id, c.author_id, c.content, c.created_at,
+              u.display_alias as author_alias, u.username as author_username,
+              u.avatar_url as author_avatar, u.avatar_shape as author_avatar_shape,
+              u.kyc_status as author_kyc, u.org_verified as author_org_verified,
+              (SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id) as likes_count
+       FROM post_comments c
+       JOIN users u ON u.id = c.author_id
+       WHERE c.post_id IN (${phT})
+       ORDER BY c.created_at ASC`,
+      ...targetIds
+    );
+
+    const byPost = new Map();
+    for (const c of allThreadComments) {
+      if (!byPost.has(c.post_id)) byPost.set(c.post_id, []);
+      byPost.get(c.post_id).push(c);
+    }
+
+    // Fetch org affiliations for any thread-preview authors not already in affiliatedOrgMap
+    const extraAffUserIds = new Set();
+    for (const [tid, list] of byPost.entries()) {
+      const postAuthorId = targetAuthorMap.get(tid);
+      const authorReplies = list.filter((c) => c.author_id === postAuthorId);
+      const followedReplies = list.filter((c) => !c.parent_comment_id && c.author_id !== postAuthorId && followingSet.has(c.author_id));
+      let chosen = null;
+      let moreCount = 0;
+      if (authorReplies.length > 0) {
+        chosen = authorReplies.find((c) => !c.parent_comment_id) || authorReplies[0];
+        moreCount = Math.max(0, authorReplies.length - 1);
+      } else if (followedReplies.length > 0) {
+        chosen = followedReplies[followedReplies.length - 1];
+        moreCount = Math.max(0, list.length - 1);
+      }
+      if (chosen) {
+        if (!affiliatedOrgMap.has(chosen.author_id)) extraAffUserIds.add(chosen.author_id);
+        threadPreviewMap.set(tid, {
+          ...chosen,
+          is_self_thread: chosen.author_id === postAuthorId,
+          author_org_verified: Boolean(chosen.author_org_verified),
+          likes_count: Number(chosen.likes_count || 0),
+        });
+        threadMoreCountMap.set(tid, moreCount);
+      }
+    }
+
+    if (extraAffUserIds.size > 0) {
+      const eIds = [...extraAffUserIds];
+      const ePh = eIds.map(() => '?').join(',');
+      const eAffs = await db.all(
+        `SELECT oa.affiliate_user_id, oa.role_label, o.id, o.display_alias, o.org_name, o.username, o.avatar_url
+         FROM organization_affiliations oa
+         JOIN users o ON o.id = oa.org_user_id AND o.org_verified = 1
+         WHERE oa.affiliate_user_id IN (${ePh})`,
+        ...eIds
+      );
+      for (const a of eAffs) {
+        if (!affiliatedOrgMap.has(a.affiliate_user_id)) {
+          affiliatedOrgMap.set(a.affiliate_user_id, {
+            id: a.id,
+            display_alias: a.org_name || a.display_alias,
+            username: a.username,
+            avatar_url: a.avatar_url,
+            role_label: a.role_label || '',
+          });
+        }
+      }
+    }
+
+    for (const [tid, tp] of threadPreviewMap.entries()) {
+      const av =
+        mediaOrigin && tp.author_id && typeof tp.author_avatar === 'string' && tp.author_avatar.startsWith('data:') && tp.author_avatar.length > 2048
+          ? `${mediaOrigin}/api/media/avatar/${tp.author_id}`
+          : tp.author_avatar;
+      threadPreviewMap.set(tid, {
+        ...tp,
+        author_avatar: av,
+        author_affiliated_org: affiliatedOrgMap.get(tp.author_id) || null,
+      });
+    }
+  }
+
   return rawPosts.map((p) => {
     const targetId = p.post_type === 'REPOST' && p.original_post_id ? p.original_post_id : p.id;
     const rawOriginal = p.post_type === 'REPOST' && p.original_post_id ? extraPostsMap.get(p.original_post_id) || null : null;
@@ -397,6 +491,8 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
       quoted_post: quotedPost || null,
       tagged_users: tagged,
       hashtags,
+      thread_preview: hydratedSelf.is_locked ? null : threadPreviewMap.get(targetId) || null,
+      thread_more_count: hydratedSelf.is_locked ? 0 : threadMoreCountMap.get(targetId) || 0,
       views_count: originalPost ? originalPost.views_count : p.views_count ?? 0,
       likes_count: likesMap.get(targetId) || 0,
       reposts_count: repostsMap.get(targetId) || 0,

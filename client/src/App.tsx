@@ -17,6 +17,7 @@ import {
   Moon,
   MoreVertical,
   Navigation,
+  PenLine,
   Plus,
   Radio,
   Search,
@@ -55,6 +56,7 @@ import {
   type KycSubmission,
   type NotificationItem,
   type NotificationLog,
+  type PostDraft,
   type ProfileSummary,
   type SavedAccount,
   type SosAlert,
@@ -65,10 +67,12 @@ import { AdminPanel } from './components/AdminPanel';
 import { AuthView } from './components/AuthView';
 import { Avatar } from './components/Avatar';
 import { BookmarksPanel } from './components/BookmarksPanel';
+import { BooBrowserSheet } from './components/BooBrowserSheet';
 import { BooLogo } from './components/BooLogo';
 import { CommunitiesDiscoverModal } from './components/CommunitiesDiscoverModal';
 import { CommunityDetailView } from './components/CommunityDetailView';
 import { ContactsPanel } from './components/ContactsPanel';
+import { DraftsPanel } from './components/DraftsPanel';
 import { Dropdown } from './components/Dropdown';
 import { HoldSosButton } from './components/HoldSosButton';
 import { HomeFeed } from './components/HomeFeed';
@@ -96,7 +100,7 @@ import { SubscribeModal, type SubscribeTarget } from './components/SubscribeModa
 import { WalletPanel } from './components/WalletPanel';
 import { WelcomeSplash } from './components/WelcomeSplash';
 
-type MainTab = 'home' | 'reels' | 'search' | 'notifications' | 'messages' | 'profile' | 'bookmarks' | 'safety' | 'wallet' | 'settings' | 'admin';
+type MainTab = 'home' | 'reels' | 'search' | 'notifications' | 'messages' | 'profile' | 'bookmarks' | 'drafts' | 'safety' | 'wallet' | 'settings' | 'admin';
 type SafetySubTab = 'hub' | 'appointments' | 'contacts' | 'kyc';
 
 const VALID_TABS = new Set<MainTab>([
@@ -107,6 +111,7 @@ const VALID_TABS = new Set<MainTab>([
   'messages',
   'profile',
   'bookmarks',
+  'drafts',
   'safety',
   'wallet',
   'settings',
@@ -143,7 +148,12 @@ export default function App() {
 
   const [booting, setBooting] = useState(true);
   const [tab, setTab] = useState<MainTab>(() => {
-    if (window.location.pathname === '/admin' || window.location.pathname.startsWith('/admin/')) {
+    if (
+      window.location.pathname === '/admin' ||
+      window.location.pathname.startsWith('/admin/') ||
+      window.location.pathname === '/console' ||
+      window.location.pathname.startsWith('/console/')
+    ) {
       return 'admin';
     }
     const params = new URLSearchParams(window.location.search);
@@ -184,21 +194,208 @@ export default function App() {
   );
   const [chatGroupId, setChatGroupId] = useState<string | null>(null);
   const [activeCashtag, setActiveCashtag] = useState<CashtagTarget | null>(null);
+  const [draftsInitialTab, setDraftsInitialTab] = useState<'saved' | 'scheduled'>('saved');
+  const [editingDraft, setEditingDraft] = useState<PostDraft | null>(null);
   useEffect(() => {
     const onOpenCashtag = (e: Event) => {
       const detail = (e as CustomEvent<CashtagTarget>).detail;
       if (detail?.symbol) setActiveCashtag(detail);
     };
+    const onInternalLink = (e: Event) => {
+      const detail = (e as CustomEvent<{ pathname?: string }>).detail;
+      const p = detail?.pathname || '';
+      const postM = p.match(/^\/p\/([^/?#]+)/i);
+      if (postM) {
+        setActivePostId(decodeURIComponent(postM[1]));
+        return;
+      }
+      const userM = p.match(/^\/u\/([^/?#]+)/i);
+      if (userM) {
+        setViewingProfileId(decodeURIComponent(userM[1]));
+        setTab('profile');
+      }
+    };
+    const onOpenDrafts = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: 'saved' | 'scheduled' }>).detail;
+      setDraftsInitialTab(detail?.tab === 'scheduled' ? 'scheduled' : 'saved');
+      setActivePostId(null);
+      setTab('drafts');
+    };
     window.addEventListener('boo:open-cashtag', onOpenCashtag);
-    return () => window.removeEventListener('boo:open-cashtag', onOpenCashtag);
+    window.addEventListener('boo:internal-link', onInternalLink);
+    window.addEventListener('boo:open-drafts', onOpenDrafts);
+    return () => {
+      window.removeEventListener('boo:open-cashtag', onOpenCashtag);
+      window.removeEventListener('boo:internal-link', onInternalLink);
+      window.removeEventListener('boo:open-drafts', onOpenDrafts);
+    };
   }, []);
+
+  // Periodic sweep for scheduled posts + 5-minute unfinished draft dropdown notification reminder
+  useEffect(() => {
+    if (!user?.id) return;
+    const checkRemindersAndSweep = () => {
+      apiRequest('/api/drafts/sweep', { method: 'POST' }).catch(() => {});
+      try {
+        const raw = localStorage.getItem('boo_unfinished_draft_v1');
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as {
+          userId?: string;
+          draftId?: string | null;
+          content?: string;
+          savedAt?: number;
+          reminded?: boolean;
+        };
+        if (
+          parsed &&
+          parsed.userId === user.id &&
+          !parsed.reminded &&
+          parsed.content &&
+          parsed.savedAt &&
+          Date.now() - parsed.savedAt >= 5 * 60_000
+        ) {
+          localStorage.setItem('boo_unfinished_draft_v1', JSON.stringify({ ...parsed, reminded: true }));
+          const snippet = parsed.content.length > 68 ? `${parsed.content.slice(0, 67)}…` : parsed.content;
+          const localNotif: NotificationItem = {
+            id: `local_draft_${Date.now()}`,
+            user_id: user.id,
+            actor_id: user.id,
+            type: 'DRAFT_REMINDER',
+            title: 'Finish your draft post',
+            body: `You started writing "${snippet}" — tap to finish and post it.`,
+            target_id: parsed.draftId || null,
+            is_read: 0,
+            created_at: new Date().toISOString(),
+            actor_alias: user.display_alias,
+            actor_username: user.username,
+            actor_avatar: user.avatar_url || '',
+            actor_kyc: user.kyc_status,
+          };
+          setBannerQueue((prev) => [...prev, localNotif]);
+          playNotificationChime();
+          dispatchOsNotification(localNotif, () => {
+            setDraftsInitialTab('saved');
+            setTab('drafts');
+          });
+        }
+      } catch {
+        // ignore malformed localStorage
+      }
+      // Also check unfinished DM drafts (5-minute reminder dropdown notification)
+      try {
+        const dmRaw = localStorage.getItem('boo_dm_drafts_v1');
+        if (dmRaw) {
+          const map = JSON.parse(dmRaw) as Record<
+            string,
+            { userId?: string; peerId?: string; peerAlias?: string; text?: string; savedAt?: number; reminded?: boolean }
+          >;
+          let mutated = false;
+          for (const key of Object.keys(map)) {
+            const entry = map[key];
+            if (
+              entry &&
+              entry.userId === user.id &&
+              !entry.reminded &&
+              entry.text?.trim() &&
+              entry.savedAt &&
+              Date.now() - entry.savedAt >= 5 * 60_000
+            ) {
+              entry.reminded = true;
+              mutated = true;
+              const txt = entry.text.trim();
+              const snippet = txt.length > 64 ? `${txt.slice(0, 63)}…` : txt;
+              const dmNotif: NotificationItem = {
+                id: `local_dm_draft_${entry.peerId}_${Date.now()}`,
+                user_id: user.id,
+                actor_id: user.id,
+                type: 'DM_DRAFT_REMINDER',
+                title: `Unfinished message to ${entry.peerAlias || 'chat'}`,
+                body: `Draft: "${snippet}" — tap to finish and send.`,
+                target_id: entry.peerId || key,
+                is_read: 0,
+                created_at: new Date().toISOString(),
+                actor_alias: entry.peerAlias || user.display_alias,
+                actor_username: user.username,
+                actor_avatar: user.avatar_url || '',
+                actor_kyc: user.kyc_status,
+              };
+              setBannerQueue((prev) => [...prev, dmNotif]);
+              playNotificationChime();
+              dispatchOsNotification(dmNotif, () => {
+                setChatPeerId(entry.peerId || key);
+                setTab('messages');
+              });
+              break;
+            }
+          }
+          if (mutated) {
+            localStorage.setItem('boo_dm_drafts_v1', JSON.stringify(map));
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+    checkRemindersAndSweep();
+    const timer = window.setInterval(checkRemindersAndSweep, 25_000);
+    return () => window.clearInterval(timer);
+  }, [user?.id]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCommunitiesOpen, setSidebarCommunitiesOpen] = useState(false);
   const [sidebarCommunities, setSidebarCommunities] = useState<CommunitySummary[]>(
     () => getCached<CommunitySummary[]>('communities:joined') || []
   );
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(() => getSavedAccounts());
+  const [otherAccountUnreads, setOtherAccountUnreads] = useState<Record<string, number>>({});
   const [showAccountsSheet, setShowAccountsSheet] = useState(false);
+
+  // Fetch unread notification counts for other saved accounts (for sidebar + accounts sheet badges)
+  useEffect(() => {
+    if (!user?.id) return;
+    const others = savedAccounts.filter((a) => a.id !== user.id && a.token);
+    if (others.length === 0) {
+      setOtherAccountUnreads({});
+      return;
+    }
+    let cancelled = false;
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+    const fetchAll = async () => {
+      const next: Record<string, number> = {};
+      await Promise.all(
+        others.map(async (acct) => {
+          try {
+            const res = await fetch(`${apiBase}/api/notifications`, {
+              headers: { Authorization: `Bearer ${acct.token}` },
+            });
+            if (!res.ok) return;
+            const data = (await res.json()) as {
+              unreadCount?: number;
+              messageAlerts?: Array<unknown>;
+              notifications?: Array<{ is_read?: number }>;
+            };
+            const notifCount =
+              typeof data.unreadCount === 'number'
+                ? data.unreadCount
+                : Array.isArray(data.notifications)
+                  ? data.notifications.filter((n) => n.is_read === 0).length
+                  : 0;
+            const msgCount = Array.isArray(data.messageAlerts) ? data.messageAlerts.length : 0;
+            const count = notifCount + msgCount;
+            if (count > 0) next[acct.id] = count;
+          } catch {
+            // ignore network hiccups for secondary accounts
+          }
+        })
+      );
+      if (!cancelled) setOtherAccountUnreads(next);
+    };
+    void fetchAll();
+    const timer = window.setInterval(() => void fetchAll(), 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [user?.id, savedAccounts, sidebarOpen, showAccountsSheet]);
   const [addAccountChoiceOpen, setAddAccountChoiceOpen] = useState(false);
   const [addAccountMode, setAddAccountMode] = useState<'login' | 'register' | null>(null);
   const prevTokenBeforeAddRef = useRef<string | null>(null);
@@ -416,6 +613,29 @@ export default function App() {
       apiRequest(`/api/notifications/${encodeURIComponent(n.id)}/read`, { method: 'POST' }).catch(() => {});
     }
     const titleLower = String(n.title || '').toLowerCase();
+    if (n.type === 'DM_DRAFT_REMINDER' && n.target_id) {
+      setActivePostId(null);
+      setChatGroupId(null);
+      setChatPeerId(n.target_id);
+      setTab('messages');
+      return;
+    }
+    if (n.type === 'DRAFT_REMINDER') {
+      setActivePostId(null);
+      setDraftsInitialTab('saved');
+      setTab('drafts');
+      return;
+    }
+    if (n.type === 'SCHEDULED_POST_UPCOMING') {
+      setActivePostId(null);
+      setDraftsInitialTab('scheduled');
+      setTab('drafts');
+      return;
+    }
+    if (n.type === 'SCHEDULED_POST_PUBLISHED' && n.target_id) {
+      setActivePostId(n.target_id);
+      return;
+    }
     if (titleLower.includes('organization verified') || titleLower.includes('organization review')) {
       openOrgSettings();
       return;
@@ -1183,6 +1403,27 @@ export default function App() {
     );
   }
 
+  if (tab === 'admin') {
+    return (
+      <div style={{ minHeight: '100dvh', background: 'var(--bg-canvas)', color: 'var(--ink-primary)' }}>
+        <div
+          style={{
+            maxWidth: 1120,
+            margin: '0 auto',
+            padding: 'calc(14px + var(--safe-top, 0px)) 16px calc(32px + var(--safe-bottom, 0px))',
+          }}
+        >
+          <AdminPanel onToast={showToast} />
+        </div>
+        {toast && (
+          <div className={`toast ${toast.isError ? 'toast-error' : ''}`} role="status">
+            {toast.msg}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
       {controlConfig.app.announcementVisible && controlConfig.app.announcementText && (
@@ -1198,7 +1439,7 @@ export default function App() {
           <span>{controlConfig.app.announcementText}</span>
         </div>
       )}
-      {!activePostId && !activeCommunityId && tab !== 'profile' && tab !== 'reels' && (
+      {!activePostId && !activeCommunityId && tab !== 'profile' && tab !== 'reels' && tab !== 'drafts' && (
       <header className="top-bar">
         <div className="header-left">
           <button
@@ -1206,9 +1447,25 @@ export default function App() {
             type="button"
             className="header-avatar-btn"
             aria-label="Open menu"
+            style={{ position: 'relative' }}
             onClick={() => setSidebarOpen(true)}
           >
             <Avatar name={user.display_alias} avatarUrl={user.avatar_url} size={32} />
+            {Object.values(otherAccountUnreads).some((c) => c > 0) && (
+              <span
+                aria-label="Notifications waiting on another account"
+                style={{
+                  position: 'absolute',
+                  top: -1,
+                  right: -1,
+                  width: 10,
+                  height: 10,
+                  borderRadius: '50%',
+                  background: 'var(--safe-emerald)',
+                  boxShadow: '0 0 0 2px var(--bg-canvas)',
+                }}
+              />
+            )}
           </button>
         </div>
 
@@ -1259,35 +1516,71 @@ export default function App() {
                     setTab('profile');
                   }}
                 />
-                <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+                <div className="row" style={{ gap: 10, alignItems: 'center' }}>
                   {savedAccounts
                     .filter((a) => a.id !== user.id)
                     .slice(0, 3)
-                    .map((acct) => (
-                      <button
-                        key={acct.id}
-                        type="button"
-                        aria-label={`Switch to @${acct.username}`}
-                        title={`Switch to @${acct.username}`}
-                        onClick={() => void handleSwitchAccount(acct)}
-                        style={{
-                          padding: 0,
-                          border: 'none',
-                          borderRadius: 0,
-                          background: 'transparent',
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          lineHeight: 0,
-                        }}
-                      >
-                        <Avatar
-                          name={acct.display_alias}
-                          avatarUrl={acct.avatar_url}
-                          size={28}
-                          shape={acct.org_verified ? 'square' : undefined}
-                        />
-                      </button>
-                    ))}
+                    .map((acct) => {
+                      const acctUnread = otherAccountUnreads[acct.id] || 0;
+                      return (
+                        <button
+                          key={acct.id}
+                          type="button"
+                          aria-label={
+                            acctUnread > 0
+                              ? `Switch to @${acct.username} (${acctUnread} notifications)`
+                              : `Switch to @${acct.username}`
+                          }
+                          title={
+                            acctUnread > 0
+                              ? `Switch to @${acct.username} (${acctUnread} waiting)`
+                              : `Switch to @${acct.username}`
+                          }
+                          onClick={() => void handleSwitchAccount(acct)}
+                          style={{
+                            position: 'relative',
+                            padding: 0,
+                            border: 'none',
+                            borderRadius: 0,
+                            background: 'transparent',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            lineHeight: 0,
+                          }}
+                        >
+                          <Avatar
+                            name={acct.display_alias}
+                            avatarUrl={acct.avatar_url}
+                            size={30}
+                            shape={acct.org_verified ? 'square' : undefined}
+                          />
+                          {acctUnread > 0 && (
+                            <span
+                              className="tabular"
+                              style={{
+                                position: 'absolute',
+                                top: -6,
+                                right: -7,
+                                minWidth: 18,
+                                height: 18,
+                                padding: '0 4.5px',
+                                borderRadius: 999,
+                                background: 'var(--safe-emerald)',
+                                color: '#FFFFFF',
+                                fontSize: 10.5,
+                                fontWeight: 800,
+                                lineHeight: '18px',
+                                textAlign: 'center',
+                                boxShadow: '0 0 0 2px var(--bg-canvas)',
+                                pointerEvents: 'none',
+                              }}
+                            >
+                              {acctUnread > 99 ? '99+' : acctUnread}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   <button
                     id="btn-open-accounts"
                     type="button"
@@ -1351,6 +1644,20 @@ export default function App() {
                 }}
               >
                 <span className="drawer-item-left"><Bookmark size={18} /> Bookmarks</span>
+              </button>
+
+              <button
+                id="btn-open-drafts"
+                type="button"
+                className="drawer-item"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setActivePostId(null);
+                  setDraftsInitialTab('saved');
+                  setTab('drafts');
+                }}
+              >
+                <span className="drawer-item-left"><PenLine size={18} /> Drafts</span>
               </button>
 
               <button
@@ -1659,7 +1966,32 @@ export default function App() {
                           cursor: 'pointer',
                         }}
                       >
-                        <Avatar name={acct.display_alias} avatarUrl={acct.avatar_url} size={42} />
+                        <div style={{ position: 'relative', flexShrink: 0 }}>
+                          <Avatar name={acct.display_alias} avatarUrl={acct.avatar_url} size={42} />
+                          {!isActive && (otherAccountUnreads[acct.id] || 0) > 0 && (
+                            <span
+                              className="tabular"
+                              style={{
+                                position: 'absolute',
+                                top: -4,
+                                right: -5,
+                                minWidth: 19,
+                                height: 19,
+                                padding: '0 5px',
+                                borderRadius: 999,
+                                background: 'var(--safe-emerald)',
+                                color: '#FFFFFF',
+                                fontSize: 10.5,
+                                fontWeight: 800,
+                                lineHeight: '19px',
+                                textAlign: 'center',
+                                boxShadow: '0 0 0 2px var(--bg-canvas)',
+                              }}
+                            >
+                              {otherAccountUnreads[acct.id] > 99 ? '99+' : otherAccountUnreads[acct.id]}
+                            </span>
+                          )}
+                        </div>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div className="row" style={{ gap: 5, alignItems: 'center' }}>
                             <strong
@@ -2042,6 +2374,20 @@ export default function App() {
               />
             )}
 
+            {tab === 'drafts' && (
+              <DraftsPanel
+                initialTab={draftsInitialTab}
+                onBack={() => setTab('home')}
+                onOpenDraftInComposer={(draft) => setEditingDraft(draft)}
+                onPostPublished={(postId) => {
+                  setSubRefreshKey((k) => k + 1);
+                  refreshAll();
+                  openPost(postId);
+                }}
+                onToast={showToast}
+              />
+            )}
+
             {tab === 'notifications' && (
               <NotificationsPanel
                 items={notifications}
@@ -2085,9 +2431,7 @@ export default function App() {
               <WalletPanel onBack={() => setTab('home')} onToast={showToast} />
             )}
 
-            {tab === 'admin' && (
-              <AdminPanel onToast={showToast} />
-            )}
+
 
             {tab === 'settings' && (
               <SettingsPanel
@@ -2561,6 +2905,22 @@ export default function App() {
         }}
         onToast={showToast}
       />
+      {/* Full-Screen Composer for Editing Saved Drafts & Scheduled Posts */}
+      <ProfileComposeModal
+        user={user}
+        open={Boolean(editingDraft)}
+        initialDraft={editingDraft}
+        onOpenDrafts={() => {
+          setEditingDraft(null);
+          setTab('drafts');
+        }}
+        onClose={() => setEditingDraft(null)}
+        onPublished={() => {
+          setSubRefreshKey((k) => k + 1);
+          refreshAll();
+        }}
+        onToast={showToast}
+      />
       {/* Sidebar Communities Discover & Shortcuts Modal */}
       <CommunitiesDiscoverModal
         open={sidebarCommunitiesOpen}
@@ -2596,6 +2956,12 @@ export default function App() {
         onOpenPost={(pid) => {
           setActivePostId(pid);
         }}
+      />
+      {/* X-Style BOO In-App Browser Sheet (backed by @capacitor/browser Chrome Custom Tabs) */}
+      <BooBrowserSheet
+        onOpenPost={openPost}
+        onOpenProfile={openProfile}
+        onToast={showToast}
       />
     </div>
   );
