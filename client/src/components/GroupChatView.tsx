@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Ban, BarChart2, Check, ChevronsDown, Edit3, Eye, Image as ImageIcon, Info, Lock, Pin, Reply, Send, Smile, Trash2, Users, X } from 'lucide-react';
+import { ArrowLeft, Ban, BarChart2, Check, ChevronDown, ChevronsDown, ChevronUp, Edit3, Eye, Image as ImageIcon, Info, Lock, Pin, Reply, Search, Send, Smile, Trash2, Users, X } from 'lucide-react';
 import { apiRequest, formatRelativeTime, type CustomEmoji, type GroupChatMessage, type GroupChatPoll, type GroupChatSummary, type MessageReaction, type MessageReactionDetail, type User } from '../api';
 import { analyzeAndPrepareImage } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
@@ -54,9 +54,24 @@ export function GroupChatView({
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOptions, setPollOptions] = useState<string[]>(['', '']);
   const [showScrollDown, setShowScrollDown] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchMatchIdx, setSearchMatchIdx] = useState(0);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+  const msgRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const highlightTimerRef = useRef<number | null>(null);
   const lastTypingSentRef = useRef(0);
   const imgRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+
+  const jumpToGroupMessage = (targetId: string) => {
+    const el = msgRefs.current[targetId];
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedMsgId(targetId);
+    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(() => setHighlightedMsgId(null), 1600);
+  };
 
   const handleDeleteGroupMessage = async (msg: GroupChatMessage, scope: 'me' | 'everyone') => {
     setMenuMsg(null);
@@ -254,55 +269,209 @@ export function GroupChatView({
       style={vpStyle?.height ? { height: `${vpStyle.height}px`, top: `${vpStyle.top ?? 0}px` } : undefined}
     >
       {/* Header */}
-      <div className="chat-header">
-        <div
-          className="row clickable"
-          style={{ gap: 10, minWidth: 0, flex: 1 }}
-          onClick={() => group && setInfoOpen(true)}
-        >
+      {searchOpen ? (
+        <div className="chat-header" style={{ gap: 6 }}>
           <button
             type="button"
             className="btn btn-ghost btn-icon"
-            onClick={(e) => {
-              e.stopPropagation();
-              onBack();
+            aria-label="Close message search"
+            onClick={() => {
+              setSearchOpen(false);
+              setSearchQuery('');
+              setSearchMatchIdx(0);
             }}
           >
-            <ArrowLeft size={20} />
+            <ArrowLeft size={18} />
           </button>
           <div
+            className="row"
             style={{
-              width: 38,
-              height: 38,
-              borderRadius: '50%',
-              overflow: 'hidden',
+              flex: 1,
+              minWidth: 0,
               background: 'var(--bg-subtle)',
               border: '1px solid var(--border-hairline)',
-              display: 'grid',
-              placeItems: 'center',
-              flexShrink: 0,
+              borderRadius: 999,
+              padding: '0 10px',
+              height: 36,
+              gap: 6,
             }}
           >
-            {group?.avatar_url ? (
-              <img src={group.avatar_url} alt={group.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-            ) : (
-              <Users size={18} color="#10B981" />
+            <Search size={14} className="muted" />
+            <input
+              type="text"
+              autoFocus
+              placeholder="Search messages…"
+              value={searchQuery}
+              onChange={(e) => {
+                const q = e.target.value;
+                setSearchQuery(q);
+                const needle = q.trim().toLowerCase();
+                if (!needle) {
+                  setSearchMatchIdx(0);
+                  return;
+                }
+                const matches = messages.filter(
+                  (m) =>
+                    !m.deleted_for_everyone &&
+                    ((m.content || '').toLowerCase().includes(needle) ||
+                      (m.sender_alias || '').toLowerCase().includes(needle))
+                );
+                if (matches.length > 0) {
+                  const lastIdx = matches.length - 1;
+                  setSearchMatchIdx(lastIdx);
+                  jumpToGroupMessage(matches[lastIdx].id);
+                } else {
+                  setSearchMatchIdx(0);
+                }
+              }}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--ink-primary)',
+                fontSize: 13.5,
+                outline: 'none',
+              }}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSearchMatchIdx(0);
+                }}
+                style={{
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--ink-muted)',
+                  padding: 2,
+                  display: 'grid',
+                  placeItems: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                <X size={14} />
+              </button>
             )}
           </div>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 700, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {group?.name || 'Group Chat'}
+          {(() => {
+            const needle = searchQuery.trim().toLowerCase();
+            const matches = needle
+              ? messages.filter(
+                  (m) =>
+                    !m.deleted_for_everyone &&
+                    ((m.content || '').toLowerCase().includes(needle) ||
+                      (m.sender_alias || '').toLowerCase().includes(needle))
+                )
+              : [];
+            const safeIdx = matches.length > 0 ? Math.min(searchMatchIdx, matches.length - 1) : 0;
+            return (
+              <div className="row" style={{ gap: 2, flexShrink: 0 }}>
+                {needle && (
+                  <span className="muted tabular" style={{ fontSize: 11.5, marginRight: 2 }}>
+                    {matches.length > 0 ? `${safeIdx + 1}/${matches.length}` : '0/0'}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  aria-label="Previous match"
+                  disabled={matches.length === 0}
+                  onClick={() => {
+                    if (matches.length === 0) return;
+                    const prevIdx = (safeIdx - 1 + matches.length) % matches.length;
+                    setSearchMatchIdx(prevIdx);
+                    jumpToGroupMessage(matches[prevIdx].id);
+                  }}
+                >
+                  <ChevronUp size={18} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  aria-label="Next match"
+                  disabled={matches.length === 0}
+                  onClick={() => {
+                    if (matches.length === 0) return;
+                    const nextIdx = (safeIdx + 1) % matches.length;
+                    setSearchMatchIdx(nextIdx);
+                    jumpToGroupMessage(matches[nextIdx].id);
+                  }}
+                >
+                  <ChevronDown size={18} />
+                </button>
+              </div>
+            );
+          })()}
+        </div>
+      ) : (
+        <div className="chat-header">
+          <div
+            className="row clickable"
+            style={{ gap: 10, minWidth: 0, flex: 1 }}
+            onClick={() => group && setInfoOpen(true)}
+          >
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              onClick={(e) => {
+                e.stopPropagation();
+                onBack();
+              }}
+            >
+              <ArrowLeft size={20} />
+            </button>
+            <div
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: '50%',
+                overflow: 'hidden',
+                background: 'var(--bg-subtle)',
+                border: '1px solid var(--border-hairline)',
+                display: 'grid',
+                placeItems: 'center',
+                flexShrink: 0,
+              }}
+            >
+              {group?.avatar_url ? (
+                <img src={group.avatar_url} alt={group.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              ) : (
+                <Users size={18} color="#10B981" />
+              )}
             </div>
-            <div className="muted" style={{ fontSize: 11.5 }}>
-              {members.length} {members.length === 1 ? 'member' : 'members'}
-              {group && group.disappearing_seconds > 0 ? ' · Disappearing on' : ''}
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {group?.name || 'Group Chat'}
+              </div>
+              <div className="muted" style={{ fontSize: 11.5 }}>
+                {members.length} {members.length === 1 ? 'member' : 'members'}
+                {group && group.disappearing_seconds > 0 ? ' · Disappearing on' : ''}
+              </div>
             </div>
           </div>
+          <div className="row" style={{ gap: 4, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              aria-label="Search messages"
+              title="Search messages"
+              onClick={() => {
+                setSearchOpen(true);
+                setSearchQuery('');
+                setSearchMatchIdx(0);
+              }}
+            >
+              <Search size={18} />
+            </button>
+            <button type="button" className="btn btn-ghost btn-icon" onClick={() => setInfoOpen(true)} aria-label="Group info">
+              <Info size={19} />
+            </button>
+          </div>
         </div>
-        <button type="button" className="btn btn-ghost btn-icon" onClick={() => setInfoOpen(true)} aria-label="Group info">
-          <Info size={19} />
-        </button>
-      </div>
+      )}
 
       {/* Pinned Message #1..#5 Banner (X-style) */}
       {currentPinned && (
@@ -369,12 +538,18 @@ export function GroupChatView({
             <div key={m.id} style={{ display: 'contents' }}>
               {showDateDivider && <div className="chat-date-divider">{currDate}</div>}
               <div
+                ref={(el) => {
+                  msgRefs.current[m.id] = el;
+                }}
                 onClick={() => setMenuMsg(m)}
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: isMine ? 'flex-end' : 'flex-start',
                   marginTop: sameAsPrev ? 3 : 10,
+                  borderRadius: 14,
+                  background: highlightedMsgId === m.id ? 'rgba(16, 185, 129, 0.18)' : 'transparent',
+                  transition: 'background 0.35s ease',
                 }}
               >
               {!isMine && !sameAsPrev && (

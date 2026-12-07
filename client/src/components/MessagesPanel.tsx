@@ -6,7 +6,9 @@ import {
   Check,
   CheckCircle2,
   CheckSquare,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   ChevronsDown,
   Clock,
   Copy,
@@ -21,6 +23,7 @@ import {
   Pin,
   Plus,
   Reply,
+  Search,
   Send,
   Smile,
   Trash2,
@@ -328,6 +331,9 @@ export function MessagesPanel({
   const recordAccumRef = useRef<number>(0);
 
   const [showScrollDown, setShowScrollDown] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchMatchIdx, setSearchMatchIdx] = useState(0);
   const chatListRef = useRef<HTMLDivElement>(null);
   const longPressTimer = useRef<number | null>(null);
   const swipeStartRef = useRef<{ id: string; x: number; y: number; locked?: 'h' | 'v'; vibrated?: boolean } | null>(null);
@@ -1570,6 +1576,137 @@ export function MessagesPanel({
                   <Trash2 size={14} /> Delete
                 </button>
               </div>
+            ) : searchOpen ? (
+              <div className="chat-header" style={{ gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  aria-label="Close message search"
+                  onClick={() => {
+                    setSearchOpen(false);
+                    setSearchQuery('');
+                    setSearchMatchIdx(0);
+                  }}
+                >
+                  <ArrowLeft size={18} />
+                </button>
+                <div
+                  className="row"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    background: 'var(--bg-subtle)',
+                    border: '1px solid var(--border-hairline)',
+                    borderRadius: 999,
+                    padding: '0 10px',
+                    height: 36,
+                    gap: 6,
+                  }}
+                >
+                  <Search size={14} className="muted" />
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="Search messages…"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      const q = e.target.value;
+                      setSearchQuery(q);
+                      const needle = q.trim().toLowerCase();
+                      if (!needle) {
+                        setSearchMatchIdx(0);
+                        return;
+                      }
+                      const matches = displayedMessages.filter(
+                        (m) => !m.deleted_for_everyone && (m.body || '').toLowerCase().includes(needle)
+                      );
+                      if (matches.length > 0) {
+                        const lastIdx = matches.length - 1;
+                        setSearchMatchIdx(lastIdx);
+                        jumpToMessage(matches[lastIdx].id);
+                      } else {
+                        setSearchMatchIdx(0);
+                      }
+                    }}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--ink-primary)',
+                      fontSize: 13.5,
+                      outline: 'none',
+                    }}
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      aria-label="Clear search"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setSearchMatchIdx(0);
+                      }}
+                      style={{
+                        border: 'none',
+                        background: 'transparent',
+                        color: 'var(--ink-muted)',
+                        padding: 2,
+                        display: 'grid',
+                        placeItems: 'center',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+                {(() => {
+                  const needle = searchQuery.trim().toLowerCase();
+                  const matches = needle
+                    ? displayedMessages.filter(
+                        (m) => !m.deleted_for_everyone && (m.body || '').toLowerCase().includes(needle)
+                      )
+                    : [];
+                  const safeIdx = matches.length > 0 ? Math.min(searchMatchIdx, matches.length - 1) : 0;
+                  return (
+                    <div className="row" style={{ gap: 2, flexShrink: 0 }}>
+                      {needle && (
+                        <span className="muted tabular" style={{ fontSize: 11.5, marginRight: 2 }}>
+                          {matches.length > 0 ? `${safeIdx + 1}/${matches.length}` : '0/0'}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        aria-label="Previous match"
+                        disabled={matches.length === 0}
+                        onClick={() => {
+                          if (matches.length === 0) return;
+                          const prevIdx = (safeIdx - 1 + matches.length) % matches.length;
+                          setSearchMatchIdx(prevIdx);
+                          jumpToMessage(matches[prevIdx].id);
+                        }}
+                      >
+                        <ChevronUp size={18} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        aria-label="Next match"
+                        disabled={matches.length === 0}
+                        onClick={() => {
+                          if (matches.length === 0) return;
+                          const nextIdx = (safeIdx + 1) % matches.length;
+                          setSearchMatchIdx(nextIdx);
+                          jumpToMessage(matches[nextIdx].id);
+                        }}
+                      >
+                        <ChevronDown size={18} />
+                      </button>
+                    </div>
+                  );
+                })()}
+              </div>
             ) : (
               <div className="chat-header">
                 <div className="row" style={{ gap: 8, minWidth: 0, overflow: 'hidden', flex: 1 }}>
@@ -1582,6 +1719,8 @@ export function MessagesPanel({
                       setPeerInfo(null);
                       setEditingMsg(null);
                       setPendingMedia(null);
+                      setSearchOpen(false);
+                      setSearchQuery('');
                       loadThreads().catch(() => {});
                     }}
                   >
@@ -1642,6 +1781,19 @@ export function MessagesPanel({
                 </div>
 
                 <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    aria-label="Search messages"
+                    title="Search messages"
+                    onClick={() => {
+                      setSearchOpen(true);
+                      setSearchQuery('');
+                      setSearchMatchIdx(0);
+                    }}
+                  >
+                    <Search size={18} />
+                  </button>
                   <button
                     id="btn-chat-pay"
                     type="button"
