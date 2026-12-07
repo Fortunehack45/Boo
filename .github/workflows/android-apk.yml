@@ -72,20 +72,13 @@ jobs:
             echo "key_alias=$PROD_KEY_ALIAS" >> "$GITHUB_OUTPUT"
             echo "key_pass=$PROD_KEY_PASS" >> "$GITHUB_OUTPUT"
           else
-            # Fallback self-signed release key so the hardened R8 release APK is always valid & installable on Android
-            keytool -genkeypair -v \
-              -keystore "$RUNNER_TEMP/boo-ci-release.jks" \
-              -storetype PKCS12 \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -alias boo-ci-release \
-              -storepass booCiRelease2026 \
-              -keypass booCiRelease2026 \
-              -dname "CN=Boo, OU=Mobile, O=Boo, L=Lagos, C=NG"
+            # Use the committed deterministic keystore so every CI APK shares the same signing certificate
+            # and can update previously installed APKs without "package conflicts with an existing package".
             echo "has_keystore=false" >> "$GITHUB_OUTPUT"
-            echo "keystore_path=$RUNNER_TEMP/boo-ci-release.jks" >> "$GITHUB_OUTPUT"
-            echo "ks_pass=booCiRelease2026" >> "$GITHUB_OUTPUT"
-            echo "key_alias=boo-ci-release" >> "$GITHUB_OUTPUT"
-            echo "key_pass=booCiRelease2026" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=$GITHUB_WORKSPACE/client/android/app/boo-debug.keystore" >> "$GITHUB_OUTPUT"
+            echo "ks_pass=booandroid" >> "$GITHUB_OUTPUT"
+            echo "key_alias=boo" >> "$GITHUB_OUTPUT"
+            echo "key_pass=booandroid" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build Hardened Release APK (R8 enabled, debuggable=false, signed)

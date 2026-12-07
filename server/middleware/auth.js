@@ -19,11 +19,31 @@ export function createAuthMiddleware(db) {
     if (payload.sid) {
       try {
         const sess = await db.get(
-          'SELECT id, revoked_at, expires_at FROM user_sessions WHERE id = ? AND user_id = ?',
+          'SELECT id, revoked_at, replaced_by_id, expires_at FROM user_sessions WHERE id = ? AND user_id = ?',
           payload.sid,
           payload.sub
         );
-        if (!sess || sess.revoked_at || (sess.expires_at && sess.expires_at < new Date().toISOString())) {
+        const nowIso = new Date().toISOString();
+        let sessionInvalid = !sess || (sess.expires_at && sess.expires_at < nowIso);
+        if (!sessionInvalid && sess.revoked_at) {
+          if (sess.replaced_by_id) {
+            const replacement = await db.get(
+              'SELECT id, revoked_at, expires_at FROM user_sessions WHERE id = ? AND user_id = ?',
+              sess.replaced_by_id,
+              payload.sub
+            );
+            const revokedAgeMs = Date.now() - new Date(sess.revoked_at).getTime();
+            const replacementActive = Boolean(
+              replacement && !replacement.revoked_at && (!replacement.expires_at || replacement.expires_at >= nowIso)
+            );
+            if (!replacementActive || revokedAgeMs > 60_000) {
+              sessionInvalid = true;
+            }
+          } else {
+            sessionInvalid = true;
+          }
+        }
+        if (sessionInvalid) {
           return res.status(401).json({ error: 'Session has been revoked or expired. Please sign in again.' });
         }
       } catch {

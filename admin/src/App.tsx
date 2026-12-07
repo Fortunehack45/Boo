@@ -294,8 +294,8 @@ export default function App() {
     setLoading(true);
     try {
       const [ov, uRes, oRes, pRes, cRes, mRes, rRes, sRes, commRes, grpRes, wRes, aRes] = await Promise.all([
-        apiRequest<OverviewData>('/api/admin/stats').catch(() => null),
-        apiRequest<{ users: AdminUser[] }>('/api/admin/users?limit=150').catch(() => ({ users: [] })),
+        apiRequest<OverviewData>('/api/admin/stats'),
+        apiRequest<{ users: AdminUser[] }>('/api/admin/users?limit=150'),
         apiRequest<{ organizations: AdminOrg[] }>('/api/admin/organizations').catch(() => ({ organizations: [] })),
         apiRequest<{ posts: AdminPost[] }>('/api/admin/posts?limit=80').catch(() => ({ posts: [] })),
         apiRequest<{ comments: AdminComment[] }>('/api/admin/comments?limit=80').catch(() => ({ comments: [] })),
@@ -325,8 +325,9 @@ export default function App() {
       setAuditLogs(aRes.logs || []);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to load console data';
-      if (msg.toLowerCase().includes('unauthorized') || msg.toLowerCase().includes('admin')) {
+      if (msg.toLowerCase().includes('unauthorized') || msg.toLowerCase().includes('admin') || msg.toLowerCase().includes('session') || msg.toLowerCase().includes('expired')) {
         handleLogout();
+        showToast(msg, true);
       } else {
         showToast(msg, true);
       }

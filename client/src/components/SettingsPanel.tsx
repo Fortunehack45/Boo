@@ -14,7 +14,6 @@ import {
   LogOut,
   Mail,
   MapPin,
-  Navigation,
   Search,
   ShieldCheck,
   Sparkles,
@@ -23,7 +22,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { apiRequest, getRealDevicePosition, type CommunitySummary, type User } from '../api';
+import { apiRequest, type CommunitySummary, type User } from '../api';
 import { Avatar } from './Avatar';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 
@@ -89,7 +88,7 @@ function SwitchToggle({
 
 export function SettingsPanel({
   user,
-  locationAccess,
+  locationAccess: _locationAccess,
   initialSection = null,
   onClearInitialSection,
   onRefresh,
@@ -105,7 +104,6 @@ export function SettingsPanel({
       onClearInitialSection?.();
     }
   }, [initialSection, onClearInitialSection]);
-  const [detecting, setDetecting] = useState(false);
   const [subPriceInput, setSubPriceInput] = useState(String(user.subscription_price_ngn ?? 5000));
   const [savingSubPrice, setSavingSubPrice] = useState(false);
   const [safePin, setSafePin] = useState('');
@@ -242,23 +240,6 @@ export function SettingsPanel({
   const showSubscribersPublic = optSubscribers;
   const showSubscribingPublic = optSubscribing;
   const currentPrice = user.subscription_price_ngn ?? 5000;
-
-  const handleDetectLocation = async () => {
-    setDetecting(true);
-    try {
-      const pos = await getRealDevicePosition();
-      const res = await apiRequest<{ detected: { name: string } }>('/api/location/detect', {
-        method: 'POST',
-        body: { lat: pos.lat, lng: pos.lng },
-      });
-      await onRefresh();
-      onToast(`Location updated: ${res.detected.name}`);
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Unable to detect device location.', true);
-    } finally {
-      setDetecting(false);
-    }
-  };
 
   const handleTogglePostLocation = async () => {
     const prev = optLoc;
@@ -848,28 +829,14 @@ export function SettingsPanel({
         {renderSubHeader('Location & Privacy')}
 
         <div style={{ padding: '16px', borderBottom: '1px solid var(--border-hairline)' }}>
-          <div className="row-between" style={{ gap: 12 }}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 600, fontSize: 14.5 }}>Current location</div>
-              <div className="muted" style={{ fontSize: 13.5, marginTop: 3 }}>
-                {user.precise_location || user.city}
-              </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 600, fontSize: 14.5 }}>Profile location</div>
+            <div className="muted" style={{ fontSize: 13.5, marginTop: 3 }}>
+              {user.precise_location || user.city || 'Not set'}
             </div>
-            <button
-              id="btn-detect-location"
-              type="button"
-              className="btn btn-secondary btn-sm"
-              style={{ flexShrink: 0 }}
-              disabled={detecting}
-              onClick={handleDetectLocation}
-            >
-              <Navigation size={13} /> {detecting ? 'Locating…' : 'Refresh'}
-            </button>
           </div>
           <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
-            {locationAccess === 'denied'
-              ? 'Location permission is off. Enable GPS in your device settings to refresh.'
-              : 'Verified automatically using your device GPS.'}
+            Edit your profile location anytime from Edit Profile.
           </div>
         </div>
 

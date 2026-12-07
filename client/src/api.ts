@@ -773,8 +773,15 @@ function persistSavedAccountsMetadata(accounts: SavedAccount[]) {
   }
 }
 
+let activeUserId: string | null = null;
+
 export function setSessionCredentials(accessToken: string | null, refreshToken?: string | null, userId?: string | null) {
   memoryAccessToken = accessToken || null;
+  if (accessToken === null && (!userId || userId === activeUserId)) {
+    activeUserId = null;
+  } else if (accessToken && userId) {
+    activeUserId = userId;
+  }
   if (userId) {
     if (accessToken) {
       memoryAccountAccessTokens.set(userId, accessToken);
@@ -858,7 +865,7 @@ export async function refreshAccessToken(
   accountUserId?: string | null,
   setActive = true
 ): Promise<string | null> {
-  const inflightKey = accountUserId || '__active__';
+  const inflightKey = accountUserId || activeUserId || '__active__';
   if (!explicitRefreshToken) {
     const existing = inflightAccountRefreshes.get(inflightKey);
     if (existing) {
@@ -944,10 +951,18 @@ export async function refreshAccountAccessToken(accountId: string): Promise<stri
 
 export async function switchToSavedAccount(accountId: string): Promise<boolean> {
   const fresh = await refreshAccessToken(null, accountId, true);
-  return Boolean(fresh);
+  if (fresh) return true;
+  const cached = memoryAccountAccessTokens.get(accountId);
+  if (cached) {
+    setSessionCredentials(cached, memoryAccountRefreshTokens.get(accountId) || null, accountId);
+    return true;
+  }
+  return false;
 }
 
 export async function logoutSession(userId?: string | null): Promise<void> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 4000);
   try {
     const store = await getNativeSecureStorage();
     const rt = store
@@ -956,13 +971,18 @@ export async function logoutSession(userId?: string | null): Promise<void> {
     await fetch(buildUrl('/api/auth/logout'), {
       method: 'POST',
       credentials: 'include',
+      signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
         ...(memoryAccessToken ? { Authorization: `Bearer ${memoryAccessToken}` } : {}),
       },
-      body: JSON.stringify(rt ? { refreshToken: rt } : {}),
+      body: JSON.stringify({
+        ...(rt ? { refreshToken: rt } : {}),
+        ...(userId ? { accountUserId: userId } : {}),
+      }),
     }).catch(() => {});
   } finally {
+    window.clearTimeout(timer);
     setSessionCredentials(null, null, userId || null);
   }
 }

@@ -37,7 +37,6 @@ import { compareSemver, useControlPlane } from './lib/controlPlane';
 import {
   ApiError,
   apiRequest,
-  GeoPositionError,
   getPublicOrigin,
   getCached,
   getRealDevicePosition,
@@ -964,34 +963,18 @@ export default function App() {
   const activeSos = sosAlerts.find((s) => s.status === 'ACTIVE') || null;
   const [locationAccess, setLocationAccess] = useState<'granted' | 'denied' | 'prompt'>('prompt');
 
-  // Automatically detect & watch the user's real device location when signed in
+  // Stream live GPS pings only during an active Safety Check-In appointment (never overwrite profile location)
   useEffect(() => {
-    if (!user || !('geolocation' in navigator)) return;
-    let lastSyncAt = 0;
+    if (!user || !activeAppt || !('geolocation' in navigator)) return;
     let lastPingAt = 0;
 
-    const handleCoords = async (pos: GeolocationPosition) => {
+    const handleCoords = (pos: GeolocationPosition) => {
       setLocationAccess('granted');
       const lat = Number(pos.coords.latitude.toFixed(6));
       const lng = Number(pos.coords.longitude.toFixed(6));
       const now = Date.now();
 
-      // Update user's detected Nigeria location at most every 2 minutes
-      if (now - lastSyncAt > 120_000) {
-        lastSyncAt = now;
-        try {
-          const res = await apiRequest<{ user: User }>('/api/location/detect', {
-            method: 'POST',
-            body: { lat, lng },
-          });
-          setUser((prev) => (prev ? { ...prev, ...res.user } : res.user));
-        } catch {
-          // Ignore transient network errors
-        }
-      }
-
-      // If checked into an active appointment, automatically stream live GPS pings every 15s
-      if (activeAppt && now - lastPingAt > 15_000) {
+      if (now - lastPingAt > 15_000) {
         lastPingAt = now;
         apiRequest(`/api/appointments/${activeAppt.id}/location`, {
           method: 'POST',
@@ -1005,22 +988,6 @@ export default function App() {
         setLocationAccess('denied');
       }
     };
-
-    if (navigator.permissions?.query) {
-      navigator.permissions
-        .query({ name: 'geolocation' })
-        .then((status) => {
-          if (status.state === 'granted') setLocationAccess('granted');
-          else if (status.state === 'denied') setLocationAccess('denied');
-          else setLocationAccess('prompt');
-          status.onchange = () => {
-            if (status.state === 'granted') setLocationAccess('granted');
-            else if (status.state === 'denied') setLocationAccess('denied');
-            else setLocationAccess('prompt');
-          };
-        })
-        .catch(() => {});
-    }
 
     const watchId = navigator.geolocation.watchPosition(handleCoords, handleErr, {
       enableHighAccuracy: false,
@@ -1367,31 +1334,22 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    const loggedOutId = user.id;
-    await logoutSession(loggedOutId);
-    const remaining = removeSavedAccount(loggedOutId);
-    setSavedAccounts(remaining);
-    if (remaining.length > 0) {
-      const switched = await switchToSavedAccount(remaining[0].id);
-      if (switched) {
-        setViewingProfileId(null);
-        setActivePostId(null);
-        setChatPeerId(null);
-        setTab('home');
-        try {
-          await refreshAll();
-          showToast(`Switched to @${remaining[0].username}`);
-          return;
-        } catch {
-          removeSavedAccount(remaining[0].id);
-          setSavedAccounts(getSavedAccounts());
-        }
-      }
+    const loggedOutId = user?.id;
+    setSidebarOpen(false);
+    setShowAccountsSheet(false);
+    setAddAccountChoiceOpen(false);
+    if (loggedOutId) {
+      const remaining = removeSavedAccount(loggedOutId);
+      setSavedAccounts(remaining);
     }
+    setViewingProfileId(null);
+    setActivePostId(null);
+    setChatPeerId(null);
     setStoredToken(null);
     setUser(null);
     setAuthScreen('welcome');
     setSimulatingGps(false);
+    await logoutSession(loggedOutId);
   };
 
   const memberDropdownOptions = profiles.map((p) => ({
@@ -2133,54 +2091,6 @@ export default function App() {
       )}
 
       <main className="main-content">
-        {/* Prompt for real device GPS permission when not yet granted (only when top-bar is visible) */}
-        {locationAccess !== 'granted' && !activePostId && tab !== 'profile' && tab !== 'reels' && (
-          <div
-            className="row-between"
-            style={{
-              padding: '9px 16px',
-              background: 'var(--bg-subtle)',
-              borderBottom: '1px solid var(--border-hairline)',
-              fontSize: 12.5,
-            }}
-          >
-            <span className="row muted" style={{ gap: 6, minWidth: 0 }}>
-              <MapPin size={14} color="#0E7C5F" style={{ flexShrink: 0 }} />
-              <span>
-                {locationAccess === 'denied'
-                  ? 'Location blocked — enable GPS in browser settings.'
-                  : 'Allow device GPS to verify your real location.'}
-              </span>
-            </span>
-            <button
-              id="btn-allow-gps"
-              type="button"
-              className="btn btn-primary btn-sm"
-              style={{ flexShrink: 0 }}
-              onClick={async () => {
-                try {
-                  showToast('Reading real device GPS…');
-                  const pos = await getRealDevicePosition();
-                  setLocationAccess('granted');
-                  const res = await apiRequest<{ user: User; detected: { name: string } }>('/api/location/detect', {
-                    method: 'POST',
-                    body: { lat: pos.lat, lng: pos.lng },
-                  });
-                  setUser((prev) => (prev ? { ...prev, ...res.user } : res.user));
-                  showToast(`Real location verified: ${res.detected.name}`);
-                } catch (err) {
-                  if (err instanceof GeoPositionError && err.code === 'DENIED') {
-                    setLocationAccess('denied');
-                  }
-                  showToast(err instanceof Error ? err.message : 'Unable to access GPS.', true);
-                }
-              }}
-            >
-              Allow GPS
-            </button>
-          </div>
-        )}
-
         {/* Compact, Clean Active SOS Status Bar (inside Safety tab only) */}
         {activeSos && tab === 'safety' && !activePostId && (
           <div style={{ padding: '12px 16px 0' }}>
