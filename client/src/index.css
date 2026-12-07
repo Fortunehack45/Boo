@@ -151,6 +151,19 @@ body {
   overflow-y: visible;
 }
 
+/* Solid status-bar backdrop so scrolled content never bleeds behind system status icons */
+body::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--safe-top, 0px);
+  background: var(--bg-canvas);
+  z-index: 29;
+  pointer-events: none;
+}
+
 input, textarea, [contenteditable='true'] {
   -webkit-user-select: text;
   user-select: text;

@@ -332,13 +332,21 @@ public class MainActivity extends BridgeActivity {
         WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
       );
       float density = getResources().getDisplayMetrics().density;
-      lastTopPx = Math.round(insets.top / density);
-      lastBottomPx = Math.round(insets.bottom / density);
+      int topDp = Math.round(insets.top / density);
+      int bottomDp = Math.round(insets.bottom / density);
+      if (topDp > 0) {
+        lastTopPx = topDp;
+      }
+      if (bottomDp > 0) {
+        lastBottomPx = bottomDp;
+      }
       if (getBridge() != null && getBridge().getWebView() != null) {
+        final int applyTop = lastTopPx;
+        final int applyBottom = lastBottomPx;
         getBridge().getWebView().post(() ->
           getBridge().getWebView().evaluateJavascript(
-            "document.documentElement.style.setProperty('--safe-top', '" + lastTopPx + "px');" +
-            "document.documentElement.style.setProperty('--safe-bottom', '" + lastBottomPx + "px');",
+            "if (" + applyTop + " > 0) document.documentElement.style.setProperty('--safe-top', '" + applyTop + "px');" +
+            "if (" + applyBottom + " > 0) document.documentElement.style.setProperty('--safe-bottom', '" + applyBottom + "px');",
             null
           )
         );

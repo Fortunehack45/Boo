@@ -87,10 +87,10 @@ export function PostMediaGrid({
 
   useEffect(() => {
     if (viewerIndex === null) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const prev = document.documentElement.style.overflowY;
+    document.documentElement.style.overflowY = 'hidden';
     return () => {
-      document.body.style.overflow = prev;
+      document.documentElement.style.overflowY = prev;
     };
   }, [viewerIndex]);
 
