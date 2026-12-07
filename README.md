@@ -2,7 +2,7 @@
 
 # Boo
 
-### Verified 18+ Social Community, Creator Economy & Real-World Personal Safety Platform
+### Social Media, Creator Economy & Real-World Personal Safety Platform
 
 [![React](https://img.shields.io/badge/React-19.3-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
@@ -33,7 +33,7 @@
 
 ## Overview
 
-**Boo** is a full-stack, mobile-first Progressive Web App (PWA) and native **Android (`ng.boo.app`)** social and personal-safety platform engineered for verified adults (18+). It combines a rich real-time social community, private messaging, creator monetization with anti-scam escrow, live real-world meetup safety check-ins, emergency SOS escalation, and a standalone Admin Control Plane—all hardened for production security and privacy.
+**Boo** is a full-stack, mobile-first Progressive Web App (PWA) and native **Android (`ng.boo.app`)** social media and personal-safety platform. Built like a modern mainstream social network with built-in real-world safety tools, it combines real-time feeds, private messaging, creator monetization with anti-scam escrow, live meetup safety check-ins, emergency SOS escalation, and a standalone Admin Control Plane—all hardened for production security and privacy.
 
 ---
 
@@ -49,11 +49,10 @@
 - **Encrypted Direct Messages & Group Chats**: Private 1-on-1 DMs and group conversations with unread badges (`99+` cap), read receipts, media sharing, and embedded link previews.
 - **Native Android Background Notifications**: Background polling via `JobScheduler` / `AlarmManager` with quick-action notification receivers backed by Android Keystore-encrypted session storage.
 
-### 3. Identity & Age Verification (18+ KYC — NDPA 2023)
-- **Strict 18+ Enforcement**: Server-side age verification enforced on registration.
-- **Pseudonymous Profiles**: Public handles and display names protect users' legal identities.
+### 3. Identity Verification & Trust (KYC — NDPA 2023)
+- **Account Verification & Trust Badges**: Optional government-backed identity verification for verified profiles, creator payouts, and trusted community status.
+- **Privacy-First Profiles**: Public handles and display names protect users' legal identities.
 - **Privacy-Minimized ID Verification**: Supports `NIN`, `International Passport`, `Driver's License`, and `Voter's Card` with salted HMAC-SHA256 hashing—**raw ID numbers are never stored in plaintext**. Adapter-ready for Nigerian KYC providers (Prembly, Smile ID, Youverify).
-- **Phase 2 Health Pass Schema**: `accredited_labs` and `health_passes` tables are provisioned for zero-disclosure sexual-health verification with MLSCN-accredited labs (storing only `VALID/EXPIRED` pass status and verification date—never raw lab results).
 
 ### 4. Real-World Meetup Safety, GPS Tracking & Emergency SOS
 - **Appointments & Safety Check-In**: Verified appointment booking with private venue notes shared only with trusted contacts during active check-ins.
@@ -218,7 +217,10 @@ Configure the following variables in your hosting provider (Vercel, Render, Rail
 
 ## Deployment
 
-### Multi-Service Web & API (`vercel.json`)
+### Render Blueprint (`render.yaml` — Recommended)
+- Single unified Node 22 Web Service (`boo-app`) that builds `client/dist` and serves both the Express 5 API (`/api/*`) and the React PWA (`/*`) from one URL with auto-generated production secrets.
+
+### Vercel Multi-Service (`vercel.json`)
 - **`client`** (`client/`, Vite SPA) — routed on `/(.*)`
 - **`server`** (`server/`, Express 5 API) — routed on `/api/(.*)`, `/p/(.*)`, `/u/(.*)`
 
@@ -227,7 +229,6 @@ The GitHub Actions workflow [`.github/workflows/android-apk.yml`](./.github/work
 
 ---
 
-## Compliance & Production Readiness (Nigeria)
-- **Legal Counsel**: Review platform positioning with Nigerian legal counsel under the Criminal Code Act / Penal Code and Cybercrimes Act.
-- **NDPA 2023**: Complete a Data Protection Impact Assessment (DPIA) with the Nigeria Data Protection Commission (NDPC) prior to live NIN/biometric KYC or Phase 2 health-pass verification.
+## Compliance & Production Readiness
+- **NDPA 2023**: Complete a Data Protection Impact Assessment (DPIA) with the Nigeria Data Protection Commission (NDPC) prior to live NIN/biometric KYC verification.
 - **Secrets Hygiene**: Rotate all production secrets (`BOO_TOKEN_SECRET`, `BOO_KYC_PEPPER`, `BOO_DM_KEY`, keystore passwords) and never enable `ALLOW_SANDBOX_WALLET` in production.
