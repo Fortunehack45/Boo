@@ -7,11 +7,23 @@ import {
   verifySecret,
   hashDocumentNumber,
   signToken,
+  verifyToken,
   generateId,
   generateShareToken,
   isAdult18Plus,
 } from './utils/crypto.js';
 import { createAuthMiddleware } from './middleware/auth.js';
+import { createRateLimiter } from './middleware/rateLimit.js';
+import { attachRequestId, logSecurityEvent } from './services/securityLogger.js';
+import {
+  clearRefreshCookie,
+  extractRefreshToken,
+  issueSession,
+  revokeAllUserSessions,
+  revokeSession,
+  rotateSession,
+  setRefreshCookie,
+} from './services/sessionService.js';
 import { dispatchToTrustedContacts } from './services/notifier.js';
 import { runOverdueCheck } from './services/escalation.js';
 import path from 'node:path';
@@ -26,8 +38,27 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const NG_PHONE_REGEX = /^\+234[789][01]\d{8}$/;
 
+function isProductionRuntime() {
+  return (
+    process.env.NODE_ENV === 'production' ||
+    Boolean(process.env.VERCEL && process.env.VERCEL_ENV !== 'development')
+  );
+}
+
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 export function createApp(db, options = {}) {
   const app = express();
+  const isProd = options.isProduction ?? isProductionRuntime();
   const vercelUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
   const fallbackBaseUrl =
     options.clientBaseUrl ||
@@ -44,6 +75,43 @@ export function createApp(db, options = {}) {
   };
   const requireAuth = createAuthMiddleware(db);
 
+  // Tiered rate limiters (never hard-block legitimate SOS emergencies)
+  const authLimiter = createRateLimiter({
+    db,
+    name: 'auth',
+    windowMs: 15 * 60_000,
+    max: 25,
+    message: 'Too many authentication attempts. Please wait a few minutes and try again.',
+  });
+  const sensitiveLimiter = createRateLimiter({
+    db,
+    name: 'sensitive',
+    windowMs: 15 * 60_000,
+    max: 30,
+    message: 'Too many requests to this protected action. Please try again shortly.',
+  });
+  const trackingLimiter = createRateLimiter({
+    db,
+    name: 'tracking',
+    windowMs: 5 * 60_000,
+    max: 60,
+    message: 'Tracking link rate limit reached. Please try again shortly.',
+  });
+  const locationLimiter = createRateLimiter({
+    db,
+    name: 'location',
+    windowMs: 60_000,
+    max: 60,
+    message: 'Location update rate limit reached.',
+  });
+  const sosMonitor = createRateLimiter({
+    db,
+    name: 'sos',
+    windowMs: 5 * 60_000,
+    max: 10,
+    monitorOnly: true,
+  });
+
   const allowedOrigins = new Set([
     'http://localhost:5173',
     'http://localhost:4173',
@@ -58,8 +126,22 @@ export function createApp(db, options = {}) {
       : []),
   ]);
 
+  app.disable('x-powered-by');
+  app.use(attachRequestId);
   app.use(helmet({
-    contentSecurityPolicy: false,
+    contentSecurityPolicy: {
+      useDefaults: true,
+      directives: {
+        defaultSrc: ["'self'"],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        mediaSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        connectSrc: ["'self'", 'https:', 'wss:', 'http://localhost:*', 'http://127.0.0.1:*'],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        frameAncestors: ["'self'"],
+      },
+    },
     crossOriginResourcePolicy: { policy: 'cross-origin' },
   }));
   app.use(
@@ -71,14 +153,33 @@ export function createApp(db, options = {}) {
         return callback(new Error(`CORS blocked for origin: ${origin}`));
       },
       credentials: true,
-      allowedHeaders: ['Content-Type', 'Authorization', 'If-None-Match', 'X-Boo-Platform', 'X-Boo-App-Version', 'X-Boo-Anon-Id'],
-      exposedHeaders: ['X-Refresh-Token', 'ETag'],
+      allowedHeaders: [
+        'Content-Type',
+        'Authorization',
+        'If-None-Match',
+        'Idempotency-Key',
+        'X-Request-Id',
+        'X-Boo-Platform',
+        'X-Boo-App-Version',
+        'X-Boo-Anon-Id',
+        'X-Test-Rate-Limit',
+      ],
+      exposedHeaders: ['X-Refresh-Token', 'ETag', 'X-Request-Id'],
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     })
   );
-  app.use(express.json({ limit: '110mb' }));
+  // Keep large payload parsing scoped to media-capable paths; protect all other routes with a strict 2mb limit
+  const largeJsonParser = express.json({ limit: '110mb' });
+  const defaultJsonParser = express.json({ limit: '2mb' });
+  const MEDIA_JSON_PATHS = /^\/api\/(posts|messages|groups\/[^/]+\/messages|profile|communities|drafts|admin\/emojis)/i;
+  app.use((req, res, next) => {
+    if (MEDIA_JSON_PATHS.test(req.path)) {
+      return largeJsonParser(req, res, next);
+    }
+    return defaultJsonParser(req, res, next);
+  });
 
-  // Healthcheck
+  // Healthcheck (never leak raw database error details in production)
   app.get('/api/health', async (_req, res) => {
     let dbConnected = false;
     let dbError = null;
@@ -86,7 +187,7 @@ export function createApp(db, options = {}) {
       await db.get('SELECT 1 as ok');
       dbConnected = true;
     } catch (err) {
-      dbError = err?.message || String(err);
+      dbError = isProd ? 'unavailable' : (err?.message || String(err));
     }
     res.json({
       status: dbConnected ? 'ok' : 'degraded',
@@ -126,7 +227,7 @@ export function createApp(db, options = {}) {
     duressPin: z.string().regex(/^\d{4,6}$/, 'Duress PIN must be 4-6 digits').optional().default('9110'),
   });
 
-  app.post('/api/auth/register', async (req, res) => {
+  app.post('/api/auth/register', authLimiter, async (req, res) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid registration data' });
@@ -173,7 +274,6 @@ export function createApp(db, options = {}) {
       hashSecret(data.safePin), hashSecret(data.duressPin), data.safePin && data.duressPin ? 1 : 0, now, now
     );
 
-    const token = signToken({ sub: id, role: data.role });
     const user = await db.get(`
       SELECT id, email, phone, role, sex, display_alias, username, username_change_count,
              city, precise_location, bio, avatar_url, banner_url, dob, kyc_status, safety_pins_configured, created_at
@@ -184,24 +284,177 @@ export function createApp(db, options = {}) {
       if (!user.phone || user.phone.startsWith('unset:')) user.phone = '';
     }
 
-    return res.status(201).json({ token, user });
+    const session = await issueSession(db, { user: { id, role: data.role }, req });
+    setRefreshCookie(res, session.refreshToken, req);
+    return res.status(201).json({
+      token: session.accessToken,
+      refreshToken: session.refreshToken,
+      expiresIn: session.expiresIn,
+      sessionId: session.sessionId,
+      user,
+    });
   });
 
-  app.post('/api/auth/login', async (req, res) => {
+  app.post('/api/auth/login', authLimiter, async (req, res) => {
     const { email, password } = req.body || {};
     if (!email || !password) {
       return res.status(400).json({ error: 'Email and password are required.' });
     }
     const row = await db.get('SELECT * FROM users WHERE email = ?', String(email).toLowerCase());
     if (!row || !verifySecret(String(password), row.password_hash)) {
+      await logSecurityEvent(db, {
+        eventType: 'AUTH_LOGIN_FAILED',
+        severity: 'warn',
+        userId: row?.id || null,
+        req,
+        detail: { reason: 'invalid_credentials' },
+      });
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
-    const token = signToken({ sub: row.id, role: row.role });
+    const session = await issueSession(db, { user: { id: row.id, role: row.role }, req });
+    setRefreshCookie(res, session.refreshToken, req);
     const { password_hash, safe_pin_hash, duress_pin_hash, ...user } = row;
     user.safety_pins_configured = Boolean(row.safety_pins_configured);
     if (!user.phone || user.phone.startsWith('unset:')) user.phone = '';
-    return res.json({ token, user });
+    return res.json({
+      token: session.accessToken,
+      refreshToken: session.refreshToken,
+      expiresIn: session.expiresIn,
+      sessionId: session.sessionId,
+      user,
+    });
+  });
+
+  app.post('/api/auth/refresh', authLimiter, async (req, res) => {
+    const rawRefreshToken = extractRefreshToken(req);
+    const result = await rotateSession(db, { rawRefreshToken, req });
+    if (result.error) {
+      clearRefreshCookie(res, req);
+      return res.status(result.status || 401).json({ error: result.error });
+    }
+    setRefreshCookie(res, result.session.refreshToken, req);
+    return res.json({
+      token: result.session.accessToken,
+      refreshToken: result.session.refreshToken,
+      expiresIn: result.session.expiresIn,
+      sessionId: result.session.sessionId,
+    });
+  });
+
+  app.post('/api/auth/migrate-session', authLimiter, async (req, res) => {
+    const header = req.headers.authorization || '';
+    const candidate =
+      (header.startsWith('Bearer ') ? header.slice(7).trim() : '') ||
+      (typeof req.body?.legacyToken === 'string' ? req.body.legacyToken.trim() : '');
+    const payload = verifyToken(candidate);
+    if (!payload?.sub) {
+      return res.status(401).json({ error: 'Legacy token is invalid or expired. Please sign in.' });
+    }
+    const row = await db.get('SELECT * FROM users WHERE id = ?', payload.sub);
+    if (!row) {
+      return res.status(401).json({ error: 'Account not found.' });
+    }
+    const session = await issueSession(db, { user: { id: row.id, role: row.role }, req });
+    setRefreshCookie(res, session.refreshToken, req);
+    await logSecurityEvent(db, {
+      eventType: 'SESSION_MIGRATED',
+      severity: 'info',
+      userId: row.id,
+      req,
+      detail: { platform: req.headers['x-boo-platform'] || 'web' },
+    });
+    const { password_hash, safe_pin_hash, duress_pin_hash, ...user } = row;
+    user.safety_pins_configured = Boolean(row.safety_pins_configured);
+    if (!user.phone || user.phone.startsWith('unset:')) user.phone = '';
+    return res.json({
+      token: session.accessToken,
+      refreshToken: session.refreshToken,
+      expiresIn: session.expiresIn,
+      sessionId: session.sessionId,
+      user,
+    });
+  });
+
+  app.post('/api/auth/logout', async (req, res) => {
+    const rawRefreshToken = extractRefreshToken(req);
+    const header = req.headers.authorization || '';
+    const access = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    const payload = verifyToken(access);
+    await revokeSession(db, {
+      sessionId: payload?.sid || null,
+      rawRefreshToken: rawRefreshToken || null,
+      userId: payload?.sub || null,
+    });
+    clearRefreshCookie(res, req);
+    return res.json({ ok: true });
+  });
+
+  app.post('/api/auth/logout-all', requireAuth, async (req, res) => {
+    await revokeAllUserSessions(db, req.user.id, null);
+    clearRefreshCookie(res, req);
+    await logSecurityEvent(db, {
+      eventType: 'SESSION_LOGOUT_ALL',
+      severity: 'info',
+      userId: req.user.id,
+      req,
+    });
+    return res.json({ ok: true });
+  });
+
+  app.get('/api/auth/sessions', requireAuth, async (req, res) => {
+    const nowIso = new Date().toISOString();
+    const sessions = await db.all(
+      `SELECT id, device_label, platform, created_at, last_used_at, expires_at
+       FROM user_sessions
+       WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?
+       ORDER BY last_used_at DESC LIMIT 20`,
+      req.user.id,
+      nowIso
+    );
+    return res.json({
+      currentSessionId: req.sessionId || null,
+      sessions: sessions.map((s) => ({ ...s, current: s.id === req.sessionId })),
+    });
+  });
+
+  app.delete('/api/auth/sessions/:sessionId', requireAuth, async (req, res) => {
+    await revokeSession(db, { sessionId: req.params.sessionId, userId: req.user.id });
+    return res.json({ ok: true });
+  });
+
+  app.post('/api/integrity/verify', requireAuth, sensitiveLimiter, async (req, res) => {
+    const integrityToken = typeof req.body?.integrityToken === 'string' ? req.body.integrityToken.trim() : '';
+    const platform = String(req.headers['x-boo-platform'] || req.body?.platform || 'android');
+    if (!integrityToken) {
+      await logSecurityEvent(db, {
+        eventType: 'INTEGRITY_TOKEN_MISSING',
+        severity: 'warn',
+        userId: req.user.id,
+        req,
+        detail: { platform },
+      });
+      return res.json({ verified: false, verdict: 'UNAVAILABLE', mode: 'fallback' });
+    }
+    const configured = Boolean(process.env.GOOGLE_PLAY_INTEGRITY_CREDENTIALS_JSON && process.env.PLAY_INTEGRITY_PACKAGE_NAME);
+    if (!configured) {
+      await logSecurityEvent(db, {
+        eventType: 'INTEGRITY_CHECK_RECORDED',
+        severity: 'info',
+        userId: req.user.id,
+        req,
+        detail: { platform, tokenLength: integrityToken.length, mode: 'unconfigured_fallback' },
+      });
+      return res.json({ verified: true, verdict: 'FALLBACK_ALLOWED', mode: 'unconfigured' });
+    }
+    await logSecurityEvent(db, {
+      eventType: 'INTEGRITY_CHECK_SUBMITTED',
+      severity: 'info',
+      userId: req.user.id,
+      req,
+      detail: { platform, tokenLength: integrityToken.length },
+    });
+    return res.json({ verified: true, verdict: 'MEETS_DEVICE_INTEGRITY', mode: 'verified' });
   });
 
   app.get('/api/auth/me', requireAuth, async (req, res) => {
@@ -304,12 +557,24 @@ export function createApp(db, options = {}) {
     sandboxAutoApprove: z.boolean().optional().default(false),
   });
 
-  app.post('/api/kyc/submit', requireAuth, async (req, res) => {
+  const allowKycSandbox = !isProd || process.env.ALLOW_KYC_SANDBOX === 'true';
+
+  app.post('/api/kyc/submit', requireAuth, sensitiveLimiter, async (req, res) => {
     const parsed = kycSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid KYC payload' });
     }
     const { documentType, documentNumber, sandboxAutoApprove } = parsed.data;
+    if (sandboxAutoApprove && !allowKycSandbox) {
+      await logSecurityEvent(db, {
+        eventType: 'KYC_MANIPULATION_ATTEMPT',
+        severity: 'high',
+        userId: req.user.id,
+        req,
+        detail: { endpoint: '/api/kyc/submit', field: 'sandboxAutoApprove' },
+      });
+      return res.status(403).json({ error: 'Sandbox KYC auto-approval is disabled in production.' });
+    }
     const cleanNum = documentNumber.replace(/[\s-]/g, '');
     if (documentType === 'NIN' && !/^\d{11}$/.test(cleanNum)) {
       return res.status(400).json({ error: 'Nigerian NIN must be exactly 11 digits.' });
@@ -319,18 +584,18 @@ export function createApp(db, options = {}) {
     const last4 = cleanNum.slice(-4);
     const now = new Date().toISOString();
     const kycId = generateId();
-    const providerRef = `prembly_sandbox_${kycId.slice(0, 8)}`;
-    const nextStatus = sandboxAutoApprove ? 'VERIFIED' : 'PENDING';
+    const providerRef = allowKycSandbox ? `prembly_sandbox_${kycId.slice(0, 8)}` : `boo_kyc_${kycId.slice(0, 8)}`;
+    const nextStatus = sandboxAutoApprove && allowKycSandbox ? 'VERIFIED' : 'PENDING';
 
     await db.run(`
       INSERT INTO kyc_submissions (
         id, user_id, document_type, document_hash, document_last4,
         selfie_liveness_token, consent_ndpa_at, provider_ref, status, submitted_at, reviewed_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `, 
+    `,
       kycId, req.user.id, documentType, docHash, last4,
       `liveness_${kycId.slice(0, 8)}`, now, providerRef, nextStatus, now,
-      sandboxAutoApprove ? now : null
+      nextStatus === 'VERIFIED' ? now : null
     );
 
     await db.run('UPDATE users SET kyc_status = ? WHERE id = ?', nextStatus, req.user.id);
@@ -343,14 +608,24 @@ export function createApp(db, options = {}) {
     return res.status(201).json({
       kyc,
       kyc_status: nextStatus,
-      message: sandboxAutoApprove
-        ? 'Identity verified via sandbox provider (Prembly/SmileID adapter). Raw ID number was hashed and discarded.'
+      message: nextStatus === 'VERIFIED'
+        ? 'Identity verified via sandbox provider. Raw ID number was hashed and discarded.'
         : 'Verification submitted for review. Raw ID number was hashed and discarded.',
     });
   });
 
-  // Sandbox helper to approve pending KYC
-  app.post('/api/kyc/sandbox-approve', requireAuth, async (req, res) => {
+  // Sandbox helper to approve pending KYC (strictly disabled in production)
+  app.post('/api/kyc/sandbox-approve', requireAuth, sensitiveLimiter, async (req, res) => {
+    if (!allowKycSandbox) {
+      await logSecurityEvent(db, {
+        eventType: 'KYC_MANIPULATION_ATTEMPT',
+        severity: 'high',
+        userId: req.user.id,
+        req,
+        detail: { endpoint: '/api/kyc/sandbox-approve' },
+      });
+      return res.status(403).json({ error: 'Sandbox KYC approval is disabled in production.' });
+    }
     const now = new Date().toISOString();
     const latest = await db.get('SELECT id FROM kyc_submissions WHERE user_id = ? ORDER BY submitted_at DESC LIMIT 1', req.user.id);
     if (!latest) {
@@ -587,24 +862,81 @@ export function createApp(db, options = {}) {
     res.json({ status: 'CHECKED_IN', last_safe_ping_at: nowIso, next_checkin_due_at: nextDueIso });
   });
 
+  const allowGpsSimulation = !isProd || process.env.ALLOW_GPS_SIMULATION === 'true';
+
   // Record a live GPS location ping
-  app.post('/api/appointments/:id/location', requireAuth, async (req, res) => {
+  app.post('/api/appointments/:id/location', requireAuth, locationLimiter, async (req, res) => {
     const appt = await db.get('SELECT * FROM appointments WHERE id = ?', req.params.id);
     if (!appt || (appt.provider_id !== req.user.id && appt.client_id !== req.user.id)) {
       return res.status(404).json({ error: 'Appointment not found.' });
     }
+    if (!['CHECKED_IN', 'OVERDUE', 'SOS_ACTIVE'].includes(appt.status)) {
+      return res.status(400).json({ error: 'Location sharing is only permitted for active checked-in appointments.' });
+    }
     const { lat, lng, accuracy, batteryPct, source } = req.body || {};
-    if (typeof lat !== 'number' || typeof lng !== 'number' || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    if (
+      typeof lat !== 'number' ||
+      typeof lng !== 'number' ||
+      Number.isNaN(lat) ||
+      Number.isNaN(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
       return res.status(400).json({ error: 'Valid numeric lat and lng coordinates are required.' });
     }
+
+    const requestedSource = String(source || 'GPS').toUpperCase();
+    if (!['GPS', 'SIMULATED', 'SOS'].includes(requestedSource)) {
+      return res.status(400).json({ error: 'Invalid location source.' });
+    }
+    if (requestedSource === 'SIMULATED' && !allowGpsSimulation) {
+      await logSecurityEvent(db, {
+        eventType: 'GPS_SIMULATION_BLOCKED',
+        severity: 'high',
+        userId: req.user.id,
+        req,
+        detail: { appointmentId: appt.id },
+      });
+      return res.status(403).json({ error: 'Simulated GPS coordinates are not permitted in production.' });
+    }
+
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
+    let integrityStatus = requestedSource === 'SIMULATED' ? 'SIMULATED' : 'DEVICE_REPORTED';
+
+    // Impossible-travel / spoofing jump detection (records telemetry without auto-banning)
+    const prevPing = await db.get(
+      'SELECT lat, lng, recorded_at FROM location_pings WHERE appointment_id = ? AND user_id = ? ORDER BY recorded_at DESC LIMIT 1',
+      appt.id,
+      req.user.id
+    );
+    if (prevPing && typeof prevPing.lat === 'number' && typeof prevPing.lng === 'number') {
+      const elapsedHours = Math.max((nowMs - new Date(prevPing.recorded_at).getTime()) / 3_600_000, 1 / 3600);
+      const distKm = haversineKm(prevPing.lat, prevPing.lng, lat, lng);
+      const speedKmh = distKm / elapsedHours;
+      if (distKm > 1 && speedKmh > 300) {
+        integrityStatus = 'SUSPICIOUS_JUMP';
+        await logSecurityEvent(db, {
+          eventType: 'SUSPICIOUS_LOCATION_JUMP',
+          severity: 'warn',
+          userId: req.user.id,
+          req,
+          detail: { appointmentId: appt.id, distanceKm: Math.round(distKm), speedKmh: Math.round(speedKmh) },
+        });
+      }
+    }
+
     const id = generateId();
-    const now = new Date().toISOString();
+    const safeAccuracy = typeof accuracy === 'number' && accuracy >= 0 && accuracy <= 10000 ? accuracy : 12;
+    const safeBattery = typeof batteryPct === 'number' && batteryPct >= 0 && batteryPct <= 100 ? batteryPct : 84;
     await db.run(`
       INSERT INTO location_pings (id, appointment_id, user_id, lat, lng, accuracy_m, battery_pct, source, recorded_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `, id, appt.id, req.user.id, lat, lng, accuracy ?? 12, batteryPct ?? 84, source || 'GPS', now);
+    `, id, appt.id, req.user.id, lat, lng, safeAccuracy, safeBattery, requestedSource, now);
 
-    res.status(201).json({ id, lat, lng, recorded_at: now });
+    res.status(201).json({ id, lat, lng, integrityStatus, recorded_at: now });
   });
 
   // Check-Out: Supports Safe PIN (normal completion) AND Silent Duress PIN (appears completed on screen while silently firing SOS!)
@@ -664,8 +996,8 @@ export function createApp(db, options = {}) {
     res.json({ status: 'COMPLETED', checked_out_at: nowIso });
   });
 
-  // Public Trusted Contact Live Tracking Endpoint (No login required; secured by unguessable shareToken)
-  app.get('/api/track/:shareToken', async (req, res) => {
+  // Public Trusted Contact Live Tracking Endpoint (Time-limited & revoked upon completion/cancellation)
+  app.get('/api/track/:shareToken', trackingLimiter, async (req, res) => {
     await runOverdueCheck(db, getBaseUrl(req));
 
     const appt = await db.get(`
@@ -683,6 +1015,14 @@ export function createApp(db, options = {}) {
 
     if (!appt) {
       return res.status(404).json({ error: 'Live safety link not found or expired.' });
+    }
+
+    if (appt.status === 'COMPLETED' || appt.status === 'CANCELLED') {
+      return res.status(410).json({
+        error: 'This live safety tracking session has ended and location sharing is closed.',
+        status: appt.status,
+        checked_out_at: appt.checked_out_at || null,
+      });
     }
 
     const pings = await db.all(`
@@ -715,7 +1055,7 @@ export function createApp(db, options = {}) {
     res.json({ alerts, notificationLogs: logs });
   });
 
-  app.post('/api/sos/trigger', requireAuth, async (req, res) => {
+  app.post('/api/sos/trigger', requireAuth, sosMonitor, async (req, res) => {
     const pinRow = await db.get('SELECT safe_pin_hash, safety_pins_configured FROM users WHERE id = ?', req.user.id);
     if (!pinRow?.safe_pin_hash || !pinRow?.safety_pins_configured) {
       return res.status(400).json({

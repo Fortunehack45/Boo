@@ -181,10 +181,75 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-// Never let native-storage restore block the first paint: render as soon as it finishes or after 1.5s.
+// Global drag-to-dismiss gesture for every bottom sheet dash handle across the app (.modal-sheet & .dd-sheet)
+if (typeof window !== 'undefined') {
+  let activeSheet: HTMLElement | null = null;
+  let startY = 0;
+  let lastDy = 0;
+
+  document.addEventListener(
+    'touchstart',
+    (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const sheet = target.closest('.modal-sheet, .dd-sheet') as HTMLElement | null;
+      if (!sheet) return;
+      const rect = sheet.getBoundingClientRect();
+      const touchY = e.touches[0]?.clientY ?? 0;
+      const isHandle = Boolean(target.closest('.dd-sheet-handle')) || (touchY - rect.top <= 48 && sheet.scrollTop <= 0);
+      if (!isHandle) return;
+      activeSheet = sheet;
+      startY = touchY;
+      lastDy = 0;
+      activeSheet.style.transition = 'none';
+    },
+    { passive: true }
+  );
+
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!activeSheet) return;
+      const dy = (e.touches[0]?.clientY ?? startY) - startY;
+      if (dy > 0) {
+        lastDy = Math.min(dy, window.innerHeight * 0.85);
+        activeSheet.style.transform = `translateY(${lastDy}px)`;
+      }
+    },
+    { passive: true }
+  );
+
+  const finishSheetDrag = () => {
+    if (!activeSheet) return;
+    const sheet = activeSheet;
+    const dy = lastDy;
+    activeSheet = null;
+    lastDy = 0;
+    sheet.style.transition = 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)';
+    if (dy > 85) {
+      sheet.style.transform = 'translateY(100%)';
+      window.setTimeout(() => {
+        const backdrop = sheet.closest('.modal-backdrop, .dd-backdrop') as HTMLElement | null;
+        sheet.style.transform = '';
+        sheet.style.transition = '';
+        backdrop?.click();
+      }, 160);
+    } else {
+      sheet.style.transform = '';
+      window.setTimeout(() => {
+        sheet.style.transition = '';
+      }, 210);
+    }
+  };
+
+  document.addEventListener('touchend', finishSheetDrag, { passive: true });
+  document.addEventListener('touchcancel', finishSheetDrag, { passive: true });
+}
+
+// Never let native-storage restore block the first paint: render as soon as it finishes or after 2.5s.
 const withTimeout = (p: Promise<unknown>, ms: number) =>
   Promise.race([p.catch(() => undefined), new Promise((r) => window.setTimeout(r, ms))]);
-void withTimeout(hydrateStoredToken(), 500).finally(() => {
+void withTimeout(hydrateStoredToken(), 2500).finally(() => {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BooErrorBoundary>

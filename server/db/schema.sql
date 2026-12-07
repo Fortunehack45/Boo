@@ -651,3 +651,50 @@ CREATE INDEX IF NOT EXISTS idx_post_drafts_user_status ON post_drafts(user_id, s
 CREATE INDEX IF NOT EXISTS idx_post_drafts_due ON post_drafts(status, scheduled_for);
 CREATE INDEX IF NOT EXISTS idx_post_drafts_reminders ON post_drafts(status, reminder_5m_sent, updated_at);
 
+CREATE TABLE IF NOT EXISTS user_sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  family_id TEXT NOT NULL,
+  refresh_token_hash TEXT UNIQUE NOT NULL,
+  device_label TEXT NOT NULL DEFAULT '',
+  platform TEXT NOT NULL DEFAULT 'web',
+  ip_hash TEXT NOT NULL DEFAULT '',
+  user_agent TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  last_used_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT,
+  replaced_by_id TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id, revoked_at);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_family ON user_sessions(family_id);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_hash ON user_sessions(refresh_token_hash);
+
+CREATE TABLE IF NOT EXISTS wallet_idempotency_keys (
+  idempotency_key TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL,
+  status_code INTEGER NOT NULL,
+  response_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_wallet_idemp_user ON wallet_idempotency_keys(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS security_events (
+  id TEXT PRIMARY KEY,
+  event_type TEXT NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'info',
+  user_id TEXT,
+  request_id TEXT NOT NULL DEFAULT '',
+  ip_hash TEXT NOT NULL DEFAULT '',
+  path TEXT NOT NULL DEFAULT '',
+  detail_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_security_events_type_time ON security_events(event_type, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_security_events_user_time ON security_events(user_id, created_at DESC);
+
+

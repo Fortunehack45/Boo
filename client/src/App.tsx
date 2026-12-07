@@ -43,10 +43,12 @@ import {
   getRealDevicePosition,
   getSavedAccounts,
   getStoredToken,
+  logoutSession,
   MAX_SAVED_ACCOUNTS,
   removeSavedAccount,
   setCached,
   setStoredToken,
+  switchToSavedAccount,
   upsertSavedAccount,
   type Appointment,
   type CommunitySummary,
@@ -1027,7 +1029,7 @@ export default function App() {
   }, [user?.id, activeAppt?.id]);
 
   useEffect(() => {
-    if (!simulatingGps || !activeAppt) return;
+    if (!import.meta.env.DEV || !simulatingGps || !activeAppt) return;
     let step = 0;
     const baseLat = activeAppt.last_lat ?? 6.4281;
     const baseLng = activeAppt.last_lng ?? 3.4219;
@@ -1321,10 +1323,16 @@ export default function App() {
       return;
     }
     const prevToken = getStoredToken();
-    setStoredToken(acct.token);
     setShowAccountsSheet(false);
     setAddAccountChoiceOpen(false);
     setSidebarOpen(false);
+    const switched = await switchToSavedAccount(acct.id);
+    if (!switched) {
+      if (prevToken) setStoredToken(prevToken);
+      showToast(`Please sign in again to switch to @${acct.username}.`, true);
+      startAddAccount('login');
+      return;
+    }
     setViewingProfileId(null);
     setActivePostId(null);
     setChatPeerId(null);
@@ -1356,21 +1364,25 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    const remaining = removeSavedAccount(user.id);
+    const loggedOutId = user.id;
+    await logoutSession(loggedOutId);
+    const remaining = removeSavedAccount(loggedOutId);
     setSavedAccounts(remaining);
     if (remaining.length > 0) {
-      setStoredToken(remaining[0].token);
-      setViewingProfileId(null);
-      setActivePostId(null);
-      setChatPeerId(null);
-      setTab('home');
-      try {
-        await refreshAll();
-        showToast(`Switched to @${remaining[0].username}`);
-        return;
-      } catch {
-        removeSavedAccount(remaining[0].id);
-        setSavedAccounts(getSavedAccounts());
+      const switched = await switchToSavedAccount(remaining[0].id);
+      if (switched) {
+        setViewingProfileId(null);
+        setActivePostId(null);
+        setChatPeerId(null);
+        setTab('home');
+        try {
+          await refreshAll();
+          showToast(`Switched to @${remaining[0].username}`);
+          return;
+        } catch {
+          removeSavedAccount(remaining[0].id);
+          setSavedAccounts(getSavedAccounts());
+        }
       }
     }
     setStoredToken(null);
@@ -2572,12 +2584,14 @@ export default function App() {
                         <button className="btn btn-secondary btn-sm" onClick={() => copyShareLink(activeAppt.share_token)}>
                           <Copy size={13} /> Copy Link
                         </button>
-                        <button
-                          className={`btn btn-sm ${simulatingGps ? 'btn-safe' : 'btn-secondary'}`}
-                          onClick={() => setSimulatingGps((v) => !v)}
-                        >
-                          <Navigation size={13} /> {simulatingGps ? 'GPS Sim: ON' : 'Sim GPS'}
-                        </button>
+                        {import.meta.env.DEV && (
+                          <button
+                            className={`btn btn-sm ${simulatingGps ? 'btn-safe' : 'btn-secondary'}`}
+                            onClick={() => setSimulatingGps((v) => !v)}
+                          >
+                            <Navigation size={13} /> {simulatingGps ? 'GPS Sim: ON' : 'Sim GPS'}
+                          </button>
+                        )}
                       </div>
                     </div>
                   ) : (

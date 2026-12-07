@@ -13,8 +13,9 @@ import {
 } from '../services/algorithm.js';
 import { registerCommunityGroupRoutes } from './community_group.js';
 import { loadMessageReactionDetails, loadMessageReactionsMap, toggleMessageReaction } from '../services/reactions.js';
-import { extractExternalLinkPreview, fetchExternalLinkPreview } from '../services/linkPreview.js';
+import { extractExternalLinkPreview, fetchExternalLinkPreview, fetchReaderArticle } from '../services/linkPreview.js';
 import { isPeerDmTyping, setDmTyping } from '../services/typing.js';
+import { logSecurityEvent } from '../services/securityLogger.js';
 
 const USERNAME_REGEX = /^[a-z0-9_]{3,15}$/;
 
@@ -3550,12 +3551,68 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.json({ wallet, transactions });
   });
 
+  const isProdWalletEnv =
+    process.env.NODE_ENV === 'production' ||
+    Boolean(process.env.VERCEL && process.env.VERCEL_ENV !== 'development');
+  const allowSandboxWallet = !isProdWalletEnv || process.env.ALLOW_SANDBOX_WALLET === 'true';
+
+  async function readWalletIdempotency(req, endpoint) {
+    const rawKey = String(req.headers['idempotency-key'] || '').trim();
+    if (!rawKey || rawKey.length > 128) return null;
+    const scopedKey = `${req.user.id}:${endpoint}:${rawKey}`;
+    try {
+      const existing = await db.get(
+        'SELECT status_code, response_json FROM wallet_idempotency_keys WHERE idempotency_key = ?',
+        scopedKey
+      );
+      if (existing) {
+        return { scopedKey, hit: true, statusCode: existing.status_code, payload: JSON.parse(existing.response_json) };
+      }
+    } catch {
+      // ignore
+    }
+    return { scopedKey, hit: false };
+  }
+
+  async function storeWalletIdempotency(scopedKey, userId, endpoint, statusCode, payload) {
+    if (!scopedKey) return;
+    try {
+      await db.run(
+        `INSERT INTO wallet_idempotency_keys (idempotency_key, user_id, endpoint, status_code, response_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+        scopedKey,
+        userId,
+        endpoint,
+        statusCode,
+        JSON.stringify(payload),
+        new Date().toISOString()
+      );
+    } catch {
+      // non-fatal
+    }
+  }
+
   const depositSchema = z.object({
     amountNgn: z.number().int().min(1000, 'Minimum deposit is ₦1,000').max(10000000),
     channel: z.enum(['Bank Transfer (NIP)', 'Virtual Account', 'USSD (*737# / *901#)', 'Paystack Transfer']).default('Bank Transfer (NIP)'),
   });
 
   app.post('/api/wallet/deposit', requireAuth, async (req, res) => {
+    if (!allowSandboxWallet) {
+      await logSecurityEvent(db, {
+        eventType: 'WALLET_SANDBOX_DEPOSIT_BLOCKED',
+        severity: 'high',
+        userId: req.user.id,
+        req,
+        detail: { endpoint: '/api/wallet/deposit' },
+      });
+      return res.status(403).json({
+        error: 'Direct wallet self-deposit is disabled in production. Complete payment via verified provider checkout.',
+      });
+    }
+    const idemp = await readWalletIdempotency(req, 'deposit');
+    if (idemp?.hit) return res.status(idemp.statusCode).json(idemp.payload);
+
     const parsed = depositSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid deposit amount' });
@@ -3563,7 +3620,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const { amountNgn, channel } = parsed.data;
     const wallet = await ensureWallet(req.user.id);
     const now = new Date().toISOString();
-    const ref = `AEG-DEP-${Math.floor(100000 + Math.random() * 900000)}`;
+    const ref = `BOO-DEP-${Math.floor(100000 + Math.random() * 900000)}`;
 
     await db.run(`
       UPDATE wallets SET available_balance_ngn = available_balance_ngn + ?, updated_at = ? WHERE user_id = ?
@@ -3575,7 +3632,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
     `, generateId(), req.user.id, amountNgn, ref, `Wallet deposit via ${channel}`, channel, now);
 
     const updated = await db.get('SELECT * FROM wallets WHERE user_id = ?', req.user.id);
-    res.status(201).json({ wallet: updated, reference: ref, previousBalance: wallet.available_balance_ngn });
+    const payload = { wallet: updated, reference: ref, previousBalance: wallet.available_balance_ngn };
+    await storeWalletIdempotency(idemp?.scopedKey, req.user.id, 'deposit', 201, payload);
+    res.status(201).json(payload);
   });
 
   const withdrawSchema = z.object({
@@ -3586,26 +3645,31 @@ export function registerSocialRoutes(app, db, requireAuth) {
   });
 
   app.post('/api/wallet/withdraw', requireAuth, async (req, res) => {
+    const idemp = await readWalletIdempotency(req, 'withdraw');
+    if (idemp?.hit) return res.status(idemp.statusCode).json(idemp.payload);
+
     const parsed = withdrawSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid withdrawal details' });
     }
     const { amountNgn, bankName, accountNumber, accountName } = parsed.data;
-    const wallet = await ensureWallet(req.user.id);
-    if (amountNgn > wallet.available_balance_ngn) {
-      return res.status(400).json({ error: 'Insufficient available balance for this withdrawal.' });
-    }
+    await ensureWallet(req.user.id);
 
     const now = new Date().toISOString();
     const last4 = accountNumber.slice(-4);
-    const ref = `AEG-WDR-${Math.floor(100000 + Math.random() * 900000)}`;
+    const ref = `BOO-WDR-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    await db.run(`
+    // Atomic conditional balance debit prevents TOCTOU double-spend races
+    const debit = await db.run(`
       UPDATE wallets
       SET available_balance_ngn = available_balance_ngn - ?,
           bank_name = ?, account_last4 = ?, account_name = ?, updated_at = ?
-      WHERE user_id = ?
-    `, amountNgn, bankName.trim(), last4, accountName.trim(), now, req.user.id);
+      WHERE user_id = ? AND available_balance_ngn >= ?
+    `, amountNgn, bankName.trim(), last4, accountName.trim(), now, req.user.id, amountNgn);
+
+    if (!debit?.changes) {
+      return res.status(400).json({ error: 'Insufficient available balance for this withdrawal.' });
+    }
 
     await db.run(`
       INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
@@ -3613,23 +3677,40 @@ export function registerSocialRoutes(app, db, requireAuth) {
     `, generateId(), req.user.id, amountNgn, ref, `Payout to ${bankName.trim()} •••• ${last4} (${accountName.trim()})`, now);
 
     const updated = await db.get('SELECT * FROM wallets WHERE user_id = ?', req.user.id);
-    res.status(201).json({ wallet: updated, reference: ref });
+    const payload = { wallet: updated, reference: ref };
+    await storeWalletIdempotency(idemp?.scopedKey, req.user.id, 'withdraw', 201, payload);
+    res.status(201).json(payload);
   });
 
   app.post('/api/wallet/release-pending', requireAuth, async (req, res) => {
+    if (!allowSandboxWallet) {
+      await logSecurityEvent(db, {
+        eventType: 'WALLET_SELF_RELEASE_BLOCKED',
+        severity: 'high',
+        userId: req.user.id,
+        req,
+        detail: { endpoint: '/api/wallet/release-pending' },
+      });
+      return res.status(403).json({
+        error: 'Pending escrow can only be released through payer confirmation or admin dispute resolution.',
+      });
+    }
     const wallet = await ensureWallet(req.user.id);
     if (wallet.pending_balance_ngn <= 0) {
       return res.status(400).json({ error: 'No pending escrow balance to release.' });
     }
     const amount = wallet.pending_balance_ngn;
     const now = new Date().toISOString();
-    const ref = `AEG-REL-${Math.floor(100000 + Math.random() * 900000)}`;
+    const ref = `BOO-REL-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    await db.run(`
+    const release = await db.run(`
       UPDATE wallets
-      SET available_balance_ngn = available_balance_ngn + ?, pending_balance_ngn = 0, updated_at = ?
-      WHERE user_id = ?
-    `, amount, now, req.user.id);
+      SET available_balance_ngn = available_balance_ngn + pending_balance_ngn, pending_balance_ngn = 0, updated_at = ?
+      WHERE user_id = ? AND pending_balance_ngn > 0
+    `, now, req.user.id);
+    if (!release?.changes) {
+      return res.status(400).json({ error: 'No pending escrow balance to release.' });
+    }
 
     await db.run(`
       UPDATE wallet_transactions SET status = 'COMPLETED' WHERE user_id = ? AND type = 'ESCROW_HOLD' AND status = 'PENDING'
@@ -3907,6 +3988,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
   });
 
   app.post('/api/wallet/transfer', requireAuth, async (req, res) => {
+    const idemp = await readWalletIdempotency(req, 'transfer');
+    if (idemp?.hit) return res.status(idemp.statusCode).json(idemp.payload);
+
     const parsed = transferSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid payment details' });
@@ -3918,27 +4002,32 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const recipient = await db.get('SELECT id, display_alias, username FROM users WHERE id = ?', recipientId);
     if (!recipient) return res.status(404).json({ error: 'Recipient not found.' });
 
-    const blocked = await { get: (...a) => db.get('SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)', ...a), all: (...a) => db.all('SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)', ...a), run: (...a) => db.run('SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)', ...a) }.get(req.user.id, recipientId, recipientId, req.user.id);
+    const blocked = await db.get(
+      'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)',
+      req.user.id, recipientId, recipientId, req.user.id
+    );
     if (blocked) {
       return res.status(403).json({ error: 'Payments are disabled for blocked conversations.' });
     }
 
-    const senderWallet = await ensureWallet(req.user.id);
+    await ensureWallet(req.user.id);
     await ensureWallet(recipientId);
-    if (amountNgn > senderWallet.available_balance_ngn) {
-      return res.status(400).json({ error: 'Insufficient wallet balance. Deposit funds in Wallet first.' });
-    }
 
     const now = new Date().toISOString();
-    const ref = `AEG-PAY-${Math.floor(100000 + Math.random() * 900000)}`;
+    const ref = `BOO-PAY-${Math.floor(100000 + Math.random() * 900000)}`;
     const cleanNote = note.trim();
 
-    // Deduct from sender
-    await db.run('UPDATE wallets SET available_balance_ngn = available_balance_ngn - ?, updated_at = ? WHERE user_id = ?', 
+    // Atomic conditional balance debit prevents TOCTOU double-spend races
+    const debit = await db.run(
+      'UPDATE wallets SET available_balance_ngn = available_balance_ngn - ?, updated_at = ? WHERE user_id = ? AND available_balance_ngn >= ?',
       amountNgn,
       now,
-      req.user.id
+      req.user.id,
+      amountNgn
     );
+    if (!debit?.changes) {
+      return res.status(400).json({ error: 'Insufficient wallet balance. Deposit funds in Wallet first.' });
+    }
     await db.run(`
       INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
       VALUES (?, ?, 'TRANSFER_OUT', ?, 'COMPLETED', ?, ?, ?, ?)
@@ -4021,7 +4110,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const updatedSenderWallet = await db.get('SELECT * FROM wallets WHERE user_id = ?', req.user.id);
     const message = await db.get('SELECT * FROM messages WHERE id = ?', msgId);
-    res.status(201).json({ reference: ref, wallet: updatedSenderWallet, escrow: escrowRecord, message: { ...message, escrow: escrowRecord } });
+    const payload = { reference: ref, wallet: updatedSenderWallet, escrow: escrowRecord, message: { ...message, escrow: escrowRecord } };
+    await storeWalletIdempotency(idemp?.scopedKey, req.user.id, 'transfer', 201, payload);
+    res.status(201).json(payload);
   });
 
   // Recipient marks service as delivered/rendered (notifies payer to confirm & release)
@@ -5000,6 +5091,19 @@ export function registerSocialRoutes(app, db, requireAuth) {
       return res.json({ preview: preview || null });
     } catch {
       return res.json({ preview: null });
+    }
+  });
+
+  app.get('/api/link-reader', requireAuth, async (req, res) => {
+    const rawUrl = String(req.query?.url || '').trim();
+    if (!rawUrl || rawUrl.length > 2000) {
+      return res.json({ article: null });
+    }
+    try {
+      const article = await fetchReaderArticle(rawUrl);
+      return res.json({ article: article || null });
+    } catch {
+      return res.json({ article: null });
     }
   });
 

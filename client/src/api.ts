@@ -669,16 +669,35 @@ export interface LocationPing {
   recorded_at: string;
 }
 
-const TOKEN_KEY = 'aegis_ng_token';
+const LEGACY_TOKEN_KEY = 'aegis_ng_token';
+const ACCOUNTS_KEY = 'boo_saved_accounts';
+export const MAX_SAVED_ACCOUNTS = 10;
 
-export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+// Short-lived access token lives strictly in JS memory (never persisted to localStorage or plaintext Preferences)
+let memoryAccessToken: string | null = null;
+// In-memory map of accountId -> refreshToken for active web session switching (never written to localStorage)
+const memoryAccountRefreshTokens = new Map<string, string>();
+let inflightRefresh: Promise<string | null> | null = null;
+
+interface BooSecureStoragePluginInterface {
+  get(opts: { key: string }): Promise<{ value: string | null }>;
+  set(opts: { key: string; value: string }): Promise<void>;
+  remove(opts: { key: string }): Promise<void>;
+  clear(): Promise<void>;
 }
 
-// The Android WebView can lose localStorage (storage pressure, OS data clean-ups), which used to
-// look like a random sign-out. On native we mirror the session token into Android's
-// SharedPreferences (via Capacitor Preferences) and restore it at startup when needed.
-async function nativePrefs() {
+async function getNativeSecureStorage(): Promise<BooSecureStoragePluginInterface | null> {
+  try {
+    const { Capacitor, registerPlugin } = await import('@capacitor/core');
+    if (!Capacitor.isNativePlatform()) return null;
+    const plugin = registerPlugin<BooSecureStoragePluginInterface>('BooSecureStorage');
+    return plugin;
+  } catch {
+    return null;
+  }
+}
+
+async function getLegacyNativePrefs() {
   try {
     const { Capacitor } = await import('@capacitor/core');
     if (!Capacitor.isNativePlatform()) return null;
@@ -689,8 +708,9 @@ async function nativePrefs() {
   }
 }
 
-const ACCOUNTS_KEY = 'boo_saved_accounts';
-export const MAX_SAVED_ACCOUNTS = 10;
+export function getStoredToken(): string | null {
+  return memoryAccessToken;
+}
 
 export interface SavedAccount {
   id: string;
@@ -700,7 +720,8 @@ export interface SavedAccount {
   kyc_status?: string;
   org_verified?: boolean;
   affiliated_org?: AffiliatedOrg | null;
-  token: string;
+  /** Kept optional for type compatibility; NEVER persisted to localStorage or plaintext storage. */
+  token?: string;
 }
 
 export function getSavedAccounts(): SavedAccount[] {
@@ -708,23 +729,74 @@ export function getSavedAccounts(): SavedAccount[] {
     const raw = localStorage.getItem(ACCOUNTS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((a) => a && a.id && a.token).slice(0, MAX_SAVED_ACCOUNTS) : [];
+    if (!Array.isArray(parsed)) return [];
+    // Strip any legacy plaintext `token` field if present on read
+    return parsed
+      .filter((a) => a && a.id && a.username)
+      .map((a) => ({
+        id: String(a.id),
+        username: String(a.username),
+        display_alias: String(a.display_alias || a.username),
+        avatar_url: String(a.avatar_url || ''),
+        kyc_status: a.kyc_status,
+        org_verified: Boolean(a.org_verified),
+        affiliated_org: a.affiliated_org || null,
+      }))
+      .slice(0, MAX_SAVED_ACCOUNTS);
   } catch {
     return [];
   }
 }
 
-function persistSavedAccounts(accounts: SavedAccount[]) {
+function persistSavedAccountsMetadata(accounts: SavedAccount[]) {
   try {
-    const json = JSON.stringify(accounts);
-    localStorage.setItem(ACCOUNTS_KEY, json);
-    void nativePrefs().then((prefs) => prefs?.set({ key: ACCOUNTS_KEY, value: json })).catch(() => {});
+    // Only persist non-sensitive display metadata — NEVER persist tokens!
+    const safeMeta = accounts.map(({ id, username, display_alias, avatar_url, kyc_status, org_verified, affiliated_org }) => ({
+      id,
+      username,
+      display_alias,
+      avatar_url,
+      kyc_status,
+      org_verified: Boolean(org_verified),
+      affiliated_org: affiliated_org || null,
+    }));
+    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(safeMeta));
   } catch {
     // Ignore storage quota errors
   }
 }
 
-export function upsertSavedAccount(user: User, token: string): SavedAccount[] {
+export function setSessionCredentials(accessToken: string | null, refreshToken?: string | null, userId?: string | null) {
+  memoryAccessToken = accessToken || null;
+  if (refreshToken && userId) {
+    memoryAccountRefreshTokens.set(userId, refreshToken);
+  }
+  void getNativeSecureStorage().then(async (store) => {
+    if (!store) return;
+    if (refreshToken) {
+      await store.set({ key: 'active_refresh_token', value: refreshToken }).catch(() => {});
+      if (userId) {
+        await store.set({ key: `account_rt_${userId}`, value: refreshToken }).catch(() => {});
+      }
+    } else if (accessToken === null) {
+      await store.remove({ key: 'active_refresh_token' }).catch(() => {});
+    }
+  });
+}
+
+export function setStoredToken(token: string | null) {
+  memoryAccessToken = token || null;
+  if (!token) {
+    try {
+      localStorage.removeItem(LEGACY_TOKEN_KEY);
+    } catch {
+      // ignore
+    }
+    void getNativeSecureStorage().then((store) => store?.remove({ key: 'active_refresh_token' }).catch(() => {}));
+  }
+}
+
+export function upsertSavedAccount(user: User, _token?: string | null, refreshToken?: string | null): SavedAccount[] {
   const existing = getSavedAccounts().filter((a) => a.id !== user.id);
   const entry: SavedAccount = {
     id: user.id,
@@ -734,52 +806,202 @@ export function upsertSavedAccount(user: User, token: string): SavedAccount[] {
     kyc_status: user.kyc_status,
     org_verified: Boolean(user.org_verified),
     affiliated_org: user.affiliated_org || null,
-    token,
   };
   const next = [entry, ...existing].slice(0, MAX_SAVED_ACCOUNTS);
-  persistSavedAccounts(next);
+  persistSavedAccountsMetadata(next);
+  if (refreshToken) {
+    memoryAccountRefreshTokens.set(user.id, refreshToken);
+    void getNativeSecureStorage().then((store) =>
+      store?.set({ key: `account_rt_${user.id}`, value: refreshToken }).catch(() => {})
+    );
+  }
   return next;
 }
 
 export function removeSavedAccount(userId: string): SavedAccount[] {
   const next = getSavedAccounts().filter((a) => a.id !== userId);
-  persistSavedAccounts(next);
+  persistSavedAccountsMetadata(next);
+  memoryAccountRefreshTokens.delete(userId);
+  void getNativeSecureStorage().then((store) =>
+    store?.remove({ key: `account_rt_${userId}` }).catch(() => {})
+  );
   return next;
 }
 
-export async function hydrateStoredToken(): Promise<void> {
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
+function buildUrl(path: string) {
+  return path.startsWith('/') && API_BASE ? `${API_BASE}${path}` : path;
+}
+
+export async function refreshAccessToken(explicitRefreshToken?: string | null, accountUserId?: string | null): Promise<string | null> {
+  if (!explicitRefreshToken && inflightRefresh) return inflightRefresh;
+
+  const task = (async () => {
+    try {
+      let rt = explicitRefreshToken || null;
+      const store = await getNativeSecureStorage();
+      if (!rt && store) {
+        const key = accountUserId ? `account_rt_${accountUserId}` : 'active_refresh_token';
+        const res = await store.get({ key }).catch(() => ({ value: null }));
+        rt = res?.value || null;
+      }
+      if (!rt && accountUserId) {
+        rt = memoryAccountRefreshTokens.get(accountUserId) || null;
+      }
+
+      const res = await fetch(buildUrl('/api/auth/refresh'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Boo-Platform': store ? 'android' : 'web',
+        },
+        body: JSON.stringify(rt ? { refreshToken: rt } : {}),
+      });
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => ({}));
+      if (data?.token) {
+        setSessionCredentials(data.token, data.refreshToken || null, accountUserId || null);
+        return String(data.token);
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      if (!explicitRefreshToken) inflightRefresh = null;
+    }
+  })();
+
+  if (!explicitRefreshToken) inflightRefresh = task;
+  return task;
+}
+
+export async function switchToSavedAccount(accountId: string): Promise<boolean> {
+  const fresh = await refreshAccessToken(null, accountId);
+  return Boolean(fresh);
+}
+
+export async function logoutSession(userId?: string | null): Promise<void> {
   try {
-    const prefs = await nativePrefs();
-    if (!prefs) return;
-    const local = localStorage.getItem(TOKEN_KEY);
-    if (local) {
-      void prefs.set({ key: TOKEN_KEY, value: local }).catch(() => {});
-    } else {
-      const { value } = await prefs.get({ key: TOKEN_KEY });
-      if (value) localStorage.setItem(TOKEN_KEY, value);
-    }
-    const localAccts = localStorage.getItem(ACCOUNTS_KEY);
-    if (localAccts) {
-      void prefs.set({ key: ACCOUNTS_KEY, value: localAccts }).catch(() => {});
-    } else {
-      const { value: acctsVal } = await prefs.get({ key: ACCOUNTS_KEY });
-      if (acctsVal) localStorage.setItem(ACCOUNTS_KEY, acctsVal);
-    }
-  } catch {
-    // Never block app start on storage issues
+    const store = await getNativeSecureStorage();
+    const rt = store
+      ? (await store.get({ key: userId ? `account_rt_${userId}` : 'active_refresh_token' }).catch(() => ({ value: null })))?.value
+      : (userId ? memoryAccountRefreshTokens.get(userId) : null);
+    await fetch(buildUrl('/api/auth/logout'), {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(memoryAccessToken ? { Authorization: `Bearer ${memoryAccessToken}` } : {}),
+      },
+      body: JSON.stringify(rt ? { refreshToken: rt } : {}),
+    }).catch(() => {});
+  } finally {
+    setSessionCredentials(null, null, userId || null);
   }
 }
 
-export function setStoredToken(token: string | null) {
-  if (token) localStorage.setItem(TOKEN_KEY, token);
-  else localStorage.removeItem(TOKEN_KEY);
-  void nativePrefs().then((prefs) => {
-    if (!prefs) return;
-    return token ? prefs.set({ key: TOKEN_KEY, value: token }) : prefs.remove({ key: TOKEN_KEY });
-  }).catch(() => {});
-}
+/**
+ * Startup session hydration & one-time legacy plaintext credential migration:
+ * 1. Detects any legacy `aegis_ng_token` or `boo_saved_accounts[].token` in localStorage / Preferences.
+ * 2. Exchanges valid legacy token via POST /api/auth/migrate-session into Keystore / HttpOnly cookie.
+ * 3. Permanently scrubs all plaintext tokens from localStorage and Capacitor Preferences.
+ * 4. Otherwise restores session via POST /api/auth/refresh (Keystore on Android / HttpOnly cookie on Web).
+ */
+export async function hydrateStoredToken(): Promise<void> {
+  try {
+    const store = await getNativeSecureStorage();
+    const legacyPrefs = await getLegacyNativePrefs();
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+    // 1. Check for legacy plaintext token
+    let legacyToken: string | null = null;
+    try {
+      legacyToken = localStorage.getItem(LEGACY_TOKEN_KEY);
+    } catch {
+      // ignore
+    }
+    if (!legacyToken && legacyPrefs) {
+      const { value } = await legacyPrefs.get({ key: LEGACY_TOKEN_KEY }).catch(() => ({ value: null }));
+      legacyToken = value || null;
+    }
+
+    // Also scrub any plaintext `.token` fields from legacy boo_saved_accounts
+    try {
+      const rawAccts = localStorage.getItem(ACCOUNTS_KEY);
+      if (rawAccts && rawAccts.includes('"token"')) {
+        const parsed = JSON.parse(rawAccts);
+        if (Array.isArray(parsed)) {
+          if (store) {
+            for (const a of parsed) {
+              if (a?.id && a?.token) {
+                try {
+                  const mig = await fetch(buildUrl('/api/auth/migrate-session'), {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: { 'Content-Type': 'application/json', 'X-Boo-Platform': 'android' },
+                    body: JSON.stringify({ legacyToken: a.token }),
+                  });
+                  if (mig.ok) {
+                    const mData = await mig.json().catch(() => ({}));
+                    if (mData?.refreshToken) {
+                      await store.set({ key: `account_rt_${a.id}`, value: mData.refreshToken }).catch(() => {});
+                    }
+                  }
+                } catch {
+                  // ignore individual account migration failure
+                }
+              }
+            }
+          }
+          persistSavedAccountsMetadata(getSavedAccounts());
+        }
+      }
+      if (legacyPrefs) {
+        void legacyPrefs.remove({ key: ACCOUNTS_KEY }).catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
+
+    if (legacyToken) {
+      try {
+        const res = await fetch(buildUrl('/api/auth/migrate-session'), {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Boo-Platform': store ? 'android' : 'web',
+          },
+          body: JSON.stringify({ legacyToken }),
+        });
+        if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (data?.token) {
+            setSessionCredentials(data.token, data.refreshToken || null, data.user?.id || null);
+          }
+        }
+      } catch {
+        // If offline or migration fails, fail securely without keeping plaintext
+      } finally {
+        try {
+          localStorage.removeItem(LEGACY_TOKEN_KEY);
+        } catch {
+          // ignore
+        }
+        if (legacyPrefs) {
+          void legacyPrefs.remove({ key: LEGACY_TOKEN_KEY }).catch(() => {});
+        }
+      }
+      if (memoryAccessToken) return;
+    }
+
+    // 2. Normal startup: obtain short-lived in-memory access token via rotating refresh
+    await refreshAccessToken();
+  } catch {
+    // Never trap startup in an endless loading screen
+  }
+}
 
 export class ApiError extends Error {
   status: number;
@@ -789,30 +1011,33 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiRequest<T>(path: string, options: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
-  const { method = 'GET', body, auth = true } = options;
+export async function apiRequest<T>(
+  path: string,
+  options: { method?: string; body?: unknown; auth?: boolean; idempotencyKey?: string; _retried?: boolean } = {}
+): Promise<T> {
+  const { method = 'GET', body, auth = true, idempotencyKey, _retried = false } = options;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (idempotencyKey) {
+    headers['Idempotency-Key'] = idempotencyKey;
+  }
   if (auth) {
     const token = getStoredToken();
     if (token) headers.Authorization = `Bearer ${token}`;
   }
 
-  const url = path.startsWith('/') && API_BASE ? `${API_BASE}${path}` : path;
+  const url = buildUrl(path);
   const res = await fetch(url, {
     method,
+    credentials: 'include',
     headers,
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
 
-  const refreshed = res.headers.get('X-Refresh-Token');
-  if (refreshed && auth) {
-    const prevToken = getStoredToken();
-    setStoredToken(refreshed);
-    if (prevToken) {
-      const accts = getSavedAccounts();
-      if (accts.some((a) => a.token === prevToken)) {
-        persistSavedAccounts(accts.map((a) => (a.token === prevToken ? { ...a, token: refreshed } : a)));
-      }
+  // Automatic silent refresh & single retry when a short-lived 15-min access token expires
+  if (res.status === 401 && auth && !_retried && !path.startsWith('/api/auth/')) {
+    const refreshedToken = await refreshAccessToken();
+    if (refreshedToken) {
+      return apiRequest<T>(path, { ...options, _retried: true });
     }
   }
 

@@ -1,7 +1,30 @@
 import crypto from 'node:crypto';
 
-const TOKEN_SECRET = process.env.AEGIS_TOKEN_SECRET || 'aegis-ng-dev-secret-change-in-production';
-const KYC_PEPPER = process.env.AEGIS_KYC_PEPPER || 'aegis-ng-kyc-pepper-change-in-production';
+const IS_PROD =
+  process.env.NODE_ENV === 'production' ||
+  Boolean(process.env.VERCEL && process.env.VERCEL_ENV === 'production');
+
+const DEV_TOKEN_SECRET = 'aegis-ng-dev-secret-change-in-production';
+const DEV_KYC_PEPPER = 'aegis-ng-kyc-pepper-change-in-production';
+const DEV_DM_KEY = 'boo-ng-dm-encryption-key-2026-dev';
+
+const TOKEN_SECRET = process.env.BOO_TOKEN_SECRET || process.env.AEGIS_TOKEN_SECRET || DEV_TOKEN_SECRET;
+const KYC_PEPPER = process.env.BOO_KYC_PEPPER || process.env.AEGIS_KYC_PEPPER || DEV_KYC_PEPPER;
+const DEFAULT_DM_KEY = process.env.BOO_DM_KEY || process.env.AEGIS_DM_KEY || DEV_DM_KEY;
+
+// Warn loudly (or fail fast if STRICT_PROD_SECRETS=1) when dev defaults are used in production
+if (IS_PROD && (TOKEN_SECRET === DEV_TOKEN_SECRET || KYC_PEPPER === DEV_KYC_PEPPER || DEFAULT_DM_KEY === DEV_DM_KEY)) {
+  const msg = '[BOO SECURITY] Production deployment is missing BOO_TOKEN_SECRET / BOO_KYC_PEPPER / BOO_DM_KEY env vars.';
+  if (process.env.STRICT_PROD_SECRETS === '1') {
+    throw new Error(msg);
+  } else {
+    console.error(msg);
+  }
+}
+
+export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60; // 15 minutes
+export const REFRESH_TOKEN_TTL_DAYS = 30;
+export const REFRESH_COOKIE_NAME = 'boo_rt';
 
 export function hashSecret(value) {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -27,10 +50,12 @@ export function hashDocumentNumber(docType, rawNumber) {
   return crypto.createHmac('sha256', KYC_PEPPER).update(normalized).digest('hex');
 }
 
-export function signToken(payload, ttlSeconds = 60 * 60 * 24 * 90) {
+export function signToken(payload, ttlSeconds = ACCESS_TOKEN_TTL_SECONDS) {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
-  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
-  const body = Buffer.from(JSON.stringify({ ...payload, exp })).toString('base64url');
+  const nowSec = Math.floor(Date.now() / 1000);
+  const exp = nowSec + ttlSeconds;
+  const jti = payload.jti || crypto.randomBytes(12).toString('base64url');
+  const body = Buffer.from(JSON.stringify({ ...payload, jti, iat: nowSec, exp })).toString('base64url');
   const sig = crypto.createHmac('sha256', TOKEN_SECRET).update(`${header}.${body}`).digest('base64url');
   return `${header}.${body}.${sig}`;
 }
@@ -55,12 +80,44 @@ export function verifyToken(token) {
   }
 }
 
+export function generateRefreshToken() {
+  return `brt_${crypto.randomBytes(32).toString('base64url')}`;
+}
+
+export function hashRefreshToken(rawToken) {
+  return crypto.createHmac('sha256', TOKEN_SECRET).update(String(rawToken || '')).digest('hex');
+}
+
+export function hashIp(ip) {
+  if (!ip) return '';
+  return crypto.createHmac('sha256', TOKEN_SECRET).update(String(ip)).digest('hex').slice(0, 24);
+}
+
+export function parseCookies(cookieHeader) {
+  const out = {};
+  if (!cookieHeader || typeof cookieHeader !== 'string') return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
+      }
+    }
+  }
+  return out;
+}
+
 export function generateId() {
   return crypto.randomUUID();
 }
 
 export function generateShareToken() {
-  return crypto.randomBytes(12).toString('base64url');
+  return crypto.randomBytes(16).toString('base64url');
 }
 
 export function isAdult18Plus(dobStr) {
@@ -74,8 +131,6 @@ export function isAdult18Plus(dobStr) {
   }
   return age >= 18;
 }
-
-const DEFAULT_DM_KEY = process.env.AEGIS_DM_KEY || 'boo-ng-dm-encryption-key-2026-dev';
 
 function deriveAesKey(secret) {
   return crypto.createHash('sha256').update(String(secret)).digest();
@@ -108,4 +163,3 @@ export function decryptMessage(payload, keySecret = DEFAULT_DM_KEY) {
     return '[Unable to decrypt — invalid key]';
   }
 }
-

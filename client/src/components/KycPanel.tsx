@@ -19,11 +19,12 @@ const DOC_TYPE_OPTIONS = [
 ];
 
 export function KycPanel({ user, kyc, healthPass, onRefresh, onToast }: KycPanelProps) {
+  const isDevBuild = import.meta.env.DEV;
   const [documentType, setDocumentType] = useState<'NIN' | 'DRIVERS_LICENSE' | 'INTL_PASSPORT' | 'VOTERS_CARD'>('NIN');
   const [documentNumber, setDocumentNumber] = useState('');
   const [selfieLivenessConfirmed, setSelfieLivenessConfirmed] = useState(true);
   const [consentNdpa, setConsentNdpa] = useState(true);
-  const [sandboxAutoApprove, setSandboxAutoApprove] = useState(true);
+  const [sandboxAutoApprove, setSandboxAutoApprove] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -37,7 +38,7 @@ export function KycPanel({ user, kyc, healthPass, onRefresh, onToast }: KycPanel
           documentNumber,
           selfieLivenessConfirmed,
           consentNdpa,
-          sandboxAutoApprove,
+          ...(isDevBuild && sandboxAutoApprove ? { sandboxAutoApprove: true } : {}),
         },
       });
       setDocumentNumber('');
@@ -51,6 +52,7 @@ export function KycPanel({ user, kyc, healthPass, onRefresh, onToast }: KycPanel
   };
 
   const handleSandboxApprove = async () => {
+    if (!isDevBuild) return;
     setBusy(true);
     try {
       await apiRequest('/api/kyc/sandbox-approve', { method: 'POST' });
@@ -103,9 +105,9 @@ export function KycPanel({ user, kyc, healthPass, onRefresh, onToast }: KycPanel
             </div>
           </>
         )}
-        {user.kyc_status === 'PENDING' && (
+        {isDevBuild && user.kyc_status === 'PENDING' && (
           <button className="btn btn-safe btn-sm btn-block" style={{ marginTop: 12 }} onClick={handleSandboxApprove} disabled={busy}>
-            <CheckCircle2 size={14} /> Approve via Sandbox Provider
+            <CheckCircle2 size={14} /> Approve via Sandbox Provider (Dev Only)
           </button>
         )}
       </div>
@@ -144,10 +146,12 @@ export function KycPanel({ user, kyc, healthPass, onRefresh, onToast }: KycPanel
             <input type="checkbox" checked={consentNdpa} onChange={(e) => setConsentNdpa(e.target.checked)} style={{ marginTop: 3 }} />
             <span>I consent to privacy-minimized verification under NDPA 2023.</span>
           </label>
-          <label className="row" style={{ fontSize: 12.5, color: 'var(--ink-secondary)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={sandboxAutoApprove} onChange={(e) => setSandboxAutoApprove(e.target.checked)} />
-            <span>Sandbox Mode: Instant verification approval</span>
-          </label>
+          {isDevBuild && (
+            <label className="row" style={{ fontSize: 12.5, color: 'var(--ink-secondary)', cursor: 'pointer' }}>
+              <input type="checkbox" checked={sandboxAutoApprove} onChange={(e) => setSandboxAutoApprove(e.target.checked)} />
+              <span>Sandbox Mode (Dev Only): Instant verification approval</span>
+            </label>
+          )}
           <button id="btn-kyc-submit" className="btn btn-primary btn-block" type="submit" disabled={busy}>
             <Lock size={14} /> {busy ? 'Verifying…' : 'Verify Identity Securely'}
           </button>

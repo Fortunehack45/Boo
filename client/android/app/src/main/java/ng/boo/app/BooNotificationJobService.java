@@ -144,7 +144,8 @@ public class BooNotificationJobService extends JobService {
     try {
       SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
       String apiBase = prefs.getString(KEY_API_BASE, "");
-      String token = prefs.getString(KEY_AUTH_TOKEN, "");
+      String token = BooSecureStorage.getString(context, KEY_AUTH_TOKEN);
+      if (token == null) token = "";
       if (apiBase == null || apiBase.isEmpty() || token == null || token.isEmpty()) {
         return;
       }

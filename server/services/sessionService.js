@@ -1,0 +1,219 @@
+import {
+  ACCESS_TOKEN_TTL_SECONDS,
+  REFRESH_COOKIE_NAME,
+  REFRESH_TOKEN_TTL_DAYS,
+  generateId,
+  generateRefreshToken,
+  hashIp,
+  hashRefreshToken,
+  parseCookies,
+  signToken,
+} from '../utils/crypto.js';
+import { getClientIp, logSecurityEvent } from './securityLogger.js';
+
+const IS_PROD =
+  process.env.NODE_ENV === 'production' ||
+  Boolean(process.env.VERCEL);
+
+export function setRefreshCookie(res, refreshToken, req) {
+  const isHttps =
+    IS_PROD ||
+    req?.secure ||
+    req?.headers?.['x-forwarded-proto'] === 'https';
+  const maxAgeSec = REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60;
+  const parts = [
+    `${REFRESH_COOKIE_NAME}=${encodeURIComponent(refreshToken)}`,
+    'HttpOnly',
+    'Path=/api/auth',
+    `Max-Age=${maxAgeSec}`,
+    isHttps ? 'SameSite=None' : 'SameSite=Lax',
+  ];
+  if (isHttps) parts.push('Secure');
+  res.append('Set-Cookie', parts.join('; '));
+}
+
+export function clearRefreshCookie(res, req) {
+  const isHttps =
+    IS_PROD ||
+    req?.secure ||
+    req?.headers?.['x-forwarded-proto'] === 'https';
+  const parts = [
+    `${REFRESH_COOKIE_NAME}=`,
+    'HttpOnly',
+    'Path=/api/auth',
+    'Max-Age=0',
+    isHttps ? 'SameSite=None' : 'SameSite=Lax',
+  ];
+  if (isHttps) parts.push('Secure');
+  res.append('Set-Cookie', parts.join('; '));
+}
+
+export function extractRefreshToken(req) {
+  const fromBody = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken.trim() : '';
+  if (fromBody) return fromBody;
+  const cookies = parseCookies(req.headers?.cookie || '');
+  return cookies[REFRESH_COOKIE_NAME] || '';
+}
+
+export async function issueSession(db, { user, req, familyId = null }) {
+  const sessionId = generateId();
+  const resolvedFamily = familyId || generateId();
+  const refreshToken = generateRefreshToken();
+  const refreshHash = hashRefreshToken(refreshToken);
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const expiresIso = new Date(now.getTime() + REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const platform = String(req?.headers?.['x-boo-platform'] || req?.body?.platform || 'web').slice(0, 32);
+  const userAgent = String(req?.headers?.['user-agent'] || '').slice(0, 180);
+  const deviceLabel = String(req?.body?.deviceLabel || (platform === 'android' ? 'Boo Android' : 'Boo Web')).slice(0, 80);
+  const ipHash = req ? hashIp(getClientIp(req)) : '';
+
+  await db.run(
+    `INSERT INTO user_sessions
+      (id, user_id, family_id, refresh_token_hash, device_label, platform, ip_hash, user_agent, created_at, last_used_at, expires_at, revoked_at, replaced_by_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
+    sessionId,
+    user.id,
+    resolvedFamily,
+    refreshHash,
+    deviceLabel,
+    platform,
+    ipHash,
+    userAgent,
+    nowIso,
+    nowIso,
+    expiresIso
+  );
+
+  const accessToken = signToken(
+    { sub: user.id, role: user.role, sid: sessionId },
+    ACCESS_TOKEN_TTL_SECONDS
+  );
+
+  return {
+    sessionId,
+    familyId: resolvedFamily,
+    accessToken,
+    refreshToken,
+    expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+    expiresAt: expiresIso,
+  };
+}
+
+/**
+ * Rotates a refresh token.
+ * If an already-rotated or revoked token from the family is presented, revokes the ENTIRE
+ * token family immediately (refresh-token reuse detection) and logs a high-severity security event.
+ */
+export async function rotateSession(db, { rawRefreshToken, req }) {
+  if (!rawRefreshToken) {
+    return { error: 'Refresh token required', status: 401 };
+  }
+  const tokenHash = hashRefreshToken(rawRefreshToken);
+  const sess = await db.get('SELECT * FROM user_sessions WHERE refresh_token_hash = ?', tokenHash);
+  if (!sess) {
+    await logSecurityEvent(db, {
+      eventType: 'REFRESH_TOKEN_INVALID',
+      severity: 'warn',
+      req,
+      detail: { reason: 'unknown_refresh_token' },
+    });
+    return { error: 'Invalid or expired refresh token', status: 401 };
+  }
+
+  const nowIso = new Date().toISOString();
+
+  // Reuse detection: token was already rotated or revoked!
+  if (sess.revoked_at || sess.replaced_by_id) {
+    await db.run(
+      'UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE family_id = ?',
+      nowIso,
+      sess.family_id
+    );
+    await logSecurityEvent(db, {
+      eventType: 'REFRESH_TOKEN_REUSE_DETECTED',
+      severity: 'critical',
+      userId: sess.user_id,
+      req,
+      detail: { familyId: sess.family_id, sessionId: sess.id },
+    });
+    return { error: 'Session compromised (token reuse detected). Please sign in again.', status: 401 };
+  }
+
+  if (sess.expires_at < nowIso) {
+    await db.run('UPDATE user_sessions SET revoked_at = ? WHERE id = ?', nowIso, sess.id);
+    return { error: 'Refresh token expired. Please sign in again.', status: 401 };
+  }
+
+  const user = await db.get('SELECT id, role, email, username FROM users WHERE id = ?', sess.user_id);
+  if (!user) {
+    await db.run('UPDATE user_sessions SET revoked_at = ? WHERE family_id = ?', nowIso, sess.family_id);
+    return { error: 'Account not found', status: 401 };
+  }
+
+  const next = await issueSession(db, { user, req, familyId: sess.family_id });
+  await db.run(
+    'UPDATE user_sessions SET revoked_at = ?, replaced_by_id = ?, last_used_at = ? WHERE id = ?',
+    nowIso,
+    next.sessionId,
+    nowIso,
+    sess.id
+  );
+
+  return { user, session: next };
+}
+
+export async function revokeSession(db, { sessionId = null, rawRefreshToken = null, userId = null }) {
+  const nowIso = new Date().toISOString();
+  if (rawRefreshToken) {
+    const tokenHash = hashRefreshToken(rawRefreshToken);
+    if (userId) {
+      await db.run(
+        'UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE refresh_token_hash = ? AND user_id = ?',
+        nowIso,
+        tokenHash,
+        userId
+      );
+    } else {
+      await db.run(
+        'UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE refresh_token_hash = ?',
+        nowIso,
+        tokenHash
+      );
+    }
+  }
+  if (sessionId) {
+    if (userId) {
+      await db.run(
+        'UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ? AND user_id = ?',
+        nowIso,
+        sessionId,
+        userId
+      );
+    } else {
+      await db.run(
+        'UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?',
+        nowIso,
+        sessionId
+      );
+    }
+  }
+}
+
+export async function revokeAllUserSessions(db, userId, exceptSessionId = null) {
+  const nowIso = new Date().toISOString();
+  if (exceptSessionId) {
+    await db.run(
+      'UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE user_id = ? AND id != ?',
+      nowIso,
+      userId,
+      exceptSessionId
+    );
+  } else {
+    await db.run(
+      'UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE user_id = ?',
+      nowIso,
+      userId
+    );
+  }
+}

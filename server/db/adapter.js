@@ -41,6 +41,7 @@ const BOO_TABLES = [
   'post_notification_prefs',
   'post_tags',
   'posts',
+  'security_events',
   'sos_alerts',
   'subscriptions',
   'trusted_contacts',
@@ -49,8 +50,10 @@ const BOO_TABLES = [
   'user_blocks',
   'user_reports',
   'user_segments',
+  'user_sessions',
   'username_history',
   'users',
+  'wallet_idempotency_keys',
   'wallet_transactions',
   'wallets',
 ];

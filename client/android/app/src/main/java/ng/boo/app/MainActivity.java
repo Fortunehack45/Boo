@@ -234,10 +234,11 @@ public class MainActivity extends BridgeActivity {
     public void syncSession(String apiBase, String authToken) {
       if (apiBase == null || apiBase.isEmpty() || authToken == null || authToken.isEmpty()) return;
       android.content.SharedPreferences prefs = getSharedPreferences(BooNotificationJobService.PREFS_NAME, MODE_PRIVATE);
-      String prevToken = prefs.getString(BooNotificationJobService.KEY_AUTH_TOKEN, "");
+      String prevToken = BooSecureStorage.getString(MainActivity.this, BooNotificationJobService.KEY_AUTH_TOKEN);
+      BooSecureStorage.putString(MainActivity.this, BooNotificationJobService.KEY_AUTH_TOKEN, authToken);
       android.content.SharedPreferences.Editor editor = prefs.edit()
         .putString(BooNotificationJobService.KEY_API_BASE, apiBase)
-        .putString(BooNotificationJobService.KEY_AUTH_TOKEN, authToken);
+        .remove(BooNotificationJobService.KEY_AUTH_TOKEN);
       if (!authToken.equals(prevToken)) {
         editor.remove(BooNotificationJobService.KEY_SEEN_IDS);
         editor.putBoolean(BooNotificationJobService.KEY_NEEDS_SEED, true);
@@ -249,6 +250,7 @@ public class MainActivity extends BridgeActivity {
 
     @JavascriptInterface
     public void clearSession() {
+      BooSecureStorage.remove(MainActivity.this, BooNotificationJobService.KEY_AUTH_TOKEN);
       getSharedPreferences(BooNotificationJobService.PREFS_NAME, MODE_PRIVATE)
         .edit()
         .remove(BooNotificationJobService.KEY_AUTH_TOKEN)
@@ -272,7 +274,10 @@ public class MainActivity extends BridgeActivity {
 
   @Override
   public void onCreate(Bundle savedInstanceState) {
+    registerPlugin(BooSecureStoragePlugin.class);
     super.onCreate(savedInstanceState);
+    boolean isDebuggable = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+    WebView.setWebContentsDebuggingEnabled(isDebuggable);
     createNotificationChannel();
     BooNotificationAlarmReceiver.scheduleNext(this, 5_000L);
 

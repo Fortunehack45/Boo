@@ -7,6 +7,14 @@ on:
         description: 'Live Vercel backend URL (e.g. https://your-app.vercel.app)'
         required: false
         default: ''
+      build_type:
+        description: 'Build variant (release recommended when keystore secrets are configured)'
+        required: false
+        type: choice
+        options:
+          - release
+          - debug
+        default: release
 
 jobs:
   build-apk:
@@ -35,7 +43,7 @@ jobs:
         working-directory: client
         run: npm ci
 
-      - name: Build web app for APK
+      - name: Build hardened production web bundle
         working-directory: client
         env:
           VITE_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VITE_API_BASE_URL || 'https://os-two-hazel.vercel.app' }}
@@ -46,24 +54,64 @@ jobs:
         working-directory: client
         run: npx cap sync android
 
-      - name: Build Debug APK
+      - name: Decode Release Keystore (if configured)
+        id: keystore
+        if: ${{ (github.event.inputs.build_type || 'release') == 'release' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/boo-release.jks"
+            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=$RUNNER_TEMP/boo-release.jks" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Hardened Release APK (R8 enabled, debuggable=false)
+        if: ${{ (github.event.inputs.build_type || 'release') == 'release' }}
+        working-directory: client/android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}
+          RELEASE_KEYSTORE_PATH: ${{ steps.keystore.outputs.keystore_path }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease
+
+      - name: Build Debug APK (explicit debug opt-in only)
+        if: ${{ github.event.inputs.build_type == 'debug' }}
         working-directory: client/android
         env:
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: 1.0.${{ github.run_number }}
         run: ./gradlew assembleDebug
 
+      - name: Select APK Output
+        id: apk
+        run: |
+          if [ "${{ github.event.inputs.build_type || 'release' }}" = "release" ]; then
+            if [ -f "client/android/app/build/outputs/apk/release/app-release.apk" ]; then
+              echo "path=client/android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_OUTPUT"
+            else
+              echo "path=client/android/app/build/outputs/apk/release/app-release-unsigned.apk" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "path=client/android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: boo-android-apk
-          path: client/android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.apk.outputs.path }}
 
-      - name: Create GitHub Release
-        if: github.ref == 'refs/heads/main'
+      - name: Create GitHub Release (signed release builds only)
+        if: github.ref == 'refs/heads/main' && steps.keystore.outputs.has_keystore == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Boo v1.0.${{ github.run_number }}
-          files: client/android/app/build/outputs/apk/debug/app-debug.apk
+          files: ${{ steps.apk.outputs.path }}
           generate_release_notes: true

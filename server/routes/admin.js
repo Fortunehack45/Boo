@@ -1,19 +1,29 @@
 import { decryptMessage, generateId } from '../utils/crypto.js';
+import { logSecurityEvent } from '../services/securityLogger.js';
 
 export function registerAdminRoutes(app, db, requireAuth) {
-  const adminEmails = new Set(
-    String(process.env.ADMIN_EMAILS || 'fortunedomination@gmail.com')
-      .split(',')
-      .map((e) => e.trim().toLowerCase())
-      .filter(Boolean)
-  );
-  adminEmails.add('fortunedomination@gmail.com');
+  const envAdmins = String(process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  const adminEmails = new Set(envAdmins);
+  // Keep bootstrap owner email only when ADMIN_EMAILS env var is not explicitly configured
+  if (adminEmails.size === 0) {
+    adminEmails.add('fortunedomination@gmail.com');
+  }
 
   function requireAdmin(req, res, next) {
     requireAuth(req, res, () => {
       const email = String(req.user?.email || '').trim().toLowerCase();
       const isAllowed = req.user?.role === 'admin' || (email && adminEmails.has(email));
       if (!isAllowed) {
+        void logSecurityEvent(db, {
+          eventType: 'ADMIN_ACCESS_DENIED',
+          severity: 'high',
+          userId: req.user?.id || null,
+          req,
+          detail: { role: req.user?.role || 'unknown' },
+        });
         return res.status(403).json({ error: 'Admin access restricted.' });
       }
       next();

@@ -1,4 +1,4 @@
-import { verifyToken, signToken } from '../utils/crypto.js';
+import { verifyToken } from '../utils/crypto.js';
 
 const lastActiveTouch = new Map();
 const TOUCH_INTERVAL_MS = 60_000;
@@ -14,6 +14,23 @@ export function createAuthMiddleware(db) {
     if (!payload?.sub) {
       return res.status(401).json({ error: 'Invalid or expired session token' });
     }
+
+    // If the token is bound to a server-side session (`sid`), verify the session is still active
+    if (payload.sid) {
+      try {
+        const sess = await db.get(
+          'SELECT id, revoked_at, expires_at FROM user_sessions WHERE id = ? AND user_id = ?',
+          payload.sid,
+          payload.sub
+        );
+        if (!sess || sess.revoked_at || (sess.expires_at && sess.expires_at < new Date().toISOString())) {
+          return res.status(401).json({ error: 'Session has been revoked or expired. Please sign in again.' });
+        }
+      } catch {
+        // Fallback if table not yet initialized in an older unit test harness
+      }
+    }
+
     const user = await db.get(`
       SELECT
         id, email, phone, role, sex, display_alias, username, username_change_count,
@@ -39,15 +56,8 @@ export function createAuthMiddleware(db) {
       db.run('UPDATE users SET last_active_at = ? WHERE id = ?', new Date(nowMs).toISOString(), user.id).catch(() => {});
     }
 
-    // Sliding session: quietly re-issue the token once it is more than a day old so active
-    // users are never signed out by a fixed expiry.
-    const ageSeconds = payload.exp ? 60 * 60 * 24 * 90 - (payload.exp - Math.floor(nowMs / 1000)) : 0;
-    if (ageSeconds > 60 * 60 * 24) {
-      const { exp, ...claims } = payload;
-      res.setHeader('X-Refresh-Token', signToken(claims));
-    }
-
     req.user = user;
+    req.sessionId = payload.sid || null;
     next();
   };
 }

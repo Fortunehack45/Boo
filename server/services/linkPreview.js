@@ -310,3 +310,95 @@ export async function extractExternalLinkPreview(text) {
   if (!url) return null;
   return fetchExternalLinkPreview(url);
 }
+
+function stripTagsToText(html) {
+  return decodeHtmlEntities(
+    String(html || '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
+}
+
+/**
+ * Extracts a clean, readable single-page document (title, site, headings, paragraphs, bullets)
+ * for Boo's in-app browser Reader / One-Page PDF view with full SSRF protection.
+ */
+export async function fetchReaderArticle(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const cacheKey = `reader:${rawUrl.trim()}`;
+  const cached = getCache(cacheKey);
+  if (cached !== undefined) return cached;
+
+  const validated = await validatePublicUrl(rawUrl.trim());
+  if (!validated) return null;
+
+  const fetched = await fetchHtmlSafely(validated.toString());
+  if (!fetched || !fetched.html) {
+    setCache(cacheKey, null, MISS_TTL_MS);
+    return null;
+  }
+
+  const { html, finalUrl } = fetched;
+  const metas = extractMetaTags(html);
+  const title = (
+    metas.get('og:title') ||
+    metas.get('twitter:title') ||
+    extractTitleTag(html) ||
+    new URL(finalUrl).hostname.replace(/^www\./i, '')
+  ).slice(0, 220);
+  const siteName = (metas.get('og:site_name') || new URL(finalUrl).hostname.replace(/^www\./i, '')).slice(0, 80);
+  const description = (metas.get('og:description') || metas.get('description') || '').slice(0, 320);
+  const author = (metas.get('author') || metas.get('article:author') || '').slice(0, 100) || null;
+  const publishedTime = (metas.get('article:published_time') || '').slice(0, 60) || null;
+  const domain = new URL(finalUrl).hostname.replace(/^www\./i, '');
+
+  // Isolate main/article body if present, then strip script/style/nav/header/footer/aside/svg
+  let scope = html;
+  const articleMatch = html.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i) || html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i);
+  if (articleMatch && articleMatch[1] && articleMatch[1].length > 200) {
+    scope = articleMatch[1];
+  } else {
+    const bodyMatch = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+    if (bodyMatch && bodyMatch[1]) scope = bodyMatch[1];
+  }
+
+  const cleaned = scope
+    .replace(/<(script|style|noscript|svg|iframe|nav|footer|aside|form|button)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ');
+
+  const blocks = [];
+  const blockRx = /<(h1|h2|h3|p|li|blockquote)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+  let m;
+  const seen = new Set();
+  while ((m = blockRx.exec(cleaned)) !== null && blocks.length < 90) {
+    const tag = m[1].toLowerCase();
+    const text = stripTagsToText(m[2]);
+    if (!text || text.length < (tag.startsWith('h') ? 3 : 20)) continue;
+    const dedupeKey = `${tag}:${text.slice(0, 80)}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    blocks.push({
+      type: tag === 'h3' ? 'h2' : tag,
+      text: text.slice(0, 1200),
+    });
+  }
+
+  if (blocks.length === 0 && description) {
+    blocks.push({ type: 'p', text: description });
+  }
+
+  const result = {
+    url: finalUrl,
+    domain,
+    siteName,
+    title,
+    description: description || null,
+    author,
+    publishedTime,
+    blocks,
+  };
+  setCache(cacheKey, result, HIT_TTL_MS);
+  return result;
+}
+

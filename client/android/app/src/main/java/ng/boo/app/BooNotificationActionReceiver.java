@@ -145,7 +145,8 @@ public class BooNotificationActionReceiver extends BroadcastReceiver {
           Context.MODE_PRIVATE
         );
         String apiBase = prefs.getString(BooNotificationJobService.KEY_API_BASE, "");
-        String token = prefs.getString(BooNotificationJobService.KEY_AUTH_TOKEN, "");
+        String token = BooSecureStorage.getString(context, BooNotificationJobService.KEY_AUTH_TOKEN);
+        if (token == null) token = "";
 
         boolean actionSucceeded = true;
         if (apiBase != null && !apiBase.isEmpty() && token != null && !token.isEmpty()) {
