@@ -21,6 +21,8 @@ export interface PostEditPayload {
   content: string;
   mediaItems?: Array<{ type: 'image' | 'video'; url: string; audit?: MediaAudit }>;
   mediaLayout?: 'grid' | 'carousel';
+  suppressLinkPreview?: boolean;
+  marketChart?: { symbol: string; mode: 'chart' | 'suppressed' } | null;
 }
 
 interface PostCardProps {
@@ -78,6 +80,9 @@ export function PostCard({
   const [scanningEditMedia, setScanningEditMedia] = useState(false);
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [editDismissedPreview, setEditDismissedPreview] = useState(false);
+  const [editChartMode, setEditChartMode] = useState<'compact' | 'chart'>('compact');
+  const [editDismissedChartTicker, setEditDismissedChartTicker] = useState<string | null>(null);
 
   const editPhotoRef = useRef<HTMLInputElement | null>(null);
   const editVideoRef = useRef<HTMLInputElement | null>(null);
@@ -655,9 +660,22 @@ export function PostCard({
                   />
                   {(() => {
                     const editTicker = extractFirstCashtag(editDraft, true);
-                    return editTicker ? <CashtagInlineCard symbol={editTicker} compact /> : null;
+                    if (!editTicker || editDismissedChartTicker === editTicker) return null;
+                    return (
+                      <CashtagInlineCard
+                        symbol={editTicker}
+                        compact={editChartMode === 'compact'}
+                        toggleable
+                        defaultExpanded={editChartMode === 'chart'}
+                        cardSurface
+                        onModeChange={setEditChartMode}
+                        onDismiss={() => setEditDismissedChartTicker(editTicker)}
+                      />
+                    );
                   })()}
-                  {editMedia.length === 0 && <LinkPreviewCard text={editDraft} />}
+                  {editMedia.length === 0 && !editDismissedPreview && (
+                    <LinkPreviewCard text={editDraft} onDismiss={() => setEditDismissedPreview(true)} />
+                  )}
 
                   {scanningEditMedia && (
                     <div className="authenticity-status scanning" style={{ marginTop: 6 }}>
@@ -819,10 +837,20 @@ export function PostCard({
                             const mediaChanged =
                               editMedia.length !== origMedia.length ||
                               editMedia.some((item, i) => item.url !== origMedia[i]?.url || item.type !== origMedia[i]?.type);
+                            const saveTicker = extractFirstCashtag(editDraft.trim(), true);
+                            const marketChart =
+                              saveTicker && (editDismissedChartTicker === saveTicker || editChartMode === 'chart')
+                                ? {
+                                    symbol: saveTicker,
+                                    mode: (editDismissedChartTicker === saveTicker ? 'suppressed' : 'chart') as 'chart' | 'suppressed',
+                                  }
+                                : undefined;
                             await onEdit(targetId, {
                               content: editDraft.trim(),
                               ...(mediaChanged ? { mediaItems: editMedia } : {}),
                               mediaLayout: editLayout,
+                              suppressLinkPreview: editDismissedPreview,
+                              ...(marketChart ? { marketChart } : {}),
                             });
                             setEditing(false);
                           } finally {
@@ -862,8 +890,17 @@ export function PostCard({
                         />
                       </p>
                       {(() => {
-                        const m = display.content?.match(/\$([a-zA-Z]{1,10})\b/);
-                        return m ? <CashtagInlineCard symbol={m[1]} compact /> : null;
+                        const mc = display.link_preview?.kind === 'market_chart' ? display.link_preview : null;
+                        if (mc?.mode === 'suppressed') return null;
+                        const sym = mc?.symbol || display.content?.match(/\$([a-zA-Z]{1,10})\b/)?.[1];
+                        if (!sym) return null;
+                        return (
+                          <CashtagInlineCard
+                            symbol={sym}
+                            compact={mc?.mode !== 'chart'}
+                            cardSurface={mc?.mode === 'chart'}
+                          />
+                        );
                       })()}
                       {isLong && (
                         <button
@@ -923,10 +960,12 @@ export function PostCard({
               )}
 
               {!editing && display.link_preview && display.link_preview.kind === 'link' && (
-                <LinkPreviewCard preview={display.link_preview} />
+                <LinkPreviewCard preview={display.link_preview} sourcePost={display} />
               )}
 
-              {!editing && display.link_preview && display.link_preview.kind !== 'link' && (
+              {!editing &&
+                display.link_preview &&
+                (display.link_preview.kind === 'community' || display.link_preview.kind === 'group') && (
                 <div
                   className="link-preview-card"
                   onClick={async (e) => {

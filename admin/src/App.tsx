@@ -1,16 +1,29 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
+  BarChart3,
+  Bell,
   Building2,
   Check,
+  Download,
+  FileText,
   KeyRound,
   Lock,
   LogOut,
+  MessageSquare,
+  Moon,
   RefreshCw,
   Search,
+  Send,
+  ShieldAlert,
   ShieldCheck,
+  Sun,
   Trash2,
   Unlock,
+  Users,
+  Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -23,17 +36,63 @@ import {
 } from './api';
 import { OrgBadge } from './components/OrgBadge';
 
-interface AdminStats {
-  totalUsers: number;
-  activeUsers: number;
-  maleUsers: number;
-  femaleUsers: number;
-  verifiedUsers: number;
-  totalPosts: number;
-  totalMessages: number;
-  activeSos: number;
-  totalReports: number;
-  pendingOrgs?: number;
+interface OverviewData {
+  stats: {
+    totalUsers: number;
+    activeUsers: number;
+    newUsers24h?: number;
+    newUsers7d?: number;
+    maleUsers: number;
+    femaleUsers: number;
+    verifiedUsers: number;
+    verifiedOrgs?: number;
+    pendingOrgs: number;
+    totalAffiliates: number;
+    totalPosts: number;
+    posts24h?: number;
+    totalComments: number;
+    totalMessages: number;
+    totalGroupMessages: number;
+    activeSos: number;
+    totalReports: number;
+    totalBlocks: number;
+    totalCommunities: number;
+    totalGroups: number;
+    totalEmojis: number;
+    walletAvailableNgn?: number;
+    walletPendingNgn?: number;
+    totalSubscriptions?: number;
+  };
+  trends: Array<{ day: string; label: string; users: number; posts: number }>;
+  system: {
+    dbEngine?: string;
+    uptimeSec?: number;
+    rssMb?: number;
+    nodeVersion?: string;
+  };
+}
+
+interface AdminUser {
+  id: string;
+  email: string;
+  phone: string;
+  role: string;
+  display_alias: string;
+  username: string;
+  city: string;
+  bio: string;
+  kyc_status: string;
+  is_organization: number;
+  org_verified: number;
+  org_name: string;
+  org_status: string;
+  last_active_at: string | null;
+  created_at: string;
+  available_balance_ngn: number;
+  pending_balance_ngn: number;
+  posts_count: number;
+  followers_count: number;
+  reports_count: number;
 }
 
 interface AdminOrg {
@@ -47,23 +106,14 @@ interface AdminOrg {
   org_registration_number: string;
   org_status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'NONE';
   affiliates_count: number;
+  affiliates?: Array<{
+    user_id: string;
+    display_alias: string;
+    username: string;
+    role_title: string;
+    status: string;
+  }>;
   created_at: string;
-}
-
-interface AdminUser {
-  id: string;
-  email: string;
-  phone: string;
-  role: string;
-  display_alias: string;
-  username: string;
-  city: string;
-  kyc_status: string;
-  last_active_at: string | null;
-  created_at: string;
-  available_balance_ngn: number;
-  pending_balance_ngn: number;
-  posts_count: number;
 }
 
 interface AdminPost {
@@ -76,6 +126,15 @@ interface AdminPost {
   views_count: number;
   likes_count: number;
   comments_count: number;
+  created_at: string;
+}
+
+interface AdminComment {
+  id: string;
+  post_id: string;
+  author_alias: string;
+  author_username: string;
+  content: string;
   created_at: string;
 }
 
@@ -100,527 +159,1261 @@ interface AdminReport {
 
 interface AdminSos {
   id: string;
-  display_alias: string;
-  username: string;
-  trigger_type: string;
+  user_alias: string;
+  user_username: string;
   status: string;
-  message: string;
-  triggered_at: string;
+  trigger_type: string;
+  lat: number | null;
+  lng: number | null;
+  created_at: string;
 }
 
-type AdminTab = 'overview' | 'orgs' | 'users' | 'posts' | 'messages' | 'safety';
+interface AdminSpaceCommunity {
+  id: string;
+  name: string;
+  slug: string;
+  members_count: number;
+  posts_count: number;
+  created_at: string;
+}
+
+interface AdminSpaceGroup {
+  id: string;
+  name: string;
+  members_count: number;
+  messages_count: number;
+  created_at: string;
+}
+
+interface AdminAuditLog {
+  id: string;
+  actor_email: string;
+  action: string;
+  resource_type: string;
+  resource_id: string;
+  created_at: string;
+}
+
+interface AdminWalletTx {
+  id: string;
+  user_username: string;
+  type: string;
+  amount_ngn: number;
+  description: string;
+  created_at: string;
+}
+
+type OpsTab = 'overview' | 'users' | 'orgs' | 'content' | 'safety' | 'spaces' | 'tools';
+
+function downloadCsv(filename: string, rows: Array<Record<string, unknown>>) {
+  if (!rows.length) return;
+  const headers = Object.keys(rows[0]);
+  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const csv = [headers.join(','), ...rows.map((r) => headers.map((h) => esc(r[h])).join(','))].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export default function App() {
-  const [authed, setAuthed] = useState<boolean>(() => Boolean(getAdminToken()));
-  const [adminIdentity, setAdminIdentity] = useState<string>('');
-  const [loginId, setLoginId] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [loginBusy, setLoginBusy] = useState(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
+  const [token, setToken] = useState<string | null>(() => getAdminToken());
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem('boo_admin_theme');
+    return saved === 'light' ? 'light' : 'dark';
+  });
 
-  const [tab, setTab] = useState<AdminTab>('overview');
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('boo_admin_theme', theme);
+  }, [theme]);
+
+  // Sign-in state
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  // Console state
+  const [tab, setTab] = useState<OpsTab>('overview');
   const [loading, setLoading] = useState(false);
-  const [stats, setStats] = useState<AdminStats | null>(null);
-  const [orgs, setOrgs] = useState<AdminOrg[]>([]);
+  const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null);
+
+  const [overview, setOverview] = useState<OverviewData | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [userQuery, setUserQuery] = useState('');
+  const [userFilter, setUserFilter] = useState<'all' | 'verified' | 'orgs' | 'admins'>('all');
+  const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
+  const [editAlias, setEditAlias] = useState('');
+  const [editCity, setEditCity] = useState('');
+  const [editRole, setEditRole] = useState('member');
+  const [walletDelta, setWalletDelta] = useState('');
+  const [walletReason, setWalletReason] = useState('');
+  const [notifyTitle, setNotifyTitle] = useState('');
+  const [notifyBody, setNotifyBody] = useState('');
+
+  const [orgs, setOrgs] = useState<AdminOrg[]>([]);
+  const [affiliateInputs, setAffiliateInputs] = useState<Record<string, { username: string; role: string }>>({});
+
+  const [contentSub, setContentSub] = useState<'posts' | 'comments' | 'messages'>('posts');
   const [posts, setPosts] = useState<AdminPost[]>([]);
+  const [comments, setComments] = useState<AdminComment[]>([]);
   const [messages, setMessages] = useState<AdminMessage[]>([]);
+  const [auditKey, setAuditKey] = useState('');
+  const [contentSearch, setContentSearch] = useState('');
+
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [sosAlerts, setSosAlerts] = useState<AdminSos[]>([]);
-  const [decryptKey, setDecryptKey] = useState('');
-  const [decrypted, setDecrypted] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
-  const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
 
-  const showToast = useCallback((msg: string, isError = false) => {
-    setToast({ msg, isError });
-    window.setTimeout(() => {
-      setToast((prev) => (prev?.msg === msg ? null : prev));
-    }, 3400);
+  const [communities, setCommunities] = useState<AdminSpaceCommunity[]>([]);
+  const [groups, setGroups] = useState<AdminSpaceGroup[]>([]);
+
+  const [broadcastAudience, setBroadcastAudience] = useState<'all' | 'verified' | 'orgs' | 'providers'>('all');
+  const [broadcastTitle, setBroadcastTitle] = useState('');
+  const [broadcastBody, setBroadcastBody] = useState('');
+  const [walletTxs, setWalletTxs] = useState<AdminWalletTx[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
+  const [purgeDays, setPurgeDays] = useState('30');
+
+  const showToast = useCallback((msg: string, err = false) => {
+    setToast({ msg, err });
+    window.setTimeout(() => setToast(null), 3200);
   }, []);
 
   const handleLogout = useCallback(() => {
     setAdminToken(null);
-    setAuthed(false);
-    setStats(null);
-    setOrgs([]);
-    setUsers([]);
-    setPosts([]);
-    setMessages([]);
-    setReports([]);
-    setSosAlerts([]);
+    setToken(null);
+    setOverview(null);
   }, []);
 
-  const loadAll = useCallback(
-    async (keyOverride?: string) => {
-      setLoading(true);
-      try {
-        const activeKey = keyOverride !== undefined ? keyOverride : decryptKey;
-        const msgUrl = activeKey
-          ? `/api/admin/messages?decryptKey=${encodeURIComponent(activeKey)}`
-          : '/api/admin/messages';
-        const [sRes, oRes, uRes, pRes, mRes, rRes, sosRes] = await Promise.all([
-          apiRequest<{ stats: AdminStats }>('/api/admin/stats'),
-          apiRequest<{ organizations: AdminOrg[] }>('/api/admin/organizations'),
-          apiRequest<{ users: AdminUser[] }>('/api/admin/users'),
-          apiRequest<{ posts: AdminPost[] }>('/api/admin/posts'),
-          apiRequest<{ messages: AdminMessage[]; decrypted: boolean }>(msgUrl),
-          apiRequest<{ reports: AdminReport[] }>('/api/admin/reports'),
-          apiRequest<{ alerts: AdminSos[] }>('/api/admin/sos'),
-        ]);
-        setStats(sRes.stats);
-        setOrgs(oRes.organizations || []);
-        setUsers(uRes.users || []);
-        setPosts(pRes.posts || []);
-        setMessages(mRes.messages || []);
-        setDecrypted(Boolean(mRes.decrypted));
-        setReports(rRes.reports || []);
-        setSosAlerts(sosRes.alerts || []);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unable to load admin data.';
-        if (msg.toLowerCase().includes('unauthorized') || msg.toLowerCase().includes('forbidden') || msg.toLowerCase().includes('admin')) {
-          handleLogout();
-          setLoginError(msg);
-        } else {
-          showToast(msg, true);
-        }
-      } finally {
-        setLoading(false);
+  const loadAll = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    try {
+      const [ov, uRes, oRes, pRes, cRes, mRes, rRes, sRes, commRes, grpRes, wRes, aRes] = await Promise.all([
+        apiRequest<OverviewData>('/api/admin/stats').catch(() => null),
+        apiRequest<{ users: AdminUser[] }>('/api/admin/users?limit=150').catch(() => ({ users: [] })),
+        apiRequest<{ organizations: AdminOrg[] }>('/api/admin/organizations').catch(() => ({ organizations: [] })),
+        apiRequest<{ posts: AdminPost[] }>('/api/admin/posts?limit=80').catch(() => ({ posts: [] })),
+        apiRequest<{ comments: AdminComment[] }>('/api/admin/comments?limit=80').catch(() => ({ comments: [] })),
+        apiRequest<{ messages: AdminMessage[] }>(
+          `/api/admin/messages?limit=60${auditKey.trim() ? `&passphrase=${encodeURIComponent(auditKey.trim())}` : ''}`
+        ).catch(() => ({ messages: [] })),
+        apiRequest<{ reports: AdminReport[] }>('/api/admin/reports').catch(() => ({ reports: [] })),
+        apiRequest<{ alerts: AdminSos[] }>('/api/admin/sos').catch(() => ({ alerts: [] })),
+        apiRequest<{ communities: AdminSpaceCommunity[] }>('/api/admin/communities').catch(() => ({ communities: [] })),
+        apiRequest<{ groups: AdminSpaceGroup[] }>('/api/admin/groups').catch(() => ({ groups: [] })),
+        apiRequest<{ transactions: AdminWalletTx[] }>('/api/admin/transactions?limit=60').catch(() => ({
+          transactions: [],
+        })),
+        apiRequest<{ logs: AdminAuditLog[] }>('/api/admin/audit-logs?limit=60').catch(() => ({ logs: [] })),
+      ]);
+      if (ov) setOverview(ov);
+      setUsers(uRes.users || []);
+      setOrgs(oRes.organizations || []);
+      setPosts(pRes.posts || []);
+      setComments(cRes.comments || []);
+      setMessages(mRes.messages || []);
+      setReports(rRes.reports || []);
+      setSosAlerts(sRes.alerts || []);
+      setCommunities(commRes.communities || []);
+      setGroups(grpRes.groups || []);
+      setWalletTxs(wRes.transactions || []);
+      setAuditLogs(aRes.logs || []);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to load console data';
+      if (msg.toLowerCase().includes('unauthorized') || msg.toLowerCase().includes('admin')) {
+        handleLogout();
+      } else {
+        showToast(msg, true);
       }
-    },
-    [decryptKey, handleLogout, showToast]
-  );
+    } finally {
+      setLoading(false);
+    }
+  }, [token, auditKey, handleLogout, showToast]);
 
   useEffect(() => {
-    if (authed) {
-      loadAll();
-    }
-  }, [authed, loadAll]);
+    if (token) void loadAll();
+  }, [token, loadAll]);
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!loginId.trim() || !loginPassword) return;
-    setLoginBusy(true);
-    setLoginError(null);
+    setAuthError(null);
+    setSigningIn(true);
     try {
-      const res = await apiRequest<{ token: string; user?: { username?: string; email?: string } }>('/api/auth/login', {
+      const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
         method: 'POST',
-        body: { identifier: loginId.trim(), email: loginId.trim(), password: loginPassword },
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), password }),
       });
-      if (!res.token) throw new Error('Missing session token.');
-      setAdminToken(res.token);
-      // Verify this account has admin privileges before entering
-      await apiRequest<{ stats: AdminStats }>('/api/admin/stats');
-      setAdminIdentity(res.user?.username ? `@${res.user.username}` : res.user?.email || loginId.trim());
-      setAuthed(true);
-      setLoginPassword('');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Sign-in failed');
+      if (data.user?.role !== 'admin') {
+        throw new Error('This account does not have Boo staff operations access.');
+      }
+      setAdminToken(data.token);
+      setToken(data.token);
+      setPassword('');
     } catch (err) {
-      setAdminToken(null);
-      setLoginError(err instanceof Error ? err.message : 'Admin sign-in failed.');
+      setAuthError(err instanceof Error ? err.message : 'Unable to sign in');
     } finally {
-      setLoginBusy(false);
-    }
-  };
-
-  const handleReviewOrg = async (userId: string, action: 'approve' | 'reject') => {
-    setBusyId(userId);
-    try {
-      await apiRequest(`/api/admin/organizations/${encodeURIComponent(userId)}/review`, {
-        method: 'POST',
-        body: { action },
-      });
-      showToast(action === 'approve' ? 'Organization approved and badge granted.' : 'Organization request updated.');
-      await loadAll();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to update organization.', true);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleToggleKyc = async (u: AdminUser) => {
-    setBusyId(u.id);
-    const nextStatus = u.kyc_status === 'VERIFIED' ? 'UNVERIFIED' : 'VERIFIED';
-    try {
-      await apiRequest(`/api/admin/users/${encodeURIComponent(u.id)}/kyc`, {
-        method: 'POST',
-        body: { status: nextStatus },
-      });
-      showToast(`@${u.username} marked as ${nextStatus}.`);
-      await loadAll();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to update KYC.', true);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleDeletePost = async (postId: string) => {
-    setBusyId(postId);
-    try {
-      await apiRequest(`/api/admin/posts/${encodeURIComponent(postId)}`, { method: 'DELETE' });
-      showToast('Post deleted.');
-      await loadAll();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to delete post.', true);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleResolveSos = async (sosId: string) => {
-    setBusyId(sosId);
-    try {
-      await apiRequest(`/api/admin/sos/${encodeURIComponent(sosId)}/resolve`, { method: 'POST' });
-      showToast('SOS alert resolved.');
-      await loadAll();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to resolve SOS.', true);
-    } finally {
-      setBusyId(null);
+      setSigningIn(false);
     }
   };
 
   const filteredUsers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter(
-      (u) =>
-        u.username.toLowerCase().includes(q) ||
-        u.display_alias.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q)
-    );
-  }, [users, search]);
+    const q = userQuery.trim().toLowerCase();
+    return users.filter((u) => {
+      if (userFilter === 'verified' && u.kyc_status !== 'VERIFIED') return false;
+      if (userFilter === 'orgs' && !u.is_organization) return false;
+      if (userFilter === 'admins' && u.role !== 'admin') return false;
+      if (!q) return true;
+      return (
+        u.display_alias?.toLowerCase().includes(q) ||
+        u.username?.toLowerCase().includes(q) ||
+        u.email?.toLowerCase().includes(q) ||
+        u.city?.toLowerCase().includes(q)
+      );
+    });
+  }, [users, userQuery, userFilter]);
 
   const filteredPosts = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = contentSearch.trim().toLowerCase();
     if (!q) return posts;
     return posts.filter(
       (p) =>
-        p.author_username.toLowerCase().includes(q) ||
-        p.content.toLowerCase().includes(q)
+        p.content?.toLowerCase().includes(q) ||
+        p.author_username?.toLowerCase().includes(q) ||
+        p.author_alias?.toLowerCase().includes(q)
     );
-  }, [posts, search]);
+  }, [posts, contentSearch]);
 
-  if (!authed) {
+  const openUserDrawer = (u: AdminUser) => {
+    setSelectedUser(u);
+    setEditAlias(u.display_alias || '');
+    setEditCity(u.city || '');
+    setEditRole(u.role || 'member');
+    setWalletDelta('');
+    setWalletReason('');
+    setNotifyTitle('');
+    setNotifyBody('');
+  };
+
+  // Staff Sign-In Gate (clean Boo branding, zero phishing heuristics)
+  if (!token) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-        <form onSubmit={handleLogin} className="card" style={{ width: '100%', maxWidth: 380, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{ width: 38, height: 38, borderRadius: 10, background: '#181c25', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--emerald)' }}>
-              <ShieldCheck size={20} />
+      <div
+        style={{
+          minHeight: '100dvh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 20,
+          background: 'var(--bg)',
+        }}
+      >
+        <div className="ops-card" style={{ width: '100%', maxWidth: 400, padding: 26 }}>
+          <div className="row-between" style={{ marginBottom: 18 }}>
+            <div className="row" style={{ gap: 10 }}>
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 12,
+                  background: 'var(--emerald-soft)',
+                  color: 'var(--emerald)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <ShieldCheck size={20} />
+              </div>
+              <div>
+                <div style={{ fontSize: 17, fontWeight: 800 }}>Boo Operations</div>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>Internal Staff Console</div>
+              </div>
             </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-label="Toggle theme"
+              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            >
+              {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+            </button>
+          </div>
+
+          <form onSubmit={handleSignIn} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div>
-              <div style={{ fontSize: 17, fontWeight: 800 }}>Boo Admin</div>
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>Authorized administrators only</div>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--muted)', marginBottom: 5 }}>
+                Staff Email
+              </label>
+              <input
+                type="email"
+                required
+                autoComplete="username"
+                className="input input-inset"
+                placeholder="staff@boo.ng"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
             </div>
-          </div>
 
-          {loginError && (
-            <div style={{ padding: '10px 12px', borderRadius: 10, background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)', color: '#fca5a5', fontSize: 12.5 }}>
-              {loginError}
+            <div>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--muted)', marginBottom: 5 }}>
+                Access Key
+              </label>
+              <input
+                type="password"
+                required
+                autoComplete="current-password"
+                className="input input-inset"
+                placeholder="Enter staff password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
             </div>
-          )}
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, color: 'var(--muted)' }}>
-            <span>Admin Email or Username</span>
-            <input
-              className="input"
-              type="text"
-              autoComplete="username"
-              value={loginId}
-              onChange={(e) => setLoginId(e.target.value)}
-              placeholder="admin@boo.ng"
-              required
-            />
-          </label>
+            {authError && (
+              <div className="badge badge-danger" style={{ padding: '8px 12px', borderRadius: 10, fontSize: 12.5 }}>
+                {authError}
+              </div>
+            )}
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, color: 'var(--muted)' }}>
-            <span>Password</span>
-            <input
-              className="input"
-              type="password"
-              autoComplete="current-password"
-              value={loginPassword}
-              onChange={(e) => setLoginPassword(e.target.value)}
-              placeholder="••••••••"
-              required
-            />
-          </label>
-
-          <button type="submit" className="btn btn-primary" disabled={loginBusy} style={{ height: 42, marginTop: 4 }}>
-            {loginBusy ? 'Signing in…' : 'Sign in to Console'}
-          </button>
-
-          <div style={{ fontSize: 11.5, color: 'var(--muted)', textAlign: 'center' }}>
-            API: <code style={{ color: 'var(--text)' }}>{API_BASE_URL}</code>
-          </div>
-        </form>
+            <button type="submit" disabled={signingIn} className="btn btn-emerald" style={{ height: 42, marginTop: 4 }}>
+              {signingIn ? 'Verifying…' : 'Open Operations Console'}
+            </button>
+          </form>
+        </div>
       </div>
     );
   }
 
+  const s = overview?.stats;
+  const maxTrend = Math.max(1, ...(overview?.trends || []).map((t) => Math.max(t.users, t.posts)));
+
   return (
-    <div className="admin-shell">
-      <header className="admin-topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{ width: 34, height: 34, borderRadius: 9, background: '#181c25', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--emerald)' }}>
-            <ShieldCheck size={18} />
+    <div className="ops-shell">
+      {/* Top Bar */}
+      <header className="ops-topbar">
+        <div className="row" style={{ gap: 10 }}>
+          <div
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 11,
+              background: 'var(--emerald-soft)',
+              color: 'var(--emerald)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <ShieldCheck size={19} />
           </div>
           <div>
-            <div style={{ fontSize: 16, fontWeight: 800 }}>Boo Admin Console</div>
+            <div style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.2 }}>Boo Operations Console</div>
             <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-              {adminIdentity ? `${adminIdentity} · ` : ''}{API_BASE_URL.replace(/^https?:\/\//, '')}
+              {overview?.system
+                ? `${overview.system.dbEngine || 'Database'} · Up ${Math.floor((overview.system.uptimeSec || 0) / 60)}m · ${overview.system.rssMb || 0} MB`
+                : 'Connected to Boo API'}
             </div>
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button type="button" className="btn" onClick={() => loadAll()} disabled={loading}>
-            <RefreshCw size={14} /> Refresh
+
+        <div className="row">
+          <button type="button" className="btn btn-sm" onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}>
+            {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+            <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
           </button>
-          <button type="button" className="btn" onClick={handleLogout}>
-            <LogOut size={14} /> Sign out
+          <button type="button" className="btn btn-sm" disabled={loading} onClick={() => void loadAll()}>
+            <RefreshCw size={14} />
+            <span>{loading ? 'Syncing…' : 'Refresh'}</span>
+          </button>
+          <button type="button" className="btn btn-sm btn-danger" onClick={handleLogout}>
+            <LogOut size={14} />
+            <span>Sign out</span>
           </button>
         </div>
       </header>
 
-      <nav className="admin-tabs" role="tablist">
-        {([
-          { id: 'overview', label: 'Overview' },
-          { id: 'orgs', label: `Organizations (${orgs.length})` },
-          { id: 'users', label: `Users & KYC (${users.length})` },
-          { id: 'posts', label: `Posts (${posts.length})` },
-          { id: 'messages', label: `Messages (${messages.length})` },
-          { id: 'safety', label: `Safety (${sosAlerts.length + reports.length})` },
-        ] as const).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className={`admin-tab ${tab === t.id ? 'active' : ''}`}
-            onClick={() => {
-              setTab(t.id);
-              setSearch('');
-            }}
-          >
-            {t.label}
-          </button>
-        ))}
+      {/* Navigation Pills */}
+      <nav className="ops-tabs" aria-label="Operations sections">
+        {(
+          [
+            { id: 'overview', label: 'Overview', icon: BarChart3 },
+            { id: 'users', label: `Users (${users.length})`, icon: Users },
+            { id: 'orgs', label: `Orgs (${orgs.length})`, icon: Building2 },
+            { id: 'content', label: 'Content', icon: FileText },
+            { id: 'safety', label: `Safety (${sosAlerts.filter((a) => a.status === 'ACTIVE').length + reports.length})`, icon: ShieldAlert },
+            { id: 'spaces', label: 'Spaces', icon: MessageSquare },
+            { id: 'tools', label: 'Tools & Logs', icon: Wrench },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={`ops-tab ${tab === item.id ? 'active' : ''}`}
+              onClick={() => setTab(item.id)}
+            >
+              <Icon size={14} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
       </nav>
 
-      {loading && !stats ? (
-        <div className="card" style={{ textAlign: 'center', padding: 40, color: 'var(--muted)' }}>
-          Loading console data…
+      {/* OVERVIEW TAB */}
+      {tab === 'overview' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="kpi-grid">
+            <div className="ops-card">
+              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Total Members</div>
+              <div className="tabular" style={{ fontSize: 28, fontWeight: 800, margin: '6px 0 4px' }}>{s?.totalUsers ?? 0}</div>
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>+{s?.newUsers24h ?? 0} today · +{s?.newUsers7d ?? 0} 7d</div>
+            </div>
+            <div className="ops-card">
+              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Active (24h)</div>
+              <div className="tabular" style={{ fontSize: 28, fontWeight: 800, margin: '6px 0 4px' }}>{s?.activeUsers ?? 0}</div>
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>{s?.maleUsers ?? 0}M · {s?.femaleUsers ?? 0}F</div>
+            </div>
+            <div className="ops-card">
+              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Verified KYC</div>
+              <div className="tabular" style={{ fontSize: 28, fontWeight: 800, margin: '6px 0 4px' }}>{s?.verifiedUsers ?? 0}</div>
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>{s?.totalUsers ? Math.round(((s.verifiedUsers || 0) / s.totalUsers) * 100) : 0}% of members</div>
+            </div>
+            <div className="ops-card">
+              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Organizations</div>
+              <div className="tabular" style={{ fontSize: 28, fontWeight: 800, margin: '6px 0 4px' }}>{s?.verifiedOrgs ?? 0}</div>
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>{s?.pendingOrgs ?? 0} pending · {s?.totalAffiliates ?? 0} affiliates</div>
+            </div>
+            <div className="ops-card">
+              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Posts & Replies</div>
+              <div className="tabular" style={{ fontSize: 28, fontWeight: 800, margin: '6px 0 4px' }}>{s?.totalPosts ?? 0}</div>
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>+{s?.posts24h ?? 0} today · {s?.totalComments ?? 0} replies</div>
+            </div>
+            <div className="ops-card">
+              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Messaging</div>
+              <div className="tabular" style={{ fontSize: 28, fontWeight: 800, margin: '6px 0 4px' }}>
+                {(s?.totalMessages ?? 0) + (s?.totalGroupMessages ?? 0)}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>{s?.totalMessages ?? 0} DMs · {s?.totalGroupMessages ?? 0} group</div>
+            </div>
+            <div className="ops-card">
+              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Safety Queue</div>
+              <div className="tabular" style={{ fontSize: 28, fontWeight: 800, margin: '6px 0 4px', color: (s?.activeSos ?? 0) > 0 ? 'var(--danger)' : undefined }}>
+                {(s?.activeSos ?? 0) + (s?.totalReports ?? 0)}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>{s?.activeSos ?? 0} active SOS · {s?.totalReports ?? 0} reports</div>
+            </div>
+            <div className="ops-card">
+              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Wallet Float</div>
+              <div className="tabular" style={{ fontSize: 28, fontWeight: 800, margin: '6px 0 4px' }}>{formatNgn(s?.walletAvailableNgn ?? 0)}</div>
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>{formatNgn(s?.walletPendingNgn ?? 0)} escrow · {s?.totalSubscriptions ?? 0} subs</div>
+            </div>
+          </div>
+
+          {/* 7-Day Activity Chart */}
+          <div className="ops-card">
+            <div className="row-between" style={{ marginBottom: 14 }}>
+              <div className="row" style={{ gap: 6, fontWeight: 700, fontSize: 14.5 }}>
+                <Activity size={16} style={{ color: 'var(--emerald)' }} />
+                <span>7-Day Growth & Activity</span>
+              </div>
+              <div className="row" style={{ fontSize: 12, color: 'var(--muted)' }}>
+                <span style={{ color: 'var(--emerald)', fontWeight: 700 }}>● Users</span>
+                <span>● Posts</span>
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 10, alignItems: 'end', height: 120 }}>
+              {(overview?.trends || []).map((t) => (
+                <div key={t.day} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 92 }}>
+                    <div
+                      title={`${t.users} new users`}
+                      style={{
+                        width: 10,
+                        height: Math.max(6, Math.round((t.users / maxTrend) * 88)),
+                        borderRadius: 999,
+                        background: 'var(--emerald)',
+                      }}
+                    />
+                    <div
+                      title={`${t.posts} new posts`}
+                      style={{
+                        width: 10,
+                        height: Math.max(6, Math.round((t.posts / maxTrend) * 88)),
+                        borderRadius: 999,
+                        background: 'var(--muted)',
+                        opacity: 0.55,
+                      }}
+                    />
+                  </div>
+                  <span style={{ fontSize: 11, color: 'var(--muted)' }}>{t.label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Quick Operations */}
+          <div className="ops-card">
+            <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Quick Exports & Actions</div>
+            <div className="row" style={{ flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-sm" onClick={() => downloadCsv('boo_users.csv', users as unknown as Array<Record<string, unknown>>)}>
+                <Download size={13} /> Export Users CSV
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => downloadCsv('boo_posts.csv', posts as unknown as Array<Record<string, unknown>>)}>
+                <Download size={13} /> Export Posts CSV
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => setTab('tools')}>
+                <Bell size={13} /> Send Broadcast
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => setTab('orgs')}>
+                <Building2 size={13} /> Review Orgs ({s?.pendingOrgs ?? 0})
+              </button>
+            </div>
+          </div>
         </div>
-      ) : (
-        <>
-          {/* OVERVIEW */}
-          {tab === 'overview' && stats && (
-            <div className="kpi-grid">
-              {[
-                { label: 'Total Users', value: stats.totalUsers },
-                { label: 'Active (24h)', value: stats.activeUsers, accent: 'var(--emerald)' },
-                { label: 'Verified 18+', value: stats.verifiedUsers },
-                { label: 'Pending Orgs', value: stats.pendingOrgs ?? orgs.filter((o) => o.org_status === 'PENDING').length, accent: 'var(--warn)' },
-                { label: 'Total Posts', value: stats.totalPosts },
-                { label: 'Encrypted Messages', value: stats.totalMessages },
-                { label: 'Active SOS Alerts', value: stats.activeSos, accent: stats.activeSos > 0 ? 'var(--danger)' : undefined },
-                { label: 'Reports', value: stats.totalReports },
-              ].map((k) => (
-                <div key={k.label} className="card">
-                  <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{k.label}</div>
-                  <div className="tabular" style={{ fontSize: 28, fontWeight: 800, marginTop: 4, color: k.accent }}>
-                    {k.value}
+      )}
+
+      {/* USERS TAB */}
+      {tab === 'users' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative', flex: 1, minWidth: 220 }}>
+              <Search size={15} style={{ position: 'absolute', left: 13, top: 12, color: 'var(--muted)' }} />
+              <input
+                className="input"
+                style={{ paddingLeft: 36 }}
+                placeholder="Search members by name, @username, email, or city…"
+                value={userQuery}
+                onChange={(e) => setUserQuery(e.target.value)}
+              />
+            </div>
+            {(['all', 'verified', 'orgs', 'admins'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                className={`btn btn-sm ${userFilter === f ? 'btn-primary' : ''}`}
+                onClick={() => setUserFilter(f)}
+              >
+                {f === 'all' ? 'All' : f === 'verified' ? 'Verified' : f === 'orgs' ? 'Orgs' : 'Staff'}
+              </button>
+            ))}
+          </div>
+
+          <div className="ops-list">
+            {filteredUsers.map((u) => (
+              <div key={u.id} className="ops-row">
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: 14.5 }}>{u.display_alias}</strong>
+                    <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>@{u.username}</span>
+                    {u.kyc_status === 'VERIFIED' && <span className="badge badge-ok">Verified</span>}
+                    {u.org_verified ? <OrgBadge size={14} /> : null}
+                    {u.role === 'admin' && <span className="badge badge-warn">Staff</span>}
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3 }}>
+                    {u.email} · {u.city || 'No city'} · {formatNgn(u.available_balance_ngn)} · {u.posts_count} posts · {u.followers_count} followers
+                  </div>
+                </div>
+                <div className="row">
+                  <button type="button" className="btn btn-sm btn-primary" onClick={() => openUserDrawer(u)}>
+                    Manage
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ORGS TAB */}
+      {tab === 'orgs' && (
+        <div className="ops-list">
+          {orgs.length === 0 ? (
+            <div className="ops-card" style={{ textAlign: 'center', color: 'var(--muted)' }}>No organizations registered yet.</div>
+          ) : (
+            orgs.map((o) => {
+              const affInput = affiliateInputs[o.id] || { username: '', role: 'Member' };
+              return (
+                <div key={o.id} className="ops-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div className="row-between" style={{ flexWrap: 'wrap' }}>
+                    <div>
+                      <div className="row" style={{ gap: 6 }}>
+                        <strong style={{ fontSize: 15 }}>{o.org_name || o.display_alias}</strong>
+                        {o.org_verified && <OrgBadge size={15} />}
+                        <span
+                          className={`badge ${
+                            o.org_status === 'APPROVED'
+                              ? 'badge-ok'
+                              : o.org_status === 'PENDING'
+                                ? 'badge-warn'
+                                : 'badge-muted'
+                          }`}
+                        >
+                          {o.org_status}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
+                        @{o.username} · {o.email} · Reg: {o.org_registration_number || '—'} · {o.affiliates_count} affiliates
+                      </div>
+                    </div>
+                    <div className="row">
+                      {o.org_status !== 'APPROVED' && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-emerald"
+                          onClick={async () => {
+                            await apiRequest(`/api/admin/organizations/${o.id}/review`, { method: 'POST', body: { decision: 'APPROVE' } });
+                            showToast('Organization approved');
+                            void loadAll();
+                          }}
+                        >
+                          <Check size={13} /> Approve
+                        </button>
+                      )}
+                      {o.org_status === 'APPROVED' && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          onClick={async () => {
+                            await apiRequest(`/api/admin/organizations/${o.id}/review`, { method: 'POST', body: { decision: 'REVOKE' } });
+                            showToast('Organization revoked');
+                            void loadAll();
+                          }}
+                        >
+                          Revoke
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Add Affiliate inline */}
+                  <div className="ops-card-inset">
+                    <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>Affiliates ({o.affiliates?.length || o.affiliates_count})</div>
+                    <div className="row" style={{ flexWrap: 'wrap', marginBottom: 8 }}>
+                      <input
+                        className="input"
+                        style={{ flex: 1, minWidth: 140, height: 34 }}
+                        placeholder="@username to affiliate"
+                        value={affInput.username}
+                        onChange={(e) =>
+                          setAffiliateInputs((prev) => ({ ...prev, [o.id]: { ...affInput, username: e.target.value } }))
+                        }
+                      />
+                      <input
+                        className="input"
+                        style={{ width: 140, height: 34 }}
+                        placeholder="Role title"
+                        value={affInput.role}
+                        onChange={(e) =>
+                          setAffiliateInputs((prev) => ({ ...prev, [o.id]: { ...affInput, role: e.target.value } }))
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={async () => {
+                          if (!affInput.username.trim()) return;
+                          try {
+                            await apiRequest(`/api/admin/organizations/${o.id}/affiliates`, {
+                              method: 'POST',
+                              body: { username: affInput.username.trim().replace(/^@/, ''), roleTitle: affInput.role.trim() || 'Member' },
+                            });
+                            setAffiliateInputs((prev) => ({ ...prev, [o.id]: { username: '', role: 'Member' } }));
+                            showToast('Affiliate added');
+                            void loadAll();
+                          } catch (err) {
+                            showToast(err instanceof Error ? err.message : 'Failed', true);
+                          }
+                        }}
+                      >
+                        Add Affiliate
+                      </button>
+                    </div>
+                    {(o.affiliates || []).map((aff) => (
+                      <div key={aff.user_id} className="row-between" style={{ padding: '6px 0', fontSize: 12.5 }}>
+                        <span>
+                          <strong>{aff.display_alias}</strong> @{aff.username} · {aff.role_title || 'Member'}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          onClick={async () => {
+                            await apiRequest(`/api/admin/organizations/${o.id}/affiliates/${aff.user_id}`, { method: 'DELETE' });
+                            showToast('Affiliate removed');
+                            void loadAll();
+                          }}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* CONTENT TAB */}
+      {tab === 'content' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="row-between" style={{ flexWrap: 'wrap' }}>
+            <div className="row">
+              {(['posts', 'comments', 'messages'] as const).map((sub) => (
+                <button
+                  key={sub}
+                  type="button"
+                  className={`btn btn-sm ${contentSub === sub ? 'btn-primary' : ''}`}
+                  onClick={() => setContentSub(sub)}
+                >
+                  {sub === 'posts' ? `Posts (${posts.length})` : sub === 'comments' ? `Comments (${comments.length})` : `DMs (${messages.length})`}
+                </button>
+              ))}
+            </div>
+            {contentSub === 'messages' ? (
+              <div className="row">
+                <input
+                  type="text"
+                  autoComplete="off"
+                  className="input"
+                  style={{ width: 220, height: 34 }}
+                  placeholder="Audit decryption key…"
+                  value={auditKey}
+                  onChange={(e) => setAuditKey(e.target.value)}
+                />
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => void loadAll()}>
+                  <KeyRound size={13} /> Unlock
+                </button>
+              </div>
+            ) : (
+              <input
+                className="input"
+                style={{ width: 260, height: 34 }}
+                placeholder="Filter content…"
+                value={contentSearch}
+                onChange={(e) => setContentSearch(e.target.value)}
+              />
+            )}
+          </div>
+
+          {contentSub === 'posts' && (
+            <div className="ops-list">
+              {filteredPosts.map((p) => (
+                <div key={p.id} className="ops-row">
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="row" style={{ gap: 6 }}>
+                      <strong style={{ fontSize: 13.5 }}>{p.author_alias}</strong>
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>@{p.author_username} · {formatRelativeTime(p.created_at)}</span>
+                      {p.subscribers_only ? <span className="badge badge-warn">Subscribers</span> : null}
+                    </div>
+                    <div style={{ fontSize: 13.5, marginTop: 4, lineHeight: 1.4 }}>{p.content || '[Media post]'}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4 }}>
+                      {p.likes_count} likes · {p.comments_count} replies · {p.views_count} views
+                    </div>
+                  </div>
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={async () => {
+                        await apiRequest(`/api/admin/posts/${p.id}`, { method: 'PATCH', body: { subscribers_only: !p.subscribers_only } });
+                        showToast(p.subscribers_only ? 'Post unlocked' : 'Post locked');
+                        void loadAll();
+                      }}
+                    >
+                      {p.subscribers_only ? <Unlock size={13} /> : <Lock size={13} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      onClick={async () => {
+                        await apiRequest(`/api/admin/posts/${p.id}`, { method: 'DELETE' });
+                        showToast('Post deleted');
+                        void loadAll();
+                      }}
+                    >
+                      <Trash2 size={13} />
+                    </button>
                   </div>
                 </div>
               ))}
             </div>
           )}
 
-          {/* ORGANIZATIONS */}
-          {tab === 'orgs' && (
-            <div className="list-stack">
-              {orgs.length === 0 ? (
-                <div className="card" style={{ color: 'var(--muted)', textAlign: 'center', padding: 32 }}>
-                  No organization verification requests yet.
-                </div>
-              ) : (
-                orgs.map((o) => (
-                  <div key={o.id} className="card" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
-                    <div style={{ minWidth: 240, flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 15, fontWeight: 700 }}>
-                        <Building2 size={15} style={{ color: 'var(--emerald)' }} />
-                        <span>{o.org_name || o.display_alias}</span>
-                        {o.org_verified && <OrgBadge size={16} isOrg />}
-                        <span className={`badge ${o.org_status === 'APPROVED' ? 'badge-ok' : o.org_status === 'REJECTED' ? 'badge-err' : 'badge-warn'}`}>
-                          {o.org_status}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 4 }}>
-                        @{o.username} · {o.email} · Reg: <strong style={{ color: 'var(--text)' }}>{o.org_registration_number || '—'}</strong> · Affiliates: {o.affiliates_count}
-                      </div>
+          {contentSub === 'comments' && (
+            <div className="ops-list">
+              {comments.map((c) => (
+                <div key={c.id} className="ops-row">
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                      <strong style={{ color: 'var(--text)' }}>{c.author_alias}</strong> @{c.author_username} · {formatRelativeTime(c.created_at)}
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      {o.org_status !== 'APPROVED' && (
-                        <button type="button" className="btn btn-primary" disabled={busyId === o.id} onClick={() => handleReviewOrg(o.id, 'approve')}>
-                          <Check size={14} /> Approve
-                        </button>
-                      )}
-                      {o.org_status !== 'REJECTED' && (
-                        <button type="button" className="btn btn-danger" disabled={busyId === o.id} onClick={() => handleReviewOrg(o.id, 'reject')}>
-                          <X size={14} /> {o.org_status === 'APPROVED' ? 'Revoke' : 'Reject'}
-                        </button>
-                      )}
-                    </div>
+                    <div style={{ fontSize: 13.5, marginTop: 3 }}>{c.content}</div>
                   </div>
-                ))
-              )}
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={async () => {
+                      await apiRequest(`/api/admin/comments/${c.id}`, { method: 'DELETE' });
+                      showToast('Comment removed');
+                      void loadAll();
+                    }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
             </div>
           )}
 
-          {/* USERS & KYC */}
-          {tab === 'users' && (
-            <div className="list-stack">
-              <div style={{ position: 'relative', maxWidth: 360 }}>
-                <Search size={15} style={{ position: 'absolute', left: 12, top: 12, color: 'var(--muted)' }} />
-                <input
-                  className="input"
-                  style={{ paddingLeft: 36 }}
-                  placeholder="Search users by @handle, name, or email…"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </div>
-              {filteredUsers.map((u) => (
-                <div key={u.id} className="card" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14.5, fontWeight: 700 }}>
-                      <span>{u.display_alias}</span>
-                      {u.kyc_status === 'VERIFIED' && <OrgBadge size={15} isOrg={false} />}
-                      <span style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--muted)' }}>@{u.username}</span>
+          {contentSub === 'messages' && (
+            <div className="ops-list">
+              {messages.map((m) => (
+                <div key={m.id} className="ops-row">
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                      @{m.sender_username} → @{m.recipient_username} · {formatRelativeTime(m.created_at)}
                     </div>
-                    <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 3 }}>
-                      {u.email} · {u.city || 'Nigeria'} · Posts: {u.posts_count} · Wallet: {formatNgn(u.available_balance_ngn)}
+                    <div style={{ fontSize: 13, marginTop: 3, wordBreak: 'break-word' }}>
+                      {m.decrypted_body ?? `[Encrypted ${m.media_type}]`}
                     </div>
                   </div>
                   <button
                     type="button"
-                    className={`btn ${u.kyc_status === 'VERIFIED' ? 'btn-danger' : 'btn-primary'}`}
-                    disabled={busyId === u.id}
-                    onClick={() => handleToggleKyc(u)}
+                    className="btn btn-sm btn-danger"
+                    onClick={async () => {
+                      await apiRequest(`/api/admin/messages/${m.id}`, { method: 'DELETE' });
+                      showToast('Message deleted');
+                      void loadAll();
+                    }}
                   >
-                    {u.kyc_status === 'VERIFIED' ? 'Revoke KYC' : 'Verify 18+'}
+                    <Trash2 size={13} />
                   </button>
                 </div>
               ))}
             </div>
           )}
-
-          {/* POSTS */}
-          {tab === 'posts' && (
-            <div className="list-stack">
-              <div style={{ position: 'relative', maxWidth: 360 }}>
-                <Search size={15} style={{ position: 'absolute', left: 12, top: 12, color: 'var(--muted)' }} />
-                <input
-                  className="input"
-                  style={{ paddingLeft: 36 }}
-                  placeholder="Filter posts by @author or text…"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </div>
-              {filteredPosts.map((p) => (
-                <div key={p.id} className="card" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14 }}>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: 13, fontWeight: 700 }}>
-                      {p.author_alias} <span style={{ color: 'var(--muted)', fontWeight: 500 }}>@{p.author_username} · {formatRelativeTime(p.created_at)}</span>
-                    </div>
-                    <div style={{ fontSize: 13.5, marginTop: 6, lineHeight: 1.5, wordBreak: 'break-word' }}>{p.content || '(Media post)'}</div>
-                    <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
-                      Views: {p.views_count} · Likes: {p.likes_count} · Comments: {p.comments_count}
-                    </div>
-                  </div>
-                  <button type="button" className="btn btn-danger" disabled={busyId === p.id} onClick={() => handleDeletePost(p.id)}>
-                    <Trash2 size={14} /> Delete
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* ENCRYPTED MESSAGES AUDIT */}
-          {tab === 'messages' && (
-            <div className="list-stack">
-              <div className="card" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-                <KeyRound size={16} style={{ color: 'var(--emerald)' }} />
-                <input
-                  className="input"
-                  style={{ flex: 1, minWidth: 200 }}
-                  type="password"
-                  placeholder="Optional admin decrypt key…"
-                  value={decryptKey}
-                  onChange={(e) => setDecryptKey(e.target.value)}
-                />
-                <button type="button" className="btn btn-primary" onClick={() => loadAll(decryptKey)}>
-                  {decrypted ? <Unlock size={14} /> : <Lock size={14} />} Apply Key
-                </button>
-              </div>
-              {messages.map((m) => (
-                <div key={m.id} className="card">
-                  <div style={{ fontSize: 12.5, color: 'var(--muted)', display: 'flex', justifyContent: 'space-between' }}>
-                    <span><strong>@{m.sender_username}</strong> → <strong>@{m.recipient_username}</strong> ({m.media_type})</span>
-                    <span>{formatRelativeTime(m.created_at)}</span>
-                  </div>
-                  <div style={{ fontSize: 13, marginTop: 6, fontFamily: m.decrypted_body ? 'inherit' : 'monospace', wordBreak: 'break-all' }}>
-                    {m.decrypted_body || m.encrypted_body}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* SAFETY & SOS */}
-          {tab === 'safety' && (
-            <div className="list-stack">
-              {sosAlerts.map((s) => (
-                <div key={s.id} className="card" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderColor: s.status === 'ACTIVE' ? 'rgba(239,68,68,0.45)' : undefined }}>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 700 }}>
-                      <AlertTriangle size={15} style={{ color: s.status === 'ACTIVE' ? 'var(--danger)' : 'var(--emerald)' }} />
-                      <span>SOS · {s.display_alias} (@{s.username})</span>
-                      <span className={`badge ${s.status === 'ACTIVE' ? 'badge-err' : 'badge-ok'}`}>{s.status}</span>
-                    </div>
-                    <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 4 }}>
-                      {s.trigger_type} · {s.message || 'Emergency triggered'} · {formatRelativeTime(s.triggered_at)}
-                    </div>
-                  </div>
-                  {s.status === 'ACTIVE' && (
-                    <button type="button" className="btn btn-primary" disabled={busyId === s.id} onClick={() => handleResolveSos(s.id)}>
-                      Resolve SOS
-                    </button>
-                  )}
-                </div>
-              ))}
-              {reports.map((r) => (
-                <div key={r.id} className="card">
-                  <div style={{ fontSize: 13, fontWeight: 700 }}>
-                    Report: @{r.reporter_username} → @{r.reported_username} <span style={{ color: 'var(--muted)', fontWeight: 500 }}>· {formatRelativeTime(r.created_at)}</span>
-                  </div>
-                  <div style={{ fontSize: 13, color: 'var(--warn)', marginTop: 4 }}>{r.reason}</div>
-                  {r.details && <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 4 }}>{r.details}</div>}
-                </div>
-              ))}
-              {sosAlerts.length === 0 && reports.length === 0 && (
-                <div className="card" style={{ color: 'var(--muted)', textAlign: 'center', padding: 32 }}>
-                  No active SOS alerts or user reports.
-                </div>
-              )}
-            </div>
-          )}
-        </>
+        </div>
       )}
 
-      {toast && <div className={`toast ${toast.isError ? 'error' : ''}`}>{toast.msg}</div>}
+      {/* SAFETY TAB */}
+      {tab === 'safety' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="ops-card">
+            <div className="row" style={{ gap: 6, fontWeight: 700, marginBottom: 10 }}>
+              <AlertTriangle size={16} style={{ color: 'var(--danger)' }} />
+              <span>SOS Alerts ({sosAlerts.length})</span>
+            </div>
+            {sosAlerts.length === 0 ? (
+              <div style={{ fontSize: 13, color: 'var(--muted)' }}>No SOS alerts logged.</div>
+            ) : (
+              <div className="ops-list">
+                {sosAlerts.map((a) => (
+                  <div key={a.id} className="ops-card-inset row-between">
+                    <div>
+                      <div className="row" style={{ gap: 6 }}>
+                        <strong>{a.user_alias}</strong>
+                        <span style={{ fontSize: 12, color: 'var(--muted)' }}>@{a.user_username}</span>
+                        <span className={`badge ${a.status === 'ACTIVE' ? 'badge-danger' : 'badge-ok'}`}>{a.status}</span>
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                        {a.trigger_type} · {formatRelativeTime(a.created_at)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={async () => {
+                        const next = a.status === 'ACTIVE' ? 'RESOLVED' : 'ACTIVE';
+                        await apiRequest(`/api/admin/sos/${a.id}/resolve`, { method: 'POST', body: { status: next } });
+                        showToast(`SOS marked ${next}`);
+                        void loadAll();
+                      }}
+                    >
+                      {a.status === 'ACTIVE' ? 'Resolve' : 'Reopen'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="ops-card">
+            <div style={{ fontWeight: 700, marginBottom: 10 }}>User Reports ({reports.length})</div>
+            {reports.length === 0 ? (
+              <div style={{ fontSize: 13, color: 'var(--muted)' }}>No open reports.</div>
+            ) : (
+              <div className="ops-list">
+                {reports.map((r) => (
+                  <div key={r.id} className="ops-card-inset row-between">
+                    <div>
+                      <div style={{ fontSize: 13 }}>
+                        <strong>@{r.reporter_username}</strong> reported <strong>@{r.reported_username}</strong> · <span className="badge badge-warn">{r.reason}</span>
+                      </div>
+                      {r.details && <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 3 }}>{r.details}</div>}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={async () => {
+                        await apiRequest(`/api/admin/reports/${r.id}`, { method: 'DELETE' });
+                        showToast('Report dismissed');
+                        void loadAll();
+                      }}
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SPACES TAB */}
+      {tab === 'spaces' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 }}>
+          <div className="ops-card">
+            <div style={{ fontWeight: 700, marginBottom: 10 }}>Communities ({communities.length})</div>
+            <div className="ops-list">
+              {communities.map((c) => (
+                <div key={c.id} className="ops-card-inset row-between">
+                  <div>
+                    <strong style={{ fontSize: 13.5 }}>{c.name}</strong>
+                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>/{c.slug} · {c.members_count} members · {c.posts_count} posts</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={async () => {
+                      await apiRequest(`/api/admin/communities/${c.id}`, { method: 'DELETE' });
+                      showToast('Community deleted');
+                      void loadAll();
+                    }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="ops-card">
+            <div style={{ fontWeight: 700, marginBottom: 10 }}>Group Chats ({groups.length})</div>
+            <div className="ops-list">
+              {groups.map((g) => (
+                <div key={g.id} className="ops-card-inset row-between">
+                  <div>
+                    <strong style={{ fontSize: 13.5 }}>{g.name}</strong>
+                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>{g.members_count} members · {g.messages_count} messages</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={async () => {
+                      await apiRequest(`/api/admin/groups/${g.id}`, { method: 'DELETE' });
+                      showToast('Group deleted');
+                      void loadAll();
+                    }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TOOLS & LOGS TAB */}
+      {tab === 'tools' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="ops-card">
+            <div style={{ fontWeight: 700, marginBottom: 10 }}>Platform Broadcast Notification</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="row" style={{ flexWrap: 'wrap' }}>
+                {(['all', 'verified', 'orgs', 'providers'] as const).map((aud) => (
+                  <button
+                    key={aud}
+                    type="button"
+                    className={`btn btn-sm ${broadcastAudience === aud ? 'btn-primary' : ''}`}
+                    onClick={() => setBroadcastAudience(aud)}
+                  >
+                    {aud.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              <input
+                className="input input-inset"
+                placeholder="Announcement title"
+                value={broadcastTitle}
+                onChange={(e) => setBroadcastTitle(e.target.value)}
+              />
+              <textarea
+                className="textarea input-inset"
+                placeholder="Write announcement message…"
+                value={broadcastBody}
+                onChange={(e) => setBroadcastBody(e.target.value)}
+              />
+              <div>
+                <button
+                  type="button"
+                  className="btn btn-emerald"
+                  onClick={async () => {
+                    if (!broadcastTitle.trim() || !broadcastBody.trim()) return;
+                    const res = await apiRequest<{ sent: number }>('/api/admin/broadcast', {
+                      method: 'POST',
+                      body: { audience: broadcastAudience, title: broadcastTitle.trim(), body: broadcastBody.trim() },
+                    });
+                    setBroadcastTitle('');
+                    setBroadcastBody('');
+                    showToast(`Broadcast sent to ${res.sent} members`);
+                  }}
+                >
+                  <Send size={14} /> Send Broadcast
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="ops-card row-between" style={{ flexWrap: 'wrap' }}>
+            <div>
+              <div style={{ fontWeight: 700 }}>Purge Read Notifications</div>
+              <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>Clean up old read notifications to keep the database lean.</div>
+            </div>
+            <div className="row">
+              <input
+                type="number"
+                className="input input-inset"
+                style={{ width: 84, height: 34 }}
+                value={purgeDays}
+                onChange={(e) => setPurgeDays(e.target.value)}
+              />
+              <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>days</span>
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                onClick={async () => {
+                  const res = await apiRequest<{ purged: number }>('/api/admin/maintenance/purge-notifications', {
+                    method: 'POST',
+                    body: { olderThanDays: Number(purgeDays) || 30 },
+                  });
+                  showToast(`Purged ${res.purged} old notifications`);
+                }}
+              >
+                Purge
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 }}>
+            <div className="ops-card">
+              <div className="row" style={{ gap: 6, fontWeight: 700, marginBottom: 10 }}>
+                <Wallet size={15} /> Recent Wallet Ledger ({walletTxs.length})
+              </div>
+              <div className="ops-list">
+                {walletTxs.slice(0, 15).map((tx) => (
+                  <div key={tx.id} className="ops-card-inset row-between" style={{ fontSize: 12.5 }}>
+                    <div>
+                      <strong>@{tx.user_username}</strong> · {tx.type}
+                      <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{tx.description}</div>
+                    </div>
+                    <strong className="tabular">{formatNgn(tx.amount_ngn)}</strong>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="ops-card">
+              <div style={{ fontWeight: 700, marginBottom: 10 }}>Audit Trail ({auditLogs.length})</div>
+              <div className="ops-list">
+                {auditLogs.slice(0, 15).map((log) => (
+                  <div key={log.id} className="ops-card-inset" style={{ fontSize: 12.5 }}>
+                    <div>
+                      <strong>{log.action}</strong> · {log.resource_type}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                      {log.actor_email || 'staff'} · {formatRelativeTime(log.created_at)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* INLINE USER MANAGEMENT MODAL */}
+      {selectedUser && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 80,
+            background: 'rgba(0,0,0,0.52)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 18,
+          }}
+          onClick={() => setSelectedUser(null)}
+        >
+          <div
+            className="ops-card"
+            style={{ width: '100%', maxWidth: 460, maxHeight: '88dvh', overflowY: 'auto', padding: 20 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="row-between" style={{ marginBottom: 14 }}>
+              <div>
+                <div style={{ fontSize: 16, fontWeight: 800 }}>{selectedUser.display_alias}</div>
+                <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>@{selectedUser.username} · {selectedUser.email}</div>
+              </div>
+              <button type="button" className="btn btn-sm" onClick={() => setSelectedUser(null)}>
+                <X size={15} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="ops-card-inset" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontSize: 12, fontWeight: 700 }}>Profile & Role</div>
+                <input className="input" value={editAlias} onChange={(e) => setEditAlias(e.target.value)} placeholder="Display name" />
+                <input className="input" value={editCity} onChange={(e) => setEditCity(e.target.value)} placeholder="City" />
+                <select className="select" value={editRole} onChange={(e) => setEditRole(e.target.value)}>
+                  <option value="member">Member</option>
+                  <option value="provider">Provider</option>
+                  <option value="admin">Admin / Staff</option>
+                </select>
+                <div className="row">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={async () => {
+                      await apiRequest(`/api/admin/users/${selectedUser.id}`, {
+                        method: 'PATCH',
+                        body: { display_alias: editAlias, city: editCity, role: editRole },
+                      });
+                      showToast('Member updated');
+                      setSelectedUser(null);
+                      void loadAll();
+                    }}
+                  >
+                    Save Profile
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-emerald"
+                    onClick={async () => {
+                      const next = selectedUser.kyc_status === 'VERIFIED' ? 'UNVERIFIED' : 'VERIFIED';
+                      await apiRequest(`/api/admin/users/${selectedUser.id}/kyc`, { method: 'POST', body: { status: next } });
+                      showToast(`KYC set to ${next}`);
+                      setSelectedUser(null);
+                      void loadAll();
+                    }}
+                  >
+                    {selectedUser.kyc_status === 'VERIFIED' ? 'Revoke KYC' : 'Verify KYC'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="ops-card-inset" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontSize: 12, fontWeight: 700 }}>Wallet Adjustment ({formatNgn(selectedUser.available_balance_ngn)})</div>
+                <div className="row">
+                  <input
+                    type="number"
+                    className="input"
+                    placeholder="Amount NGN (+ or -)"
+                    value={walletDelta}
+                    onChange={(e) => setWalletDelta(e.target.value)}
+                  />
+                  <input
+                    className="input"
+                    placeholder="Reason"
+                    value={walletReason}
+                    onChange={(e) => setWalletReason(e.target.value)}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={async () => {
+                    const amt = Number(walletDelta);
+                    if (!amt) return;
+                    await apiRequest(`/api/admin/users/${selectedUser.id}/wallet`, {
+                      method: 'POST',
+                      body: { amountNgn: amt, reason: walletReason || 'Staff adjustment' },
+                    });
+                    showToast('Wallet adjusted');
+                    setSelectedUser(null);
+                    void loadAll();
+                  }}
+                >
+                  Apply Wallet Adjustment
+                </button>
+              </div>
+
+              <div className="ops-card-inset" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontSize: 12, fontWeight: 700 }}>Direct Notification</div>
+                <input className="input" placeholder="Title" value={notifyTitle} onChange={(e) => setNotifyTitle(e.target.value)} />
+                <input className="input" placeholder="Message" value={notifyBody} onChange={(e) => setNotifyBody(e.target.value)} />
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={async () => {
+                    if (!notifyTitle.trim() || !notifyBody.trim()) return;
+                    await apiRequest(`/api/admin/users/${selectedUser.id}/notify`, {
+                      method: 'POST',
+                      body: { title: notifyTitle.trim(), body: notifyBody.trim() },
+                    });
+                    showToast('Notification sent');
+                    setNotifyTitle('');
+                    setNotifyBody('');
+                  }}
+                >
+                  Send Notice
+                </button>
+              </div>
+
+              <div className="row-between" style={{ paddingTop: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={async () => {
+                    await apiRequest(`/api/admin/users/${selectedUser.id}/reset-pins`, { method: 'POST' });
+                    showToast('Safety PINs reset');
+                  }}
+                >
+                  Reset Safety PINs
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={async () => {
+                    await apiRequest(`/api/admin/users/${selectedUser.id}`, { method: 'DELETE' });
+                    showToast('Member deleted');
+                    setSelectedUser(null);
+                    void loadAll();
+                  }}
+                >
+                  <Trash2 size={13} /> Delete Account
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && <div className={`ops-toast ${toast.err ? 'err' : ''}`}>{toast.msg}</div>}
     </div>
   );
 }

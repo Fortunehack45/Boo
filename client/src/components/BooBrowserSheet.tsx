@@ -44,6 +44,8 @@ export function BooBrowserSheet({ onOpenPost, onOpenProfile, onToast }: BooBrows
   const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [postCardMinimized, setPostCardMinimized] = useState(false);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const dragStartYRef = useRef<number | null>(null);
   const savedScrollYRef = useRef<number>(0);
 
   useEffect(() => {
@@ -183,7 +185,7 @@ export function BooBrowserSheet({ onOpenPost, onOpenProfile, onToast }: BooBrows
             position: 'absolute',
             left: 14,
             right: 14,
-            bottom: 12,
+            bottom: post ? 12 : 'calc(16px + var(--safe-bottom, 0px))',
             zIndex: 20,
             display: 'flex',
             alignItems: 'center',
@@ -329,15 +331,46 @@ export function BooBrowserSheet({ onOpenPost, onOpenProfile, onToast }: BooBrows
         </div>
       </div>
 
-      {/* Bottom Post Context Peek Card (just like X video, in BOO tonal style) */}
+      {/* Bottom Post Context Peek Card (draggable up to reveal full post, down to minimize — X style in BOO theme) */}
       {post && (
         <div
+          onTouchStart={(e) => {
+            dragStartYRef.current = e.touches[0]?.clientY ?? null;
+            setDragOffsetY(0);
+          }}
+          onTouchMove={(e) => {
+            if (dragStartYRef.current === null) return;
+            const dy = (e.touches[0]?.clientY ?? 0) - dragStartYRef.current;
+            // Allow dragging upward smoothly (negative dy) or slightly downward
+            setDragOffsetY(Math.max(-220, Math.min(80, dy)));
+          }}
+          onTouchEnd={() => {
+            const dy = dragOffsetY;
+            dragStartYRef.current = null;
+            setDragOffsetY(0);
+            if (dy < -75) {
+              // Dragged up: if minimized, expand; if already expanded, open/return to full post!
+              if (postCardMinimized) {
+                setPostCardMinimized(false);
+              } else {
+                handleClose();
+                onOpenPost?.(post.id);
+              }
+            } else if (dy > 45) {
+              setPostCardMinimized(true);
+            }
+          }}
           style={{
             background: 'var(--bg-canvas)',
+            borderTopLeftRadius: 20,
+            borderTopRightRadius: 20,
             padding: postCardMinimized
-              ? '8px 16px calc(10px + var(--safe-bottom, 0px))'
-              : '12px 16px calc(12px + var(--safe-bottom, 0px))',
+              ? '8px 16px calc(12px + var(--safe-bottom, 0px))'
+              : '10px 16px calc(14px + var(--safe-bottom, 0px))',
             flexShrink: 0,
+            transform: dragOffsetY !== 0 ? `translateY(${dragOffsetY}px)` : undefined,
+            transition: dragStartYRef.current === null ? 'transform 180ms cubic-bezier(0.2, 0.9, 0.2, 1)' : 'none',
+            touchAction: 'none',
           }}
         >
           {/* Drag/collapse pill */}

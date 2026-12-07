@@ -270,7 +270,15 @@ export type PostLinkPreview =
       avatarUrl: string;
       memberCount: number;
     }
-  | ExternalLinkPreview;
+  | ExternalLinkPreview
+  | {
+      kind: 'market_chart';
+      symbol: string;
+      mode: 'chart' | 'compact' | 'suppressed';
+    }
+  | {
+      kind: 'suppressed';
+    };
 
 export interface CommunitySummary {
   id: string;
@@ -507,6 +515,7 @@ export interface NotificationItem {
   actor_avatar: string | null;
   actor_kyc: string | null;
   actor_org_verified?: boolean | number;
+  actor_affiliated_org?: AffiliatedOrg | null;
 }
 
 export interface GroupedNotification {
@@ -521,6 +530,7 @@ export interface GroupedNotification {
     avatar_url: string;
     kyc_status: string;
     org_verified: boolean;
+    affiliated_org?: AffiliatedOrg | null;
   }>;
   actor_count: number;
   total_count: number;

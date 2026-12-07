@@ -1394,7 +1394,12 @@ export function SearchPanel({
         <>
           {/* Live Market Chart Card for $TICKER searches (X-style) */}
           {/^\$[a-zA-Z]{1,10}$/.test(trimmedQuery) && (
-            <CashtagInlineCard symbol={trimmedQuery} />
+            <CashtagInlineCard
+              symbol={trimmedQuery}
+              onPostChart={(sym) =>
+                window.dispatchEvent(new CustomEvent('boo:compose-chart', { detail: { symbol: sym } }))
+              }
+            />
           )}
 
           {/* Active Search Results: Matching People */}

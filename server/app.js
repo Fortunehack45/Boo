@@ -90,7 +90,7 @@ export function createApp(db, options = {}) {
     }
     res.json({
       status: dbConnected ? 'ok' : 'degraded',
-      service: 'aegis-ng-api',
+      service: 'boo-api',
       dbDialect: db.dialect || 'sqlite',
       dbConnected,
       ...(dbError ? { dbError } : {}),
@@ -418,7 +418,7 @@ export function createApp(db, options = {}) {
   app.post('/api/contacts/test-alert', requireAuth, async (req, res) => {
     const dispatched = await dispatchToTrustedContacts(db, {
       userId: req.user.id,
-      message: `[AEGIS-NG TEST] ${req.user.display_alias} added you as a Trusted Safety Contact on AegisNG. You will only receive alerts during active safety check-ins or emergencies.`,
+      message: `[BOO TEST] ${req.user.display_alias} added you as a Trusted Safety Contact on Boo. You will only receive alerts during active safety check-ins or emergencies.`,
     });
     if (dispatched.length === 0) {
       return res.status(400).json({ error: 'Add at least one trusted contact before sending a test alert.' });
@@ -545,7 +545,7 @@ export function createApp(db, options = {}) {
     const dispatched = await dispatchToTrustedContacts(db, {
       userId: req.user.id,
       appointmentId: appt.id,
-      message: `[AEGIS-NG CHECK-IN] ${req.user.display_alias} checked in for a verified appointment in ${appt.area} (${appt.duration_minutes} mins). Next safety ping due in ${appt.checkin_interval_minutes}m. Live Safety Link: ${trackingUrl}`,
+      message: `[BOO CHECK-IN] ${req.user.display_alias} checked in for a verified appointment in ${appt.area} (${appt.duration_minutes} mins). Next safety ping due in ${appt.checkin_interval_minutes}m. Live Safety Link: ${trackingUrl}`,
     });
 
     res.json({
@@ -658,7 +658,7 @@ export function createApp(db, options = {}) {
     await dispatchToTrustedContacts(db, {
       userId: req.user.id,
       appointmentId: appt.id,
-      message: `[AEGIS-NG SAFE CHECK-OUT] ${userRow.display_alias} has safely checked out from their appointment in ${appt.area}. Live tracking is now closed.`,
+      message: `[BOO SAFE CHECK-OUT] ${userRow.display_alias} has safely checked out from their appointment in ${appt.area}. Live tracking is now closed.`,
     });
 
     res.json({ status: 'COMPLETED', checked_out_at: nowIso });
@@ -800,7 +800,7 @@ export function createApp(db, options = {}) {
       userId: req.user.id,
       sosAlertId: alert.id,
       appointmentId: alert.appointment_id,
-      message: `[AEGIS-NG ALL CLEAR] ${userRow.display_alias} confirmed they are safe using their verified Safe PIN. Emergency alert #${alert.id.slice(0, 6)} is now ${status}.`,
+      message: `[BOO ALL CLEAR] ${userRow.display_alias} confirmed they are safe using their verified Safe PIN. Emergency alert #${alert.id.slice(0, 6)} is now ${status}.`,
     });
 
     res.json({ status, resolved_at: nowIso });

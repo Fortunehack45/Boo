@@ -45,6 +45,7 @@ interface ProfileComposeModalProps {
   initialSoundCredit?: string | null;
   initialMention?: string | null;
   initialDraft?: PostDraft | null;
+  initialChartSymbol?: string | null;
   onOpenDrafts?: () => void;
   onClose: () => void;
   onPublished: () => Promise<void> | void;
@@ -60,6 +61,7 @@ export function ProfileComposeModal({
   initialSoundCredit = null,
   initialMention = null,
   initialDraft = null,
+  initialChartSymbol = null,
   onOpenDrafts,
   onClose,
   onPublished,
@@ -86,10 +88,24 @@ export function ProfileComposeModal({
   const [scheduleSheetOpen, setScheduleSheetOpen] = useState(false);
   const [savePromptOpen, setSavePromptOpen] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
+  const [dismissedLinkPreview, setDismissedLinkPreview] = useState(false);
+  const [chartMode, setChartMode] = useState<'compact' | 'chart'>('compact');
+  const [dismissedChartTicker, setDismissedChartTicker] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) setTargetCommunity(defaultCommunity || null);
-  }, [open, defaultCommunity]);
+    if (open) {
+      setTargetCommunity(defaultCommunity || null);
+      if (initialChartSymbol) {
+        const clean = initialChartSymbol.replace(/^\$/, '').toUpperCase();
+        setContent(`$${clean} `);
+        setChartMode('chart');
+        setDismissedChartTicker(null);
+      } else {
+        setChartMode('compact');
+        setDismissedChartTicker(null);
+      }
+    }
+  }, [open, defaultCommunity, initialChartSymbol]);
 
   // Hydrate composer when opening a saved draft or scheduled post
   useEffect(() => {
@@ -505,6 +521,15 @@ export function ProfileComposeModal({
         return;
       }
 
+      const publishTicker = extractFirstCashtag(content.trim(), true) || (initialChartSymbol ? initialChartSymbol.replace(/^\$/, '').toUpperCase() : null);
+      const marketChartPayload =
+        publishTicker && (dismissedChartTicker === publishTicker || chartMode === 'chart')
+          ? {
+              symbol: publishTicker,
+              mode: dismissedChartTicker === publishTicker ? 'suppressed' : 'chart',
+            }
+          : undefined;
+
       const created = await apiRequest<{ post?: { id: string }; id?: string }>('/api/posts', {
         method: 'POST',
         body: {
@@ -515,6 +540,8 @@ export function ProfileComposeModal({
           hideLocation,
           subscribersOnly,
           communityId: targetCommunity ? targetCommunity.id : null,
+          suppressLinkPreview: dismissedLinkPreview,
+          ...(marketChartPayload ? { marketChart: marketChartPayload } : {}),
           ...(hasValidPoll ? { poll: { options: validPollOptions, durationHours: pollDurationHours } } : {}),
         },
       });
@@ -850,9 +877,22 @@ export function ProfileComposeModal({
 
               {(() => {
                 const draftTicker = !activeTrigger ? extractFirstCashtag(content, true) : null;
-                return draftTicker ? <CashtagInlineCard symbol={draftTicker} compact /> : null;
+                if (!draftTicker || dismissedChartTicker === draftTicker) return null;
+                return (
+                  <CashtagInlineCard
+                    symbol={draftTicker}
+                    compact={chartMode === 'compact'}
+                    toggleable
+                    defaultExpanded={chartMode === 'chart'}
+                    cardSurface
+                    onModeChange={setChartMode}
+                    onDismiss={() => setDismissedChartTicker(draftTicker)}
+                  />
+                );
               })()}
-              {pendingMedia.length === 0 && !quotedPost && <LinkPreviewCard text={content} />}
+              {pendingMedia.length === 0 && !quotedPost && !dismissedLinkPreview && (
+                <LinkPreviewCard text={content} onDismiss={() => setDismissedLinkPreview(true)} />
+              )}
 
               {scanningMedia && (
                 <div className="authenticity-status scanning" style={{ marginTop: 10 }}>

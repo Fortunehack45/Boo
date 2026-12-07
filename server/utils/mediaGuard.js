@@ -105,7 +105,7 @@ export function inspectImagePayload(urlOrData, { context = 'post', requireFace =
     return {
       ok: false,
       code: 'AI_IMAGE_DETECTED',
-      error: `AI-generated image detected (${reason}). AegisNG requires authentic real-world photos.`,
+      error: `AI-generated image detected (${reason}). Boo requires authentic real-world photos.`,
     };
   }
 
@@ -189,7 +189,7 @@ export function inspectVideoPayload(urlOrData, { clientAudit = null } = {}) {
       return {
         ok: false,
         code: 'AI_VIDEO_DETECTED',
-        error: `AI-generated video detected (${aiLabel}). AegisNG requires authentic videos.`,
+        error: `AI-generated video detected (${aiLabel}). Boo requires authentic videos.`,
       };
     }
     return { ok: true };

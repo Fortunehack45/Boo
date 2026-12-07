@@ -35,7 +35,6 @@ export function VerifiedBadge({ size = 14, isOrg = false, className }: VerifiedB
           display: 'inline-block',
           verticalAlign: 'middle',
           flexShrink: 0,
-          filter: 'drop-shadow(0 0 4px rgba(110, 231, 183, 0.65))',
         }}
       >
         <defs>
@@ -93,7 +92,6 @@ export function VerifiedBadge({ size = 14, isOrg = false, className }: VerifiedB
             transform="rotate(24 11 11)"
           />
         </g>
-        <path d={sealPath} stroke="#A7F3D0" strokeOpacity="0.65" strokeWidth="0.6" />
         <path
           d="M9.662 14.85l-3.429-3.428 1.293-1.302 2.072 2.072 4.4-4.794 1.347 1.246z"
           fill="#FFFFFF"
@@ -155,7 +153,6 @@ export function AffiliateBadge({
         height: size,
         borderRadius: Math.max(3, Math.round(size * 0.24)),
         overflow: 'hidden',
-        border: '1px solid var(--border-strong)',
         background: hasImg ? 'var(--bg-canvas)' : 'var(--safe-emerald)',
         color: '#FFFFFF',
         fontSize: Math.max(9, Math.round(size * 0.62)),

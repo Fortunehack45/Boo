@@ -3,7 +3,7 @@ import { AtSign, Bell, BellRing, Building2, CornerDownRight, Heart, MessageCircl
 import { apiRequest, formatRelativeTime, type GroupedNotification, type NotificationItem } from '../api';
 import { Avatar } from './Avatar';
 import { RichPostText } from './RichPostText';
-import { VerifiedBadge } from './VerifiedBadge';
+import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 
 interface NotificationsPanelProps {
   items: NotificationItem[];
@@ -64,6 +64,7 @@ export function NotificationsPanel({
               avatar_url: n.actor_avatar || '',
               kyc_status: n.actor_kyc || '',
               org_verified: Boolean(n.actor_org_verified),
+              affiliated_org: n.actor_affiliated_org || null,
             },
           ]
         : [],
@@ -158,23 +159,26 @@ export function NotificationsPanel({
   const renderGroupHeadline = (g: GroupedNotification) => {
     const first = g.actors[0];
     const second = g.actors[1];
-    const firstNode = first ? (
-      <span style={{ fontWeight: 700, color: 'var(--ink-primary)' }}>
-        {first.display_alias}
-        {(first.kyc_status === 'VERIFIED' || first.org_verified) && (
-          <VerifiedBadge isOrg={Boolean(first.org_verified)} size={12} />
+    const renderActorName = (actor: GroupedNotification['actors'][number]) => (
+      <span style={{ fontWeight: 700, color: 'var(--ink-primary)', display: 'inline-flex', alignItems: 'center', gap: 3, verticalAlign: 'bottom' }}>
+        <span>{actor.display_alias}</span>
+        {(actor.kyc_status === 'VERIFIED' || actor.org_verified) && (
+          <VerifiedBadge isOrg={Boolean(actor.org_verified)} size={13} />
         )}
+        {actor.affiliated_org && <AffiliateBadge org={actor.affiliated_org} size={13} />}
       </span>
-    ) : null;
+    );
+    const firstNode = first ? renderActorName(first) : null;
+    const secondNode = second ? renderActorName(second) : null;
 
     if (g.kind === 'POST_BELL_GROUP') {
       const others = Math.max(0, g.actor_count - 1);
       return (
         <>
           New post notifications for {firstNode}
-          {others === 1 && second ? (
+          {others === 1 && secondNode ? (
             <>
-              {' '}and <strong>{second.display_alias}</strong>
+              {' '}and {secondNode}
             </>
           ) : others > 1 ? (
             <>
@@ -199,9 +203,9 @@ export function NotificationsPanel({
       return (
         <>
           {firstNode}
-          {others === 1 && second ? (
+          {others === 1 && secondNode ? (
             <>
-              {' '}and <strong>{second.display_alias}</strong>
+              {' '}and {secondNode}
             </>
           ) : others > 1 ? (
             <>

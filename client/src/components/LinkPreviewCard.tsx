@@ -79,6 +79,7 @@ export async function fetchLinkPreviewCached(url: string): Promise<ExternalLinkP
 interface LinkPreviewCardProps {
   preview?: ExternalLinkPreview | null;
   text?: string | null;
+  sourcePost?: unknown;
   compact?: boolean;
   chatBubble?: boolean;
   onDarkBubble?: boolean;
@@ -88,6 +89,7 @@ interface LinkPreviewCardProps {
 export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({
   preview: initialPreview,
   text,
+  sourcePost,
   compact = false,
   chatBubble = false,
   onDarkBubble = false,
@@ -146,7 +148,7 @@ export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({
       }
     }
     e.preventDefault();
-    void openExternalLink(preview.url);
+    void openExternalLink(preview.url, { post: sourcePost });
   };
 
   if (chatBubble) {

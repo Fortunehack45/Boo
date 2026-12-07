@@ -33,7 +33,7 @@ export async function runOverdueCheck(db, baseUrl = 'http://localhost:5173') {
       ? `Last GPS: ${latestPing.lat.toFixed(5)}, ${latestPing.lng.toFixed(5)}`
       : 'No GPS ping recorded yet';
 
-    const message = `[AEGIS-NG AUTO-ALERT] ${appt.provider_alias} missed a scheduled safety check-in in ${appt.area} (with verified member ${appt.client_alias}). ${coordsText}. Live Safety Link: ${baseUrl}/track/${appt.share_token}`;
+    const message = `[BOO AUTO-ALERT] ${appt.provider_alias} missed a scheduled safety check-in in ${appt.area} (with verified member ${appt.client_alias}). ${coordsText}. Live Safety Link: ${baseUrl}/track/${appt.share_token}`;
 
     await db.run(`
       INSERT INTO sos_alerts (id, user_id, appointment_id, trigger_type, status, lat, lng, message, triggered_at)

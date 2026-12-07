@@ -143,6 +143,7 @@ export default function App() {
   );
   const [composeCommunity, setComposeCommunity] = useState<CommunitySummary | null>(null);
   const [unreadNotifs, setUnreadNotifs] = useState(0);
+  const [unreadMessages, setUnreadMessages] = useState(0);
   const [bannerQueue, setBannerQueue] = useState<NotificationItem[]>([]);
   const seenNotifIdsRef = useRef<Set<string> | null>(null);
 
@@ -196,6 +197,7 @@ export default function App() {
   const [activeCashtag, setActiveCashtag] = useState<CashtagTarget | null>(null);
   const [draftsInitialTab, setDraftsInitialTab] = useState<'saved' | 'scheduled'>('saved');
   const [editingDraft, setEditingDraft] = useState<PostDraft | null>(null);
+  const [composeChartSymbol, setComposeChartSymbol] = useState<string | null>(null);
   useEffect(() => {
     const onOpenCashtag = (e: Event) => {
       const detail = (e as CustomEvent<CashtagTarget>).detail;
@@ -221,13 +223,19 @@ export default function App() {
       setActivePostId(null);
       setTab('drafts');
     };
+    const onComposeChart = (e: Event) => {
+      const sym = (e as CustomEvent<{ symbol?: string }>).detail?.symbol;
+      if (sym) setComposeChartSymbol(sym);
+    };
     window.addEventListener('boo:open-cashtag', onOpenCashtag);
     window.addEventListener('boo:internal-link', onInternalLink);
     window.addEventListener('boo:open-drafts', onOpenDrafts);
+    window.addEventListener('boo:compose-chart', onComposeChart);
     return () => {
       window.removeEventListener('boo:open-cashtag', onOpenCashtag);
       window.removeEventListener('boo:internal-link', onInternalLink);
       window.removeEventListener('boo:open-drafts', onOpenDrafts);
+      window.removeEventListener('boo:compose-chart', onComposeChart);
     };
   }, []);
 
@@ -701,6 +709,7 @@ export default function App() {
           groupedNotifications?: GroupedNotification[];
           messageAlerts?: NotificationItem[];
           unreadCount: number;
+          unreadMessagesCount?: number;
         }>('/api/notifications');
         if (cancelled) return;
         const incoming = res.notifications || [];
@@ -709,6 +718,9 @@ export default function App() {
         setNotifications(incoming);
         setGroupedNotifs(res.groupedNotifications || []);
         setUnreadNotifs(res.unreadCount || 0);
+        if (typeof res.unreadMessagesCount === 'number') {
+          setUnreadMessages(res.unreadMessagesCount);
+        }
         markAndroidNotificationsSeen(allForBanners.map((n) => n.id));
 
         if (seenNotifIdsRef.current === null) {
@@ -889,7 +901,7 @@ export default function App() {
       apiRequest<{ contacts: TrustedContact[] }>('/api/contacts'),
       apiRequest<{ appointments: Appointment[] }>('/api/appointments'),
       apiRequest<{ alerts: SosAlert[]; notificationLogs: NotificationLog[] }>('/api/sos'),
-      apiRequest<{ notifications: NotificationItem[]; groupedNotifications?: GroupedNotification[]; unreadCount: number }>('/api/notifications'),
+      apiRequest<{ notifications: NotificationItem[]; groupedNotifications?: GroupedNotification[]; unreadCount: number; unreadMessagesCount?: number }>('/api/notifications'),
     ]);
     setProfiles(pRes.profiles);
     setContacts(cRes.contacts);
@@ -899,6 +911,9 @@ export default function App() {
     setNotifications(nRes.notifications);
     setGroupedNotifs(nRes.groupedNotifications || []);
     setUnreadNotifs(nRes.unreadCount);
+    if (typeof nRes.unreadMessagesCount === 'number') {
+      setUnreadMessages(nRes.unreadMessagesCount);
+    }
     if (pRes.profiles.length > 0) {
       setApptCounterparty((prev) => prev || pRes.profiles[0].id);
     }
@@ -2691,7 +2706,7 @@ export default function App() {
             onClick={() => { setActivePostId(null); setTab('notifications'); }}
           >
             <Bell size={22} strokeWidth={tab === 'notifications' ? 2.4 : 1.9} />
-            {unreadNotifs > 0 && <span className="nav-dot">{unreadNotifs}</span>}
+            {unreadNotifs > 0 && <span className="nav-dot">{unreadNotifs > 99 ? '99+' : unreadNotifs}</span>}
           </button>
           <button
             id="nav-messages"
@@ -2701,6 +2716,7 @@ export default function App() {
             onClick={() => { setActivePostId(null); setTab('messages'); }}
           >
             <MessageCircle size={22} strokeWidth={tab === 'messages' ? 2.4 : 1.9} />
+            {unreadMessages > 0 && <span className="nav-dot">{unreadMessages > 99 ? '99+' : unreadMessages}</span>}
           </button>
         </nav>
       )}
@@ -2915,6 +2931,18 @@ export default function App() {
           setTab('drafts');
         }}
         onClose={() => setEditingDraft(null)}
+        onPublished={() => {
+          setSubRefreshKey((k) => k + 1);
+          refreshAll();
+        }}
+        onToast={showToast}
+      />
+      {/* Full-Screen Composer for Sharing Market Charts from Search */}
+      <ProfileComposeModal
+        user={user}
+        open={Boolean(composeChartSymbol)}
+        initialChartSymbol={composeChartSymbol}
+        onClose={() => setComposeChartSymbol(null)}
         onPublished={() => {
           setSubRefreshKey((k) => k + 1);
           refreshAll();

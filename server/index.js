@@ -25,19 +25,19 @@ if (!process.env.VERCEL) {
     try {
       const escalated = await runOverdueCheck(db, CLIENT_URL);
       if (escalated.length > 0) {
-        console.log(`[AegisNG Escalation] Escalated ${escalated.length} overdue appointment(s).`);
+        console.log(`[Boo Escalation] Escalated ${escalated.length} overdue appointment(s).`);
       }
       const sched = await processScheduledPostsAndReminders(db);
       if (sched.published > 0 || sched.upcomingReminders > 0 || sched.draftReminders > 0) {
         console.log(`[Boo Scheduler] Published: ${sched.published}, Upcoming: ${sched.upcomingReminders}, DraftReminders: ${sched.draftReminders}`);
       }
     } catch (err) {
-      console.error('[AegisNG Background Loop Error]', err);
+      console.error('[Boo Background Loop Error]', err);
     }
   }, 20_000);
 
   const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`AegisNG Safety API listening on http://localhost:${PORT}`);
+    console.log(`Boo Safety API listening on http://localhost:${PORT}`);
   });
 
   process.on('SIGTERM', () => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, Maximize2, TrendingUp } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Maximize2, Minimize2, PenLine, TrendingUp, X } from 'lucide-react';
 import { apiRequest } from '../api';
 import { MarketChart, MarketSparkline, formatCompactNumber, formatMarketPrice, type MarketPoint } from './MarketSparkline';
 
@@ -30,31 +30,58 @@ export function extractFirstCashtag(text: string | null | undefined, requireComp
   return m ? m[1].toUpperCase() : null;
 }
 
+function formatChartTimestamp(ts?: number): string {
+  const d = ts ? new Date(ts) : new Date();
+  const datePart = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const timePart = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return `${datePart} at ${timePart}`;
+}
+
 export function CashtagInlineCard({
   symbol,
   compact = false,
+  toggleable = false,
+  defaultExpanded,
+  cardSurface = false,
   onDarkBubble = false,
   onExpand,
   onDismiss,
+  onPostChart,
+  onModeChange,
 }: {
   symbol: string;
   compact?: boolean;
+  toggleable?: boolean;
+  defaultExpanded?: boolean;
+  cardSurface?: boolean;
   onDarkBubble?: boolean;
   onExpand?: (sym: string) => void;
   onDismiss?: () => void;
+  onPostChart?: (sym: string) => void;
+  onModeChange?: (mode: 'compact' | 'chart') => void;
 }) {
   const cleanSym = symbol.replace(/^\$/, '').toUpperCase();
+  const [expanded, setExpanded] = useState<boolean>(() =>
+    defaultExpanded !== undefined ? defaultExpanded : !compact
+  );
+  const isCompact = toggleable ? !expanded : compact;
   const [range, setRange] = useState<(typeof RANGES)[number]>('1D');
   const [quote, setQuote] = useState<InlineQuote | null>(null);
   const [hoverPoint, setHoverPoint] = useState<MarketPoint | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    if (defaultExpanded !== undefined) {
+      setExpanded(defaultExpanded);
+    }
+  }, [defaultExpanded, cleanSym]);
+
+  useEffect(() => {
     if (!cleanSym) return;
     let cancelled = false;
     setFailed(false);
     setHoverPoint(null);
-    apiRequest<InlineQuote>(`/api/markets/quote/${encodeURIComponent(cleanSym)}?range=${compact ? '1D' : range}`)
+    apiRequest<InlineQuote>(`/api/markets/quote/${encodeURIComponent(cleanSym)}?range=${isCompact ? '1D' : range}`)
       .then((res) => {
         if (!cancelled && res && res.price != null) setQuote(res);
       })
@@ -64,31 +91,30 @@ export function CashtagInlineCard({
     return () => {
       cancelled = true;
     };
-  }, [cleanSym, range, compact]);
+  }, [cleanSym, range, isCompact]);
 
   // Keep the price live while the card is on screen
   useEffect(() => {
     if (!cleanSym) return;
     const id = window.setInterval(() => {
       if (document.hidden) return;
-      apiRequest<InlineQuote>(`/api/markets/quote/${encodeURIComponent(cleanSym)}?range=${compact ? '1D' : range}`)
+      apiRequest<InlineQuote>(`/api/markets/quote/${encodeURIComponent(cleanSym)}?range=${isCompact ? '1D' : range}`)
         .then((res) => {
           if (res && res.price != null) setQuote(res);
         })
         .catch(() => {});
     }, 30_000);
     return () => window.clearInterval(id);
-  }, [cleanSym, range, compact]);
+  }, [cleanSym, range, isCompact]);
 
-  if (failed || (!quote && compact)) return null;
+  if (failed || (!quote && isCompact)) return null;
   if (!quote) {
     return (
       <div
         style={{
-          margin: '8px 14px',
+          margin: cardSurface ? '8px 0 0' : '8px 14px',
           padding: '14px',
-          borderRadius: 14,
-          border: '1px solid var(--border-hairline)',
+          borderRadius: 16,
           background: 'var(--bg-subtle)',
           fontSize: 13,
           color: 'var(--ink-muted)',
@@ -113,7 +139,15 @@ export function CashtagInlineCard({
     }
   };
 
-  if (compact) {
+  const handleToggleMode = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const next = !expanded;
+    setExpanded(next);
+    onModeChange?.(next ? 'chart' : 'compact');
+  };
+
+  // Mode 1: Compact Pill (default when typing $TICKER in composer / edit post, or inline in feed)
+  if (isCompact) {
     const pctColor = onDarkBubble
       ? isUp
         ? '#6EE7B7'
@@ -145,26 +179,24 @@ export function CashtagInlineCard({
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 10,
-          padding: '8px 11px',
-          borderRadius: 12,
-          border: onDarkBubble ? '1px solid rgba(255,255,255,0.22)' : '1px solid var(--border-hairline)',
+          padding: '9px 12px',
+          borderRadius: 14,
           background: onDarkBubble ? 'rgba(0,0,0,0.22)' : 'var(--bg-subtle)',
           color: onDarkBubble ? '#FFFFFF' : 'var(--ink-primary)',
           cursor: 'pointer',
           textAlign: 'left',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0, flex: 1 }}>
           {quote.image ? (
-            <img src={quote.image} alt={cleanSym} style={{ width: 26, height: 26, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+            <img src={quote.image} alt={cleanSym} style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
           ) : (
             <div
               style={{
-                width: 26,
-                height: 26,
+                width: 28,
+                height: 28,
                 borderRadius: '50%',
                 background: onDarkBubble ? 'rgba(255,255,255,0.14)' : 'var(--bg-canvas)',
-                border: onDarkBubble ? '1px solid rgba(255,255,255,0.2)' : '1px solid var(--border-hairline)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -176,20 +208,28 @@ export function CashtagInlineCard({
             </div>
           )}
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
-              <span>${quote.symbol}</span>
-              <span
-                style={{
-                  fontSize: 11.5,
-                  fontWeight: 500,
-                  color: onDarkBubble ? 'rgba(255,255,255,0.78)' : 'var(--ink-secondary)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {quote.name}
-              </span>
+            <div
+              style={{
+                fontSize: 13,
+                fontWeight: 700,
+                lineHeight: 1.2,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {quote.name}
+            </div>
+            <div
+              style={{
+                fontSize: 11.5,
+                fontWeight: 600,
+                color: onDarkBubble ? 'rgba(255,255,255,0.72)' : 'var(--ink-muted)',
+                lineHeight: 1.2,
+                marginTop: 1,
+              }}
+            >
+              {quote.symbol}
             </div>
           </div>
         </div>
@@ -198,34 +238,59 @@ export function CashtagInlineCard({
             <MarketSparkline values={quote.series.map((s) => s.p)} positive={isUp} width={44} height={18} />
           )}
           <div style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-            <div style={{ fontSize: 13, fontWeight: 700 }}>${formatMarketPrice(quote.price)}</div>
-            <div style={{ fontSize: 11, fontWeight: 700, color: pctColor }}>
+            <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.2 }}>${formatMarketPrice(quote.price)}</div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: pctColor, lineHeight: 1.2, marginTop: 1 }}>
               {isUp ? '+' : ''}
               {quote.changePct.toFixed(2)}%
             </div>
           </div>
+          {toggleable && (
+            <button
+              type="button"
+              title="Expand to full chart card"
+              aria-label="Expand to full chart card"
+              onClick={handleToggleMode}
+              style={{
+                width: 26,
+                height: 26,
+                borderRadius: '50%',
+                border: 'none',
+                background: onDarkBubble ? 'rgba(255,255,255,0.14)' : 'var(--bg-canvas)',
+                color: onDarkBubble ? '#FFFFFF' : 'var(--ink-secondary)',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <Maximize2 size={12} />
+            </button>
+          )}
           {onDismiss && (
             <button
               type="button"
-              aria-label="Remove preview"
+              title="Remove market preview"
+              aria-label="Remove market preview"
               onClick={(e) => {
                 e.stopPropagation();
                 onDismiss();
               }}
               style={{
+                width: 26,
+                height: 26,
+                borderRadius: '50%',
                 border: 'none',
-                background: 'transparent',
-                color: onDarkBubble ? 'rgba(255,255,255,0.75)' : 'var(--ink-muted)',
+                background: onDarkBubble ? 'rgba(255,255,255,0.14)' : 'var(--bg-canvas)',
+                color: onDarkBubble ? '#FFFFFF' : 'var(--ink-secondary)',
                 cursor: 'pointer',
-                padding: 2,
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: 15,
-                lineHeight: 1,
+                flexShrink: 0,
               }}
             >
-              ×
+              <X size={13} />
             </button>
           )}
         </div>
@@ -233,18 +298,33 @@ export function CashtagInlineCard({
     );
   }
 
+  // Mode 2: Square Chart Card (shared via "Post Chart" from Search, toggled open, or expanded post)
   return (
     <div
+      onClick={(e) => e.stopPropagation()}
       style={{
-        padding: '14px 16px',
-        borderBottom: '1px solid var(--border-hairline)',
-        background: 'var(--bg-canvas)',
+        marginTop: cardSurface ? 8 : 0,
+        padding: cardSurface ? '14px 16px' : '14px 16px 16px',
+        borderRadius: cardSurface ? 16 : 0,
+        borderBottom: cardSurface ? 'none' : '1px solid var(--border-hairline)',
+        background: cardSurface ? 'var(--bg-subtle)' : 'var(--bg-canvas)',
         color: 'var(--ink-primary)',
       }}
     >
       {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 }}>
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={openModal}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              openModal();
+            }
+          }}
+          style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, cursor: 'pointer' }}
+        >
           {quote.image ? (
             <img src={quote.image} alt={cleanSym} style={{ width: 34, height: 34, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
           ) : (
@@ -253,8 +333,7 @@ export function CashtagInlineCard({
                 width: 34,
                 height: 34,
                 borderRadius: '50%',
-                background: 'var(--bg-subtle)',
-                border: '1px solid var(--border-hairline)',
+                background: cardSurface ? 'var(--bg-canvas)' : 'var(--bg-subtle)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -268,39 +347,127 @@ export function CashtagInlineCard({
             </div>
           )}
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 700, fontSize: 15.5, color: 'var(--ink-primary)' }}>{quote.name}</div>
-            <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+            <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--ink-primary)', lineHeight: 1.2 }}>{quote.name}</div>
+            <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 1 }}>
               {quote.symbol} · {quote.exchange}
               {quote.marketCap != null ? ` · ${formatCompactNumber(quote.marketCap)} MC` : ''} · {quote.currency}
             </div>
           </div>
         </div>
-        <button
-          type="button"
-          className="icon-btn"
-          title="Open full market details"
-          aria-label="Open full market details"
-          onClick={openModal}
-          style={{ width: 32, height: 32, borderRadius: '50%' }}
-        >
-          <Maximize2 size={15} />
-        </button>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          {onPostChart && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPostChart(cleanSym);
+              }}
+              style={{
+                height: 30,
+                padding: '0 12px',
+                borderRadius: 999,
+                border: 'none',
+                background: 'var(--ink-primary)',
+                color: 'var(--bg-canvas)',
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <PenLine size={12} />
+              Post Chart
+            </button>
+          )}
+          {toggleable ? (
+            <button
+              type="button"
+              title="Switch to compact preview"
+              aria-label="Switch to compact preview"
+              onClick={handleToggleMode}
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: '50%',
+                border: 'none',
+                background: cardSurface ? 'var(--bg-canvas)' : 'var(--bg-subtle)',
+                color: 'var(--ink-secondary)',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Minimize2 size={14} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              title="Open full market details"
+              aria-label="Open full market details"
+              onClick={openModal}
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: '50%',
+                border: 'none',
+                background: cardSurface ? 'var(--bg-canvas)' : 'var(--bg-subtle)',
+                color: 'var(--ink-secondary)',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Maximize2 size={14} />
+            </button>
+          )}
+          {onDismiss && (
+            <button
+              type="button"
+              title="Remove market preview"
+              aria-label="Remove market preview"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDismiss();
+              }}
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: '50%',
+                border: 'none',
+                background: cardSurface ? 'var(--bg-canvas)' : 'var(--bg-subtle)',
+                color: 'var(--ink-secondary)',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Price & Delta */}
       <div style={{ marginBottom: 4 }}>
-        <div style={{ fontSize: 30, fontWeight: 800, letterSpacing: -0.7, fontVariantNumeric: 'tabular-nums', lineHeight: 1.15, color: 'var(--ink-primary)' }}>
+        <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: -0.7, fontVariantNumeric: 'tabular-nums', lineHeight: 1.15, color: 'var(--ink-primary)' }}>
           ${formatMarketPrice(displayPrice)}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3, fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: isUp ? '#10B981' : '#EF4444' }}>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 3, fontSize: 12.5, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: isUp ? '#10B981' : '#EF4444' }}>
           {isUp ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
           <span>
             {delta >= 0 ? '+' : '-'}${formatMarketPrice(Math.abs(delta))} ({deltaPct >= 0 ? '+' : ''}
             {deltaPct.toFixed(2)}%)
           </span>
-          {quote.volume24h != null && (
-            <span style={{ color: 'var(--ink-muted)', fontWeight: 500 }}>· Vol: {formatCompactNumber(quote.volume24h)}</span>
-          )}
+          <span style={{ color: 'var(--ink-muted)', fontWeight: 500 }}>
+            · {formatChartTimestamp(hoverPoint?.t)}
+          </span>
         </div>
       </div>
 
@@ -331,7 +498,7 @@ export function CashtagInlineCard({
                 cursor: 'pointer',
                 fontSize: 12,
                 fontWeight: 700,
-                background: active ? 'var(--bg-subtle)' : 'transparent',
+                background: active ? (cardSurface ? 'var(--bg-canvas)' : 'var(--bg-subtle)') : 'transparent',
                 color: active ? 'var(--ink-primary)' : 'var(--ink-muted)',
               }}
             >

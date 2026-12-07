@@ -899,6 +899,14 @@ export function registerSocialRoutes(app, db, requireAuth) {
           memberCount: Number(comm.member_count || 1),
         });
       }
+    } else if (req.body?.marketChart && typeof req.body.marketChart === 'object' && req.body.marketChart.symbol) {
+      const mcSym = String(req.body.marketChart.symbol).replace(/^\$/, '').toUpperCase().slice(0, 12);
+      const mcMode = req.body.marketChart.mode === 'suppressed' ? 'suppressed' : 'chart';
+      if (mcSym) {
+        linkPreviewJson = JSON.stringify({ kind: 'market_chart', symbol: mcSym, mode: mcMode });
+      }
+    } else if (req.body?.suppressLinkPreview) {
+      linkPreviewJson = JSON.stringify({ kind: 'suppressed' });
     } else if (trimmedContent) {
       const extPreview = await extractExternalLinkPreview(trimmedContent);
       if (extPreview) {
@@ -1319,12 +1327,26 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const firstImage = finalMedia.find((m) => m.type === 'image')?.url || '';
     const nextMediaUrl = firstImage.startsWith('http') ? firstImage : '';
 
+    let nextLinkPreviewJson = null;
+    if (req.body?.marketChart && typeof req.body.marketChart === 'object' && req.body.marketChart.symbol) {
+      const mcSym = String(req.body.marketChart.symbol).replace(/^\$/, '').toUpperCase().slice(0, 12);
+      const mcMode = req.body.marketChart.mode === 'suppressed' ? 'suppressed' : 'chart';
+      if (mcSym) {
+        nextLinkPreviewJson = JSON.stringify({ kind: 'market_chart', symbol: mcSym, mode: mcMode });
+      }
+    } else if (req.body?.suppressLinkPreview) {
+      nextLinkPreviewJson = JSON.stringify({ kind: 'suppressed' });
+    } else if (finalMedia.length === 0 && nextContent) {
+      const extPreview = await extractExternalLinkPreview(nextContent);
+      if (extPreview) nextLinkPreviewJson = JSON.stringify(extPreview);
+    }
+
     const now = new Date().toISOString();
     await db.run(`
       UPDATE posts
-      SET content = ?, media_url = ?, media_items = ?, media_layout = ?, edited_at = ?
+      SET content = ?, media_url = ?, media_items = ?, media_layout = ?, link_preview_json = ?, edited_at = ?
       WHERE id = ?
-    `, nextContent, nextMediaUrl, JSON.stringify(finalMedia), nextLayout, now, post.id);
+    `, nextContent, nextMediaUrl, JSON.stringify(finalMedia), nextLayout, nextLinkPreviewJson, now, post.id);
 
     // Re-sync hashtags for the edited post
     await db.run('DELETE FROM post_hashtags WHERE post_id = ?', post.id);
@@ -2962,7 +2984,20 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     grouped.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
 
-    res.json({ notifications: items.slice(0, 40), groupedNotifications: grouped.slice(0, 50), messageAlerts, unreadCount });
+    const unreadMsgRow = await db.get(
+      `SELECT COUNT(*) as c FROM messages WHERE recipient_id = ? AND is_read = 0 AND (expires_at IS NULL OR expires_at > ?)`,
+      req.user.id,
+      new Date().toISOString()
+    ).catch(() => ({ c: 0 }));
+    const unreadMessagesCount = Number(unreadMsgRow?.c || 0);
+
+    res.json({
+      notifications: items.slice(0, 40),
+      groupedNotifications: grouped.slice(0, 50),
+      messageAlerts,
+      unreadCount,
+      unreadMessagesCount,
+    });
   });
 
   app.post('/api/notifications/read-all', requireAuth, async (req, res) => {
@@ -3647,7 +3682,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       const t2 = setTimeout(() => c2.abort(), 3500);
       const nomUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=16&addressdetails=1`;
       const r2 = await fetch(nomUrl, {
-        headers: { 'User-Agent': 'AegisNG-SafetyApp/1.0' },
+        headers: { 'User-Agent': 'Boo-App/1.0' },
         signal: c2.signal,
       });
       clearTimeout(t2);

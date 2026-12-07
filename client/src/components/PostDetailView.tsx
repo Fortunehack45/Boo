@@ -27,6 +27,8 @@ import { QuotedPostEmbed } from './QuotedPostEmbed';
 import { RepostSheet } from './RepostSheet';
 import type { ReportTarget } from './ReportUserModal';
 import { RichPostText } from './RichPostText';
+import { CashtagInlineCard, extractFirstCashtag } from './CashtagInlineCard';
+import { LinkPreviewCard } from './LinkPreviewCard';
 import type { SubscribeTarget } from './SubscribeModal';
 
 interface CommentTreeNode extends PostComment {
@@ -875,37 +877,82 @@ export function PostDetailView({
         </div>
       ) : focusedNode ? (
         <>
-          {/* Compact Parent Post with vertical connecting line down into the expanded Reply */}
+          {/* Parent Post with full media & vertical connecting line down into the expanded Reply */}
           <div
             role="button"
             tabIndex={0}
             onClick={() => setFocusedReplyId(null)}
             style={{ display: 'flex', gap: 11, padding: '14px 16px 4px', cursor: 'pointer' }}
           >
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: 38, flexShrink: 0 }}>
               <Avatar name={post.author_alias} avatarUrl={post.author_avatar} size={38} />
               <div style={{ width: 2, flex: 1, minHeight: 22, background: 'var(--border-strong)', marginTop: 6, borderRadius: 2 }} />
             </div>
-            <div style={{ flex: 1, minWidth: 0, paddingBottom: 10 }}>
-              <div className="row" style={{ gap: 5 }}>
-                <strong style={{ fontSize: 14.5 }}>{post.author_alias}</strong>
+            <div style={{ flex: 1, minWidth: 0, paddingBottom: 12 }}>
+              <div className="row" style={{ gap: 5, flexWrap: 'nowrap', minWidth: 0, overflow: 'hidden' }}>
+                <strong style={{ fontSize: 14.5, flexShrink: 0, whiteSpace: 'nowrap' }}>{post.author_alias}</strong>
                 {(post.author_kyc === 'VERIFIED' || post.author_org_verified) && (
-                  <VerifiedBadge size={13} isOrg={Boolean(post.author_org_verified)} />
+                  <span style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}>
+                    <VerifiedBadge size={13} isOrg={Boolean(post.author_org_verified)} />
+                  </span>
                 )}
-                {post.author_affiliated_org && <AffiliateBadge org={post.author_affiliated_org} size={13} />}
-                <span className="muted" style={{ fontSize: 13 }}>
-                  @{post.author_username} · {formatRelativeTime(post.created_at)}
+                {post.author_affiliated_org && (
+                  <span style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}>
+                    <AffiliateBadge org={post.author_affiliated_org} size={13} />
+                  </span>
+                )}
+                <span className="muted" style={{ fontSize: 13, minWidth: 0, flexShrink: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  @{post.author_username}
+                </span>
+                <span className="muted" style={{ fontSize: 13, flexShrink: 0, whiteSpace: 'nowrap' }}>
+                  · {formatRelativeTime(post.created_at)}
                 </span>
               </div>
               {post.content && (
                 <p className="post-body" style={{ margin: '4px 0 0', fontSize: 14.5 }}>
-                  <RichPostText text={post.content} onOpenProfile={onOpenProfile} onClickHashtag={onClickHashtag} />
+                  <RichPostText text={post.content} sourcePost={post} onOpenProfile={onOpenProfile} onClickHashtag={onClickHashtag} />
                 </p>
               )}
+              {(() => {
+                const mc = post.link_preview?.kind === 'market_chart' ? post.link_preview : null;
+                if (mc?.mode === 'suppressed') return null;
+                const firstCashtag = mc?.symbol || extractFirstCashtag(post.content);
+                return firstCashtag ? (
+                  <div style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
+                    <CashtagInlineCard
+                      symbol={firstCashtag}
+                      compact={mc?.mode !== 'chart'}
+                      cardSurface={mc?.mode === 'chart'}
+                    />
+                  </div>
+                ) : null;
+              })()}
+              {((post.media_items && post.media_items.length > 0) || Boolean(post.media_url)) && (
+                <div style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
+                  <PostMediaGrid
+                    items={post.media_items}
+                    fallbackUrl={post.media_url}
+                    layout={post.media_layout || 'grid'}
+                    protectedMedia={Boolean(post.subscribers_only)}
+                  />
+                </div>
+              )}
+              {post.link_preview?.kind !== 'suppressed' &&
+                post.link_preview?.kind !== 'market_chart' &&
+                !(post.media_items && post.media_items.length > 0) &&
+                !post.media_url && (
+                  <div style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
+                    <LinkPreviewCard
+                      preview={post.link_preview?.kind === 'link' ? post.link_preview : undefined}
+                      text={post.content}
+                      sourcePost={post}
+                    />
+                  </div>
+                )}
             </div>
           </div>
 
-          {/* Any Intermediate Ancestor Replies with continuous thread line */}
+          {/* Any Intermediate Ancestor Replies with continuous thread line & media */}
           {ancestorReplies.map((anc) => (
             <div
               key={anc.id}
@@ -914,26 +961,40 @@ export function PostDetailView({
               onClick={() => handleExpandReply(anc.id)}
               style={{ display: 'flex', gap: 11, padding: '4px 16px', cursor: 'pointer' }}
             >
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: 38, flexShrink: 0 }}>
                 <Avatar name={anc.author_alias} avatarUrl={anc.author_avatar} size={38} />
                 <div style={{ width: 2, flex: 1, minHeight: 22, background: 'var(--border-strong)', marginTop: 6, borderRadius: 2 }} />
               </div>
               <div style={{ flex: 1, minWidth: 0, paddingBottom: 10 }}>
-                <div className="row" style={{ gap: 5 }}>
-                  <strong style={{ fontSize: 14.5 }}>{anc.author_alias}</strong>
+                <div className="row" style={{ gap: 5, flexWrap: 'nowrap', minWidth: 0, overflow: 'hidden' }}>
+                  <strong style={{ fontSize: 14.5, flexShrink: 0, whiteSpace: 'nowrap' }}>{anc.author_alias}</strong>
                   {(anc.author_kyc === 'VERIFIED' || anc.author_org_verified) && (
-                    <VerifiedBadge size={13} isOrg={Boolean(anc.author_org_verified)} />
+                    <span style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}>
+                      <VerifiedBadge size={13} isOrg={Boolean(anc.author_org_verified)} />
+                    </span>
                   )}
                   {anc.author_affiliated_org && (
-                    <AffiliateBadge org={anc.author_affiliated_org} size={13} />
+                    <span style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}>
+                      <AffiliateBadge org={anc.author_affiliated_org} size={13} />
+                    </span>
                   )}
-                  <span className="muted" style={{ fontSize: 13 }}>
-                    @{anc.author_username} · {formatRelativeTime(anc.created_at)}
+                  <span className="muted" style={{ fontSize: 13, minWidth: 0, flexShrink: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    @{anc.author_username}
+                  </span>
+                  <span className="muted" style={{ fontSize: 13, flexShrink: 0, whiteSpace: 'nowrap' }}>
+                    · {formatRelativeTime(anc.created_at)}
                   </span>
                 </div>
-                <p className="post-body" style={{ margin: '4px 0 0', fontSize: 14.5 }}>
-                  <RichPostText text={anc.content} onOpenProfile={onOpenProfile} onClickHashtag={onClickHashtag} />
-                </p>
+                {anc.content && (
+                  <p className="post-body" style={{ margin: '4px 0 0', fontSize: 14.5 }}>
+                    <RichPostText text={anc.content} onOpenProfile={onOpenProfile} onClickHashtag={onClickHashtag} />
+                  </p>
+                )}
+                {anc.media_items && anc.media_items.length > 0 && (
+                  <div style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
+                    <PostMediaGrid items={anc.media_items} />
+                  </div>
+                )}
               </div>
             </div>
           ))}
@@ -1431,11 +1492,36 @@ export function PostDetailView({
                   <p style={{ margin: '12px 0 10px', fontSize: 16.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
                     <RichPostText
                       text={post.content}
+                      sourcePost={post}
                       onOpenProfile={onOpenProfile}
                       onClickHashtag={onClickHashtag}
                     />
                   </p>
                 )}
+
+                {(() => {
+                  const mc = post.link_preview?.kind === 'market_chart' ? post.link_preview : null;
+                  if (mc?.mode === 'suppressed') return null;
+                  const firstCashtag = mc?.symbol || extractFirstCashtag(post.content);
+                  return firstCashtag ? (
+                    <div style={{ marginBottom: 10 }}>
+                      <CashtagInlineCard symbol={firstCashtag} cardSurface />
+                    </div>
+                  ) : null;
+                })()}
+
+                {post.link_preview?.kind !== 'suppressed' &&
+                  post.link_preview?.kind !== 'market_chart' &&
+                  !(post.media_items && post.media_items.length > 0) &&
+                  !post.media_url && (
+                    <div style={{ marginBottom: 10 }}>
+                      <LinkPreviewCard
+                        preview={post.link_preview?.kind === 'link' ? post.link_preview : undefined}
+                        text={post.content}
+                        sourcePost={post}
+                      />
+                    </div>
+                  )}
 
                 {post.tagged_users && post.tagged_users.length > 0 && (
                   <div className="row-wrap muted" style={{ gap: 6, marginBottom: 10, fontSize: 13 }}>
@@ -1773,13 +1859,16 @@ export function PostDetailView({
                       bottom: 'calc(100% + 10px)',
                       left: 0,
                       zIndex: 60,
-                      minWidth: 245,
-                      maxWidth: 310,
+                      width: 'min(290px, calc(100vw - 24px))',
+                      maxHeight: '55vh',
+                      overflowY: 'auto',
+                      overflowX: 'hidden',
+                      boxSizing: 'border-box',
                       background: 'var(--bg-subtle)',
                       color: 'var(--ink-primary)',
                       borderRadius: 18,
-                      padding: '6px 0',
-                      boxShadow: '0 12px 32px rgba(0, 0, 0, 0.24)',
+                      padding: '6px',
+                      boxShadow: '0 12px 32px rgba(0, 0, 0, 0.28)',
                     }}
                   >
                     {accountChoices.map((acct) => {
@@ -1796,10 +1885,12 @@ export function PostDetailView({
                           }}
                           style={{
                             width: '100%',
+                            boxSizing: 'border-box',
                             border: 'none',
+                            borderRadius: 12,
                             background: selected ? 'var(--bg-canvas)' : 'transparent',
                             color: 'var(--ink-primary)',
-                            padding: '9px 14px',
+                            padding: '8px 10px',
                             display: 'flex',
                             alignItems: 'center',
                             gap: 10,
@@ -1807,12 +1898,14 @@ export function PostDetailView({
                             textAlign: 'left',
                           }}
                         >
-                          <Avatar
-                            name={acct.display_alias}
-                            avatarUrl={acct.avatar_url}
-                            size={34}
-                            shape={acct.org_verified ? 'square' : undefined}
-                          />
+                          <div style={{ flexShrink: 0, display: 'inline-flex' }}>
+                            <Avatar
+                              name={acct.display_alias}
+                              avatarUrl={acct.avatar_url}
+                              size={34}
+                              shape={acct.org_verified ? 'square' : undefined}
+                            />
+                          </div>
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div
                               className="row"
@@ -1822,7 +1915,9 @@ export function PostDetailView({
                                 style={{
                                   fontSize: 13.5,
                                   fontWeight: 700,
-                                  flexShrink: 0,
+                                  minWidth: 0,
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
                                   whiteSpace: 'nowrap',
                                 }}
                               >
