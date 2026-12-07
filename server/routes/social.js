@@ -3287,6 +3287,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
       if (msg.sender_id !== req.user.id) {
         return res.status(403).json({ error: 'Only the sender can delete for everyone.' });
       }
+      if (msg.deleted_for_everyone) {
+        return res.status(400).json({ error: 'This message was already deleted for everyone. You can only delete it for yourself.' });
+      }
       await db.run(
         "UPDATE messages SET deleted_for_everyone = 1, body = '', media_data = '', media_type = 'text', is_pinned = 0, pinned_at = NULL, pinned_by = NULL WHERE id = ?",
         msg.id

@@ -1226,6 +1226,9 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       if (msg.sender_id !== req.user.id && myMem.role !== 'admin') {
         return res.status(403).json({ error: 'Only the sender or group admin can delete for everyone.' });
       }
+      if (msg.deleted_for_everyone) {
+        return res.status(400).json({ error: 'This message was already deleted for everyone. You can only delete it for yourself.' });
+      }
       await db.run(
         "UPDATE group_chat_messages SET deleted_for_everyone = 1, content = '', media_url = '', media_type = 'text', poll_json = NULL, is_pinned = 0, pinned_at = NULL, pinned_by = NULL WHERE id = ?",
         msg.id
