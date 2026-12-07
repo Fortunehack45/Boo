@@ -1261,173 +1261,234 @@ export function ProfileComposeModal({
           onChange={handleSelectVideos}
         />
 
-        {/* Pinned Bottom Toolbar (sits cleanly above mobile keyboard) */}
+        {/* Pinned Bottom Composer Dock (2 spacious rows above mobile keyboard) */}
         <div
-          className="row-between"
           style={{
-            padding: '10px 14px calc(10px + env(safe-area-inset-bottom))',
             borderTop: '1px solid var(--border-hairline)',
             background: 'var(--bg-canvas)',
             flexShrink: 0,
+            paddingBottom: 'env(safe-area-inset-bottom, 0px)',
           }}
         >
-          <div className="row" style={{ gap: 4, minWidth: 0 }}>
+          {/* Row 1: Who can reply? (left) + Location toggle (right) */}
+          <div
+            className="row-between"
+            style={{
+              padding: '8px 16px',
+              gap: 12,
+              borderBottom: '1px solid var(--border-hairline)',
+            }}
+          >
             <button
               type="button"
-              className="btn btn-ghost btn-icon"
-              title="Add photo(s)"
-              disabled={scanningMedia || pendingMedia.length >= 6}
-              onClick={() => photoInputRef.current?.click()}
-            >
-              <ImageIcon size={19} />
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon"
-              title="Add video(s)"
-              disabled={scanningMedia || pendingMedia.length >= 6}
-              onClick={() => videoInputRef.current?.click()}
-            >
-              <Video size={19} />
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon"
-              title="Add GIF or short video as GIF"
-              disabled={scanningMedia || pendingMedia.length >= 6}
-              onClick={() => setGifPickerOpen(true)}
-              style={{
-                fontSize: 10.5,
-                fontWeight: 800,
-                color: 'var(--safe-emerald)',
-              }}
-            >
-              <span
-                style={{
-                  border: '1.5px solid var(--safe-emerald)',
-                  borderRadius: 5,
-                  padding: '1px 4px',
-                  lineHeight: 1.1,
-                }}
-              >
-                GIF
-              </span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon"
-              title="Add poll"
-              onClick={() => setPollOpen((v) => !v)}
-              style={{ color: pollOpen ? '#10B981' : undefined }}
-            >
-              <BarChart2 size={19} />
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon"
-              title="Insert emoji or custom live emoji"
-              onClick={() => setEmojiPickerOpen(true)}
-            >
-              <Smile size={19} />
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon"
-              title="Boo Video Studio"
-              style={{ color: 'var(--safe-emerald)' }}
-              disabled={scanningMedia || pendingMedia.length >= 6}
-              onClick={() => {
-                setEditingMediaItem(null);
-                setStudioOpen(true);
-              }}
-            >
-              <Clapperboard size={19} />
-            </button>
-            <button
-              type="button"
-              id="btn-composer-schedule"
-              className="btn btn-ghost btn-icon"
-              title="Schedule post"
-              aria-label="Schedule post"
-              style={{ color: scheduledFor ? 'var(--safe-emerald)' : 'var(--ink-secondary)' }}
-              onClick={() => setScheduleSheetOpen(true)}
-            >
-              <CalendarClock size={19} />
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon"
-              title="Content disclosures (Paid partnership, Made with AI)"
-              aria-label="Content disclosures"
-              style={{ color: madeWithAi || paidPartnership ? 'var(--safe-emerald)' : 'var(--ink-secondary)' }}
-              onClick={() => setDisclosuresOpen(true)}
-            >
-              <Sparkles size={19} />
-            </button>
-            {pendingMedia.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-icon"
-                title="Mark media as sensitive"
-                aria-label="Mark media as sensitive"
-                style={{ color: mediaSensitivity.length > 0 ? 'var(--safe-emerald)' : 'var(--ink-secondary)' }}
-                onClick={() => setSensitivityOpen(true)}
-              >
-                <EyeOff size={18} />
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
               title="Who can reply?"
+              onClick={() => setReplyPolicyOpen(true)}
               style={{
-                fontSize: 12,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                background: 'none',
+                border: 'none',
+                padding: '2px 0',
+                fontSize: 13.5,
                 fontWeight: 700,
                 color: 'var(--safe-emerald)',
-                padding: '4px 8px',
-                borderRadius: 999,
-                background: 'rgba(16, 185, 129, 0.10)',
-                whiteSpace: 'nowrap',
+                cursor: 'pointer',
+                minWidth: 0,
               }}
-              onClick={() => setReplyPolicyOpen(true)}
             >
-              <Globe size={13} style={{ flexShrink: 0 }} />
-              <span>{getReplyPolicyLabel(replyPolicy)}</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              style={{
-                fontSize: 12.5,
-                color: hideLocation ? 'var(--ink-muted)' : 'var(--safe-emerald)',
-                maxWidth: 112,
-                overflow: 'hidden',
-              }}
-              onClick={() => setHideLocation((v) => !v)}
-            >
-              <MapPin size={13} style={{ flexShrink: 0 }} />
+              <Globe size={15} style={{ flexShrink: 0 }} />
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {hideLocation ? 'Location hidden' : locationTag}
+                {getReplyPolicyLabel(replyPolicy)}
               </span>
             </button>
-          </div>
-          <div className="row" style={{ gap: 8, flexShrink: 0 }}>
-            <span
-              className="muted tabular"
+
+            <button
+              type="button"
+              onClick={() => setHideLocation((v) => !v)}
               style={{
-                fontSize: 12,
-                color: content.length >= 460 ? 'var(--warn-amber)' : 'var(--ink-muted)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                background: 'none',
+                border: 'none',
+                padding: '2px 0',
+                fontSize: 12.5,
+                fontWeight: 600,
+                color: hideLocation ? 'var(--ink-muted)' : 'var(--ink-secondary)',
+                maxWidth: 140,
+                cursor: 'pointer',
                 flexShrink: 0,
               }}
             >
-              {content.length}/500
-            </span>
-            {(() => {
-              const canAddThread =
-                threadPosts.length === 0
-                  ? Boolean(content.trim() || pendingMedia.length > 0 || hasValidPoll)
-                  : threadPosts.length < 15 && threadPosts[threadPosts.length - 1].text.trim().length > 0;
-              return (
+              <MapPin size={13.5} style={{ flexShrink: 0, color: hideLocation ? 'var(--ink-muted)' : 'var(--safe-emerald)' }} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {hideLocation ? 'Location hidden' : (locationTag || 'Location')}
+              </span>
+            </button>
+          </div>
+
+          {/* Row 2: Scrollable Action Icons (left) + Divider + Character Count & Thread + (right) */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '8px 14px 10px',
+              gap: 10,
+            }}
+          >
+            <div
+              className="no-scrollbar"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                flex: 1,
+                minWidth: 0,
+                overflowX: 'auto',
+                WebkitOverflowScrolling: 'touch',
+                scrollbarWidth: 'none',
+                paddingRight: 4,
+              }}
+            >
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                title="Add photo(s)"
+                style={{ flexShrink: 0, width: 34, height: 34 }}
+                disabled={scanningMedia || pendingMedia.length >= 6}
+                onClick={() => photoInputRef.current?.click()}
+              >
+                <ImageIcon size={20} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                title="Add video(s)"
+                style={{ flexShrink: 0, width: 34, height: 34 }}
+                disabled={scanningMedia || pendingMedia.length >= 6}
+                onClick={() => videoInputRef.current?.click()}
+              >
+                <Video size={20} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                title="Add GIF or short video as GIF"
+                disabled={scanningMedia || pendingMedia.length >= 6}
+                onClick={() => setGifPickerOpen(true)}
+                style={{
+                  flexShrink: 0,
+                  width: 36,
+                  height: 34,
+                  fontSize: 10.5,
+                  fontWeight: 800,
+                  color: 'var(--safe-emerald)',
+                }}
+              >
+                <span
+                  style={{
+                    border: '1.5px solid var(--safe-emerald)',
+                    borderRadius: 5,
+                    padding: '1px 4px',
+                    lineHeight: 1.1,
+                  }}
+                >
+                  GIF
+                </span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                title="Add poll"
+                onClick={() => setPollOpen((v) => !v)}
+                style={{ flexShrink: 0, width: 34, height: 34, color: pollOpen ? '#10B981' : undefined }}
+              >
+                <BarChart2 size={20} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                title="Insert emoji or custom live emoji"
+                style={{ flexShrink: 0, width: 34, height: 34 }}
+                onClick={() => setEmojiPickerOpen(true)}
+              >
+                <Smile size={20} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                title="Boo Video Studio"
+                style={{ flexShrink: 0, width: 34, height: 34, color: 'var(--safe-emerald)' }}
+                disabled={scanningMedia || pendingMedia.length >= 6}
+                onClick={() => {
+                  setEditingMediaItem(null);
+                  setStudioOpen(true);
+                }}
+              >
+                <Clapperboard size={20} />
+              </button>
+              <button
+                type="button"
+                id="btn-composer-schedule"
+                className="btn btn-ghost btn-icon"
+                title="Schedule post"
+                aria-label="Schedule post"
+                style={{ flexShrink: 0, width: 34, height: 34, color: scheduledFor ? 'var(--safe-emerald)' : 'var(--ink-secondary)' }}
+                onClick={() => setScheduleSheetOpen(true)}
+              >
+                <CalendarClock size={20} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                title="Content disclosures (Paid partnership, Made with AI)"
+                aria-label="Content disclosures"
+                style={{ flexShrink: 0, width: 34, height: 34, color: madeWithAi || paidPartnership ? 'var(--safe-emerald)' : 'var(--ink-secondary)' }}
+                onClick={() => setDisclosuresOpen(true)}
+              >
+                <Sparkles size={20} />
+              </button>
+              {pendingMedia.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  title="Mark media as sensitive"
+                  aria-label="Mark media as sensitive"
+                  style={{ flexShrink: 0, width: 34, height: 34, color: mediaSensitivity.length > 0 ? 'var(--safe-emerald)' : 'var(--ink-secondary)' }}
+                  onClick={() => setSensitivityOpen(true)}
+                >
+                  <EyeOff size={19} />
+                </button>
+              )}
+            </div>
+
+            <div
+              className="row"
+              style={{
+                gap: 10,
+                flexShrink: 0,
+                paddingLeft: 10,
+                borderLeft: '1px solid var(--border-hairline)',
+              }}
+            >
+              <span
+                className="muted tabular"
+                style={{
+                  fontSize: 12.5,
+                  color: content.length >= 460 ? 'var(--warn-amber)' : 'var(--ink-muted)',
+                  flexShrink: 0,
+                }}
+              >
+                {content.length}/500
+              </span>
+              {(() => {
+                const canAddThread =
+                  threadPosts.length === 0
+                    ? Boolean(content.trim() || pendingMedia.length > 0 || hasValidPoll)
+                    : threadPosts.length < 15 && threadPosts[threadPosts.length - 1].text.trim().length > 0;
+                return (
                 <button
                   id="btn-add-thread-post"
                   type="button"
@@ -1458,6 +1519,7 @@ export function ProfileComposeModal({
                 </button>
               );
             })()}
+            </div>
           </div>
         </div>
 
