@@ -103,6 +103,13 @@ export function BooBrowserSheet({ onOpenPost, onOpenProfile, onToast }: BooBrows
     };
   }, [payload]);
 
+  // Safety timeout: never leave the loading overlay stuck forever if a site blocks onLoad
+  useEffect(() => {
+    if (!payload || !loading || readerMode) return;
+    const t = window.setTimeout(() => setLoading(false), 5000);
+    return () => window.clearTimeout(t);
+  }, [payload, loading, readerMode, reloadKey]);
+
   if (!payload) return null;
 
   const domain = getDomain(payload.url);
@@ -311,7 +318,8 @@ export function BooBrowserSheet({ onOpenPost, onOpenProfile, onToast }: BooBrows
           key={`${payload.url}-${reloadKey}`}
           src={payload.url}
           title={domain}
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation allow-top-navigation-by-user-activation"
+          allow="fullscreen; autoplay; encrypted-media"
           referrerPolicy="no-referrer-when-downgrade"
           onLoad={() => setLoading(false)}
           onError={() => setLoading(false)}
