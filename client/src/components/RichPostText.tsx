@@ -6,16 +6,18 @@ interface RichPostTextProps {
   text: string;
   onOpenProfile?: (username: string) => void;
   onClickHashtag?: (hashtag: string) => void;
+  onClickCashtag?: (symbol: string) => void;
   disableLinks?: boolean;
   emojiSize?: number;
 }
 
-const TOKEN_REGEX = /(@[a-zA-Z0-9_]{3,24}|#[a-zA-Z0-9_]{2,32}|:[a-zA-Z0-9_]{2,24}:)/g;
+const TOKEN_REGEX = /(@[a-zA-Z0-9_]{3,24}|#[a-zA-Z0-9_]{2,32}|\$[a-zA-Z]{1,10}\b|:[a-zA-Z0-9_]{2,24}:)/g;
 
 export function RichPostText({
   text,
   onOpenProfile,
   onClickHashtag,
+  onClickCashtag,
   disableLinks = false,
   emojiSize,
 }: RichPostTextProps) {
@@ -76,6 +78,33 @@ export function RichPostText({
               }}
             >
               {part}
+            </button>
+          );
+        }
+        if (part.startsWith('$') && part.length >= 2 && /^\$[a-zA-Z]{1,10}$/.test(part)) {
+          if (disableLinks) {
+            return <span key={idx}>{part}</span>;
+          }
+          const symbol = part.slice(1).toUpperCase();
+          return (
+            <button
+              key={idx}
+              type="button"
+              className="link-inline"
+              style={{
+                color: '#10B981',
+                fontWeight: 700,
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onClickCashtag) {
+                  onClickCashtag(symbol);
+                } else {
+                  window.dispatchEvent(new CustomEvent('boo:open-cashtag', { detail: { symbol } }));
+                }
+              }}
+            >
+              {part.toUpperCase()}
             </button>
           );
         }

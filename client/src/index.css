@@ -1490,6 +1490,11 @@ h1, h2, h3 {
   display: block;
 }
 
+.chat-bubble.mine .link-inline {
+  color: #ffffff !important;
+  text-decoration: underline;
+}
+
 .chat-banner {
   flex-shrink: 0;
   padding: 8px 14px;

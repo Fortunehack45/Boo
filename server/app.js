@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { registerSocialRoutes } from './routes/social.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerControlRoutes } from './routes/control.js';
+import { registerMarketRoutes } from './routes/markets.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -786,6 +787,9 @@ export function createApp(db, options = {}) {
 
   // Mount Boo Control Plane API (Remote Config, Feature Flags, SDUI, Releases)
   registerControlRoutes(app, db, requireAuth);
+
+  // Mount Smart Cashtags Market Data API
+  registerMarketRoutes(app);
 
   // Global JSON error handler
   app.use((err, _req, res, _next) => {

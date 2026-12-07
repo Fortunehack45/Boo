@@ -10,7 +10,9 @@ import {
 } from 'lucide-react';
 import { apiRequest, type FeedPost, type ProfileSummary } from '../api';
 import { Avatar } from './Avatar';
+import { CashtagInlineCard } from './CashtagInlineCard';
 import { Dropdown } from './Dropdown';
+import { MarketSparkline, formatMarketPrice } from './MarketSparkline';
 import { PostCard } from './PostCard';
 import type { ReportTarget } from './ReportUserModal';
 import type { SubscribeTarget } from './SubscribeModal';
@@ -154,6 +156,9 @@ export function SearchPanel({
     hashtags: [],
     locations: [],
   });
+  const [marketSuggestions, setMarketSuggestions] = useState<
+    { symbol: string; name: string; type: string; exchange?: string; price: number | null; changePct: number | null; sparkline?: number[]; image?: string | null; coinId?: string }[]
+  >([]);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -263,15 +268,22 @@ export function SearchPanel({
       try {
         const params = new URLSearchParams();
         if (query.trim()) params.set('q', query.trim());
-        const res = await apiRequest<SearchSuggestionsResponse>(
-          `/api/search/suggestions?${params.toString()}`
-        );
+        const isCashtagQuery = query.trim().startsWith('$');
+        const [res, mktRes] = await Promise.all([
+          apiRequest<SearchSuggestionsResponse>(`/api/search/suggestions?${params.toString()}`),
+          isCashtagQuery
+            ? apiRequest<{ items?: typeof marketSuggestions }>(
+                `/api/markets/search?q=${encodeURIComponent(query.trim().slice(1))}`
+              ).catch(() => ({ items: [] }))
+            : Promise.resolve({ items: [] }),
+        ]);
         if (!cancelled) {
           setSuggestions({
             users: res.users || [],
             hashtags: res.hashtags || [],
             locations: res.locations || [],
           });
+          setMarketSuggestions(mktRes.items || []);
         }
       } catch {
         // Silently ignore transient suggestion errors
@@ -401,7 +413,7 @@ export function SearchPanel({
               type="text"
               autoComplete="off"
               enterKeyHint="search"
-              placeholder="Search @username, #hashtag, location, or posts…"
+              placeholder="Search @username, #hashtag, $ticker, or posts…"
               value={query}
               onFocus={() => setIsSearchFocused(true)}
               onChange={(e) => {
@@ -813,6 +825,69 @@ export function SearchPanel({
                   <ArrowUpLeft size={15} color="#868C98" />
                 </div>
               </div>
+
+              {/* Matching Stocks & Crypto Cashtags */}
+              {marketSuggestions.length > 0 && (
+                <div>
+                  <div className="list-section-label">Stocks &amp; Crypto</div>
+                  {marketSuggestions.map((m, idx) => {
+                    const up = (m.changePct ?? 0) >= 0;
+                    return (
+                      <div
+                        key={`sug-mkt-${m.type}-${m.symbol}-${idx}`}
+                        className="list-row clickable"
+                        onClick={() => commitQuerySearch(`$${m.symbol}`)}
+                      >
+                        <div className="row-between" style={{ gap: 10 }}>
+                          <div className="row" style={{ gap: 10, minWidth: 0, flex: 1 }}>
+                            {m.image ? (
+                              <img src={m.image} alt={m.symbol} style={{ width: 32, height: 32, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+                            ) : (
+                              <div
+                                style={{
+                                  width: 32,
+                                  height: 32,
+                                  borderRadius: '50%',
+                                  background: 'var(--bg-subtle)',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  color: '#10B981',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                <TrendingUp size={15} />
+                              </div>
+                            )}
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--ink-primary)' }}>{m.name}</div>
+                              <div className="muted" style={{ fontSize: 12 }}>
+                                ${m.symbol} · {(m.exchange || m.type).toUpperCase()}
+                              </div>
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+                            {m.sparkline && m.sparkline.length >= 2 && (
+                              <MarketSparkline values={m.sparkline} positive={up} width={44} height={18} />
+                            )}
+                            <div style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                              <div style={{ fontSize: 13.5, fontWeight: 700 }}>
+                                {m.price != null ? `$${formatMarketPrice(m.price)}` : '—'}
+                              </div>
+                              {m.changePct != null && (
+                                <div style={{ fontSize: 11.5, fontWeight: 700, color: up ? '#10B981' : '#EF4444' }}>
+                                  {up ? '+' : ''}
+                                  {m.changePct.toFixed(2)}%
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Matching Hashtag Suggestions */}
               {suggestions.hashtags.map((h) => (
@@ -1317,8 +1392,13 @@ export function SearchPanel({
         </>
       ) : (
         <>
+          {/* Live Market Chart Card for $TICKER searches (X-style) */}
+          {/^\$[a-zA-Z]{1,10}$/.test(trimmedQuery) && (
+            <CashtagInlineCard symbol={trimmedQuery} />
+          )}
+
           {/* Active Search Results: Matching People */}
-          {!trimmedQuery.startsWith('#') && (
+          {!trimmedQuery.startsWith('#') && !trimmedQuery.startsWith('$') && (
             <>
               <div className="list-section-label">People ({users.length})</div>
               {users.length === 0 && hasLoaded ? (

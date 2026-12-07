@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { AffiliateBadge, VerifiedBadge } from './components/VerifiedBadge';
+import { CashtagMarketModal, type CashtagTarget } from './components/CashtagMarketModal';
 import { compareSemver, useControlPlane } from './lib/controlPlane';
 import {
   ApiError,
@@ -182,6 +183,15 @@ export default function App() {
     new URLSearchParams(window.location.search).get('chat')
   );
   const [chatGroupId, setChatGroupId] = useState<string | null>(null);
+  const [activeCashtag, setActiveCashtag] = useState<CashtagTarget | null>(null);
+  useEffect(() => {
+    const onOpenCashtag = (e: Event) => {
+      const detail = (e as CustomEvent<CashtagTarget>).detail;
+      if (detail?.symbol) setActiveCashtag(detail);
+    };
+    window.addEventListener('boo:open-cashtag', onOpenCashtag);
+    return () => window.removeEventListener('boo:open-cashtag', onOpenCashtag);
+  }, []);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCommunitiesOpen, setSidebarCommunitiesOpen] = useState(false);
   const [sidebarCommunities, setSidebarCommunities] = useState<CommunitySummary[]>(
@@ -2578,6 +2588,14 @@ export default function App() {
         notification={bannerQueue[0] || null}
         onOpen={navigateFromNotification}
         onDismiss={() => setBannerQueue((prev) => prev.slice(1))}
+      />
+      {/* Smart Cashtag ($TICKER) Market Sheet */}
+      <CashtagMarketModal
+        target={activeCashtag}
+        onClose={() => setActiveCashtag(null)}
+        onOpenPost={(pid) => {
+          setActivePostId(pid);
+        }}
       />
     </div>
   );

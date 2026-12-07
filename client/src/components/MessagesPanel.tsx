@@ -36,6 +36,7 @@ import { EmojiPickerModal, getCachedCustomEmojis, subscribeCustomEmojis } from '
 import { GifPickerModal } from './GifPickerModal';
 import { GroupChatView } from './GroupChatView';
 import { LinkPreviewCard } from './LinkPreviewCard';
+import { MentionHashtagSuggest, detectTriggerToken } from './MentionHashtagSuggest';
 import { MessageReactionPills, QuickReactionBar, ReactionDetailsSheet } from './MessageReactionsBar';
 import { TypingBubble } from './TypingBubble';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
@@ -2638,7 +2639,25 @@ export function MessagesPanel({
                 </div>
               </div>
             ) : (
-              <div className="chat-composer">
+              <div style={{ width: '100%' }}>
+                <div style={{ padding: '0 8px' }}>
+                  <MentionHashtagSuggest
+                    trigger={detectTriggerToken(draft, textareaRef.current?.selectionStart ?? draft.length)}
+                    onSelect={(rep, s, e) => {
+                      const next = draft.slice(0, s) + rep + draft.slice(e);
+                      setDraft(next);
+                      window.requestAnimationFrame(() => {
+                        const el = textareaRef.current;
+                        if (el) {
+                          el.focus();
+                          const pos = s + rep.length;
+                          el.setSelectionRange(pos, pos);
+                        }
+                      });
+                    }}
+                  />
+                </div>
+                <div className="chat-composer">
                 {!editingMsg && (
                   <>
                     <button
@@ -2749,6 +2768,7 @@ export function MessagesPanel({
                     <Mic size={19} />
                   </button>
                 )}
+                </div>
               </div>
             )}
 

@@ -4,6 +4,7 @@ import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatCompactNumber, formatRelativeTime, type FeedPost, type PostMediaItem } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
+import { CashtagInlineCard } from './CashtagInlineCard';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { PollCard } from './PollCard';
 import { PostMediaGrid } from './PostMediaGrid';
@@ -838,6 +839,10 @@ export function PostCard({
                           onClickHashtag={onClickHashtag}
                         />
                       </p>
+                      {(() => {
+                        const m = display.content?.match(/\$([a-zA-Z]{1,10})\b/);
+                        return m ? <CashtagInlineCard symbol={m[1]} compact /> : null;
+                      })()}
                       {isLong && (
                         <button
                           type="button"

@@ -7,6 +7,7 @@ import { EmojiPickerModal, getCachedCustomEmojis, subscribeCustomEmojis } from '
 import { GifPickerModal } from './GifPickerModal';
 import { GroupInfoModal } from './GroupInfoModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
+import { MentionHashtagSuggest, detectTriggerToken } from './MentionHashtagSuggest';
 import { MessageReactionPills, QuickReactionBar, ReactionDetailsSheet } from './MessageReactionsBar';
 import { formatChatDateLabel } from './MessagesPanel';
 import { RichPostText } from './RichPostText';
@@ -63,6 +64,7 @@ export function GroupChatView({
   const lastTypingSentRef = useRef(0);
   const imgRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const draftInputRef = useRef<HTMLInputElement | null>(null);
 
   const jumpToGroupMessage = (targetId: string) => {
     const el = msgRefs.current[targetId];
@@ -926,8 +928,26 @@ export function GroupChatView({
           <span>Only group admins can send messages</span>
         </div>
       ) : (
-        <form
-          onSubmit={async (e) => {
+        <div style={{ flexShrink: 0, background: 'var(--bg-canvas)' }}>
+          <div style={{ padding: '0 10px' }}>
+            <MentionHashtagSuggest
+              trigger={detectTriggerToken(draft, draftInputRef.current?.selectionStart ?? draft.length)}
+              onSelect={(rep, s, e) => {
+                const next = draft.slice(0, s) + rep + draft.slice(e);
+                setDraft(next);
+                window.requestAnimationFrame(() => {
+                  const el = draftInputRef.current;
+                  if (el) {
+                    el.focus();
+                    const pos = s + rep.length;
+                    el.setSelectionRange(pos, pos);
+                  }
+                });
+              }}
+            />
+          </div>
+          <form
+            onSubmit={async (e) => {
             e.preventDefault();
             const text = draft.trim();
             if (!text) return;
@@ -991,6 +1011,7 @@ export function GroupChatView({
             <BarChart2 size={18} />
           </button>
           <input
+            ref={draftInputRef}
             type="text"
             className="input"
             placeholder="Message group…"
@@ -1002,6 +1023,7 @@ export function GroupChatView({
             <Send size={16} />
           </button>
         </form>
+        </div>
       )}
 
       {/* Message Action Sheet (Reply / Pin up to 5) */}
