@@ -858,13 +858,17 @@ export async function refreshAccessToken(
   accountUserId?: string | null,
   setActive = true
 ): Promise<string | null> {
-  const inflightKey = `${accountUserId || '__active__'}:${setActive ? '1' : '0'}`;
+  const inflightKey = accountUserId || '__active__';
   if (!explicitRefreshToken) {
     const existing = inflightAccountRefreshes.get(inflightKey);
-    if (existing) return existing;
+    if (existing) {
+      if (!setActive) return existing;
+      await existing.catch(() => null);
+    }
   }
 
-  const task = (async () => {
+  let task: Promise<string | null> | null = null;
+  task = (async () => {
     try {
       await pendingStorageWrite.catch(() => {});
       let rt = explicitRefreshToken || null;
@@ -894,6 +898,9 @@ export async function refreshAccessToken(
       if (!res.ok) return null;
       const data = await res.json().catch(() => ({}));
       if (data?.token) {
+        if (accountUserId && data?.user?.id && String(data.user.id) !== accountUserId) {
+          return null;
+        }
         const resolvedUserId = accountUserId || data?.user?.id || null;
         if (setActive) {
           setSessionCredentials(data.token, data.refreshToken || null, resolvedUserId);
@@ -914,7 +921,9 @@ export async function refreshAccessToken(
     } catch {
       return null;
     } finally {
-      if (!explicitRefreshToken) inflightAccountRefreshes.delete(inflightKey);
+      if (!explicitRefreshToken && inflightAccountRefreshes.get(inflightKey) === task) {
+        inflightAccountRefreshes.delete(inflightKey);
+      }
     }
   })();
 

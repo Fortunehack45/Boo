@@ -96,9 +96,7 @@ export function extractRefreshToken(req) {
   const accountUserId = typeof req.body?.accountUserId === 'string' ? req.body.accountUserId.trim() : '';
   if (accountUserId) {
     const vault = readVaultMap(req);
-    if (typeof vault[accountUserId] === 'string' && vault[accountUserId]) {
-      return vault[accountUserId];
-    }
+    return typeof vault[accountUserId] === 'string' ? vault[accountUserId] : '';
   }
   const cookies = parseCookies(req.headers?.cookie || '');
   return cookies[REFRESH_COOKIE_NAME] || '';

@@ -1333,7 +1333,7 @@ export default function App() {
     if (!switched) {
       if (prevToken) setStoredToken(prevToken);
       showToast(`Please sign in again to switch to @${acct.username}.`, true);
-      startAddAccount('login');
+      startAddAccount('login', true);
       return;
     }
     setViewingProfileId(null);
@@ -1354,8 +1354,8 @@ export default function App() {
     }
   };
 
-  const startAddAccount = (mode: 'login' | 'register') => {
-    if (savedAccounts.length >= MAX_SAVED_ACCOUNTS) {
+  const startAddAccount = (mode: 'login' | 'register', bypassLimit = false) => {
+    if (!bypassLimit && savedAccounts.length >= MAX_SAVED_ACCOUNTS) {
       showToast(`You can add up to ${MAX_SAVED_ACCOUNTS} accounts.`, true);
       return;
     }
