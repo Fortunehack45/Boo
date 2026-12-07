@@ -1,15 +1,16 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- client/ server/ package.json vercel.json",
   "services": {
     "client": {
       "root": "client",
-      "framework": "vite"
+      "framework": "vite",
+      "ignoreCommand": "git diff --quiet HEAD^ HEAD -- client/ package.json vercel.json"
     },
     "server": {
       "root": "server",
       "framework": "express",
-      "entrypoint": "index.js"
+      "entrypoint": "index.js",
+      "ignoreCommand": "git diff --quiet HEAD^ HEAD -- server/ package.json vercel.json"
     }
   },
   "headers": [
