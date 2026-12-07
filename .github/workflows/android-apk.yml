@@ -127,8 +127,8 @@ jobs:
           name: boo-android-apk
           path: ${{ steps.apk.outputs.path }}
 
-      - name: Create GitHub Release (signed release builds only)
-        if: github.ref == 'refs/heads/main' && steps.keystore.outputs.has_keystore == 'true'
+      - name: Create GitHub Release
+        if: github.ref == 'refs/heads/main' && (github.event.inputs.build_type || 'release') == 'release'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}

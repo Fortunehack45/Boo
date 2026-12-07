@@ -668,7 +668,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
   // ---------------------------------------------------------------------------
   app.get('/api/admin/communities', requireAdmin, async (_req, res) => {
     const communities = await db.all(`
-      SELECT c.id, c.name, c.slug, c.description, c.join_policy, c.created_at,
+      SELECT c.id, c.name, c.slug, c.description, c.join_mode as join_policy, c.is_disabled, c.created_at,
              u.username as creator_username, u.display_alias as creator_alias,
              (SELECT COUNT(*) FROM community_members cm WHERE cm.community_id = c.id) as members_count,
              (SELECT COUNT(*) FROM posts p WHERE p.community_id = c.id) as posts_count
