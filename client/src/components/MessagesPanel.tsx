@@ -1167,7 +1167,7 @@ export function MessagesPanel({
     );
   };
 
-  const renderSharedPost = (m: DirectMessage, mine: boolean, isSelected: boolean) => {
+  const renderSharedPost = (m: DirectMessage, mine: boolean, isSelected: boolean, sameAsPrev = false) => {
     let snap: {
       postId?: string;
       authorAlias?: string;
@@ -1190,7 +1190,7 @@ export function MessagesPanel({
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: mine ? 'flex-end' : 'flex-start', gap: 4 }}>
         <div
-          className={`chat-card-shell ${isSelected ? 'selected' : ''}`}
+          className={`chat-card-shell ${!sameAsPrev ? (mine ? 'media-tail-mine' : 'media-tail-theirs') : ''} ${isSelected ? 'selected' : ''}`}
           role="button"
           tabIndex={0}
           onClick={(e) => {
@@ -2043,7 +2043,7 @@ export function MessagesPanel({
                           {m.media_type === 'payment' ? (
                             renderPaymentReceipt(m, isSelected)
                           ) : m.media_type === 'shared_post' ? (
-                            renderSharedPost(m, mine, isSelected)
+                            renderSharedPost(m, mine, isSelected, sameAsPrev)
                           ) : (
                             (() => {
                               const hasTopMedia =
@@ -2141,7 +2141,7 @@ export function MessagesPanel({
                                       className="chat-media-img"
                                       style={{
                                         cursor: 'zoom-in',
-                                        borderRadius: isMediaOnly && !m.reply_to ? 13 : 0,
+                                        borderRadius: useMediaTail ? 0 : isMediaOnly && !m.reply_to ? 13 : 0,
                                       }}
                                       onClick={(e) => {
                                         if (selectMode) return;
@@ -2156,7 +2156,7 @@ export function MessagesPanel({
                                         width: 260,
                                         maxWidth: '100%',
                                         height: 220,
-                                        borderRadius: isMediaOnly && !m.reply_to ? 13 : 0,
+                                        borderRadius: useMediaTail ? 0 : isMediaOnly && !m.reply_to ? 13 : 0,
                                         overflow: 'hidden',
                                         background: '#000000',
                                       }}
