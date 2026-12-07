@@ -398,19 +398,9 @@ export function CommunityDetailView({
                         }
                       }}
                       onToast={onToast}
+                      onToggleCommunityPin={isMod ? handlePinPost : undefined}
+                      isCommunityPinned={Boolean(p.is_community_pinned)}
                     />
-                    {isMod && (
-                      <div style={{ padding: '0 16px 8px', borderBottom: '1px solid var(--border-hairline)', display: 'flex', justifyContent: 'flex-end' }}>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          style={{ fontSize: 11.5, height: 26, color: 'var(--ink-muted)' }}
-                          onClick={() => handlePinPost(p.id)}
-                        >
-                          <Pin size={11} /> {p.is_community_pinned ? 'Unpin from community' : 'Pin as mod'}
-                        </button>
-                      </div>
-                    )}
                   </div>
                 ))
               )}

@@ -41,6 +41,8 @@ interface PostCardProps {
   onDelete?: (postId: string) => void;
   onReportUser?: (target: ReportTarget) => void;
   onRequestSubscribe?: (target: SubscribeTarget) => void;
+  onToggleCommunityPin?: (postId: string) => void;
+  isCommunityPinned?: boolean;
 }
 
 export function PostCard({
@@ -62,6 +64,8 @@ export function PostCard({
   onDelete,
   onReportUser,
   onRequestSubscribe,
+  onToggleCommunityPin,
+  isCommunityPinned,
 }: PostCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [repostMenuOpen, setRepostMenuOpen] = useState(false);
@@ -271,7 +275,7 @@ export function PostCard({
                 {formatRelativeTime(display.created_at)}
                 {display.edited_at ? ' · Edited' : ''}
               </span>
-              {(canEdit || canDelete || canReport) && (
+              {(canEdit || canDelete || canReport || onToggleCommunityPin) && (
                 <>
                   <button
                     type="button"
@@ -350,6 +354,34 @@ export function PostCard({
                             <span>Edit post</span>
                           </span>
                           <span className="muted" style={{ fontSize: 11 }}>{editMinsLeft}m left</span>
+                        </button>
+                      )}
+                      {onToggleCommunityPin && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            onToggleCommunityPin(targetId);
+                          }}
+                          style={{
+                            width: '100%',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '10px 12px',
+                            border: 'none',
+                            borderBottom: '1px solid var(--border-hairline)',
+                            background: 'transparent',
+                            color: 'var(--ink-primary)',
+                            fontSize: 13,
+                            fontWeight: 500,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <Pin size={14} />
+                          <span>{isCommunityPinned ? 'Unpin from community' : 'Pin to community'}</span>
                         </button>
                       )}
                       {currentUserId && display.author_id === currentUserId && (
