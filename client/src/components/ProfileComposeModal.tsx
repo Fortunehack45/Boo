@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BarChart2, CalendarClock, CheckCircle2, Clapperboard, Globe, Image as ImageIcon, Loader2, Lock, MapPin, Plus, Scissors, Smile, Users, Video, X } from 'lucide-react';
+import { BarChart2, CalendarClock, CheckCircle2, Clapperboard, EyeOff, Globe, Image as ImageIcon, Loader2, Lock, MapPin, Plus, Scissors, Smile, Sparkles, Users, Video, X } from 'lucide-react';
 import { apiRequest, type CommunitySummary, type FeedPost, type PostDraft, type RepeatRule, type User } from '../api';
 import {
   analyzeAndPrepareImage,
@@ -22,6 +22,14 @@ import { RichEmojiComposer, type RichEmojiComposerHandle } from './RichEmojiComp
 import { CashtagInlineCard, extractFirstCashtag } from './CashtagInlineCard';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { formatScheduleSummary, SchedulePostSheet } from './SchedulePostSheet';
+import {
+  ContentDisclosuresSheet,
+  MediaSensitivitySheet,
+  ReplyPolicySheet,
+  getReplyPolicyLabel,
+  type MediaSensitivityFlag,
+  type ReplyPolicy,
+} from './PostControlsSheets';
 
 const UNFINISHED_DRAFT_KEY = 'boo_unfinished_draft_v1';
 
@@ -161,8 +169,21 @@ export function ProfileComposeModal({
     { label: '', imageUrl: '' },
   ]);
   const [pollDurationHours, setPollDurationHours] = useState(24);
+  const [replyPolicy, setReplyPolicy] = useState<ReplyPolicy>('everyone');
+  const [replyPolicyOpen, setReplyPolicyOpen] = useState(false);
+  const [paidPartnership, setPaidPartnership] = useState(false);
+  const [madeWithAi, setMadeWithAi] = useState(false);
+  const [disclosuresOpen, setDisclosuresOpen] = useState(false);
+  const [mediaSensitivity, setMediaSensitivity] = useState<MediaSensitivityFlag[]>([]);
+  const [sensitivityOpen, setSensitivityOpen] = useState(false);
   const pollImgTargetIdxRef = useRef(0);
   const pollImgInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (pendingMedia.some((m) => m.audit?.isAiGenerated)) {
+      setMadeWithAi(true);
+    }
+  }, [pendingMedia]);
 
   const richComposerRef = useRef<RichEmojiComposerHandle | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
@@ -541,6 +562,10 @@ export function ProfileComposeModal({
           subscribersOnly,
           communityId: targetCommunity ? targetCommunity.id : null,
           suppressLinkPreview: dismissedLinkPreview,
+          isAiGenerated: madeWithAi,
+          paidPartnership,
+          replyPolicy,
+          mediaSensitivity,
           ...(marketChartPayload ? { marketChart: marketChartPayload } : {}),
           ...(hasValidPoll ? { poll: { options: validPollOptions, durationHours: pollDurationHours } } : {}),
         },
@@ -589,6 +614,10 @@ export function ProfileComposeModal({
   };
 
   const resetComposerState = () => {
+    setReplyPolicy('everyone');
+    setPaidPartnership(false);
+    setMadeWithAi(false);
+    setMediaSensitivity([]);
     setDraftId(null);
     setContent('');
     setThreadPosts([]);
@@ -1327,6 +1356,46 @@ export function ProfileComposeModal({
             </button>
             <button
               type="button"
+              className="btn btn-ghost btn-icon"
+              title="Content disclosures (Paid partnership, Made with AI)"
+              aria-label="Content disclosures"
+              style={{ color: madeWithAi || paidPartnership ? 'var(--safe-emerald)' : 'var(--ink-secondary)' }}
+              onClick={() => setDisclosuresOpen(true)}
+            >
+              <Sparkles size={19} />
+            </button>
+            {pendingMedia.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                title="Mark media as sensitive"
+                aria-label="Mark media as sensitive"
+                style={{ color: mediaSensitivity.length > 0 ? 'var(--safe-emerald)' : 'var(--ink-secondary)' }}
+                onClick={() => setSensitivityOpen(true)}
+              >
+                <EyeOff size={18} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              title="Who can reply?"
+              style={{
+                fontSize: 12,
+                fontWeight: 700,
+                color: 'var(--safe-emerald)',
+                padding: '4px 8px',
+                borderRadius: 999,
+                background: 'rgba(16, 185, 129, 0.10)',
+                whiteSpace: 'nowrap',
+              }}
+              onClick={() => setReplyPolicyOpen(true)}
+            >
+              <Globe size={13} style={{ flexShrink: 0 }} />
+              <span>{getReplyPolicyLabel(replyPolicy)}</span>
+            </button>
+            <button
+              type="button"
               className="btn btn-ghost btn-sm"
               style={{
                 fontSize: 12.5,
@@ -1589,6 +1658,8 @@ export function ProfileComposeModal({
         initialVideoUrl={!editingMediaItem?.sourceFile ? editingMediaItem?.url || null : null}
         initialMusicTrack={editingMediaItem?.musicTrack || null}
         initialDurationSec={editingMediaItem?.durationSec || null}
+        sensitivityFlags={mediaSensitivity}
+        onChangeSensitivity={setMediaSensitivity}
         onClose={() => {
           setStudioOpen(false);
           setEditingMediaItem(null);
@@ -1599,6 +1670,29 @@ export function ProfileComposeModal({
         }}
         onComplete={handleStudioComplete}
         onToast={onToast}
+      />
+
+      <ReplyPolicySheet
+        open={replyPolicyOpen}
+        value={replyPolicy}
+        onClose={() => setReplyPolicyOpen(false)}
+        onApply={setReplyPolicy}
+      />
+
+      <ContentDisclosuresSheet
+        open={disclosuresOpen}
+        paidPartnership={paidPartnership}
+        madeWithAi={madeWithAi}
+        onChangePaidPartnership={setPaidPartnership}
+        onChangeMadeWithAi={setMadeWithAi}
+        onClose={() => setDisclosuresOpen(false)}
+      />
+
+      <MediaSensitivitySheet
+        open={sensitivityOpen}
+        flags={mediaSensitivity}
+        onChange={setMediaSensitivity}
+        onClose={() => setSensitivityOpen(false)}
       />
     </div>
   );

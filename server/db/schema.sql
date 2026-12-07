@@ -91,6 +91,10 @@ CREATE TABLE IF NOT EXISTS posts (
   collab_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   location_tag TEXT NOT NULL DEFAULT '',
   subscribers_only INTEGER NOT NULL DEFAULT 0,
+  is_ai_generated INTEGER NOT NULL DEFAULT 0,
+  paid_partnership INTEGER NOT NULL DEFAULT 0,
+  reply_policy TEXT NOT NULL DEFAULT 'everyone',
+  media_sensitivity TEXT NOT NULL DEFAULT '',
   views_count INTEGER NOT NULL DEFAULT 0,
   edited_at TEXT,
   created_at TEXT NOT NULL

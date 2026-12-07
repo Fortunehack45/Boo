@@ -478,43 +478,16 @@ export async function analyzeAndPrepareImage(
     };
   }
 
-  // Step 1: Raw binary AI metadata + Camera EXIF scan
+  // Step 1: Raw binary AI metadata + Camera EXIF scan (allow upload; flag for "Made with AI" label on posts)
   const { aiTag, hasCameraExif } = await scanBinaryMetadata(file);
-  if (aiTag) {
-    return {
-      ok: false,
-      audit: {
-        isAiGenerated: true,
-        aiScore: 98,
-        hasCameraExif,
-        faceVerified: false,
-        faceMethod: 'blocked-ai',
-        reason: aiTag,
-      },
-      error: `AI-generated image detected (${aiTag}). Please upload a real photo.`,
-    };
-  }
 
   // Step 2: Decode image & run pixel forensics
   const img = await loadImageFromFile(file);
   const { aiScore, signals } = analyzePixelForensics(img, hasCameraExif);
-  if (aiScore >= 70) {
-    const reason = signals.join(', ') || 'synthetic AI generation artifacts';
-    return {
-      ok: false,
-      audit: {
-        isAiGenerated: true,
-        aiScore,
-        hasCameraExif,
-        faceVerified: false,
-        faceMethod: 'blocked-ai',
-        reason,
-      },
-      error: `AI-generated image detected (${reason}). Boo requires authentic real-world photos.`,
-    };
-  }
+  const detectedAi = Boolean(aiTag) || aiScore >= 70;
+  const aiReason = aiTag || (aiScore >= 70 ? signals.join(', ') || 'synthetic AI generation artifacts' : undefined);
 
-  // Step 3: Face verification (required for profile pictures)
+  // Step 3: Face verification (only when explicitly requested)
   let faceVerified = !options.requireFace;
   let faceMethod = 'not-required';
   if (options.requireFace) {
@@ -525,8 +498,8 @@ export async function analyzeAndPrepareImage(
       return {
         ok: false,
         audit: {
-          isAiGenerated: false,
-          aiScore,
+          isAiGenerated: detectedAi,
+          aiScore: aiTag ? 98 : aiScore,
           hasCameraExif,
           faceVerified: false,
           faceMethod,
@@ -543,11 +516,12 @@ export async function analyzeAndPrepareImage(
     ok: true,
     dataUrl,
     audit: {
-      isAiGenerated: false,
-      aiScore,
+      isAiGenerated: detectedAi,
+      aiScore: aiTag ? 98 : aiScore,
       hasCameraExif,
       faceVerified,
       faceMethod,
+      ...(aiReason ? { reason: aiReason } : {}),
     },
   };
 }
@@ -572,7 +546,7 @@ export function readVideoFileAsDataUrl(file: File, maxBytes = 75 * 1024 * 1024):
 /**
  * SynthID / C2PA Video Authenticity Detector:
  * - Scans MP4/WebM/MOV container head & tail atoms for SynthID, Veo, Sora, Runway, Kling, Pika, Luma, HeyGen, C2PA AI tags.
- * - Checks filename signatures for AI video generators.
+ * - Allows AI video uploads and flags `audit.isAiGenerated = true` so posts display "Made with AI".
  */
 export async function analyzeAndPrepareVideo(
   file: File,
@@ -611,31 +585,17 @@ export async function analyzeAndPrepareVideo(
     aiTag = 'AI Video Generator Signature';
   }
 
-  if (aiTag) {
-    return {
-      ok: false,
-      audit: {
-        isAiGenerated: true,
-        aiScore: 98,
-        hasCameraExif: false,
-        faceVerified: false,
-        faceMethod: 'blocked-ai-video',
-        reason: aiTag,
-      },
-      error: `AI-generated video detected (${aiTag}). Please upload a real recorded video.`,
-    };
-  }
-
   const dataUrl = await readVideoFileAsDataUrl(file, maxBytes);
   return {
     ok: true,
     dataUrl,
     audit: {
-      isAiGenerated: false,
-      aiScore: 0,
+      isAiGenerated: Boolean(aiTag),
+      aiScore: aiTag ? 98 : 0,
       hasCameraExif: CAMERA_EXIF_REGEX.test(combined),
       faceVerified: true,
       faceMethod: 'video-verified',
+      ...(aiTag ? { reason: aiTag } : {}),
     },
   };
 }

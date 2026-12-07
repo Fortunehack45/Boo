@@ -111,6 +111,18 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!postCols.includes('link_preview_json')) {
     db.exec('ALTER TABLE posts ADD COLUMN link_preview_json TEXT');
   }
+  if (!postCols.includes('is_ai_generated')) {
+    db.exec('ALTER TABLE posts ADD COLUMN is_ai_generated INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!postCols.includes('paid_partnership')) {
+    db.exec('ALTER TABLE posts ADD COLUMN paid_partnership INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!postCols.includes('reply_policy')) {
+    db.exec("ALTER TABLE posts ADD COLUMN reply_policy TEXT NOT NULL DEFAULT 'everyone'");
+  }
+  if (!postCols.includes('media_sensitivity')) {
+    db.exec("ALTER TABLE posts ADD COLUMN media_sensitivity TEXT NOT NULL DEFAULT ''");
+  }
   if (!cols.includes('pinned_post_id')) {
     db.exec('ALTER TABLE users ADD COLUMN pinned_post_id TEXT');
   }

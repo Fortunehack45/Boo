@@ -23,6 +23,7 @@ import {
 import { GifPickerModal } from './GifPickerModal';
 import { PollCard } from './PollCard';
 import { PostMediaGrid } from './PostMediaGrid';
+import { PostDisclosureBar, getReplyPolicyLabel } from './PostControlsSheets';
 import { QuotedPostEmbed } from './QuotedPostEmbed';
 import { RepostSheet } from './RepostSheet';
 import type { ReportTarget } from './ReportUserModal';
@@ -1567,6 +1568,7 @@ export function PostDetailView({
                     fallbackUrl={post.media_url}
                     layout={post.media_layout || 'grid'}
                     protectedMedia={Boolean(post.subscribers_only)}
+                    sensitivity={post.media_sensitivity}
                     postMeta={{
                       id: post.id,
                       author_alias: post.author_alias,
@@ -1606,6 +1608,24 @@ export function PostDetailView({
                   )}
                 </div>
               </>
+            )}
+
+            <PostDisclosureBar
+              isAiGenerated={post.is_ai_generated}
+              paidPartnership={post.paid_partnership}
+            />
+            {post.reply_policy && post.reply_policy !== 'everyone' && (
+              <div
+                style={{
+                  marginTop: 6,
+                  marginBottom: 8,
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  color: 'var(--safe-emerald)',
+                }}
+              >
+                Who can reply: {getReplyPolicyLabel(post.reply_policy)}
+              </div>
             )}
 
             <div className="row-wrap muted" style={{ fontSize: 13.5, gap: 6, paddingBottom: 12, borderBottom: '1px solid var(--border-hairline)' }}>

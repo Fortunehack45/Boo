@@ -374,7 +374,7 @@ test('social feed (For You & Subscribers), collab/repost, profile username chang
   assert.equal(shared.data.message.media_type, 'shared_post');
 });
 
-test('Multi-modal SynthID/AI media guard (image, video, audio), face-required PFP & multi-media posts', async () => {
+test('AI transparency labeling ("Made with AI"), unrestricted AI avatars/banners, disclosures, sensitivity & reply policy', async () => {
   const login = await api('/api/auth/login', {
     method: 'POST',
     body: { email: 'amara@aegisng.demo', password: 'SafetyFirst2026!' },
@@ -386,72 +386,70 @@ test('Multi-modal SynthID/AI media guard (image, video, audio), face-required PF
   const synthIdImage = `data:image/png;base64,${Buffer.from('PNG...SynthID watermark...c2pa.ai_generative', 'utf8').toString('base64')}`;
   const cleanMp4 = `data:video/mp4;base64,${Buffer.from('ftypmp42realphonevideo', 'utf8').toString('base64')}`;
   const soraVideo = `data:video/mp4;base64,${Buffer.from('ftypmp42...OpenAI Sora...SynthID', 'utf8').toString('base64')}`;
-  const aiVoice = `data:audio/webm;base64,${Buffer.from('webm...ElevenLabs...SynthID', 'utf8').toString('base64')}`;
 
-  // 1. Block AI-generated profile picture
-  const badPfpAi = await api('/api/profile', {
-    method: 'PATCH',
-    token,
-    body: { avatarUrl: synthIdImage, avatarAudit: { isAiGenerated: false, faceVerified: true } },
-  });
-  assert.equal(badPfpAi.status, 422);
-  assert.equal(badPfpAi.data.code, 'AI_IMAGE_DETECTED');
-
-  // 2. Allow any authentic non-AI picture as profile picture (no face requirement)
-  const okPfpAnyPic = await api('/api/profile', {
-    method: 'PATCH',
-    token,
-    body: { avatarUrl: cleanJpeg, avatarAudit: { isAiGenerated: false, faceVerified: false } },
-  });
-  assert.equal(okPfpAnyPic.status, 200);
-
-  // 3. Block AI-generated banner
-  const badBannerAi = await api('/api/profile', {
-    method: 'PATCH',
-    token,
-    body: { bannerUrl: synthIdImage, bannerAudit: { isAiGenerated: false } },
-  });
-  assert.equal(badBannerAi.status, 422);
-  assert.equal(badBannerAi.data.code, 'AI_IMAGE_DETECTED');
-
-  // 4. Accept authentic face-verified PFP and authentic banner
-  const okProfile = await api('/api/profile', {
+  // 1. Allow AI-generated profile picture and banner with NO ban
+  const aiPfpAndBanner = await api('/api/profile', {
     method: 'PATCH',
     token,
     body: {
-      avatarUrl: cleanJpeg,
-      bannerUrl: cleanJpeg,
-      avatarAudit: { isAiGenerated: false, faceVerified: true, faceMethod: 'canvas-cv-portrait' },
-      bannerAudit: { isAiGenerated: false },
+      avatarUrl: synthIdImage,
+      bannerUrl: synthIdImage,
+      avatarAudit: { isAiGenerated: true, faceVerified: false },
+      bannerAudit: { isAiGenerated: true },
     },
   });
-  assert.equal(okProfile.status, 200);
-  assert.equal(okProfile.data.user.avatar_url, cleanJpeg);
-  assert.equal(okProfile.data.user.banner_url, cleanJpeg);
+  assert.equal(aiPfpAndBanner.status, 200);
+  assert.equal(aiPfpAndBanner.data.user.avatar_url, synthIdImage);
 
-  // 5. Block AI-generated post photo and AI-generated post video
-  const badPostImg = await api('/api/posts', {
+  // 2. Allow AI-generated post photo and auto-label is_ai_generated = true
+  const aiPostImg = await api('/api/posts', {
     method: 'POST',
     token,
-    body: { content: 'AI photo test', mediaItems: [{ type: 'image', url: synthIdImage }] },
+    body: {
+      content: 'AI art showcase',
+      mediaItems: [{ type: 'image', url: synthIdImage }],
+      paidPartnership: true,
+      mediaSensitivity: ['adult', 'other'],
+      replyPolicy: 'mentioned',
+    },
   });
-  assert.equal(badPostImg.status, 422);
-  assert.equal(badPostImg.data.code, 'AI_IMAGE_DETECTED');
+  assert.equal(aiPostImg.status, 201);
+  const aiFetched = await api(`/api/posts/${aiPostImg.data.id}`, { token });
+  assert.equal(aiFetched.status, 200);
+  assert.equal(aiFetched.data.post.is_ai_generated, true);
+  assert.equal(aiFetched.data.post.paid_partnership, true);
+  assert.equal(aiFetched.data.post.reply_policy, 'mentioned');
+  assert.deepEqual(aiFetched.data.post.media_sensitivity, ['adult', 'other']);
 
-  const badPostVid = await api('/api/posts', {
+  // 3. Enforce reply_policy = 'mentioned' (unmentioned user gets 403)
+  const zuriLogin = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'zuri@aegisng.demo', password: 'SafetyFirst2026!' },
+  });
+  assert.equal(zuriLogin.status, 200);
+  const blockedReply = await api(`/api/posts/${aiPostImg.data.id}/comments`, {
+    method: 'POST',
+    token: zuriLogin.data.token,
+    body: { content: 'Trying to reply without mention' },
+  });
+  assert.equal(blockedReply.status, 403);
+
+  // 4. Allow AI-generated post video and auto-label is_ai_generated = true
+  const aiPostVid = await api('/api/posts', {
     method: 'POST',
     token,
-    body: { content: 'AI video test', mediaItems: [{ type: 'video', url: soraVideo }] },
+    body: { content: 'AI video showcase', mediaItems: [{ type: 'video', url: soraVideo }] },
   });
-  assert.equal(badPostVid.status, 422);
-  assert.equal(badPostVid.data.code, 'AI_VIDEO_DETECTED');
+  assert.equal(aiPostVid.status, 201);
+  const aiVidFetched = await api(`/api/posts/${aiPostVid.data.id}`, { token });
+  assert.equal(aiVidFetched.data.post.is_ai_generated, true);
 
-  // 6. Accept authentic multi-image + video post
+  // 5. Accept non-AI multi-image + video post with is_ai_generated = false
   const okPost = await api('/api/posts', {
     method: 'POST',
     token,
     body: {
-      content: 'Evening out in VI!',
+      content: 'Evening out!',
       mediaItems: [
         { type: 'image', url: cleanJpeg },
         { type: 'video', url: cleanMp4 },
@@ -464,15 +462,7 @@ test('Multi-modal SynthID/AI media guard (image, video, audio), face-required PF
   const fetched = await api(`/api/posts/${okPost.data.id}`, { token });
   assert.equal(fetched.status, 200);
   assert.equal(fetched.data.post.media_items.length, 2);
-
-  // 7. Block AI-generated voice note in DM
-  const badVoice = await api('/api/messages/user-zuri-003', {
-    method: 'POST',
-    token,
-    body: { body: '', mediaType: 'voice', mediaData: aiVoice, durationSec: 5 },
-  });
-  assert.equal(badVoice.status, 422);
-  assert.equal(badVoice.data.code, 'AI_AUDIO_DETECTED');
+  assert.equal(fetched.data.post.is_ai_generated, false);
 });
 
 test('User tagging notifications, hashtags search, private bookmarks, replies & owner-only profile likes', async () => {

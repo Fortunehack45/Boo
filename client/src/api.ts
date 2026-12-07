@@ -223,6 +223,10 @@ export interface FeedPost {
   is_community_pinned?: boolean;
   is_pinned_to_profile?: boolean;
   link_preview?: PostLinkPreview | null;
+  is_ai_generated?: boolean;
+  paid_partnership?: boolean;
+  reply_policy?: 'everyone' | 'verified' | 'following' | 'mentioned' | 'following_of_following' | string;
+  media_sensitivity?: string[];
   quoted_post?: Omit<FeedPost, 'original_post' | 'quoted_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'bookmarks_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
   original_post: Omit<FeedPost, 'original_post' | 'likes_count' | 'reposts_count' | 'quotes_count' | 'comments_count' | 'bookmarks_count' | 'liked_by_me' | 'reposted_by_me' | 'bookmarked_by_me'> | null;
 }

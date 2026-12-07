@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { PostMediaItem } from '../api';
 import { Avatar } from './Avatar';
+import { SensitiveMediaOverlay } from './PostControlsSheets';
 import { XVideoPlayer } from './XVideoPlayer';
 
 export interface MediaViewerPostMeta {
@@ -40,6 +41,7 @@ interface PostMediaGridProps {
   fallbackUrl?: string;
   layout?: 'grid' | 'carousel';
   protectedMedia?: boolean;
+  sensitivity?: string[];
   postMeta?: MediaViewerPostMeta;
 }
 
@@ -71,6 +73,7 @@ export function PostMediaGrid({
   fallbackUrl,
   layout = 'grid',
   protectedMedia = false,
+  sensitivity,
   postMeta,
 }: PostMediaGridProps) {
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
@@ -78,6 +81,8 @@ export function PostMediaGrid({
   const [chromeVisible, setChromeVisible] = useState(true);
   const [blackedOut, setBlackedOut] = useState(false);
   const [swipeAspectRatio, setSwipeAspectRatio] = useState<string>('4 / 5');
+  const [sensitiveRevealed, setSensitiveRevealed] = useState(false);
+  const isSensitiveHidden = Boolean(sensitivity && sensitivity.length > 0 && !sensitiveRevealed);
 
   const blackoutTimerRef = useRef<number | null>(null);
   const videoRefs = useRef<Array<HTMLVideoElement | null>>([]);
@@ -377,6 +382,14 @@ export function PostMediaGrid({
 
   return (
     <>
+      <div
+        style={{
+          position: 'relative',
+          borderRadius: 'var(--radius-md)',
+          overflow: isSensitiveHidden ? 'hidden' : undefined,
+          minHeight: isSensitiveHidden ? 210 : undefined,
+        }}
+      >
       {layout === 'carousel' && mediaList.length > 1 ? (
         <div
           className={protectedMedia ? 'protected-media-wrap' : undefined}
@@ -447,6 +460,13 @@ export function PostMediaGrid({
           })}
         </div>
       )}
+      {isSensitiveHidden && (
+        <SensitiveMediaOverlay
+          flags={sensitivity || []}
+          onReveal={() => setSensitiveRevealed(true)}
+        />
+      )}
+      </div>
 
       {/* Full-Screen X-Style Swipeable Media Viewer */}
       {viewerIndex !== null && (

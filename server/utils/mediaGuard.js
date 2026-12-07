@@ -208,11 +208,11 @@ export function inspectAudioPayload(urlOrData, { clientAudit = null } = {}) {
   if (!val) return { ok: false, code: 'INVALID_AUDIO', error: 'Empty audio payload.' };
 
   if (clientAudit && clientAudit.isAiGenerated) {
-    const reason = clientAudit.reason || 'SynthID / AI voice synthesis markers';
     return {
-      ok: false,
+      ok: true,
+      isAi: true,
       code: 'AI_AUDIO_DETECTED',
-      error: `AI-generated audio detected (${reason}). Please send a real voice recording.`,
+      aiProvider: 'Boo Audio SynthID',
     };
   }
 
@@ -225,14 +225,15 @@ export function inspectAudioPayload(urlOrData, { clientAudit = null } = {}) {
     const aiLabel = detectAiMetadataInBuffer(decoded.buffer, 'audio');
     if (aiLabel) {
       return {
-        ok: false,
+        ok: true,
+        isAi: true,
         code: 'AI_AUDIO_DETECTED',
-        error: `AI-generated audio detected (${aiLabel}). Please send an authentic voice note.`,
+        aiProvider: aiLabel,
       };
     }
-    return { ok: true };
+    return { ok: true, isAi: false };
   }
-  return { ok: true };
+  return { ok: true, isAi: false };
 }
 
 const DETECTOR_TIMEOUT_MS = 5000;
@@ -331,62 +332,80 @@ async function checkHuggingFaceImage(buffer) {
   return null;
 }
 
+const AI_DETECTION_CODES = new Set([
+  'SYNTHID_WATERMARK',
+  'C2PA_AI_GENERATED',
+  'AI_METADATA_DETECTED',
+  'AI_IMAGE_DETECTED',
+  'AI_VIDEO_DETECTED',
+  'AI_AUDIO_DETECTED',
+  'AI_HEURISTIC_DETECTED',
+]);
+
 /**
- * Strong async image authenticity check: local metadata/clientAudit + public AI detector APIs.
+ * Async image authenticity check: local metadata/clientAudit + public AI detector APIs.
+ * Never bans AI images — returns `{ ok: true, isAi: boolean, aiProvider?: string }`
+ * so posts can display "Made with AI" while avatars/banners remain unrestricted.
  */
 export async function inspectImagePayloadStrong(urlOrData, opts = {}) {
   const syncVerdict = inspectImagePayload(urlOrData, opts);
-  if (!syncVerdict.ok) return syncVerdict;
+  if (!syncVerdict.ok) {
+    if (AI_DETECTION_CODES.has(syncVerdict.code)) {
+      return { ok: true, isAi: true, aiProvider: 'Boo SynthID/Metadata', code: syncVerdict.code };
+    }
+    return syncVerdict;
+  }
+
+  // Skip external AI detection calls for profile avatars/banners (no AI ban or label needed)
+  if (opts.context === 'avatar' || opts.context === 'banner' || opts.skipAiDetection) {
+    return { ok: true, isAi: false };
+  }
 
   const val = String(urlOrData || '').trim();
-  if (!val.startsWith('data:image/')) return syncVerdict;
+  if (!val.startsWith('data:image/')) return { ok: true, isAi: false };
   const decoded = decodeDataUrl(val);
-  if (!decoded) return syncVerdict;
+  if (!decoded) return { ok: true, isAi: false };
 
   const se = await checkSightengineImage(decoded.buffer, decoded.mime);
   if (se?.isAi) {
-    return {
-      ok: false,
-      code: 'AI_IMAGE_DETECTED',
-      error: `AI-generated image detected (${se.provider} confidence ${Math.round(se.score * 100)}%). Boo requires authentic real-world photos.`,
-    };
+    return { ok: true, isAi: true, aiProvider: se.provider, score: se.score, code: 'AI_IMAGE_DETECTED' };
   }
 
   if (!se) {
     const hf = await checkHuggingFaceImage(decoded.buffer);
     if (hf?.isAi) {
-      return {
-        ok: false,
-        code: 'AI_IMAGE_DETECTED',
-        error: `AI-generated image detected (${hf.provider} confidence ${Math.round(hf.score * 100)}%). Boo requires authentic real-world photos.`,
-      };
+      return { ok: true, isAi: true, aiProvider: hf.provider, score: hf.score, code: 'AI_IMAGE_DETECTED' };
     }
   }
 
-  return syncVerdict;
+  return { ok: true, isAi: false };
 }
 
 /**
- * Strong async video authenticity check: local metadata/clientAudit + Sightengine Video GenAI API.
+ * Async video authenticity check: local metadata/clientAudit + public/Sightengine GenAI API.
+ * Never bans AI videos — returns `{ ok: true, isAi: boolean }` for post labeling.
  */
 export async function inspectVideoPayloadStrong(urlOrData, opts = {}) {
   const syncVerdict = inspectVideoPayload(urlOrData, opts);
-  if (!syncVerdict.ok) return syncVerdict;
+  if (!syncVerdict.ok) {
+    if (AI_DETECTION_CODES.has(syncVerdict.code)) {
+      return { ok: true, isAi: true, aiProvider: 'Boo Video Metadata', code: syncVerdict.code };
+    }
+    return syncVerdict;
+  }
+
+  if (opts.skipAiDetection) return { ok: true, isAi: false };
 
   const val = String(urlOrData || '').trim();
-  if (!val.startsWith('data:video/')) return syncVerdict;
+  if (!val.startsWith('data:video/')) return { ok: true, isAi: false };
   const decoded = decodeDataUrl(val);
-  if (!decoded) return syncVerdict;
+  if (!decoded) return { ok: true, isAi: false };
 
   const se = await checkSightengineVideo(decoded.buffer, decoded.mime);
   if (se?.isAi) {
-    return {
-      ok: false,
-      code: 'AI_VIDEO_DETECTED',
-      error: `AI-generated video detected (${se.provider} confidence ${Math.round(se.score * 100)}%). Boo requires authentic recorded videos.`,
-    };
+    return { ok: true, isAi: true, aiProvider: se.provider, score: se.score, code: 'AI_VIDEO_DETECTED' };
   }
 
-  return syncVerdict;
+  return { ok: true, isAi: false };
 }
 

@@ -297,6 +297,12 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
       author_follows_me: followsMeSet.has(row.author_id),
       author_avatar: rewriteAvatar(row.author_avatar, row.author_id),
       ...(row.collab_user_id ? { collab_avatar: rewriteAvatar(row.collab_avatar, row.collab_user_id) } : {}),
+      is_ai_generated: Boolean(row.is_ai_generated),
+      paid_partnership: Boolean(row.paid_partnership),
+      reply_policy: row.reply_policy || 'everyone',
+      media_sensitivity: row.media_sensitivity
+        ? String(row.media_sensitivity).split(',').map((s) => s.trim()).filter(Boolean)
+        : [],
     };
 
     if (canView) {
@@ -732,6 +738,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
     hideLocation: z.boolean().optional(),
     subscribersOnly: z.boolean().optional().default(false),
     communityId: z.string().nullable().optional(),
+    isAiGenerated: z.boolean().optional().default(false),
+    paidPartnership: z.boolean().optional().default(false),
+    replyPolicy: z.enum(['everyone', 'verified', 'following', 'mentioned', 'following_of_following']).optional().default('everyone'),
+    mediaSensitivity: z.array(z.enum(['adult', 'violence', 'other'])).max(3).optional().default([]),
     poll: z.object({
       options: z.array(pollOptionInputSchema).min(2, 'Polls need at least 2 options.').max(4, 'Polls support up to 4 options.'),
       durationHours: z.number().int().min(1).max(168).optional().default(24),
@@ -743,7 +753,23 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid post' });
     }
-    const { content, mediaUrl, mediaItems, mediaLayout, collabUserId, quotedPostId, taggedUserIds, hideLocation, subscribersOnly, communityId, poll } = parsed.data;
+    const {
+      content,
+      mediaUrl,
+      mediaItems,
+      mediaLayout,
+      collabUserId,
+      quotedPostId,
+      taggedUserIds,
+      hideLocation,
+      subscribersOnly,
+      communityId,
+      isAiGenerated,
+      paidPartnership,
+      replyPolicy,
+      mediaSensitivity,
+      poll,
+    } = parsed.data;
     const trimmedContent = content.trim();
     if (!trimmedContent && mediaItems.length === 0 && !mediaUrl.trim() && !quotedPostId && !poll) {
       return res.status(400).json({ error: 'Add text, a poll, photo(s), GIF, or video(s) to post.' });
@@ -779,7 +805,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
       quotedTarget = await db.get('SELECT id, author_id FROM posts WHERE id = ?', resolvedQuotedId);
     }
 
-    // Validate & scan every attached image/video
+    // Validate & scan every attached image/video (AI content is allowed & auto-labeled "Made with AI")
+    let autoDetectedAi = false;
     const cleanMedia = [];
     for (const item of mediaItems) {
       if (item.type === 'image') {
@@ -791,6 +818,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         if (!verdict.ok) {
           return res.status(422).json({ error: verdict.error, code: verdict.code });
         }
+        if (verdict.isAi) autoDetectedAi = true;
         cleanMedia.push({
           type: 'image',
           url: item.url,
@@ -801,6 +829,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         if (!verdict.ok) {
           return res.status(422).json({ error: verdict.error, code: verdict.code });
         }
+        if (verdict.isAi) autoDetectedAi = true;
         cleanMedia.push({
           type: 'video',
           url: item.url,
@@ -823,6 +852,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
           if (!verdict.ok) {
             return res.status(422).json({ error: verdict.error, code: verdict.code });
           }
+          if (verdict.isAi) autoDetectedAi = true;
         }
         cleanPollOptions.push({
           id: `opt_${i + 1}`,
@@ -837,6 +867,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       if (!verdict.ok) {
         return res.status(422).json({ error: verdict.error, code: verdict.code });
       }
+      if (verdict.isAi) autoDetectedAi = true;
       if (cleanMedia.length === 0) {
         cleanMedia.push({ type: 'image', url: mediaUrl.trim() });
       }
@@ -915,9 +946,14 @@ export function registerSocialRoutes(app, db, requireAuth) {
       }
     }
 
+    const finalAiFlag = isAiGenerated || autoDetectedAi ? 1 : 0;
+    const finalPaidFlag = paidPartnership ? 1 : 0;
+    const finalReplyPolicy = replyPolicy || 'everyone';
+    const finalSensitivity = Array.from(new Set(mediaSensitivity || [])).join(',');
+
     await db.run(`
-      INSERT INTO posts (id, author_id, content, media_url, media_items, media_layout, post_type, original_post_id, quoted_post_id, collab_user_id, location_tag, subscribers_only, community_id, link_preview_json, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO posts (id, author_id, content, media_url, media_items, media_layout, post_type, original_post_id, quoted_post_id, collab_user_id, location_tag, subscribers_only, is_ai_generated, paid_partnership, reply_policy, media_sensitivity, community_id, link_preview_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
       id,
       req.user.id,
@@ -930,6 +966,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
       isCollab ? collabUserId : null,
       resolvedLocation,
       subscribersOnly ? 1 : 0,
+      finalAiFlag,
+      finalPaidFlag,
+      finalReplyPolicy,
+      finalSensitivity,
       resolvedCommunityId,
       linkPreviewJson,
       now
@@ -1569,8 +1609,57 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const post = await db.get('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
     if (!post) return res.status(404).json({ error: 'Post not found.' });
     const targetId = post.post_type === 'REPOST' && post.original_post_id ? post.original_post_id : post.id;
-    const targetPost = await db.get('SELECT id, author_id FROM posts WHERE id = ?', targetId);
+    const targetPost = await db.get('SELECT id, author_id, content, reply_policy FROM posts WHERE id = ?', targetId);
     if (!targetPost) return res.status(404).json({ error: 'Original post not found.' });
+
+    // Enforce "Who can reply?" policy (post author can always reply)
+    const replyPolicy = targetPost.reply_policy || 'everyone';
+    if (targetPost.author_id !== req.user.id && replyPolicy !== 'everyone') {
+      if (replyPolicy === 'verified') {
+        const isVerified = req.user.kyc_status === 'VERIFIED' || Boolean(req.user.org_verified);
+        if (!isVerified) {
+          return res.status(403).json({ error: 'Only verified accounts can reply to this post.' });
+        }
+      } else if (replyPolicy === 'following') {
+        const follows = await db.get(
+          'SELECT 1 FROM follows WHERE follower_id = ? AND target_user_id = ?',
+          targetPost.author_id,
+          req.user.id
+        );
+        if (!follows) {
+          return res.status(403).json({ error: 'Only accounts the author follows can reply to this post.' });
+        }
+      } else if (replyPolicy === 'mentioned') {
+        const handle = String(req.user.username || '').toLowerCase();
+        const isMentioned = handle && new RegExp(`(?:^|[\\s(])@${handle}\\b`, 'i').test(String(targetPost.content || ''));
+        const isTagged = await db.get(
+          'SELECT 1 FROM post_tags WHERE post_id = ? AND tagged_user_id = ?',
+          targetId,
+          req.user.id
+        );
+        if (!isMentioned && !isTagged) {
+          return res.status(403).json({ error: 'Only accounts mentioned in this post can reply.' });
+        }
+      } else if (replyPolicy === 'following_of_following') {
+        const directFollow = await db.get(
+          'SELECT 1 FROM follows WHERE follower_id = ? AND target_user_id = ?',
+          targetPost.author_id,
+          req.user.id
+        );
+        if (!directFollow) {
+          const secondDegree = await db.get(
+            `SELECT 1 FROM follows f1
+             JOIN follows f2 ON f1.target_user_id = f2.follower_id
+             WHERE f1.follower_id = ? AND f2.target_user_id = ? LIMIT 1`,
+            targetPost.author_id,
+            req.user.id
+          );
+          if (!secondDegree) {
+            return res.status(403).json({ error: 'Only accounts the author follows (and who they follow) can reply.' });
+          }
+        }
+      }
+    }
 
     const parsed = createCommentSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -5033,7 +5122,35 @@ export function registerSocialRoutes(app, db, requireAuth) {
         if (items.length > 0) return items.slice(0, 24);
       }
     } catch {
-      // fall through to curated
+      // fall through to Wikimedia Commons public GIF search
+    }
+    if (q) {
+      try {
+        const wikiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(`${q} filetype:bitmap gif`)}&gsrnamespace=6&gsrlimit=18&prop=imageinfo&iiprop=url|mime&iiurlwidth=320&format=json`;
+        const resp = await fetch(wikiUrl, {
+          headers: { 'User-Agent': 'BooSocialApp/1.0 (+https://boo.ng)' },
+          signal: AbortSignal.timeout(4500),
+        });
+        if (resp.ok) {
+          const json = await resp.json();
+          const pages = Object.values(json?.query?.pages || {});
+          const items = pages
+            .map((p) => {
+              const info = p?.imageinfo?.[0];
+              if (!info || info.mime !== 'image/gif' || !info.url) return null;
+              return {
+                id: `wm_${p.pageid}`,
+                title: String(p.title || 'GIF').replace(/^File:/i, '').replace(/\.gif$/i, '').slice(0, 60),
+                url: info.url,
+                preview: info.thumburl || info.url,
+              };
+            })
+            .filter(Boolean);
+          if (items.length > 0) return items;
+        }
+      } catch {
+        // fall through to curated
+      }
     }
     const cleanQ = String(q || '').trim().toLowerCase();
     if (!cleanQ) return CURATED_GIFS;

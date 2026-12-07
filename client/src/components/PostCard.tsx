@@ -8,6 +8,7 @@ import { CashtagInlineCard, extractFirstCashtag } from './CashtagInlineCard';
 import { LinkPreviewCard, stripFirstExternalUrl, useLinkPreviewActive } from './LinkPreviewCard';
 import { PollCard } from './PollCard';
 import { PostMediaGrid } from './PostMediaGrid';
+import { PostDisclosureBar } from './PostControlsSheets';
 import { QuotedPostEmbed } from './QuotedPostEmbed';
 import { RepostSheet } from './RepostSheet';
 import type { ReportTarget } from './ReportUserModal';
@@ -949,6 +950,7 @@ export function PostCard({
                   fallbackUrl={display.media_url}
                   layout={display.media_layout || 'grid'}
                   protectedMedia={Boolean(display.subscribers_only)}
+                  sensitivity={display.media_sensitivity}
                   postMeta={{
                     id: targetId,
                     author_alias: display.author_alias,
@@ -1067,6 +1069,11 @@ export function PostCard({
               <MapPin size={12} /> {display.location_tag}
             </div>
           )}
+
+          <PostDisclosureBar
+            isAiGenerated={display.is_ai_generated}
+            paidPartnership={display.paid_partnership}
+          />
 
           {/* X-style Action Bar: Reply · Repost/Quote · Like · Views · Bookmark · Share */}
           <div

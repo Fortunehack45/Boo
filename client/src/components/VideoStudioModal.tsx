@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Crop,
+  EyeOff,
   Gauge,
   ImagePlus,
   Loader2,
@@ -27,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest } from '../api';
+import { MediaSensitivitySheet, type MediaSensitivityFlag } from './PostControlsSheets';
 
 export interface MusicTrack {
   id: string;
@@ -51,6 +53,8 @@ interface VideoStudioModalProps {
   initialMusicTrack?: MusicTrack | null;
   initialDurationSec?: number | null;
   confirmLabel?: string;
+  sensitivityFlags?: MediaSensitivityFlag[];
+  onChangeSensitivity?: (next: MediaSensitivityFlag[]) => void;
   onClose: () => void;
   onSwitchToPost?: () => void;
   onComplete: (result: VideoStudioResult) => void;
@@ -154,6 +158,8 @@ export function VideoStudioModal({
   initialMusicTrack = null,
   initialDurationSec = null,
   confirmLabel = 'Next',
+  sensitivityFlags,
+  onChangeSensitivity,
   onClose,
   onSwitchToPost,
   onComplete,
@@ -161,6 +167,10 @@ export function VideoStudioModal({
 }: VideoStudioModalProps) {
   const hasInitialMedia = Boolean(initialFile || initialVideoUrl);
   const bakedTrackIdRef = useRef<string | null>(null);
+  const [localSensitivity, setLocalSensitivity] = useState<MediaSensitivityFlag[]>([]);
+  const [sensitivitySheetOpen, setSensitivitySheetOpen] = useState(false);
+  const activeSensitivity = sensitivityFlags ?? localSensitivity;
+  const setSensitivity = onChangeSensitivity ?? setLocalSensitivity;
 
   const [studioMode, setStudioMode] = useState<StudioMode>('reel');
   const [stage, setStage] = useState<StudioStage>(hasInitialMedia ? 'edit' : 'capture');
@@ -2248,7 +2258,67 @@ export function VideoStudioModal({
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSensitivitySheetOpen(true);
+              }}
+              style={{
+                position: 'relative',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 4,
+                background: 'none',
+                border: 'none',
+                color: activeSensitivity.length > 0 ? '#10b981' : '#ffffff',
+                cursor: 'pointer',
+                padding: 0,
+                filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.65))',
+              }}
+            >
+              <span
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: '50%',
+                  background: activeSensitivity.length > 0 ? 'rgba(16,185,129,0.26)' : 'rgba(10,12,16,0.48)',
+                  backdropFilter: 'blur(12px)',
+                  border: activeSensitivity.length > 0 ? '1.5px solid #10b981' : '1px solid rgba(255,255,255,0.14)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <EyeOff size={19} />
+              </span>
+              <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.01em' }}>
+                Sensitive
+              </span>
+              {activeSensitivity.length > 0 && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: 2,
+                    right: 2,
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    background: '#10b981',
+                    border: '1.5px solid #050608',
+                  }}
+                />
+              )}
+            </button>
           </div>
+          <MediaSensitivitySheet
+            open={sensitivitySheetOpen}
+            flags={activeSensitivity}
+            onChange={setSensitivity}
+            onClose={() => setSensitivitySheetOpen(false)}
+          />
 
           {/* Floating Bottom Bar (when no tool drawer is open) */}
           {!activeTool && (
