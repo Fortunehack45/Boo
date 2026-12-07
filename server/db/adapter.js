@@ -82,7 +82,8 @@ export function createPostgresAdapter(connectionString) {
     ssl: connectionString.includes('localhost') || connectionString.includes('127.0.0.1')
       ? false
       : { rejectUnauthorized: false },
-    max: 10,
+    max: 15,
+    min: 1,
     idleTimeoutMillis: 20000,
     connectionTimeoutMillis: 5000,
   });

@@ -552,48 +552,82 @@ export function GroupChatView({
                   transition: 'background 0.35s ease',
                 }}
               >
-              {!isMine && !sameAsPrev && (
-                <div
-                  className="row"
-                  style={{ gap: 5, fontSize: 12, fontWeight: 600, color: '#10B981', marginBottom: 3, marginLeft: 34, cursor: 'pointer' }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenProfile(m.sender_username);
-                  }}
-                >
-                  <span>{m.sender_alias}</span>
-                  {(m.sender_kyc === 'VERIFIED' || m.sender_org_verified) && (
-                    <VerifiedBadge isOrg={Boolean(m.sender_org_verified)} size={11} />
-                  )}
-                </div>
-              )}
-              <div className="row" style={{ gap: 8, alignItems: 'flex-end', maxWidth: '84%' }}>
+              <div className="row" style={{ gap: 8, alignItems: 'flex-start', maxWidth: '84%' }}>
                 {!isMine && (
-                  !sameAsNext ? (
-                    <Avatar
-                      name={m.sender_alias}
-                      avatarUrl={m.sender_avatar || undefined}
-                      shape={m.sender_avatar_shape === 'square' ? 'square' : m.sender_avatar_shape === 'circle' ? 'circle' : undefined}
-                      size={26}
-                    />
+                  !sameAsPrev ? (
+                    <div
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenProfile(m.sender_username);
+                      }}
+                      style={{ cursor: 'pointer', flexShrink: 0, lineHeight: 0 }}
+                    >
+                      <Avatar
+                        name={m.sender_alias}
+                        avatarUrl={m.sender_avatar || undefined}
+                        shape={m.sender_avatar_shape === 'square' ? 'square' : m.sender_avatar_shape === 'circle' ? 'circle' : undefined}
+                        size={28}
+                      />
+                    </div>
                   ) : (
-                    <div style={{ width: 26, flexShrink: 0 }} />
+                    <div style={{ width: 28, flexShrink: 0 }} />
                   )
                 )}
                 <div
-                  className={`chat-bubble ${isMine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly ? 'media-only' : ''}`}
+                  className={`chat-bubble ${isMine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly ? 'media-only' : m.media_url ? 'has-media' : ''}`}
                   style={{
                     minWidth: 0,
-                    maxWidth: '100%',
-                    overflow: 'hidden',
+                    maxWidth: m.media_url && !isMediaOnly ? 260 : '100%',
                   }}
                 >
+                  {!sameAsPrev && !isMediaOnly && !(m.media_url && !m.reply_to && isMine) && (
+                    <svg
+                      viewBox="0 0 8 13"
+                      width="8"
+                      height="13"
+                      aria-hidden="true"
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        ...(isMine ? { right: -6 } : { left: -6, transform: 'scaleX(-1)' }),
+                        fill: isMine ? 'var(--bubble-mine-bg)' : 'var(--bg-subtle)',
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      <path d="M5.188 1H0v11.193l6.467-8.625C7.526 2.156 6.958 1 5.188 1z" />
+                    </svg>
+                  )}
+
+                  {!isMine && !sameAsPrev && !isMediaOnly && (
+                    <div
+                      className="row"
+                      style={{
+                        gap: 4,
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: '#10B981',
+                        marginBottom: 3,
+                        padding: m.media_url ? '6px 10px 0' : 0,
+                        cursor: 'pointer',
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenProfile(m.sender_username);
+                      }}
+                    >
+                      <span>{m.sender_alias}</span>
+                      {(m.sender_kyc === 'VERIFIED' || m.sender_org_verified) && (
+                        <VerifiedBadge isOrg={Boolean(m.sender_org_verified)} size={11} />
+                      )}
+                    </div>
+                  )}
+
                   {m.reply_to && (
                     <div
                       style={{
                         fontSize: 12,
                         padding: '5px 9px',
-                        marginBottom: 6,
+                        margin: m.media_url ? '4px 8px 6px' : '0 0 6px',
                         borderRadius: 9,
                         borderLeft: isMine ? '3px solid rgba(255,255,255,0.85)' : '3px solid #10B981',
                         background: isMine ? 'rgba(0,0,0,0.18)' : 'rgba(16, 185, 129, 0.1)',
@@ -624,8 +658,7 @@ export function GroupChatView({
                           className="chat-media-video"
                           style={{
                             maxHeight: 240,
-                            borderRadius: isMediaOnly ? 14 : 11,
-                            marginBottom: m.content ? 6 : 0,
+                            borderRadius: isMediaOnly ? 13 : 0,
                           }}
                         />
                       ) : m.media_url ? (
@@ -635,8 +668,7 @@ export function GroupChatView({
                           className="chat-media-img"
                           style={{
                             maxHeight: 240,
-                            borderRadius: isMediaOnly ? 14 : 11,
-                            marginBottom: m.content ? 6 : 0,
+                            borderRadius: isMediaOnly ? 13 : 0,
                           }}
                         />
                       ) : null}
@@ -700,12 +732,12 @@ export function GroupChatView({
                             {m.poll.totalVotes} {m.poll.totalVotes === 1 ? 'vote' : 'votes'}
                           </div>
                         </div>
-                      ) : (
-                        <>
-                          {m.content && <RichPostText text={m.content} onOpenProfile={onOpenProfile} />}
-                          {m.content && <LinkPreviewCard text={m.content} compact onDarkBubble={isMine} />}
-                        </>
-                      )}
+                      ) : m.content ? (
+                        <div style={m.media_url ? { padding: '6px 10px 2px' } : undefined}>
+                          <RichPostText text={m.content} onOpenProfile={onOpenProfile} />
+                          <LinkPreviewCard text={m.content} compact onDarkBubble={isMine} />
+                        </div>
+                      ) : null}
                     </>
                   )}
                   <div
@@ -728,7 +760,8 @@ export function GroupChatView({
                         : {
                             fontSize: 10,
                             opacity: 0.78,
-                            marginTop: 3,
+                            marginTop: 2,
+                            padding: m.media_url ? '0 10px 5px' : 0,
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'flex-end',

@@ -58,6 +58,7 @@ export function markAndroidNotificationsSeen(ids: string[]) {
 }
 
 export function buildNotificationRoute(n: NotificationItem): string {
+  if (n.type === 'MESSAGE' && n.target_id) return `group:${n.target_id}`;
   if (n.type === 'MESSAGE' && n.actor_id) return `chat:${n.actor_id}`;
   if (['TAG', 'LIKE', 'REPOST', 'COLLAB', 'COMMENT', 'REPLY', 'POST'].includes(n.type) && n.target_id) {
     return `post:${n.target_id}`;

@@ -888,17 +888,21 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
         g.id,
         req.user.id
       );
-      for (const m of members) {
-        if (m.muted) continue;
-        await createNotification(db, {
-          userId: m.user_id,
-          actorId: req.user.id,
-          type: 'MESSAGE',
-          title: g.name,
-          body: `${req.user.display_alias}: ${mediaType === 'poll' ? `📊 ${content}` : content || (mediaType === 'gif' ? 'Sent a GIF' : 'Sent media')}`,
-          targetId: g.id,
-        });
-      }
+      const bodyPreview = `${req.user.display_alias}: ${mediaType === 'poll' ? `📊 ${content}` : content || (mediaType === 'gif' ? 'Sent a GIF' : 'Sent media')}`;
+      await Promise.all(
+        members
+          .filter((m) => !m.muted)
+          .map((m) =>
+            createNotification(db, {
+              userId: m.user_id,
+              actorId: req.user.id,
+              type: 'MESSAGE',
+              title: g.name,
+              body: bodyPreview,
+              targetId: g.id,
+            }).catch(() => {})
+          )
+      );
     }
 
     res.status(201).json({

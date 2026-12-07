@@ -911,17 +911,48 @@ export function registerSocialRoutes(app, db, requireAuth) {
       : cleanMedia.length > 0
         ? 'Shared new media on Boo.'
         : 'Shared a new post on Boo.';
+    const notifiedPostUsers = new Set([req.user.id]);
+    const postBellTasks = [];
     for (const sub of postNotifSubs) {
-      if (sub.subscriber_id === req.user.id) continue;
+      if (notifiedPostUsers.has(sub.subscriber_id)) continue;
       if (taggedSet.has(sub.subscriber_id) || (isCollab && sub.subscriber_id === collabUserId)) continue;
-      await createNotification(db, {
-        userId: sub.subscriber_id,
-        actorId: req.user.id,
-        type: 'POST',
-        title: `New post from ${req.user.display_alias}`,
-        body: previewText,
-        targetId: id,
-      });
+      notifiedPostUsers.add(sub.subscriber_id);
+      postBellTasks.push(
+        createNotification(db, {
+          userId: sub.subscriber_id,
+          actorId: req.user.id,
+          type: 'POST',
+          title: `New post from ${req.user.display_alias}`,
+          body: previewText,
+          targetId: id,
+        }).catch(() => {})
+      );
+    }
+    if (communityId) {
+      const [commRow, commMembers] = await Promise.all([
+        db.get('SELECT id, name FROM communities WHERE id = ?', communityId),
+        db.all('SELECT user_id FROM community_members WHERE community_id = ? AND user_id != ?', communityId, req.user.id),
+      ]);
+      if (commRow && commMembers.length > 0) {
+        for (const cm of commMembers) {
+          if (notifiedPostUsers.has(cm.user_id)) continue;
+          if (taggedSet.has(cm.user_id) || (isCollab && cm.user_id === collabUserId)) continue;
+          notifiedPostUsers.add(cm.user_id);
+          postBellTasks.push(
+            createNotification(db, {
+              userId: cm.user_id,
+              actorId: req.user.id,
+              type: 'POST',
+              title: commRow.name,
+              body: `${req.user.display_alias}: ${previewText}`,
+              targetId: id,
+            }).catch(() => {})
+          );
+        }
+      }
+    }
+    if (postBellTasks.length > 0) {
+      await Promise.all(postBellTasks);
     }
 
     res.status(201).json({
@@ -2630,7 +2661,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
   // 4. NOTIFICATIONS
   // ---------------------------------------------------------------------------
   app.get('/api/notifications', requireAuth, async (req, res) => {
-    const items = await db.all(`
+    const allItems = await db.all(`
       SELECT
         n.*,
         a.display_alias as actor_alias, a.username as actor_username,
@@ -2639,9 +2670,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
       LEFT JOIN users a ON a.id = n.actor_id
       WHERE n.user_id = ?
       ORDER BY n.created_at DESC
-      LIMIT 80
+      LIMIT 100
     `, req.user.id);
 
+    const items = allItems.filter((i) => i.type !== 'MESSAGE').slice(0, 80);
+    const messageAlerts = allItems.filter((i) => i.type === 'MESSAGE' && i.is_read === 0).slice(0, 15);
     const unreadCount = items.filter((i) => i.is_read === 0).length;
 
     const postIds = Array.from(
@@ -2781,7 +2814,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     grouped.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
 
-    res.json({ notifications: items.slice(0, 40), groupedNotifications: grouped.slice(0, 50), unreadCount });
+    res.json({ notifications: items.slice(0, 40), groupedNotifications: grouped.slice(0, 50), messageAlerts, unreadCount });
   });
 
   app.post('/api/notifications/read-all', requireAuth, async (req, res) => {

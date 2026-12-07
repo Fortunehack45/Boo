@@ -4,6 +4,7 @@ import {
   Ban,
   CalendarCheck,
   Check,
+  CheckCheck,
   CheckCircle2,
   CheckSquare,
   ChevronDown,
@@ -94,7 +95,9 @@ interface MessagesPanelProps {
   user: User;
   profiles: ProfileSummary[];
   initialPeerId?: string | null;
+  initialGroupId?: string | null;
   onClearInitialPeer?: () => void;
+  onClearInitialGroup?: () => void;
   onActivePeerChange?: (peerId: string | null) => void;
   onOpenProfile: (usernameOrId: string) => void;
   onOpenPost: (postId: string) => void;
@@ -124,6 +127,8 @@ export function MessagesPanel({
   user,
   profiles: _profiles,
   initialPeerId,
+  initialGroupId,
+  onClearInitialGroup,
   onActivePeerChange,
   onOpenProfile,
   onOpenPost,
@@ -287,7 +292,6 @@ export function MessagesPanel({
   const [swipeMsgId, setSwipeMsgId] = useState<string | null>(null);
   const [swipeOffset, setSwipeOffset] = useState(0);
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
-  const [expandedMetaId, setExpandedMetaId] = useState<string | null>(null);
   const [localMsgs, setLocalMsgs] = useState<
     Array<
       DirectMessage & {
@@ -422,6 +426,15 @@ export function MessagesPanel({
       setShowDetails(false);
     }
   }, [initialPeerId]);
+
+  useEffect(() => {
+    if (initialGroupId && initialGroupId !== activeGroupId) {
+      setActivePeerId(null);
+      setActiveGroupId(initialGroupId);
+      setShowDetails(false);
+      onClearInitialGroup?.();
+    }
+  }, [initialGroupId]);
 
   useEffect(() => {
     onActivePeerChange?.(activePeerId);
@@ -950,29 +963,6 @@ export function MessagesPanel({
     ],
     [messages, localMsgs, activePeerId]
   );
-
-  const lastOutgoingId = useMemo(() => {
-    for (let i = displayedMessages.length - 1; i >= 0; i -= 1) {
-      if (displayedMessages[i].sender_id === user.id) {
-        return displayedMessages[i].id;
-      }
-    }
-    return null;
-  }, [displayedMessages, user.id]);
-
-  const getReceiptStatus = (
-    m: DirectMessage & { localStatus?: 'sending' | 'failed' }
-  ): 'Sending…' | 'Failed' | 'Seen' | 'Delivered' | 'Sent' | null => {
-    if (m.sender_id !== user.id) return null;
-    if (m.localStatus === 'sending') return 'Sending…';
-    if (m.localStatus === 'failed') return 'Failed';
-    if (m.is_read === 1) return 'Seen';
-    const peerActiveMs = peerInfo?.last_active_at ? Date.parse(peerInfo.last_active_at) : 0;
-    const msgCreatedMs = Date.parse(m.created_at) || 0;
-    const isPeerOnlineNow = peerActiveMs > 0 && Date.now() - peerActiveMs <= 3 * 60 * 1000;
-    const wasDelivered = isPeerOnlineNow || (peerActiveMs > 0 && peerActiveMs >= msgCreatedMs);
-    return wasDelivered ? 'Delivered' : 'Sent';
-  };
 
   const formatTimer = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 
@@ -1911,16 +1901,6 @@ export function MessagesPanel({
                     Boolean(m.media_data) &&
                     !m.body;
 
-                  const receiptStatus = getReceiptStatus(m);
-                  const isLastOutgoing = mine && m.id === lastOutgoingId;
-                  const isMetaExpanded = expandedMetaId === m.id;
-                  const showMetaRow =
-                    localStatus === 'sending' ||
-                    localStatus === 'failed' ||
-                    isLastOutgoing ||
-                    isMetaExpanded ||
-                    Boolean(m.edited_at);
-
                   const isSwipingThis = swipeMsgId === m.id && swipeOffset < 0;
                   const isHighlighted = highlightedMsgId === m.id;
                   const swipeProgress = isSwipingThis ? Math.min(1, Math.abs(swipeOffset) / 44) : 0;
@@ -2011,7 +1991,6 @@ export function MessagesPanel({
                             handleRetryMessage(m.id);
                             return;
                           }
-                          setExpandedMetaId((prevId) => (prevId === m.id ? null : m.id));
                         }}
                       >
                         {/* Slide-left reply icon indicator */}
@@ -2055,13 +2034,32 @@ export function MessagesPanel({
                             renderSharedPost(m, mine, isSelected)
                           ) : (
                             <div
-                              className={`chat-bubble ${mine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly && !m.reply_to ? 'media-only' : ''} ${isSelected ? 'selected' : ''}`}
-                              style={
-                                isEditingThis || isHighlighted
-                                  ? { boxShadow: '0 0 0 2px var(--safe-emerald)' }
-                                  : undefined
-                              }
+                              className={`chat-bubble ${mine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly && !m.reply_to ? 'media-only' : (m.media_type === 'image' || m.media_type === 'video') && m.media_data ? 'has-media' : ''} ${isSelected ? 'selected' : ''}`}
+                              style={{
+                                ...(isEditingThis || isHighlighted ? { boxShadow: '0 0 0 2px var(--safe-emerald)' } : {}),
+                                ...((m.media_type === 'image' || m.media_type === 'video') && m.media_data && !(isMediaOnly && !m.reply_to)
+                                  ? { maxWidth: 260 }
+                                  : {}),
+                              }}
                             >
+                              {!sameAsPrev && !(isMediaOnly && !m.reply_to) && !((m.media_type === 'image' || m.media_type === 'video') && m.media_data && !m.reply_to) && (
+                                <svg
+                                  viewBox="0 0 8 13"
+                                  width="8"
+                                  height="13"
+                                  aria-hidden="true"
+                                  style={{
+                                    position: 'absolute',
+                                    top: 0,
+                                    ...(mine ? { right: -6 } : { left: -6, transform: 'scaleX(-1)' }),
+                                    fill: mine ? 'var(--bubble-mine-bg)' : 'var(--bg-subtle)',
+                                    pointerEvents: 'none',
+                                  }}
+                                >
+                                  <path d="M5.188 1H0v11.193l6.467-8.625C7.526 2.156 6.958 1 5.188 1z" />
+                                </svg>
+                              )}
+
                               {m.reply_to && (
                                 <div
                                   role="button"
@@ -2072,7 +2070,7 @@ export function MessagesPanel({
                                     jumpToMessage(m.reply_to!.id);
                                   }}
                                   style={{
-                                    marginBottom: 6,
+                                    margin: (m.media_type === 'image' || m.media_type === 'video') && m.media_data ? '6px 8px' : '0 0 6px',
                                     padding: '6px 9px',
                                     borderRadius: 9,
                                     borderLeft: mine ? '3px solid rgba(255,255,255,0.85)' : '3px solid #10b981',
@@ -2121,7 +2119,7 @@ export function MessagesPanel({
                                       className="chat-media-img"
                                       style={{
                                         cursor: 'zoom-in',
-                                        marginBottom: m.body ? 6 : 0,
+                                        borderRadius: isMediaOnly && !m.reply_to ? 13 : 0,
                                       }}
                                       onClick={(e) => {
                                         if (selectMode) return;
@@ -2133,12 +2131,11 @@ export function MessagesPanel({
                                   {m.media_type === 'video' && m.media_data && (
                                     <div
                                       style={{
-                                        width: 248,
+                                        width: 260,
                                         maxWidth: '100%',
                                         height: 220,
-                                        borderRadius: 13,
+                                        borderRadius: isMediaOnly && !m.reply_to ? 13 : 0,
                                         overflow: 'hidden',
-                                        marginBottom: m.body ? 6 : 0,
                                         background: '#000000',
                                       }}
                                     >
@@ -2146,7 +2143,7 @@ export function MessagesPanel({
                                     </div>
                                   )}
                                   {m.media_type === 'voice' && m.media_data && (
-                                    <div style={{ marginBottom: m.body ? 6 : 0 }}>
+                                    <div style={{ marginBottom: m.body ? 4 : 0 }}>
                                       <VoiceNotePlayer
                                         src={m.media_data}
                                         durationSec={m.duration_sec}
@@ -2161,7 +2158,7 @@ export function MessagesPanel({
                                       style={{
                                         wordBreak: 'break-word',
                                         whiteSpace: 'pre-wrap',
-                                        padding: m.media_type === 'image' || m.media_type === 'video' ? '2px 4px 1px' : 0,
+                                        padding: m.media_type === 'image' || m.media_type === 'video' ? '7px 10px 2px' : 0,
                                       }}
                                     >
                                       {mine ? (
@@ -2174,64 +2171,78 @@ export function MessagesPanel({
                                   )}
                                 </>
                               )}
+
+                              {localStatus !== 'failed' && (
+                                <div
+                                  className="tabular"
+                                  style={
+                                    isMediaOnly && !m.reply_to
+                                      ? {
+                                          position: 'absolute',
+                                          bottom: 6,
+                                          right: 6,
+                                          padding: '2px 7px',
+                                          borderRadius: 999,
+                                          background: 'rgba(0, 0, 0, 0.58)',
+                                          backdropFilter: 'blur(4px)',
+                                          color: '#FFFFFF',
+                                          fontSize: 10.5,
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: 4,
+                                        }
+                                      : {
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'flex-end',
+                                          gap: 4,
+                                          marginTop: 2,
+                                          padding:
+                                            (m.media_type === 'image' || m.media_type === 'video') && m.media_data
+                                              ? '0 10px 6px'
+                                              : 0,
+                                          fontSize: 10.5,
+                                          opacity: 0.78,
+                                          lineHeight: 1.1,
+                                        }
+                                  }
+                                >
+                                  {m.edited_at && <span style={{ fontStyle: 'italic' }}>Edited</span>}
+                                  <span>{formatMessageTime(m.created_at)}</span>
+                                  {mine && (
+                                    localStatus === 'sending' ? (
+                                      <Clock size={11} />
+                                    ) : m.is_read ? (
+                                      <CheckCheck size={14} color="#34D399" />
+                                    ) : (
+                                      <CheckCheck size={14} style={{ opacity: 0.72 }} />
+                                    )
+                                  )}
+                                </div>
+                              )}
                             </div>
                           )}
 
-                          {showMetaRow && (
-                            <div
-                              className="chat-meta-row tabular"
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 5,
-                                marginTop: 4,
-                                fontSize: 11.5,
-                              }}
-                            >
-                              {localStatus === 'failed' ? (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleRetryMessage(m.id);
-                                  }}
-                                  style={{
-                                    background: 'none',
-                                    border: 'none',
-                                    padding: 0,
-                                    color: 'var(--sos-crimson)',
-                                    fontSize: 11.5,
-                                    fontWeight: 700,
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  Failed · Tap to retry
-                                </button>
-                              ) : (
-                                <>
-                                  {m.edited_at && <span style={{ fontStyle: 'italic' }}>Edited</span>}
-                                  {receiptStatus && (
-                                    <span
-                                      style={{
-                                        fontWeight: receiptStatus === 'Seen' ? 600 : 500,
-                                        color:
-                                          receiptStatus === 'Seen'
-                                            ? '#10b981'
-                                            : 'var(--ink-muted)',
-                                      }}
-                                    >
-                                      {m.edited_at ? '· ' : ''}
-                                      {receiptStatus}
-                                    </span>
-                                  )}
-                                  {(isMetaExpanded || (!mine && !receiptStatus)) && (
-                                    <span>
-                                      {receiptStatus || m.edited_at ? '· ' : ''}
-                                      {formatMessageTime(m.created_at)}
-                                    </span>
-                                  )}
-                                </>
-                              )}
+                          {localStatus === 'failed' && (
+                            <div className="chat-meta-row tabular" style={{ marginTop: 4 }}>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleRetryMessage(m.id);
+                                }}
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  padding: 0,
+                                  color: 'var(--sos-crimson)',
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                Failed · Tap to retry
+                              </button>
                             </div>
                           )}
                           <MessageReactionPills

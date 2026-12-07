@@ -181,6 +181,7 @@ export default function App() {
   const [chatPeerId, setChatPeerId] = useState<string | null>(() =>
     new URLSearchParams(window.location.search).get('chat')
   );
+  const [chatGroupId, setChatGroupId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCommunitiesOpen, setSidebarCommunitiesOpen] = useState(false);
   const [sidebarCommunities, setSidebarCommunities] = useState<CommunitySummary[]>(
@@ -419,12 +420,18 @@ export default function App() {
         return;
       }
     }
-    if (n.type === 'MESSAGE' && n.actor_id) {
+    if (n.type === 'MESSAGE' && n.target_id) {
       setActivePostId(null);
+      setChatPeerId(null);
+      setChatGroupId(n.target_id);
+      setTab('messages');
+    } else if (n.type === 'MESSAGE' && n.actor_id) {
+      setActivePostId(null);
+      setChatGroupId(null);
       setChatPeerId(n.actor_id);
       setTab('messages');
     } else if (
-      ['TAG', 'LIKE', 'REPOST', 'COLLAB', 'COMMENT', 'REPLY'].includes(n.type) &&
+      ['TAG', 'LIKE', 'REPOST', 'COLLAB', 'COMMENT', 'REPLY', 'POST'].includes(n.type) &&
       n.target_id
     ) {
       setActiveReplyId(null);
@@ -459,24 +466,31 @@ export default function App() {
     let cancelled = false;
     const pollNotifications = async () => {
       try {
-        const res = await apiRequest<{ notifications: NotificationItem[]; groupedNotifications?: GroupedNotification[]; unreadCount: number }>('/api/notifications');
+        const res = await apiRequest<{
+          notifications: NotificationItem[];
+          groupedNotifications?: GroupedNotification[];
+          messageAlerts?: NotificationItem[];
+          unreadCount: number;
+        }>('/api/notifications');
         if (cancelled) return;
         const incoming = res.notifications || [];
+        const msgAlerts = res.messageAlerts || [];
+        const allForBanners = [...incoming, ...msgAlerts];
         setNotifications(incoming);
         setGroupedNotifs(res.groupedNotifications || []);
         setUnreadNotifs(res.unreadCount || 0);
-        markAndroidNotificationsSeen(incoming.map((n) => n.id));
+        markAndroidNotificationsSeen(allForBanners.map((n) => n.id));
 
         if (seenNotifIdsRef.current === null) {
-          seenNotifIdsRef.current = new Set(incoming.map((n) => n.id));
+          seenNotifIdsRef.current = new Set(allForBanners.map((n) => n.id));
           return;
         }
 
-        const fresh = incoming
+        const fresh = allForBanners
           .filter((n) => n.is_read === 0 && !seenNotifIdsRef.current!.has(n.id))
           .reverse();
 
-        for (const n of incoming) {
+        for (const n of allForBanners) {
           seenNotifIdsRef.current.add(n.id);
         }
 
@@ -485,6 +499,7 @@ export default function App() {
           for (const n of fresh) {
             const viewingSameChat =
               n.type === 'MESSAGE' &&
+              !n.target_id &&
               latestTabRef.current === 'messages' &&
               latestChatPeerRef.current === n.actor_id &&
               !document.hidden;
@@ -2034,6 +2049,8 @@ export default function App() {
                 user={user}
                 profiles={profiles}
                 initialPeerId={chatPeerId}
+                initialGroupId={chatGroupId}
+                onClearInitialGroup={() => setChatGroupId(null)}
                 onActivePeerChange={setChatPeerId}
                 onOpenProfile={openProfile}
                 onOpenPost={(id) => openPost(id)}
