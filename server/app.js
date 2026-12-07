@@ -112,10 +112,10 @@ export function createApp(db, options = {}) {
     password: z.string().min(8, 'Password must be at least 8 characters'),
     role: z.enum(['provider', 'client']),
     sex: z.enum(['male', 'female']).optional().default('female'),
-    displayAlias: z.string().min(2).max(40),
+    displayAlias: z.string().trim().min(2, 'Display name must be 2–15 characters').max(15, 'Display name must be at most 15 characters'),
     username: z.string().trim().toLowerCase().regex(
-      /^[a-z0-9_]{3,24}$/,
-      'Username must be 3-24 lowercase letters, numbers, or underscores'
+      /^[a-z0-9_]{3,15}$/,
+      'Username must be 3-15 lowercase letters, numbers, or underscores'
     ),
     city: z.string().min(2).max(40).default('Lagos'),
     preciseLocation: z.string().min(2).max(100).optional(),
@@ -248,7 +248,8 @@ export function createApp(db, options = {}) {
     const rows = await db.all(`
       SELECT
         u.id, u.role, u.display_alias, u.username, u.username_change_count,
-        u.city, u.precise_location, u.bio, u.avatar_url, u.kyc_status, u.created_at,
+        u.city, u.precise_location, u.bio, u.avatar_url, u.avatar_shape,
+        u.kyc_status, u.org_verified, u.created_at,
         hp.status as health_pass_status, hp.expires_at as health_pass_expires_at, l.name as health_lab_name
       FROM users u
       LEFT JOIN health_passes hp ON hp.user_id = u.id AND hp.status = 'VALID'
@@ -257,7 +258,37 @@ export function createApp(db, options = {}) {
       ORDER BY CASE WHEN u.kyc_status = 'VERIFIED' THEN 0 ELSE 1 END, u.created_at DESC
     `, req.user.id);
 
-    res.json({ profiles: rows });
+    const ids = rows.map((r) => r.id);
+    const affMap = new Map();
+    if (ids.length > 0) {
+      const ph = ids.map(() => '?').join(',');
+      const affs = await db.all(
+        `SELECT oa.affiliate_user_id, oa.role_label, o.id, o.display_alias, o.username, o.avatar_url
+         FROM org_affiliations oa
+         JOIN users o ON o.id = oa.org_user_id
+         WHERE oa.status = 'APPROVED' AND oa.affiliate_user_id IN (${ph})`,
+        ...ids
+      );
+      for (const a of affs) {
+        if (!affMap.has(a.affiliate_user_id)) {
+          affMap.set(a.affiliate_user_id, {
+            id: a.id,
+            display_alias: a.display_alias,
+            username: a.username,
+            avatar_url: a.avatar_url,
+            role_label: a.role_label || '',
+          });
+        }
+      }
+    }
+
+    res.json({
+      profiles: rows.map((r) => ({
+        ...r,
+        org_verified: Boolean(r.org_verified),
+        affiliated_org: affMap.get(r.id) || null,
+      })),
+    });
   });
 
   // ---------------------------------------------------------------------------

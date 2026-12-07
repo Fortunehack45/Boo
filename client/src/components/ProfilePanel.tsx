@@ -2520,29 +2520,43 @@ export function ProfilePanel({
                 {/* Airy X-Style Form Fields */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 20, paddingBottom: 44 }}>
                   <div className="field" style={{ gap: 6 }}>
-                    <label htmlFor="edit-alias" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                      Name
-                    </label>
+                    <div className="row-between">
+                      <label htmlFor="edit-alias" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                        Name
+                      </label>
+                      <span className="muted tabular" style={{ fontSize: 12 }}>
+                        {editAlias.length}/15
+                      </span>
+                    </div>
                     <input
                       id="edit-alias"
                       className="input"
+                      minLength={2}
+                      maxLength={15}
                       style={{ height: 46, fontSize: 15.5, padding: '0 14px', borderRadius: 10 }}
                       value={editAlias}
-                      onChange={(e) => setEditAlias(e.target.value)}
+                      onChange={(e) => setEditAlias(e.target.value.slice(0, 15))}
                       required
                     />
                   </div>
 
                   <div className="field" style={{ gap: 6 }}>
-                    <label htmlFor="edit-username" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                      Username
-                    </label>
+                    <div className="row-between">
+                      <label htmlFor="edit-username" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                        Username
+                      </label>
+                      <span className="muted tabular" style={{ fontSize: 12 }}>
+                        {editUsername.length}/15
+                      </span>
+                    </div>
                     <input
                       id="edit-username"
                       className="input mono"
+                      minLength={3}
+                      maxLength={15}
                       style={{ height: 46, fontSize: 15, padding: '0 14px', borderRadius: 10 }}
                       value={editUsername}
-                      onChange={(e) => setEditUsername(e.target.value.replace(/^@/, ''))}
+                      onChange={(e) => setEditUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 15))}
                       required
                     />
                     <span className="muted" style={{ fontSize: 12 }}>

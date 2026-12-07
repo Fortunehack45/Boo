@@ -1405,9 +1405,15 @@ h1, h2, h3 {
   position: relative;
 }
 
-.chat-bubble.has-media {
+.chat-bubble.has-media,
+.chat-bubble.has-link-preview {
   padding: 0;
   overflow: hidden;
+}
+
+.chat-bubble.has-link-preview {
+  width: 272px;
+  max-width: 100%;
 }
 
 .chat-bubble.media-only {
@@ -1426,12 +1432,13 @@ h1, h2, h3 {
 .chat-bubble.mine {
   background: var(--bubble-mine-bg);
   color: var(--bubble-mine-fg);
-  border-top-right-radius: 2px;
+  border-top-right-radius: 0;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
 }
 
 .chat-bubble.mine.grp-mid,
-.chat-bubble.mine.grp-last {
+.chat-bubble.mine.grp-last,
+.chat-bubble.mine.has-link-preview {
   border-top-right-radius: 12px;
 }
 
@@ -1439,12 +1446,13 @@ h1, h2, h3 {
   background: var(--bg-subtle);
   color: var(--ink-primary);
   border: none;
-  border-top-left-radius: 2px;
+  border-top-left-radius: 0;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
 }
 
 .chat-bubble.theirs.grp-mid,
-.chat-bubble.theirs.grp-last {
+.chat-bubble.theirs.grp-last,
+.chat-bubble.theirs.has-link-preview {
   border-top-left-radius: 12px;
 }
 

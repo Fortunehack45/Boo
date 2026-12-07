@@ -8,6 +8,7 @@ import {
 
 interface XVideoPlayerProps {
   src: string;
+  poster?: string;
   mode: 'inline' | 'fullscreen';
   protectedMedia?: boolean;
   blackedOut?: boolean;
@@ -32,6 +33,7 @@ function formatMediaTime(sec: number): string {
 
 export function XVideoPlayer({
   src,
+  poster,
   mode,
   protectedMedia = false,
   blackedOut = false,
@@ -215,8 +217,8 @@ export function XVideoPlayer({
     >
       <video
         ref={bindRef}
-        src={src}
-        poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+        src={!poster && /^https?:\/\//i.test(src) && !src.includes('#') ? `${src}#t=0.1` : src}
+        poster={poster || undefined}
         playsInline
         loop={mode === 'inline'}
         muted={muted}

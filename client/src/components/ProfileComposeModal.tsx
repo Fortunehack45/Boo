@@ -19,6 +19,8 @@ import { QuotedPostEmbed } from './QuotedPostEmbed';
 import { XVideoPlayer } from './XVideoPlayer';
 import { VideoStudioModal, type MusicTrack, type VideoStudioResult } from './VideoStudioModal';
 import { RichEmojiComposer, type RichEmojiComposerHandle } from './RichEmojiComposer';
+import { CashtagInlineCard, extractFirstCashtag } from './CashtagInlineCard';
+import { LinkPreviewCard } from './LinkPreviewCard';
 
 interface PendingMediaItem {
   id: string;
@@ -589,6 +591,12 @@ export function ProfileComposeModal({
                   setActiveTrigger(null);
                 }}
               />
+
+              {(() => {
+                const draftTicker = !activeTrigger ? extractFirstCashtag(content, true) : null;
+                return draftTicker ? <CashtagInlineCard symbol={draftTicker} compact /> : null;
+              })()}
+              {pendingMedia.length === 0 && !quotedPost && <LinkPreviewCard text={content} />}
 
               {scanningMedia && (
                 <div className="authenticity-status scanning" style={{ marginTop: 10 }}>

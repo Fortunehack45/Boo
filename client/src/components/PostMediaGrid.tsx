@@ -287,6 +287,7 @@ export function PostMediaGrid({
         >
           <XVideoPlayer
             src={item.url}
+            poster={item.poster}
             mode="inline"
             protectedMedia={protectedMedia}
             blackedOut={blackedOut}
@@ -557,6 +558,7 @@ export function PostMediaGrid({
                 {item.type === 'video' ? (
                   <XVideoPlayer
                     src={item.url}
+                    poster={item.poster}
                     mode="fullscreen"
                     protectedMedia={protectedMedia}
                     blackedOut={blackedOut}

@@ -4,7 +4,6 @@ import {
   Ban,
   CalendarCheck,
   Check,
-  CheckCheck,
   CheckCircle2,
   CheckSquare,
   ChevronDown,
@@ -35,7 +34,7 @@ import {
 import { EmojiPickerModal, getCachedCustomEmojis, subscribeCustomEmojis } from './EmojiPickerModal';
 import { GifPickerModal } from './GifPickerModal';
 import { GroupChatView } from './GroupChatView';
-import { LinkPreviewCard } from './LinkPreviewCard';
+import { ChatRichBody, ComposerRichPreview, extractFirstExternalUrl } from './LinkPreviewCard';
 import { MentionHashtagSuggest, detectTriggerToken } from './MentionHashtagSuggest';
 import { MessageReactionPills, QuickReactionBar, ReactionDetailsSheet } from './MessageReactionsBar';
 import { TypingBubble } from './TypingBubble';
@@ -174,6 +173,7 @@ export function MessagesPanel({
   const [dmReactionDetailsMsg, setDmReactionDetailsMsg] = useState<DirectMessage | null>(null);
   const [dmReactionDetailsList, setDmReactionDetailsList] = useState<MessageReactionDetail[]>([]);
   const [dmReactionDetailsLoading, setDmReactionDetailsLoading] = useState(false);
+  const [expandedTimeId, setExpandedTimeId] = useState<string | null>(null);
   const [peerTyping, setPeerTyping] = useState(false);
   const lastDmTypingRef = useRef(0);
 
@@ -1901,6 +1901,16 @@ export function MessagesPanel({
                     (m.media_type === 'image' || m.media_type === 'video') &&
                     Boolean(m.media_data) &&
                     !m.body;
+                  const hasLinkPreview =
+                    !m.deleted_for_everyone &&
+                    !m.media_data &&
+                    Boolean(extractFirstExternalUrl(m.body));
+                  const isLastMsg = !next;
+                  const showMetaRow =
+                    isLastMsg ||
+                    expandedTimeId === m.id ||
+                    localStatus === 'sending' ||
+                    localStatus === 'failed';
 
                   const isSwipingThis = swipeMsgId === m.id && swipeOffset < 0;
                   const isHighlighted = highlightedMsgId === m.id;
@@ -1992,6 +2002,7 @@ export function MessagesPanel({
                             handleRetryMessage(m.id);
                             return;
                           }
+                          setExpandedTimeId((prev) => (prev === m.id ? null : m.id));
                         }}
                       >
                         {/* Slide-left reply icon indicator */}
@@ -2035,7 +2046,7 @@ export function MessagesPanel({
                             renderSharedPost(m, mine, isSelected)
                           ) : (
                             <div
-                              className={`chat-bubble ${mine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly && !m.reply_to ? 'media-only' : (m.media_type === 'image' || m.media_type === 'video') && m.media_data ? 'has-media' : ''} ${isSelected ? 'selected' : ''}`}
+                              className={`chat-bubble ${mine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly && !m.reply_to ? 'media-only' : hasLinkPreview ? 'has-link-preview' : (m.media_type === 'image' || m.media_type === 'video') && m.media_data ? 'has-media' : ''} ${isSelected ? 'selected' : ''}`}
                               style={{
                                 ...(isEditingThis || isHighlighted ? { boxShadow: '0 0 0 2px var(--safe-emerald)' } : {}),
                                 ...((m.media_type === 'image' || m.media_type === 'video') && m.media_data && !(isMediaOnly && !m.reply_to)
@@ -2043,21 +2054,21 @@ export function MessagesPanel({
                                   : {}),
                               }}
                             >
-                              {!sameAsPrev && !(isMediaOnly && !m.reply_to) && !((m.media_type === 'image' || m.media_type === 'video') && m.media_data && !m.reply_to) && (
+                              {!sameAsPrev && !hasLinkPreview && !(isMediaOnly && !m.reply_to) && !((m.media_type === 'image' || m.media_type === 'video') && m.media_data && !m.reply_to) && (
                                 <svg
-                                  viewBox="0 0 8 13"
-                                  width="8"
+                                  viewBox="0 0 9 13"
+                                  width="9"
                                   height="13"
                                   aria-hidden="true"
                                   style={{
                                     position: 'absolute',
                                     top: 0,
-                                    ...(mine ? { right: -6 } : { left: -6, transform: 'scaleX(-1)' }),
+                                    ...(mine ? { right: -7.5 } : { left: -7.5, transform: 'scaleX(-1)' }),
                                     fill: mine ? 'var(--bubble-mine-bg)' : 'var(--bg-subtle)',
                                     pointerEvents: 'none',
                                   }}
                                 >
-                                  <path d="M5.188 1H0v11.193l6.467-8.625C7.526 2.156 6.958 1 5.188 1z" />
+                                  <path d="M0 0h7.4c1.15 0 1.72 1.38.92 2.2L0 11.4V0z" />
                                 </svg>
                               )}
 
@@ -2155,95 +2166,66 @@ export function MessagesPanel({
                                     </div>
                                   )}
                                   {m.body && (
-                                    <div
-                                      style={{
-                                        wordBreak: 'break-word',
-                                        whiteSpace: 'pre-wrap',
-                                        padding: m.media_type === 'image' || m.media_type === 'video' ? '7px 10px 2px' : 0,
-                                      }}
-                                    >
-                                      {mine ? (
-                                        m.body
-                                      ) : (
-                                        <RichPostText text={m.body} onOpenProfile={onOpenProfile} />
-                                      )}
-                                      <LinkPreviewCard text={m.body} compact onDarkBubble={mine} />
-                                    </div>
+                                    <ChatRichBody
+                                      text={m.body}
+                                      onDarkBubble={mine}
+                                      onOpenProfile={onOpenProfile}
+                                      hasAboveMedia={(m.media_type === 'image' || m.media_type === 'video') && Boolean(m.media_data)}
+                                    />
                                   )}
                                 </>
-                              )}
-
-                              {localStatus !== 'failed' && (
-                                <div
-                                  className="tabular"
-                                  style={
-                                    isMediaOnly && !m.reply_to
-                                      ? {
-                                          position: 'absolute',
-                                          bottom: 6,
-                                          right: 6,
-                                          padding: '2px 7px',
-                                          borderRadius: 999,
-                                          background: 'rgba(0, 0, 0, 0.58)',
-                                          backdropFilter: 'blur(4px)',
-                                          color: '#FFFFFF',
-                                          fontSize: 10.5,
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          gap: 4,
-                                        }
-                                      : {
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'flex-end',
-                                          gap: 4,
-                                          marginTop: 2,
-                                          padding:
-                                            (m.media_type === 'image' || m.media_type === 'video') && m.media_data
-                                              ? '0 10px 6px'
-                                              : 0,
-                                          fontSize: 10.5,
-                                          opacity: 0.78,
-                                          lineHeight: 1.1,
-                                        }
-                                  }
-                                >
-                                  {m.edited_at && <span style={{ fontStyle: 'italic' }}>Edited</span>}
-                                  <span>{formatMessageTime(m.created_at)}</span>
-                                  {mine && (
-                                    localStatus === 'sending' ? (
-                                      <Clock size={11} />
-                                    ) : m.is_read ? (
-                                      <CheckCheck size={14} color="#34D399" />
-                                    ) : (
-                                      <CheckCheck size={14} style={{ opacity: 0.72 }} />
-                                    )
-                                  )}
-                                </div>
                               )}
                             </div>
                           )}
 
-                          {localStatus === 'failed' && (
-                            <div className="chat-meta-row tabular" style={{ marginTop: 4 }}>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleRetryMessage(m.id);
-                                }}
-                                style={{
-                                  background: 'none',
-                                  border: 'none',
-                                  padding: 0,
-                                  color: 'var(--sos-crimson)',
-                                  fontSize: 11.5,
-                                  fontWeight: 700,
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                Failed · Tap to retry
-                              </button>
+                          {showMetaRow && (
+                            <div
+                              className="chat-meta-row tabular"
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: mine ? 'flex-end' : 'flex-start',
+                                gap: 5,
+                                marginTop: 4,
+                                fontSize: 11,
+                                color: 'var(--ink-muted)',
+                              }}
+                            >
+                              {localStatus === 'failed' ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleRetryMessage(m.id);
+                                  }}
+                                  style={{
+                                    background: 'none',
+                                    border: 'none',
+                                    padding: 0,
+                                    color: 'var(--sos-crimson)',
+                                    fontSize: 11.5,
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  Failed · Tap to retry
+                                </button>
+                              ) : (
+                                <>
+                                  {m.edited_at && <span style={{ fontStyle: 'italic' }}>Edited ·</span>}
+                                  <span>{formatMessageTime(m.created_at)}</span>
+                                  {mine && (
+                                    <span
+                                      style={{
+                                        fontWeight: 600,
+                                        color: m.is_read ? 'var(--safe-emerald)' : 'var(--ink-muted)',
+                                      }}
+                                    >
+                                      · {localStatus === 'sending' ? 'Sending…' : m.is_read ? 'Seen' : 'Delivered'}
+                                    </span>
+                                  )}
+                                </>
+                              )}
                             </div>
                           )}
                           <MessageReactionPills
@@ -2657,6 +2639,7 @@ export function MessagesPanel({
                     }}
                   />
                 </div>
+                <ComposerRichPreview text={draft} />
                 <div className="chat-composer">
                 {!editingMsg && (
                   <>

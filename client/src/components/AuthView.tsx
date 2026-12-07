@@ -693,24 +693,36 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
             {regStep === 1 && (
               <>
                 <div className="field" style={{ gap: 6 }}>
-                  <label htmlFor="reg-alias" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                    Display name
-                  </label>
+                  <div className="row-between">
+                    <label htmlFor="reg-alias" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                      Display name
+                    </label>
+                    <span className="muted tabular" style={{ fontSize: 12 }}>
+                      {regAlias.length}/15
+                    </span>
+                  </div>
                   <input
                     id="reg-alias"
                     className="input"
+                    minLength={2}
+                    maxLength={15}
                     placeholder="How others see you"
                     style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
                     value={regAlias}
-                    onChange={(e) => setRegAlias(e.target.value)}
+                    onChange={(e) => setRegAlias(e.target.value.slice(0, 15))}
                     required
                   />
                 </div>
 
                 <div className="field" style={{ gap: 6 }}>
-                  <label htmlFor="reg-username" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                    Username
-                  </label>
+                  <div className="row-between">
+                    <label htmlFor="reg-username" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                      Username
+                    </label>
+                    <span className="muted tabular" style={{ fontSize: 12 }}>
+                      {regUsername.length}/15
+                    </span>
+                  </div>
                   <div style={{ position: 'relative' }}>
                     <span
                       aria-hidden="true"
@@ -734,12 +746,12 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                       autoCorrect="off"
                       spellCheck={false}
                       minLength={3}
-                      maxLength={24}
+                      maxLength={15}
                       placeholder="your_handle"
                       style={{ height: 46, borderRadius: 11, padding: '0 14px 0 30px', fontSize: 15, width: '100%' }}
                       value={regUsername}
                       onChange={(e) =>
-                        setRegUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 24))
+                        setRegUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 15))
                       }
                       required
                     />

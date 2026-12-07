@@ -232,7 +232,7 @@ export function MentionHashtagSuggest({
                         padding: '1px 6px',
                         borderRadius: 999,
                         background: 'var(--bg-subtle)',
-                        color: 'var(--text-secondary)',
+                        color: 'var(--ink-secondary)',
                         textTransform: 'uppercase',
                       }}
                     >

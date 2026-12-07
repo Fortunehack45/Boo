@@ -6,11 +6,10 @@ import { Avatar } from './Avatar';
 import { EmojiPickerModal, getCachedCustomEmojis, subscribeCustomEmojis } from './EmojiPickerModal';
 import { GifPickerModal } from './GifPickerModal';
 import { GroupInfoModal } from './GroupInfoModal';
-import { LinkPreviewCard } from './LinkPreviewCard';
+import { ChatRichBody, ComposerRichPreview, extractFirstExternalUrl } from './LinkPreviewCard';
 import { MentionHashtagSuggest, detectTriggerToken } from './MentionHashtagSuggest';
 import { MessageReactionPills, QuickReactionBar, ReactionDetailsSheet } from './MessageReactionsBar';
 import { formatChatDateLabel } from './MessagesPanel';
-import { RichPostText } from './RichPostText';
 import { TypingBubble } from './TypingBubble';
 import { VerifiedBadge } from './VerifiedBadge';
 
@@ -50,6 +49,8 @@ export function GroupChatView({
   const [reactionDetailsList, setReactionDetailsList] = useState<MessageReactionDetail[]>([]);
   const [reactionDetailsLoading, setReactionDetailsLoading] = useState(false);
   const [seenDetailsMsg, setSeenDetailsMsg] = useState<GroupChatMessage | null>(null);
+  const [expandedTimeId, setExpandedTimeId] = useState<string | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
   const [typingUsers, setTypingUsers] = useState<Array<{ user_id: string; display_alias: string; avatar_url?: string; avatar_shape?: 'auto' | 'circle' | 'square' }>>([]);
   const [pollOpen, setPollOpen] = useState(false);
   const [pollQuestion, setPollQuestion] = useState('');
@@ -535,6 +536,13 @@ export function GroupChatView({
             !m.reply_to &&
             !m.poll &&
             !m.deleted_for_everyone;
+          const hasLinkPreview =
+            !m.deleted_for_everyone &&
+            !m.media_url &&
+            !m.poll &&
+            Boolean(extractFirstExternalUrl(m.content));
+          const isLastMsg = !next;
+          const showMetaRow = isLastMsg || expandedTimeId === m.id;
 
           return (
             <div key={m.id} style={{ display: 'contents' }}>
@@ -543,7 +551,30 @@ export function GroupChatView({
                 ref={(el) => {
                   msgRefs.current[m.id] = el;
                 }}
-                onClick={() => setMenuMsg(m)}
+                onTouchStart={() => {
+                  if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
+                  longPressTimerRef.current = window.setTimeout(() => {
+                    longPressTimerRef.current = null;
+                    setMenuMsg(m);
+                  }, 380);
+                }}
+                onTouchEnd={() => {
+                  if (longPressTimerRef.current) {
+                    window.clearTimeout(longPressTimerRef.current);
+                    longPressTimerRef.current = null;
+                  }
+                }}
+                onTouchMove={() => {
+                  if (longPressTimerRef.current) {
+                    window.clearTimeout(longPressTimerRef.current);
+                    longPressTimerRef.current = null;
+                  }
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setMenuMsg(m);
+                }}
+                onClick={() => setExpandedTimeId((prev) => (prev === m.id ? null : m.id))}
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
@@ -576,27 +607,27 @@ export function GroupChatView({
                   )
                 )}
                 <div
-                  className={`chat-bubble ${isMine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly ? 'media-only' : m.media_url ? 'has-media' : ''}`}
+                  className={`chat-bubble ${isMine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly ? 'media-only' : hasLinkPreview ? 'has-link-preview' : m.media_url ? 'has-media' : ''}`}
                   style={{
                     minWidth: 0,
                     maxWidth: m.media_url && !isMediaOnly ? 260 : '100%',
                   }}
                 >
-                  {!sameAsPrev && !isMediaOnly && !(m.media_url && !m.reply_to && isMine) && (
+                  {!sameAsPrev && !hasLinkPreview && !isMediaOnly && !(m.media_url && !m.reply_to && isMine) && (
                     <svg
-                      viewBox="0 0 8 13"
-                      width="8"
+                      viewBox="0 0 9 13"
+                      width="9"
                       height="13"
                       aria-hidden="true"
                       style={{
                         position: 'absolute',
                         top: 0,
-                        ...(isMine ? { right: -6 } : { left: -6, transform: 'scaleX(-1)' }),
+                        ...(isMine ? { right: -7.5 } : { left: -7.5, transform: 'scaleX(-1)' }),
                         fill: isMine ? 'var(--bubble-mine-bg)' : 'var(--bg-subtle)',
                         pointerEvents: 'none',
                       }}
                     >
-                      <path d="M5.188 1H0v11.193l6.467-8.625C7.526 2.156 6.958 1 5.188 1z" />
+                      <path d="M0 0h7.4c1.15 0 1.72 1.38.92 2.2L0 11.4V0z" />
                     </svg>
                   )}
 
@@ -735,43 +766,47 @@ export function GroupChatView({
                           </div>
                         </div>
                       ) : m.content ? (
-                        <div style={m.media_url ? { padding: '6px 10px 2px' } : undefined}>
-                          <RichPostText text={m.content} onOpenProfile={onOpenProfile} />
-                          <LinkPreviewCard text={m.content} compact onDarkBubble={isMine} />
-                        </div>
+                        <ChatRichBody
+                          text={m.content}
+                          onDarkBubble={isMine}
+                          onOpenProfile={onOpenProfile}
+                          hasAboveMedia={Boolean(m.media_url)}
+                        />
                       ) : null}
                     </>
                   )}
-                  <div
-                    style={
-                      isMediaOnly
-                        ? {
-                            position: 'absolute',
-                            bottom: 6,
-                            right: 6,
-                            padding: '2px 7px',
-                            borderRadius: 999,
-                            background: 'rgba(0, 0, 0, 0.58)',
-                            backdropFilter: 'blur(4px)',
-                            color: '#FFFFFF',
-                            fontSize: 10,
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 5,
-                          }
-                        : {
-                            fontSize: 10,
-                            opacity: 0.78,
-                            marginTop: 2,
-                            padding: m.media_url ? '0 10px 5px' : 0,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'flex-end',
-                            gap: 6,
-                          }
-                    }
-                  >
-                    {m.sender_id === currentUser.id && (m.seen_count || 0) > 0 && (
+                </div>
+                {isMine && (
+                  <Avatar
+                    name={currentUser.display_alias}
+                    avatarUrl={currentUser.avatar_url || undefined}
+                    shape={currentUser.avatar_shape === 'square' ? 'square' : currentUser.avatar_shape === 'circle' ? 'circle' : undefined}
+                    size={26}
+                  />
+                )}
+              </div>
+              {showMetaRow && (
+                <div
+                  className="chat-meta-row tabular"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: isMine ? 'flex-end' : 'flex-start',
+                    gap: 6,
+                    marginTop: 4,
+                    marginLeft: !isMine ? 36 : 0,
+                    marginRight: isMine ? 34 : 0,
+                    fontSize: 11,
+                    color: 'var(--ink-muted)',
+                  }}
+                >
+                  <span>
+                    {m.is_pinned ? '📌 ' : ''}
+                    {m.edited_at ? 'Edited · ' : ''}
+                    {formatRelativeTime(m.created_at)}
+                  </span>
+                  {isMine && (
+                    (m.seen_count || 0) > 0 ? (
                       <button
                         type="button"
                         onClick={(e) => {
@@ -785,32 +820,21 @@ export function GroupChatView({
                           border: 'none',
                           background: 'transparent',
                           padding: 0,
-                          color: 'inherit',
-                          fontSize: 10,
+                          color: 'var(--safe-emerald)',
+                          fontSize: 11,
+                          fontWeight: 600,
                           cursor: 'pointer',
                         }}
                         title={`Seen by ${m.seen_count}`}
                       >
-                        <Eye size={10} />
-                        <span>{m.seen_count}</span>
+                        <span>· Seen by {m.seen_count}</span>
                       </button>
-                    )}
-                    <span>
-                      {m.is_pinned ? '📌 ' : ''}
-                      {m.edited_at ? 'Edited · ' : ''}
-                      {formatRelativeTime(m.created_at)}
-                    </span>
-                  </div>
+                    ) : (
+                      <span style={{ fontWeight: 600 }}>· Sent</span>
+                    )
+                  )}
                 </div>
-                {isMine && (
-                  <Avatar
-                    name={currentUser.display_alias}
-                    avatarUrl={currentUser.avatar_url || undefined}
-                    shape={currentUser.avatar_shape === 'square' ? 'square' : currentUser.avatar_shape === 'circle' ? 'circle' : undefined}
-                    size={26}
-                  />
-                )}
-              </div>
+              )}
               {m.reactions && m.reactions.length > 0 && (
                 <div style={{ marginLeft: !isMine ? 34 : 0, marginRight: isMine ? 34 : 0, maxWidth: '82%' }}>
                   <MessageReactionPills
@@ -946,6 +970,7 @@ export function GroupChatView({
               }}
             />
           </div>
+          <ComposerRichPreview text={draft} />
           <form
             onSubmit={async (e) => {
             e.preventDefault();

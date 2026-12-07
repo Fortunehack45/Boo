@@ -4,7 +4,7 @@ import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatCompactNumber, formatRelativeTime, type FeedPost, type PostMediaItem } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
-import { CashtagInlineCard } from './CashtagInlineCard';
+import { CashtagInlineCard, extractFirstCashtag } from './CashtagInlineCard';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { PollCard } from './PollCard';
 import { PostMediaGrid } from './PostMediaGrid';
@@ -637,6 +637,11 @@ export function PostCard({
                     onChange={(e) => setEditDraft(e.target.value)}
                     placeholder="Edit post text…"
                   />
+                  {(() => {
+                    const editTicker = extractFirstCashtag(editDraft, true);
+                    return editTicker ? <CashtagInlineCard symbol={editTicker} compact /> : null;
+                  })()}
+                  {editMedia.length === 0 && <LinkPreviewCard text={editDraft} />}
 
                   {scanningEditMedia && (
                     <div className="authenticity-status scanning" style={{ marginTop: 6 }}>

@@ -3,7 +3,7 @@ import { ArrowDownRight, ArrowUpRight, MessageSquarePlus, TrendingUp, X } from '
 import { apiRequest, type FeedPost } from '../api';
 import { MarketChart, formatCompactNumber, formatMarketPrice, type MarketPoint } from './MarketSparkline';
 import { Avatar } from './Avatar';
-import { VerifiedBadge } from './VerifiedBadge';
+import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { RichPostText } from './RichPostText';
 
 export interface CashtagTarget {
@@ -164,11 +164,12 @@ export function CashtagMarketModal({
           maxWidth: 520,
           maxHeight: '90vh',
           overflowY: 'auto',
-          background: 'var(--bg-surface, #fff)',
-          color: 'var(--text-primary)',
-          borderTopLeftRadius: 22,
-          borderTopRightRadius: 22,
-          boxShadow: '0 -10px 40px rgba(0, 0, 0, 0.2)',
+          background: 'var(--bg-canvas)',
+          color: 'var(--ink-primary)',
+          borderTopLeftRadius: 24,
+          borderTopRightRadius: 24,
+          borderTop: '1px solid var(--border-hairline)',
+          boxShadow: '0 -12px 44px rgba(0, 0, 0, 0.36)',
           paddingBottom: 'calc(20px + var(--safe-bottom, 0px))',
         }}
       >
@@ -178,14 +179,29 @@ export function CashtagMarketModal({
             position: 'sticky',
             top: 0,
             zIndex: 5,
-            background: 'var(--bg-surface, #fff)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '14px 16px 10px',
+            background: 'var(--bg-canvas)',
+            padding: '8px 16px 12px',
             borderBottom: '1px solid var(--border-hairline)',
           }}
         >
+          <div
+            aria-hidden="true"
+            style={{
+              width: 36,
+              height: 4,
+              borderRadius: 999,
+              background: 'var(--border-strong)',
+              margin: '0 auto 10px',
+              opacity: 0.75,
+            }}
+          />
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
             {quote?.image ? (
               <img
@@ -199,7 +215,7 @@ export function CashtagMarketModal({
                   width: 34,
                   height: 34,
                   borderRadius: '50%',
-                  background: 'var(--bg-elevated)',
+                  background: 'var(--bg-subtle)',
                   border: '1px solid var(--border-hairline)',
                   display: 'flex',
                   alignItems: 'center',
@@ -223,8 +239,8 @@ export function CashtagMarketModal({
                       fontWeight: 600,
                       padding: '2px 7px',
                       borderRadius: 999,
-                      background: 'var(--bg-elevated)',
-                      color: 'var(--text-secondary)',
+                      background: 'var(--bg-subtle)',
+                      color: 'var(--ink-secondary)',
                       border: '1px solid var(--border-hairline)',
                       letterSpacing: 0.3,
                     }}
@@ -236,7 +252,7 @@ export function CashtagMarketModal({
               <div
                 style={{
                   fontSize: 12.5,
-                  color: 'var(--text-secondary)',
+                  color: 'var(--ink-secondary)',
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
@@ -256,19 +272,20 @@ export function CashtagMarketModal({
           >
             <X size={18} />
           </button>
+          </div>
         </div>
 
         {/* Body */}
         <div style={{ padding: '14px 16px 0' }}>
           {loading && !quote ? (
-            <div style={{ padding: '36px 0', textAlign: 'center', color: 'var(--text-secondary)', fontSize: 14 }}>
+            <div style={{ padding: '36px 0', textAlign: 'center', color: 'var(--ink-secondary)', fontSize: 14 }}>
               Fetching live market data for ${symbol}…
             </div>
           ) : error && !quote ? (
             <div style={{ padding: '28px 12px', textAlign: 'center' }}>
-              <TrendingUp size={28} style={{ color: 'var(--text-muted)', marginBottom: 8 }} />
+              <TrendingUp size={28} style={{ color: 'var(--ink-muted)', marginBottom: 8 }} />
               <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>No live market data for ${symbol}</div>
-              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{error}</div>
+              <div style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>{error}</div>
             </div>
           ) : quote ? (
             <>
@@ -301,7 +318,7 @@ export function CashtagMarketModal({
                     {displayChange >= 0 ? '+' : '-'}${formatMarketPrice(Math.abs(displayChange))} ({displayChangePct >= 0 ? '+' : ''}
                     {displayChangePct.toFixed(2)}%)
                   </span>
-                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{hoverTimeLabel}</span>
+                  <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>{hoverTimeLabel}</span>
                 </div>
               </div>
 
@@ -324,7 +341,7 @@ export function CashtagMarketModal({
                   gap: 4,
                   padding: '4px',
                   borderRadius: 12,
-                  background: 'var(--bg-elevated)',
+                  background: 'var(--bg-subtle)',
                   border: '1px solid var(--border-hairline)',
                   marginBottom: 14,
                 }}
@@ -344,8 +361,8 @@ export function CashtagMarketModal({
                         cursor: 'pointer',
                         fontSize: 12,
                         fontWeight: 700,
-                        background: active ? 'var(--bg-surface, #fff)' : 'transparent',
-                        color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+                        background: active ? 'var(--bg-canvas)' : 'transparent',
+                        color: active ? 'var(--ink-primary)' : 'var(--ink-secondary)',
                         boxShadow: active ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
                       }}
                     >
@@ -383,11 +400,11 @@ export function CashtagMarketModal({
                     style={{
                       padding: '10px 12px',
                       borderRadius: 12,
-                      background: 'var(--bg-elevated)',
+                      background: 'var(--bg-subtle)',
                       border: '1px solid var(--border-hairline)',
                     }}
                   >
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 2 }}>{stat.label}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginBottom: 2 }}>{stat.label}</div>
                     <div style={{ fontSize: 14, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{stat.value}</div>
                   </div>
                 ))}
@@ -420,13 +437,13 @@ export function CashtagMarketModal({
 
           {/* Boo Posts mentioning $SYMBOL */}
           <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 12 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 10 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink-secondary)', marginBottom: 10 }}>
               Posts mentioning ${symbol}
             </div>
             {postsLoading ? (
-              <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '12px 0' }}>Loading posts…</div>
+              <div style={{ fontSize: 13, color: 'var(--ink-muted)', padding: '12px 0' }}>Loading posts…</div>
             ) : posts.length === 0 ? (
-              <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '10px 0 6px' }}>
+              <div style={{ fontSize: 13, color: 'var(--ink-muted)', padding: '10px 0 6px' }}>
                 No posts about ${symbol} yet. Be the first to share your take!
               </div>
             ) : (
@@ -443,7 +460,7 @@ export function CashtagMarketModal({
                     style={{
                       padding: '10px 12px',
                       borderRadius: 12,
-                      background: 'var(--bg-elevated)',
+                      background: 'var(--bg-subtle)',
                       border: '1px solid var(--border-hairline)',
                       cursor: onOpenPost ? 'pointer' : 'default',
                     }}
@@ -451,8 +468,11 @@ export function CashtagMarketModal({
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
                       <Avatar name={p.author_alias || 'User'} avatarUrl={p.author_avatar || undefined} size={24} />
                       <span style={{ fontWeight: 600, fontSize: 13 }}>{p.author_alias}</span>
-                      {p.author_org_verified && <VerifiedBadge size={13} isOrg />}
-                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>@{p.author_username}</span>
+                      {(p.author_kyc === 'VERIFIED' || p.author_org_verified) && (
+                        <VerifiedBadge size={13} isOrg={Boolean(p.author_org_verified)} />
+                      )}
+                      {p.author_affiliated_org && <AffiliateBadge org={p.author_affiliated_org} size={13} />}
+                      <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>@{p.author_username}</span>
                     </div>
                     <div style={{ fontSize: 13.5, lineHeight: 1.4 }}>
                       <RichPostText text={p.content} disableLinks />

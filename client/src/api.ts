@@ -120,6 +120,7 @@ export interface ProfileSummary {
   precise_location: string;
   bio: string;
   avatar_url: string;
+  avatar_shape?: 'auto' | 'circle' | 'square';
   kyc_status: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
   health_pass_status?: string | null;
   health_pass_expires_at?: string | null;

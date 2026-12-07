@@ -150,11 +150,14 @@ export function SharePostModal({ post, profiles, onClose, onToast }: SharePostMo
               return (
                 <div key={p.id} className="row-between" style={{ padding: '8px 0', borderBottom: '1px solid var(--border-hairline)' }}>
                   <div className="row" style={{ gap: 10, minWidth: 0, overflow: 'hidden' }}>
-                    <Avatar name={p.display_alias} avatarUrl={p.avatar_url} size={36} />
+                    <Avatar name={p.display_alias} avatarUrl={p.avatar_url} shape={p.avatar_shape === 'square' ? 'square' : p.avatar_shape === 'circle' ? 'circle' : undefined} size={36} />
                     <div style={{ minWidth: 0, overflow: 'hidden' }}>
                       <div className="row" style={{ gap: 4, fontSize: 13.5, fontWeight: 600 }}>
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.display_alias}</span>
-                        {p.kyc_status === 'VERIFIED' && <><VerifiedBadge size={12} isOrg={Boolean(p.org_verified)} />{p.affiliated_org && <AffiliateBadge org={p.affiliated_org} size={12} />}</>}
+                        {(p.kyc_status === 'VERIFIED' || p.org_verified) && (
+                          <VerifiedBadge size={12} isOrg={Boolean(p.org_verified)} />
+                        )}
+                        {p.affiliated_org && <AffiliateBadge org={p.affiliated_org} size={12} />}
                       </div>
                       <div className="muted" style={{ fontSize: 12 }}>@{p.username}</div>
                     </div>

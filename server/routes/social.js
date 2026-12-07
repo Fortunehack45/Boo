@@ -12,7 +12,7 @@ import { loadMessageReactionDetails, loadMessageReactionsMap, toggleMessageReact
 import { extractExternalLinkPreview, fetchExternalLinkPreview } from '../services/linkPreview.js';
 import { isPeerDmTyping, setDmTyping } from '../services/typing.js';
 
-const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
+const USERNAME_REGEX = /^[a-z0-9_]{3,15}$/;
 
 function parseMediaItems(raw, fallbackUrl = '') {
   if (raw && typeof raw === 'string') {
@@ -2017,8 +2017,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
   }).optional();
 
   const updateProfileSchema = z.object({
-    displayAlias: z.string().min(2).max(40).optional(),
-    username: z.string().regex(USERNAME_REGEX, 'Username must be 3-24 lowercase letters, numbers, or underscores').optional(),
+    displayAlias: z.string().trim().min(2, 'Display name must be 2–15 characters').max(15, 'Display name must be at most 15 characters').optional(),
+    username: z.string().regex(USERNAME_REGEX, 'Username must be 3-15 lowercase letters, numbers, or underscores').optional(),
     bio: z.string().max(300).optional(),
     avatarUrl: z.string().max(5_000_000).optional(),
     bannerUrl: z.string().max(5_000_000).optional(),

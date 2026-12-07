@@ -13,3 +13,8 @@
 ## 2. Styling & UI Consistency
 - Boo uses custom CSS variables in `client/src/index.css` (`--bg-canvas`, `--bg-subtle`, `--border-hairline`, `--ink-primary`, `--ink-secondary`, `--ink-muted`) — **do not rely on Tailwind utility classes**, as Tailwind is not enabled in the client build.
 - Respect each user's `avatar_shape` (`circle` vs `square`) when rendering `<Avatar />` across feeds, profiles, and group chats.
+
+## 3. Affiliate Badges Everywhere (Mandatory)
+- **Whenever a user profile with an approved `affiliated_org` appears anywhere in the app**, their `<AffiliateBadge org={...} />` MUST be rendered right next to their name/verification badge — including feeds, replies, Reels, Search, Share Post modal, DMs, Group Chats, Community member lists, Cashtag market sheets, Notifications, and Profile headers.
+- Do not gate `<AffiliateBadge />` behind `kyc_status === 'VERIFIED'`; render it independently whenever `affiliated_org` (or `author_affiliated_org`) is present.
+- Every server endpoint returning user/profile rows (such as `/api/profiles`, `/api/search`, `/api/posts`, `/api/messages`, `/api/groups`) MUST attach `org_verified`, `avatar_shape`, and `affiliated_org`.

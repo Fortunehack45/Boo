@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AtSign, Bell, BellRing, Building2, CheckCheck, CornerDownRight, Heart, MessageCircle, Repeat2, ShieldAlert, UserPlus, Users } from 'lucide-react';
+import { AtSign, Bell, BellRing, Building2, CornerDownRight, Heart, MessageCircle, Repeat2, ShieldAlert, UserPlus, Users } from 'lucide-react';
 import { apiRequest, formatRelativeTime, type GroupedNotification, type NotificationItem } from '../api';
 import { Avatar } from './Avatar';
 import { RichPostText } from './RichPostText';
@@ -241,7 +241,7 @@ export function NotificationsPanel({
               style={{ color: 'var(--safe-emerald)', fontWeight: 600 }}
               onClick={handleReadAll}
             >
-              <CheckCheck size={14} /> Mark read
+              Mark read
             </button>
           )}
         </div>
