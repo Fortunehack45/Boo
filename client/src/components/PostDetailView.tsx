@@ -28,7 +28,7 @@ import { RepostSheet } from './RepostSheet';
 import type { ReportTarget } from './ReportUserModal';
 import { RichPostText } from './RichPostText';
 import { CashtagInlineCard, extractFirstCashtag } from './CashtagInlineCard';
-import { LinkPreviewCard } from './LinkPreviewCard';
+import { LinkPreviewCard, stripFirstExternalUrl, useLinkPreviewActive } from './LinkPreviewCard';
 import type { SubscribeTarget } from './SubscribeModal';
 
 interface CommentTreeNode extends PostComment {
@@ -506,6 +506,18 @@ export function PostDetailView({
     return params.get('reply');
   });
   const focusedReplyRef = useRef<HTMLElement | null>(null);
+  const canShowPostLinkPreview = Boolean(
+    post &&
+      post.link_preview?.kind !== 'suppressed' &&
+      post.link_preview?.kind !== 'market_chart' &&
+      !(post.media_items && post.media_items.length > 0) &&
+      !post.media_url
+  );
+  const postLinkPreviewActive = useLinkPreviewActive(
+    post?.link_preview?.kind === 'link' ? post.link_preview : null,
+    post?.content,
+    canShowPostLinkPreview
+  );
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -908,11 +920,14 @@ export function PostDetailView({
                   · {formatRelativeTime(post.created_at)}
                 </span>
               </div>
-              {post.content && (
-                <p className="post-body" style={{ margin: '4px 0 0', fontSize: 14.5 }}>
-                  <RichPostText text={post.content} sourcePost={post} onOpenProfile={onOpenProfile} onClickHashtag={onClickHashtag} />
-                </p>
-              )}
+              {(() => {
+                const parentText = postLinkPreviewActive ? stripFirstExternalUrl(post.content) : post.content;
+                return parentText ? (
+                  <p className="post-body" style={{ margin: '4px 0 0', fontSize: 14.5 }}>
+                    <RichPostText text={parentText} sourcePost={post} onOpenProfile={onOpenProfile} onClickHashtag={onClickHashtag} />
+                  </p>
+                ) : null;
+              })()}
               {(() => {
                 const mc = post.link_preview?.kind === 'market_chart' ? post.link_preview : null;
                 if (mc?.mode === 'suppressed') return null;
@@ -1488,16 +1503,21 @@ export function PostDetailView({
                   </div>
                 )}
 
-                {post.content && (
-                  <p style={{ margin: '12px 0 10px', fontSize: 16.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                    <RichPostText
-                      text={post.content}
-                      sourcePost={post}
-                      onOpenProfile={onOpenProfile}
-                      onClickHashtag={onClickHashtag}
-                    />
-                  </p>
-                )}
+                {(() => {
+                  const mainText = postLinkPreviewActive ? stripFirstExternalUrl(post.content) : post.content;
+                  return mainText ? (
+                    <p style={{ margin: '12px 0 10px', fontSize: 16.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                      <RichPostText
+                        text={mainText}
+                        sourcePost={post}
+                        onOpenProfile={onOpenProfile}
+                        onClickHashtag={onClickHashtag}
+                      />
+                    </p>
+                  ) : (
+                    <div style={{ height: 10 }} />
+                  );
+                })()}
 
                 {(() => {
                   const mc = post.link_preview?.kind === 'market_chart' ? post.link_preview : null;

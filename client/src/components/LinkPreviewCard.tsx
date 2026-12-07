@@ -76,6 +76,50 @@ export async function fetchLinkPreviewCached(url: string): Promise<ExternalLinkP
   return promise;
 }
 
+export function useLinkPreviewActive(
+  initialPreview: ExternalLinkPreview | null | undefined,
+  text: string | null | undefined,
+  enabled = true
+): boolean {
+  const extractedUrl = enabled && !initialPreview ? extractFirstExternalUrl(text) : null;
+  const [resolved, setResolved] = useState<boolean>(() => {
+    if (!enabled) return false;
+    if (initialPreview?.kind === 'link') return true;
+    if (extractedUrl && clientPreviewCache.has(extractedUrl)) {
+      return Boolean(clientPreviewCache.get(extractedUrl)?.kind === 'link');
+    }
+    return false;
+  });
+
+  useEffect(() => {
+    if (!enabled) {
+      setResolved(false);
+      return;
+    }
+    if (initialPreview?.kind === 'link') {
+      setResolved(true);
+      return;
+    }
+    if (!extractedUrl) {
+      setResolved(false);
+      return;
+    }
+    if (clientPreviewCache.has(extractedUrl)) {
+      setResolved(Boolean(clientPreviewCache.get(extractedUrl)?.kind === 'link'));
+      return;
+    }
+    let cancelled = false;
+    fetchLinkPreviewCached(extractedUrl).then((p) => {
+      if (!cancelled) setResolved(Boolean(p && p.kind === 'link'));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, initialPreview, extractedUrl]);
+
+  return resolved;
+}
+
 interface LinkPreviewCardProps {
   preview?: ExternalLinkPreview | null;
   text?: string | null;

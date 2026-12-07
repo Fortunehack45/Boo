@@ -5,7 +5,7 @@ import { apiRequest, formatCompactNumber, formatRelativeTime, type FeedPost, typ
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
 import { CashtagInlineCard, extractFirstCashtag } from './CashtagInlineCard';
-import { LinkPreviewCard } from './LinkPreviewCard';
+import { LinkPreviewCard, stripFirstExternalUrl, useLinkPreviewActive } from './LinkPreviewCard';
 import { PollCard } from './PollCard';
 import { PostMediaGrid } from './PostMediaGrid';
 import { QuotedPostEmbed } from './QuotedPostEmbed';
@@ -137,6 +137,19 @@ export function PostCard({
   }, [targetId]);
 
   const [expandedBody, setExpandedBody] = useState(false);
+  const canShowFeedLinkPreview =
+    !editing &&
+    display.link_preview?.kind !== 'suppressed' &&
+    display.link_preview?.kind !== 'market_chart' &&
+    display.link_preview?.kind !== 'community' &&
+    display.link_preview?.kind !== 'group' &&
+    !(display.media_items && display.media_items.length > 0) &&
+    !display.media_url;
+  const feedLinkPreviewActive = useLinkPreviewActive(
+    display.link_preview?.kind === 'link' ? display.link_preview : null,
+    display.content,
+    canShowFeedLinkPreview
+  );
   const views = liveViews;
   const isLocked = Boolean(display.is_locked);
   const unlockPrice = display.unlock_price_ngn ?? 5000;
@@ -865,30 +878,35 @@ export function PostCard({
                 </div>
               ) : (
                 display.content && (() => {
-                  const isLong = display.content.length > 220 || display.content.split('\n').length > 4;
+                  const visibleText = feedLinkPreviewActive
+                    ? stripFirstExternalUrl(display.content)
+                    : display.content;
+                  const isLong = visibleText.length > 220 || visibleText.split('\n').length > 4;
                   const collapsed = isLong && !expandedBody;
                   return (
                     <div>
-                      <p
-                        className="post-body"
-                        style={
-                          collapsed
-                            ? {
-                                display: '-webkit-box',
-                                WebkitLineClamp: 4,
-                                WebkitBoxOrient: 'vertical',
-                                overflow: 'hidden',
-                              }
-                            : undefined
-                        }
-                      >
-                        <RichPostText
-                          text={display.content}
-                          sourcePost={display}
-                          onOpenProfile={onOpenProfile}
-                          onClickHashtag={onClickHashtag}
-                        />
-                      </p>
+                      {visibleText && (
+                        <p
+                          className="post-body"
+                          style={
+                            collapsed
+                              ? {
+                                  display: '-webkit-box',
+                                  WebkitLineClamp: 4,
+                                  WebkitBoxOrient: 'vertical',
+                                  overflow: 'hidden',
+                                }
+                              : undefined
+                          }
+                        >
+                          <RichPostText
+                            text={visibleText}
+                            sourcePost={display}
+                            onOpenProfile={onOpenProfile}
+                            onClickHashtag={onClickHashtag}
+                          />
+                        </p>
+                      )}
                       {(() => {
                         const mc = display.link_preview?.kind === 'market_chart' ? display.link_preview : null;
                         if (mc?.mode === 'suppressed') return null;
@@ -959,8 +977,12 @@ export function PostCard({
                 <PollCard postId={targetId} poll={display.poll} />
               )}
 
-              {!editing && display.link_preview && display.link_preview.kind === 'link' && (
-                <LinkPreviewCard preview={display.link_preview} sourcePost={display} />
+              {canShowFeedLinkPreview && (
+                <LinkPreviewCard
+                  preview={display.link_preview?.kind === 'link' ? display.link_preview : undefined}
+                  text={display.content}
+                  sourcePost={display}
+                />
               )}
 
               {!editing &&
