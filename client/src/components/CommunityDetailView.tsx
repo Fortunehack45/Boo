@@ -715,11 +715,22 @@ export function CommunityDetailView({
 
               <div>
                 <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>Join policy</label>
-                <div className="row" style={{ gap: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   <button
                     type="button"
                     className={`btn btn-sm ${joinModeDraft === 'open' ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{ flex: 1, borderRadius: 10 }}
+                    style={{
+                      width: '100%',
+                      minWidth: 0,
+                      borderRadius: 10,
+                      whiteSpace: 'normal',
+                      textAlign: 'center',
+                      lineHeight: 1.25,
+                      height: 'auto',
+                      minHeight: 38,
+                      padding: '8px 10px',
+                      fontSize: 12.5,
+                    }}
                     onClick={() => setJoinModeDraft('open')}
                   >
                     Open (Anyone joins)
@@ -727,7 +738,18 @@ export function CommunityDetailView({
                   <button
                     type="button"
                     className={`btn btn-sm ${joinModeDraft === 'restricted' ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{ flex: 1, borderRadius: 10 }}
+                    style={{
+                      width: '100%',
+                      minWidth: 0,
+                      borderRadius: 10,
+                      whiteSpace: 'normal',
+                      textAlign: 'center',
+                      lineHeight: 1.25,
+                      height: 'auto',
+                      minHeight: 38,
+                      padding: '8px 10px',
+                      fontSize: 12.5,
+                    }}
                     onClick={() => setJoinModeDraft('restricted')}
                   >
                     Restricted (Approval)
