@@ -768,6 +768,20 @@ export function ProfileComposeModal({
                             <ImageIcon size={17} />
                           </button>
                         )}
+                        {pollOptions.length > 2 && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-icon"
+                            aria-label={`Remove choice ${idx + 1}`}
+                            title="Remove choice"
+                            style={{ width: 34, height: 34, borderRadius: 10, color: 'var(--ink-muted)', flexShrink: 0 }}
+                            onClick={() =>
+                              setPollOptions((prev) => (prev.length > 2 ? prev.filter((_, i) => i !== idx) : prev))
+                            }
+                          >
+                            <X size={15} />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>

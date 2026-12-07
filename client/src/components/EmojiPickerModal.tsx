@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, type CustomEmoji } from '../api';
-import { convertShortVideoToGifEmoji } from '../utils/videoToGifEmoji';
+import { convertShortVideoToGifEmoji, isVideoUploadFile } from '../utils/videoToGifEmoji';
 
 interface UnicodeEmojiEntry {
   emoji: string;
@@ -184,7 +184,7 @@ export function EmojiPickerModal({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (file.type.startsWith('video/')) {
+    if (isVideoUploadFile(file)) {
       setConvertingVideo(true);
       try {
         const gifDataUrl = await convertShortVideoToGifEmoji(file);
