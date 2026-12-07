@@ -1,7 +1,7 @@
 const TOKEN_KEY = 'boo_admin_token_v1';
 
 export const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'https://os-two-hazel.vercel.app'
+  import.meta.env.VITE_API_BASE_URL || 'https://booapp-gamma.vercel.app'
 ).replace(/\/+$/, '');
 
 export function getAdminToken(): string | null {
