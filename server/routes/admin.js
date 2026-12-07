@@ -7,9 +7,10 @@ export function registerAdminRoutes(app, db, requireAuth) {
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
   const adminEmails = new Set(envAdmins);
-  // Keep bootstrap owner email only when ADMIN_EMAILS env var is not explicitly configured
+  // Keep bootstrap owner emails only when ADMIN_EMAILS env var is not explicitly configured
   if (adminEmails.size === 0) {
     adminEmails.add('fortunedomination@gmail.com');
+    adminEmails.add('fortuneema7@gmail.com');
   }
 
   function requireAdmin(req, res, next) {
