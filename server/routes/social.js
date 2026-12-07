@@ -2362,6 +2362,54 @@ export function registerSocialRoutes(app, db, requireAuth) {
     });
   });
 
+  app.patch('/api/organization/affiliates/:userId', requireAuth, async (req, res) => {
+    const caller = await db.get('SELECT id, org_verified FROM users WHERE id = ?', req.user.id);
+    if (!caller || !caller.org_verified) {
+      return res.status(403).json({ error: 'Only verified organizations can edit affiliated accounts.' });
+    }
+    const roleLabel = String(req.body?.roleLabel ?? '').trim().slice(0, 60);
+    const existing = await db.get(
+      'SELECT 1 FROM organization_affiliations WHERE org_user_id = ? AND affiliate_user_id = ?',
+      req.user.id,
+      req.params.userId
+    );
+    if (!existing) {
+      return res.status(404).json({ error: 'Affiliated account not found.' });
+    }
+    await db.run(
+      'UPDATE organization_affiliations SET role_label = ? WHERE org_user_id = ? AND affiliate_user_id = ?',
+      roleLabel,
+      req.user.id,
+      req.params.userId
+    );
+    res.json({ ok: true, userId: req.params.userId, role_label: roleLabel });
+  });
+
+  app.put('/api/organization/affiliates/reorder', requireAuth, async (req, res) => {
+    const caller = await db.get('SELECT id, org_verified FROM users WHERE id = ?', req.user.id);
+    if (!caller || !caller.org_verified) {
+      return res.status(403).json({ error: 'Only verified organizations can reorder affiliated accounts.' });
+    }
+    const orderedIds = Array.isArray(req.body?.orderedUserIds)
+      ? req.body.orderedUserIds.map((id) => String(id))
+      : [];
+    if (!orderedIds.length) {
+      return res.status(400).json({ error: 'orderedUserIds is required.' });
+    }
+    const baseMs = Date.now();
+    for (let i = 0; i < orderedIds.length; i++) {
+      // Higher created_at appears first since queries sort ORDER BY oa.created_at DESC
+      const ts = new Date(baseMs - i * 1000).toISOString();
+      await db.run(
+        'UPDATE organization_affiliations SET created_at = ? WHERE org_user_id = ? AND affiliate_user_id = ?',
+        ts,
+        req.user.id,
+        orderedIds[i]
+      );
+    }
+    res.json({ ok: true });
+  });
+
   app.delete('/api/organization/affiliates/:userId', requireAuth, async (req, res) => {
     await db.run(
       'DELETE FROM organization_affiliations WHERE org_user_id = ? AND affiliate_user_id = ?',

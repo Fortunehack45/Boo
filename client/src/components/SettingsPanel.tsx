@@ -3,22 +3,28 @@ import {
   ArrowLeft,
   Building2,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Copy,
   CreditCard,
+  Edit3,
   Link2,
   Lock,
   LogOut,
   Mail,
   MapPin,
   Navigation,
+  Search,
   ShieldCheck,
   Sparkles,
   Trash2,
   User as UserIcon,
   Users,
+  X,
 } from 'lucide-react';
 import { apiRequest, getRealDevicePosition, type CommunitySummary, type User } from '../api';
+import { Avatar } from './Avatar';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 
 interface SettingsPanelProps {
@@ -115,6 +121,10 @@ export function SettingsPanel({
   const [affHandle, setAffHandle] = useState('');
   const [affRole, setAffRole] = useState('');
   const [addingAff, setAddingAff] = useState(false);
+  const [editingAffId, setEditingAffId] = useState<string | null>(null);
+  const [editingAffRole, setEditingAffRole] = useState('');
+  const [savingAffRole, setSavingAffRole] = useState(false);
+  const [affFilter, setAffFilter] = useState('');
   const [joinedCommunities, setJoinedCommunities] = useState<CommunitySummary[]>([]);
   const [loadingCommunities, setLoadingCommunities] = useState(false);
   const [savingFeaturedCommunity, setSavingFeaturedCommunity] = useState(false);
@@ -564,11 +574,58 @@ export function SettingsPanel({
       try {
         await apiRequest(`/api/organization/affiliates/${encodeURIComponent(affiliateId)}`, { method: 'DELETE' });
         setAffiliates((prev) => prev.filter((a) => a.id !== affiliateId));
+        if (editingAffId === affiliateId) setEditingAffId(null);
         onToast('Affiliate removed.');
       } catch (err) {
         onToast(err instanceof Error ? err.message : 'Unable to remove affiliate.', true);
       }
     };
+
+    const handleSaveAffRole = async (affiliateId: string) => {
+      setSavingAffRole(true);
+      try {
+        const res = await apiRequest<{ role_label: string }>(
+          `/api/organization/affiliates/${encodeURIComponent(affiliateId)}`,
+          { method: 'PATCH', body: { roleLabel: editingAffRole.trim() } }
+        );
+        setAffiliates((prev) =>
+          prev.map((a) => (a.id === affiliateId ? { ...a, role_label: res.role_label } : a))
+        );
+        setEditingAffId(null);
+        onToast('Affiliate role updated.');
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Unable to update role.', true);
+      } finally {
+        setSavingAffRole(false);
+      }
+    };
+
+    const handleMoveAffiliate = async (index: number, delta: -1 | 1) => {
+      const targetIdx = index + delta;
+      if (targetIdx < 0 || targetIdx >= affiliates.length) return;
+      const next = [...affiliates];
+      const [moved] = next.splice(index, 1);
+      next.splice(targetIdx, 0, moved);
+      setAffiliates(next);
+      try {
+        await apiRequest('/api/organization/affiliates/reorder', {
+          method: 'PUT',
+          body: { orderedUserIds: next.map((a) => a.id) },
+        });
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Unable to save order.', true);
+      }
+    };
+
+    const q = affFilter.trim().toLowerCase();
+    const visibleAffiliates = q
+      ? affiliates.filter(
+          (a) =>
+            a.display_alias.toLowerCase().includes(q) ||
+            a.username.toLowerCase().includes(q) ||
+            (a.role_label || '').toLowerCase().includes(q)
+        )
+      : affiliates;
 
     return (
       <div>
@@ -582,7 +639,7 @@ export function SettingsPanel({
               </span>
             </div>
             <p className="muted" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.45 }}>
-              Add up to 20 verified accounts to display your organization&apos;s badge next to their checkmark and list them under your Affiliates tab.
+              Add, edit roles, reorder, or remove up to 20 verified accounts to display your organization&apos;s badge next to their checkmark and list them under your Affiliates tab.
             </p>
           </div>
 
@@ -604,6 +661,7 @@ export function SettingsPanel({
               <input
                 id="input-aff-role"
                 className="input"
+                maxLength={60}
                 placeholder="e.g. CEO, Community Lead"
                 value={affRole}
                 onChange={(e) => setAffRole(e.target.value)}
@@ -625,26 +683,147 @@ export function SettingsPanel({
           </form>
 
           {affiliates.length > 0 && (
-            <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 10 }}>
-              {affiliates.map((a) => (
-                <div key={a.id} className="list-row row-between" style={{ padding: '10px 0' }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: 14 }}>{a.display_alias}</div>
-                    <div className="muted" style={{ fontSize: 12.5 }}>
-                      @{a.username}{a.role_label ? ` · ${a.role_label}` : ''}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-icon"
-                    aria-label={`Remove @${a.username}`}
-                    style={{ color: 'var(--sos-crimson)' }}
-                    onClick={() => handleRemoveAffiliate(a.id)}
-                  >
-                    <Trash2 size={15} />
-                  </button>
+            <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {affiliates.length > 3 && (
+                <div
+                  className="row"
+                  style={{
+                    background: 'var(--bg-subtle)',
+                    border: '1px solid var(--border-hairline)',
+                    borderRadius: 10,
+                    padding: '0 10px',
+                    height: 36,
+                    gap: 8,
+                  }}
+                >
+                  <Search size={14} color="var(--ink-muted)" />
+                  <input
+                    type="text"
+                    placeholder="Filter affiliates by name, @handle, or role…"
+                    value={affFilter}
+                    onChange={(e) => setAffFilter(e.target.value)}
+                    style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', fontSize: 13, color: 'var(--ink-primary)' }}
+                  />
                 </div>
-              ))}
+              )}
+
+              {visibleAffiliates.map((a) => {
+                const realIdx = affiliates.findIndex((item) => item.id === a.id);
+                const isEditing = editingAffId === a.id;
+                return (
+                  <div
+                    key={a.id}
+                    className="list-row"
+                    style={{ padding: '10px 0', display: 'flex', flexDirection: 'column', gap: 8 }}
+                  >
+                    <div className="row-between" style={{ gap: 10 }}>
+                      <div className="row" style={{ gap: 10, minWidth: 0, flex: 1 }}>
+                        <Avatar name={a.display_alias} avatarUrl={a.avatar_url} size={36} />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div className="row" style={{ gap: 4, fontWeight: 600, fontSize: 14 }}>
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.display_alias}</span>
+                            <VerifiedBadge size={13} />
+                            <AffiliateBadge
+                              org={{
+                                id: user.id,
+                                display_alias: user.org_name || user.display_alias,
+                                username: user.username,
+                                avatar_url: user.avatar_url || '',
+                              }}
+                              size={13}
+                            />
+                          </div>
+                          <div className="muted" style={{ fontSize: 12.5 }}>
+                            @{a.username}{a.role_label ? ` · ${a.role_label}` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="row" style={{ gap: 2, flexShrink: 0 }}>
+                        {!q && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon"
+                              aria-label={`Move @${a.username} up`}
+                              disabled={realIdx <= 0}
+                              onClick={() => handleMoveAffiliate(realIdx, -1)}
+                              style={{ width: 28, height: 28, opacity: realIdx <= 0 ? 0.35 : 1 }}
+                            >
+                              <ChevronUp size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon"
+                              aria-label={`Move @${a.username} down`}
+                              disabled={realIdx >= affiliates.length - 1}
+                              onClick={() => handleMoveAffiliate(realIdx, 1)}
+                              style={{ width: 28, height: 28, opacity: realIdx >= affiliates.length - 1 ? 0.35 : 1 }}
+                            >
+                              <ChevronDown size={15} />
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          aria-label={`Edit role for @${a.username}`}
+                          style={{ width: 30, height: 30 }}
+                          onClick={() => {
+                            if (isEditing) {
+                              setEditingAffId(null);
+                            } else {
+                              setEditingAffId(a.id);
+                              setEditingAffRole(a.role_label || '');
+                            }
+                          }}
+                        >
+                          <Edit3 size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          aria-label={`Remove @${a.username}`}
+                          style={{ width: 30, height: 30, color: 'var(--sos-crimson)' }}
+                          onClick={() => handleRemoveAffiliate(a.id)}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {isEditing && (
+                      <div className="row" style={{ gap: 8, paddingLeft: 46 }}>
+                        <input
+                          className="input"
+                          maxLength={60}
+                          placeholder="Role / Title (e.g. Lead Engineer)"
+                          value={editingAffRole}
+                          onChange={(e) => setEditingAffRole(e.target.value)}
+                          style={{ flex: 1, height: 34, fontSize: 13 }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={savingAffRole}
+                          onClick={() => handleSaveAffRole(a.id)}
+                          style={{ height: 34, padding: '0 10px' }}
+                        >
+                          <Check size={14} /> Save
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          aria-label="Cancel editing role"
+                          onClick={() => setEditingAffId(null)}
+                          style={{ width: 32, height: 32 }}
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
