@@ -78,25 +78,51 @@ function toPgPlaceholders(sql) {
 }
 
 export function createPostgresAdapter(connectionString) {
-  const pool = new Pool({
-    connectionString,
-    ssl: connectionString.includes('localhost') || connectionString.includes('127.0.0.1')
-      ? false
-      : { rejectUnauthorized: false },
-    max: 15,
-    min: 1,
-    idleTimeoutMillis: 20000,
-    connectionTimeoutMillis: 5000,
-  });
+  const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  const maxConns = Number(process.env.PG_POOL_MAX || (isServerless ? 2 : 10));
 
-  const ready = pool
-    .query("ALTER TABLE boo.users ADD COLUMN IF NOT EXISTS interests TEXT NOT NULL DEFAULT '[]'")
-    .catch(() => {});
+  // Reuse a single pool per Node process to avoid leaking connections across module reloads
+  const poolKey = '__booPgPool';
+  let pool = globalThis[poolKey];
+  if (!pool) {
+    pool = new Pool({
+      connectionString,
+      ssl: connectionString.includes('localhost') || connectionString.includes('127.0.0.1')
+        ? false
+        : { rejectUnauthorized: false },
+      max: maxConns,
+      min: 0,
+      idleTimeoutMillis: isServerless ? 5000 : 20000,
+      connectionTimeoutMillis: 8000,
+      allowExitOnIdle: true,
+    });
+    pool.on('error', () => {
+      // Prevent unhandled 'error' events on idle clients from crashing the process
+    });
+    globalThis[poolKey] = pool;
+  }
 
   async function runQuery(sql, params = []) {
-    await ready;
     const pgSql = toPgPlaceholders(qualifyBooSchema(sql));
-    return await pool.query(pgSql, params);
+    let lastErr;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await pool.query(pgSql, params);
+      } catch (err) {
+        lastErr = err;
+        const msg = String(err?.message || '');
+        const code = String(err?.code || '');
+        const isTransient =
+          code === '53300' ||
+          msg.includes('EMAXCONN') ||
+          msg.includes('max client connections') ||
+          msg.includes('too many clients') ||
+          msg.includes('Connection terminated unexpectedly');
+        if (!isTransient || attempt === 2) throw err;
+        await new Promise((r) => setTimeout(r, 150 * (attempt + 1) + Math.floor(Math.random() * 100)));
+      }
+    }
+    throw lastErr;
   }
 
   return {
