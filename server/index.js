@@ -7,6 +7,7 @@ const PORT = Number(process.env.PORT || 4000);
 const vercelUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
 const CLIENT_URL =
   process.env.CLIENT_URL ||
+  process.env.RENDER_EXTERNAL_URL ||
   (vercelUrl ? `https://${vercelUrl}` : 'http://localhost:5173');
 
 const db = createDatabase();

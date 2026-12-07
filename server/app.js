@@ -26,6 +26,7 @@ import {
 } from './services/sessionService.js';
 import { dispatchToTrustedContacts } from './services/notifier.js';
 import { runOverdueCheck } from './services/escalation.js';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerSocialRoutes } from './routes/social.js';
@@ -60,9 +61,11 @@ export function createApp(db, options = {}) {
   const app = express();
   const isProd = options.isProduction ?? isProductionRuntime();
   const vercelUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
+  const renderUrl = process.env.RENDER_EXTERNAL_URL;
   const fallbackBaseUrl =
     options.clientBaseUrl ||
     process.env.CLIENT_URL ||
+    renderUrl ||
     (vercelUrl ? `https://${vercelUrl}` : 'http://localhost:5173');
   const getBaseUrl = (req) => {
     if (process.env.CLIENT_URL) return process.env.CLIENT_URL;
@@ -120,6 +123,7 @@ export function createApp(db, options = {}) {
     'capacitor://localhost',
     'https://admin-five-tan-21.vercel.app',
     ...(process.env.CLIENT_URL ? [process.env.CLIENT_URL] : []),
+    ...(renderUrl ? [renderUrl] : []),
     ...(vercelUrl ? [`https://${vercelUrl}`] : []),
     ...(process.env.CORS_ORIGINS
       ? process.env.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
@@ -139,6 +143,7 @@ export function createApp(db, options = {}) {
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
         scriptSrc: ["'self'", "'unsafe-inline'"],
+        frameSrc: ["'self'", 'https:'],
         frameAncestors: ["'self'"],
       },
     },
@@ -1166,6 +1171,18 @@ export function createApp(db, options = {}) {
 
   // Mount Drafts & Scheduled Posts API
   registerDraftsRoutes(app, db, requireAuth);
+
+  // Serve built React PWA directly when running on a unified Node host (e.g. Render, Railway, Fly.io)
+  if (!process.env.VERCEL) {
+    const clientDistDir = path.resolve(__dirname, '../client/dist');
+    const clientIndexPath = path.join(clientDistDir, 'index.html');
+    if (fs.existsSync(clientIndexPath)) {
+      app.use(express.static(clientDistDir, { maxAge: '7d', index: false }));
+      app.get(/^(?!\/api\/).*/, (_req, res) => {
+        res.sendFile(clientIndexPath);
+      });
+    }
+  }
 
   // Global JSON error handler
   app.use((err, _req, res, _next) => {

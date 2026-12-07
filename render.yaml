@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: boo-app
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    buildCommand: npm --prefix server install --omit=dev && npm --prefix client install && npm --prefix client run build
+    startCommand: node server/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: BOO_TOKEN_SECRET
+        generateValue: true
+      - key: BOO_KYC_PEPPER
+        generateValue: true
+      - key: BOO_DM_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false

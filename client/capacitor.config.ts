@@ -8,6 +8,7 @@ const config: CapacitorConfig = {
     androidScheme: 'https',
     allowNavigation: [
       'os-two-hazel.vercel.app',
+      '*.onrender.com',
       'boo.ng',
       '*.boo.ng',
     ],
