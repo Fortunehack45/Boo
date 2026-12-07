@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bookmark,
   ChevronLeft,
@@ -83,6 +84,15 @@ export function PostMediaGrid({
   const [swipeAspectRatio, setSwipeAspectRatio] = useState<string>('4 / 5');
   const [sensitiveRevealed, setSensitiveRevealed] = useState(false);
   const isSensitiveHidden = Boolean(sensitivity && sensitivity.length > 0 && !sensitiveRevealed);
+
+  useEffect(() => {
+    if (viewerIndex === null) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [viewerIndex]);
 
   const blackoutTimerRef = useRef<number | null>(null);
   const videoRefs = useRef<Array<HTMLVideoElement | null>>([]);
@@ -468,8 +478,9 @@ export function PostMediaGrid({
       )}
       </div>
 
-      {/* Full-Screen X-Style Swipeable Media Viewer */}
-      {viewerIndex !== null && (
+      {/* Full-Screen X-Style Swipeable Media Viewer (portaled to body so header/nav/FAB never overlap) */}
+      {viewerIndex !== null &&
+        createPortal(
         <div
           role="dialog"
           aria-modal="true"
@@ -480,7 +491,9 @@ export function PostMediaGrid({
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 200,
+            width: '100vw',
+            height: '100dvh',
+            zIndex: 2200,
             background: '#000000',
             display: 'flex',
             flexDirection: 'column',
@@ -801,7 +814,8 @@ export function PostMediaGrid({
               </div>
             </div>
           )}
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
