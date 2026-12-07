@@ -299,7 +299,10 @@ export function ProfileComposeModal({
         const video = document.createElement('video');
         video.muted = true;
         video.playsInline = true;
-        video.crossOrigin = 'anonymous';
+        video.setAttribute('playsinline', '');
+        if (!videoSrc.startsWith('data:') && !videoSrc.startsWith('blob:')) {
+          video.crossOrigin = 'anonymous';
+        }
         video.preload = 'auto';
         let settled = false;
         const finish = (val?: string) => {
@@ -357,6 +360,7 @@ export function ProfileComposeModal({
           finish(undefined);
         };
         video.src = videoSrc;
+        video.load();
       } catch {
         resolve(undefined);
       }

@@ -1,3 +1,7 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { z } from 'zod';
 import { decryptMessage, encryptMessage, generateId, hashSecret } from '../utils/crypto.js';
 import { inspectAudioPayload, inspectImagePayloadStrong, inspectVideoPayloadStrong } from '../utils/mediaGuard.js';
@@ -4131,7 +4135,70 @@ export function registerSocialRoutes(app, db, requireAuth) {
     return { width: 1200, height: 900, isPortrait: false };
   };
 
-  // Unique OG Preview Image for each post (first image, branded video preview, or author avatar for text-only)
+  const videoPosterCache = new Map();
+  async function extractServerVideoPosterJpeg(postId, videoUrl) {
+    if (!videoUrl || typeof videoUrl !== 'string') return null;
+    if (videoPosterCache.has(postId)) return videoPosterCache.get(postId);
+
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'boo-og-vid-')).catch(() => null);
+    if (!tmpDir) return null;
+    const outPath = path.join(tmpDir, 'cover.jpg');
+    try {
+      let inputPath = videoUrl;
+      if (videoUrl.startsWith('data:video/')) {
+        const m = videoUrl.match(/^data:video\/([a-z0-9.+-]+);base64,(.+)$/i);
+        if (!m) return null;
+        const ext = m[1].includes('webm') ? 'webm' : 'mp4';
+        inputPath = path.join(tmpDir, `in.${ext}`);
+        await fs.writeFile(inputPath, Buffer.from(m[2], 'base64'));
+      } else if (!/^https?:\/\//i.test(videoUrl)) {
+        return null;
+      }
+
+      const runFfmpeg = (seekSec) =>
+        new Promise((resolve) => {
+          execFile(
+            'ffmpeg',
+            [
+              '-y',
+              ...(seekSec > 0 ? ['-ss', String(seekSec)] : []),
+              '-i',
+              inputPath,
+              '-vframes',
+              '1',
+              '-vf',
+              "scale='min(960,iw)':-2",
+              '-q:v',
+              '3',
+              outPath,
+            ],
+            { timeout: 6500 },
+            (err) => resolve(!err)
+          );
+        });
+
+      let ok = await runFfmpeg(0.25);
+      if (!ok) ok = await runFfmpeg(0);
+      if (!ok) return null;
+
+      const buf = await fs.readFile(outPath).catch(() => null);
+      if (buf && buf.length > 200) {
+        if (videoPosterCache.size > 80) {
+          const firstKey = videoPosterCache.keys().next().value;
+          if (firstKey) videoPosterCache.delete(firstKey);
+        }
+        videoPosterCache.set(postId, buf);
+        return buf;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  // Unique OG Preview Image for each post (first image, real JPEG video cover frame, or author avatar for text-only)
   app.get('/api/og/post/:postId/image', async (req, res) => {
     const post = await loadSharePost(req.params.postId);
     if (!post) {
@@ -4147,10 +4214,16 @@ export function registerSocialRoutes(app, db, requireAuth) {
       return;
     }
 
-    // 2. Media post with video -> serve its captured JPEG video cover poster frame first
+    // 2. Media post with video -> serve stored JPEG cover poster or extract first real JPEG frame of the video
     if (firstMedia && firstMedia.type === 'video') {
       if (firstMedia.poster && sendDataUriOrRedirect(res, firstMedia.poster)) {
         return;
+      }
+      const extractedJpeg = await extractServerVideoPosterJpeg(post.id, firstMedia.url);
+      if (extractedJpeg) {
+        res.setHeader('Content-Type', 'image/jpeg');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        return res.send(extractedJpeg);
       }
       const anyImg = mediaList.find((m) => m.type === 'image');
       if (anyImg && sendDataUriOrRedirect(res, anyImg.url)) {
