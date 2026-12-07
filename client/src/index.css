@@ -46,6 +46,7 @@ a,
   --btn-primary-hover: #262A33;
   --bubble-mine-bg: #0E7C5F;
   --bubble-mine-fg: #FFFFFF;
+  --chat-card-bg: #F2F4F7;
 
   --radius-xs: 6px;
   --radius-sm: 8px;
@@ -79,6 +80,7 @@ textarea {
   --bg-canvas: #0E1116;
   --bg-subtle: #161B23;
   --bg-hover: #1E2531;
+  --chat-card-bg: #1A212C;
   --bg-dark: #E8ECF2;
   --fader-edge: rgba(14, 17, 22, 0.45);
   --fader-mid: rgba(14, 17, 22, 0.16);
@@ -1628,8 +1630,8 @@ h1, h2, h3 {
   width: 268px;
   max-width: 100%;
   border-radius: 16px;
-  background: var(--bg-canvas);
-  border: 1px solid var(--border-strong);
+  background: var(--chat-card-bg);
+  border: 1px solid var(--border-hairline);
   overflow: hidden;
   user-select: none;
   -webkit-touch-callout: none;
