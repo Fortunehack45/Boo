@@ -606,14 +606,8 @@ export function GroupChatView({
                     <div style={{ width: 28, flexShrink: 0 }} />
                   )
                 )}
-                <div
-                  className={`chat-bubble ${isMine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly ? 'media-only' : hasLinkPreview ? 'has-link-preview' : m.media_url ? 'has-media' : ''}`}
-                  style={{
-                    minWidth: 0,
-                    maxWidth: m.media_url && !isMediaOnly ? 260 : '100%',
-                  }}
-                >
-                  {!sameAsPrev && !hasLinkPreview && !isMediaOnly && !(m.media_url && !m.reply_to && isMine) && (
+                <div style={{ position: 'relative', minWidth: 0, maxWidth: '100%' }}>
+                  {!sameAsPrev && (
                     <svg
                       viewBox="0 0 9 13"
                       width="9"
@@ -625,11 +619,19 @@ export function GroupChatView({
                         ...(isMine ? { right: -7.5 } : { left: -7.5, transform: 'scaleX(-1)' }),
                         fill: isMine ? 'var(--bubble-mine-bg)' : 'var(--bg-subtle)',
                         pointerEvents: 'none',
+                        zIndex: 1,
                       }}
                     >
                       <path d="M0 0h7.4c1.15 0 1.72 1.38.92 2.2L0 11.4V0z" />
                     </svg>
                   )}
+                <div
+                  className={`chat-bubble ${isMine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly ? 'media-only' : hasLinkPreview ? 'has-link-preview' : m.media_url ? 'has-media' : ''}`}
+                  style={{
+                    minWidth: 0,
+                    maxWidth: m.media_url && !isMediaOnly ? 260 : '100%',
+                  }}
+                >
 
                   {!isMine && !sameAsPrev && !isMediaOnly && (
                     <div
@@ -775,6 +777,7 @@ export function GroupChatView({
                       ) : null}
                     </>
                   )}
+                </div>
                 </div>
                 {isMine && (
                   <Avatar

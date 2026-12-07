@@ -2045,16 +2045,8 @@ export function MessagesPanel({
                           ) : m.media_type === 'shared_post' ? (
                             renderSharedPost(m, mine, isSelected)
                           ) : (
-                            <div
-                              className={`chat-bubble ${mine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly && !m.reply_to ? 'media-only' : hasLinkPreview ? 'has-link-preview' : (m.media_type === 'image' || m.media_type === 'video') && m.media_data ? 'has-media' : ''} ${isSelected ? 'selected' : ''}`}
-                              style={{
-                                ...(isEditingThis || isHighlighted ? { boxShadow: '0 0 0 2px var(--safe-emerald)' } : {}),
-                                ...((m.media_type === 'image' || m.media_type === 'video') && m.media_data && !(isMediaOnly && !m.reply_to)
-                                  ? { maxWidth: 260 }
-                                  : {}),
-                              }}
-                            >
-                              {!sameAsPrev && !hasLinkPreview && !(isMediaOnly && !m.reply_to) && !((m.media_type === 'image' || m.media_type === 'video') && m.media_data && !m.reply_to) && (
+                            <div style={{ position: 'relative', maxWidth: '100%' }}>
+                              {!sameAsPrev && (
                                 <svg
                                   viewBox="0 0 9 13"
                                   width="9"
@@ -2066,11 +2058,21 @@ export function MessagesPanel({
                                     ...(mine ? { right: -7.5 } : { left: -7.5, transform: 'scaleX(-1)' }),
                                     fill: mine ? 'var(--bubble-mine-bg)' : 'var(--bg-subtle)',
                                     pointerEvents: 'none',
+                                    zIndex: 1,
                                   }}
                                 >
                                   <path d="M0 0h7.4c1.15 0 1.72 1.38.92 2.2L0 11.4V0z" />
                                 </svg>
                               )}
+                            <div
+                              className={`chat-bubble ${mine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly && !m.reply_to ? 'media-only' : hasLinkPreview ? 'has-link-preview' : (m.media_type === 'image' || m.media_type === 'video') && m.media_data ? 'has-media' : ''} ${isSelected ? 'selected' : ''}`}
+                              style={{
+                                ...(isEditingThis || isHighlighted ? { boxShadow: '0 0 0 2px var(--safe-emerald)' } : {}),
+                                ...((m.media_type === 'image' || m.media_type === 'video') && m.media_data && !(isMediaOnly && !m.reply_to)
+                                  ? { maxWidth: 260 }
+                                  : {}),
+                              }}
+                            >
 
                               {m.reply_to && (
                                 <div
@@ -2175,6 +2177,7 @@ export function MessagesPanel({
                                   )}
                                 </>
                               )}
+                            </div>
                             </div>
                           )}
 

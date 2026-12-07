@@ -1437,8 +1437,7 @@ h1, h2, h3 {
 }
 
 .chat-bubble.mine.grp-mid,
-.chat-bubble.mine.grp-last,
-.chat-bubble.mine.has-link-preview {
+.chat-bubble.mine.grp-last {
   border-top-right-radius: 12px;
 }
 
@@ -1451,9 +1450,16 @@ h1, h2, h3 {
 }
 
 .chat-bubble.theirs.grp-mid,
-.chat-bubble.theirs.grp-last,
-.chat-bubble.theirs.has-link-preview {
+.chat-bubble.theirs.grp-last {
   border-top-left-radius: 12px;
+}
+
+.chat-bubble.media-only.mine:not(.grp-mid):not(.grp-last) {
+  border-top-right-radius: 0;
+}
+
+.chat-bubble.media-only.theirs:not(.grp-mid):not(.grp-last) {
+  border-top-left-radius: 0;
 }
 
 .chat-card-shell {
