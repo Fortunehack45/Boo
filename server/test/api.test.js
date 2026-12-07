@@ -39,22 +39,26 @@ async function api(path, { method = 'GET', token, body } = {}) {
   return { status: res.status, data };
 }
 
-test('rejects underage (<18) registration strictly', async () => {
+test('rejects underage (<13) registration and supports worldwide location search', async () => {
   const { status, data } = await api('/api/auth/register', {
     method: 'POST',
     body: {
       email: 'minor@example.com',
-      phone: '+2348039998877',
+      phone: '+14155552671',
       password: 'Password123!',
       role: 'client',
       displayAlias: 'Underage',
       username: 'underage_user',
-      city: 'Lagos',
-      dob: '2012-05-01',
+      city: 'New York, USA',
+      dob: '2018-05-01',
     },
   });
   assert.equal(status, 403);
-  assert.match(data.error, /18\+/);
+  assert.match(data.error, /13 years old/);
+
+  const locRes = await api('/api/locations/search?q=New');
+  assert.equal(locRes.status, 200);
+  assert.ok(Array.isArray(locRes.data.locations) && locRes.data.locations.some((l) => l.includes('New York')));
 });
 
 test('registers adult user and performs privacy-minimized NIN KYC without storing plaintext NIN', async () => {

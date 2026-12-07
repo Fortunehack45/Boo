@@ -1316,12 +1316,12 @@ export default function App() {
                     onClick={async () => {
                       const next = selectedUser.kyc_status === 'VERIFIED' ? 'UNVERIFIED' : 'VERIFIED';
                       await apiRequest(`/api/admin/users/${selectedUser.id}/kyc`, { method: 'POST', body: { status: next } });
-                      showToast(`KYC set to ${next}`);
+                      showToast(`Verification status set to ${next}`);
                       setSelectedUser(null);
                       void loadAll();
                     }}
                   >
-                    {selectedUser.kyc_status === 'VERIFIED' ? 'Revoke KYC' : 'Verify KYC'}
+                    {selectedUser.kyc_status === 'VERIFIED' ? 'Revoke Verification' : 'Approve Verification'}
                   </button>
                 </div>
               </div>

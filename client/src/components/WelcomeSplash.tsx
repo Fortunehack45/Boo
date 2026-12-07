@@ -266,7 +266,7 @@ export function WelcomeSplash({ onGetStarted, onSignIn }: WelcomeSplashProps) {
       {/* Bottom Card: Subtitle + Primary Pill CTA + Secondary Sign In */}
       <footer className="welcome-splash-footer">
         <p className="welcome-splash-subtitle">
-          Verified 18+ community &amp; personal safety
+          Social community &amp; personal safety
         </p>
 
         <div className="welcome-splash-actions">

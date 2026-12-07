@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Check, Eye, EyeOff } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Eye, EyeOff, MapPin } from 'lucide-react';
 import { apiRequest, formatCompactNumber, setSessionCredentials, type AffiliatedOrg, type User } from '../api';
 import { Avatar } from './Avatar';
 import { BooLogo } from './BooLogo';
 import { Dropdown } from './Dropdown';
+import { LocationPickerModal } from './LocationPickerModal';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 
 interface OnboardingSuggestion {
@@ -56,52 +57,6 @@ const ROLE_OPTIONS = [
   { value: 'client', label: 'Personal' },
 ];
 
-// All 36 Nigerian states + FCT (Abuja) with major cities
-const NIGERIA_STATE_CITIES: Record<string, string[]> = {
-  'Abia': ['Umuahia', 'Aba', 'Ohafia'],
-  'Adamawa': ['Yola', 'Mubi', 'Jimeta'],
-  'Akwa Ibom': ['Uyo', 'Eket', 'Ikot Ekpene'],
-  'Anambra': ['Awka', 'Onitsha', 'Nnewi'],
-  'Bauchi': ['Bauchi', 'Azare', 'Misau'],
-  'Bayelsa': ['Yenagoa', 'Brass', 'Sagbama'],
-  'Benue': ['Makurdi', 'Gboko', 'Otukpo'],
-  'Borno': ['Maiduguri', 'Biu', 'Bama'],
-  'Cross River': ['Calabar', 'Ikom', 'Ogoja'],
-  'Delta': ['Asaba', 'Warri', 'Sapele', 'Ughelli'],
-  'Ebonyi': ['Abakaliki', 'Afikpo', 'Onueke'],
-  'Edo': ['Benin City', 'Auchi', 'Ekpoma'],
-  'Ekiti': ['Ado-Ekiti', 'Ikere-Ekiti', 'Oye-Ekiti'],
-  'Enugu': ['Enugu', 'Nsukka', 'Agbani'],
-  'FCT (Abuja)': ['Abuja', 'Wuse II', 'Maitama', 'Gwarinpa', 'Garki', 'Lugbe'],
-  'Gombe': ['Gombe', 'Kumo', 'Billiri'],
-  'Imo': ['Owerri', 'Orlu', 'Okigwe'],
-  'Jigawa': ['Dutse', 'Hadejia', 'Gumel'],
-  'Kaduna': ['Kaduna', 'Zaria', 'Kafanchan'],
-  'Kano': ['Kano', 'Wudil', 'Bichi'],
-  'Katsina': ['Katsina', 'Funtua', 'Daura'],
-  'Kebbi': ['Birnin Kebbi', 'Argungu', 'Yauri'],
-  'Kogi': ['Lokoja', 'Okene', 'Idah'],
-  'Kwara': ['Ilorin', 'Offa', 'Omu-Aran'],
-  'Lagos': ['Lagos', 'Victoria Island', 'Lekki', 'Ikeja', 'Yaba', 'Surulere', 'Ikoyi'],
-  'Nasarawa': ['Lafia', 'Keffi', 'Akwanga'],
-  'Niger': ['Minna', 'Suleja', 'Bida'],
-  'Ogun': ['Abeokuta', 'Sagamu', 'Ijebu Ode', 'Ota'],
-  'Ondo': ['Akure', 'Ondo City', 'Owo'],
-  'Osun': ['Osogbo', 'Ilesa', 'Ile-Ife', 'Ede'],
-  'Oyo': ['Ibadan', 'Ogbomoso', 'Oyo'],
-  'Plateau': ['Jos', 'Bukuru', 'Pankshin'],
-  'Rivers': ['Port Harcourt', 'Bonny', 'Obio-Akpor', 'Eleme'],
-  'Sokoto': ['Sokoto', 'Tambuwal', 'Gwadabawa'],
-  'Taraba': ['Jalingo', 'Wukari', 'Takum'],
-  'Yobe': ['Damaturu', 'Potiskum', 'Gashua'],
-  'Zamfara': ['Gusau', 'Kaura Namoda', 'Talata Mafara'],
-};
-
-const STATE_OPTIONS = Object.keys(NIGERIA_STATE_CITIES).map((state) => ({
-  value: state,
-  label: state,
-}));
-
 export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: AuthViewProps) {
   const [mode, setMode] = useState<'login' | 'register'>(initialMode ?? 'login');
   const [regStep, setRegStep] = useState<1 | 2 | 3 | 4>(1);
@@ -131,23 +86,12 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
   const [regUsername, setRegUsername] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPhone, setRegPhone] = useState('');
-  const [regState, setRegState] = useState('Lagos');
-  const [regCity, setRegCity] = useState('Lagos');
-  const [regDob, setRegDob] = useState('1996-05-15');
+  const [regLocation, setRegLocation] = useState('');
+  const [regLocationPickerOpen, setRegLocationPickerOpen] = useState(false);
+  const [regDob, setRegDob] = useState('2000-01-01');
   const [regPassword, setRegPassword] = useState('');
   const [regSafePin, setRegSafePin] = useState('2468');
   const [regDuressPin, setRegDuressPin] = useState('9110');
-
-  const cityOptions = (NIGERIA_STATE_CITIES[regState] || ['Lagos']).map((c) => ({
-    value: c,
-    label: c,
-  }));
-
-  const handleStateChange = (nextState: string) => {
-    setRegState(nextState);
-    const cities = NIGERIA_STATE_CITIES[nextState] || [];
-    setRegCity(cities[0] || nextState);
-  };
 
   const handleLogin = async (loginEmail = email, loginPassword = password) => {
     setLoading(true);
@@ -265,8 +209,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
     setLoading(true);
     setError(null);
     try {
-      const stateLabel = regState === 'FCT (Abuja)' ? 'Abuja FCT' : regState;
-      const preciseLocation = regCity === regState ? `${regCity}, Nigeria` : `${regCity}, ${stateLabel}, Nigeria`;
+      const cleanLoc = regLocation.trim();
       const res = await apiRequest<{ token: string; user: User }>('/api/auth/register', {
         method: 'POST',
         auth: false,
@@ -278,8 +221,8 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
           sex: regSex,
           displayAlias: regAlias.trim(),
           username: regUsername.trim().toLowerCase(),
-          city: regCity,
-          preciseLocation,
+          city: cleanLoc ? cleanLoc.split(',')[0].trim() : '',
+          preciseLocation: cleanLoc,
           dob: regDob,
           safePin: regSafePin,
           duressPin: regDuressPin,
@@ -478,7 +421,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
             </h1>
             <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
               {mode === 'login'
-                ? 'Verified 18+ community & personal safety'
+                ? 'Social community & personal safety'
                 : regStep === 1
                   ? 'Step 1 of 2 · Tell us about yourself'
                   : 'Step 2 of 2 · Login & safety PINs'}
@@ -771,33 +714,44 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                   />
                 </div>
 
-                <div className="grid-2" style={{ gap: 10 }}>
-                  <div className="field" style={{ gap: 6 }}>
-                    <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                      State (Nigeria)
-                    </label>
-                    <Dropdown
-                      id="dd-reg-state"
-                      title="Select State"
-                      searchable
-                      value={regState}
-                      options={STATE_OPTIONS}
-                      onChange={handleStateChange}
-                    />
-                  </div>
-                  <div className="field" style={{ gap: 6 }}>
-                    <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                      City
-                    </label>
-                    <Dropdown
-                      id="dd-reg-city"
-                      title="Select City"
-                      value={regCity}
-                      options={cityOptions}
-                      onChange={setRegCity}
-                      alignRight
-                    />
-                  </div>
+                <div className="field" style={{ gap: 6 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                    Location (optional)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setRegLocationPickerOpen(true)}
+                    className="row-between"
+                    style={{
+                      width: '100%',
+                      height: 46,
+                      padding: '0 14px',
+                      borderRadius: 11,
+                      background: 'var(--bg-subtle)',
+                      border: '1px solid var(--border-hairline)',
+                      fontSize: 15,
+                      color: regLocation ? 'var(--ink-primary)' : 'var(--ink-tertiary)',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <span className="row" style={{ gap: 8, minWidth: 0, overflow: 'hidden' }}>
+                      <MapPin size={15} color="var(--safe-emerald)" style={{ flexShrink: 0 }} />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {regLocation || 'Search city or type anything (e.g. Earth)'}
+                      </span>
+                    </span>
+                    <ChevronRight size={16} color="var(--ink-tertiary)" style={{ flexShrink: 0 }} />
+                  </button>
+                  <LocationPickerModal
+                    open={regLocationPickerOpen}
+                    initialValue={regLocation}
+                    onCancel={() => setRegLocationPickerOpen(false)}
+                    onDone={(loc) => {
+                      setRegLocation(loc);
+                      setRegLocationPickerOpen(false);
+                    }}
+                  />
                 </div>
 
                 <div className="field" style={{ gap: 6 }}>
@@ -818,7 +772,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
 
                 <div className="field" style={{ gap: 6 }}>
                   <label htmlFor="reg-dob" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                    Date of birth (18+ required)
+                    Date of birth
                   </label>
                   <input
                     id="reg-dob"

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { LocationPickerModal } from './LocationPickerModal';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -123,6 +124,8 @@ export function ProfilePanel({
   const [editAlias, setEditAlias] = useState('');
   const [editUsername, setEditUsername] = useState('');
   const [editBio, setEditBio] = useState('');
+  const [editLocation, setEditLocation] = useState('');
+  const [locationPickerOpen, setLocationPickerOpen] = useState(false);
   const [editAvatar, setEditAvatar] = useState('preset:emerald');
   const [editWebsite, setEditWebsite] = useState('');
   const [editShape, setEditShape] = useState<'auto' | 'circle' | 'square'>('auto');
@@ -274,6 +277,7 @@ export function ProfilePanel({
       setEditAlias(data.profile.display_alias);
       setEditUsername(data.profile.username);
       setEditBio(data.profile.bio || '');
+      setEditLocation(data.profile.precise_location || data.profile.city || '');
       setEditAvatar(data.profile.avatar_url || 'preset:emerald');
       setEditBanner(data.profile.banner_url || 'banner:lagos-dusk');
       setEditing(true);
@@ -326,6 +330,7 @@ export function ProfilePanel({
     setEditAlias(data.profile.display_alias);
     setEditUsername(data.profile.username);
     setEditBio(data.profile.bio);
+    setEditLocation(data.profile.precise_location || data.profile.city || '');
     setEditWebsite(data.profile.website_url || '');
     setEditShape(data.profile.avatar_shape || 'auto');
     setEditAvatar(data.profile.avatar_url || 'preset:emerald');
@@ -400,6 +405,7 @@ export function ProfilePanel({
           displayAlias: editAlias,
           username: editUsername.toLowerCase().trim(),
           bio: editBio,
+          preciseLocation: editLocation,
           websiteUrl: editWebsite,
           profileLinks: [],
           ...(isOrgProfile ? { avatarShape: editShape } : {}),
@@ -1731,12 +1737,12 @@ export function ProfilePanel({
                       </>
                     ) : profile.kyc_status === 'VERIFIED' ? (
                       <>
-                        This account is <strong>18+ identity verified</strong> on Boo.
+                        This account is <strong>verified</strong> on Boo.
                       </>
                     ) : profile.kyc_status === 'PENDING' ? (
-                      <>@{profile.username} has submitted 18+ identity verification and is under review.</>
+                      <>@{profile.username} has sent a verification request to Boo Admin and is under review.</>
                     ) : (
-                      <>@{profile.username} has not completed 18+ identity verification yet.</>
+                      <>@{profile.username} is not verified yet.</>
                     )}
                   </div>
                 </div>
@@ -2631,26 +2637,49 @@ export function ProfilePanel({
                     <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
                       Location
                     </label>
-                    <div
-                      className="row"
+                    <button
+                      type="button"
+                      onClick={() => setLocationPickerOpen(true)}
+                      className="row-between"
                       style={{
+                        width: '100%',
                         gap: 8,
                         height: 46,
                         padding: '0 14px',
                         borderRadius: 10,
                         background: 'var(--bg-subtle)',
                         border: '1px solid var(--border-hairline)',
-                        fontSize: 14.5,
-                        color: 'var(--ink-secondary)',
+                        fontSize: 15,
+                        color: editLocation ? 'var(--ink-primary)' : 'var(--ink-tertiary)',
+                        cursor: 'pointer',
+                        textAlign: 'left',
                       }}
                     >
-                      <MapPin size={15} color="var(--safe-emerald)" style={{ flexShrink: 0 }} />
-                      <span>{profile.precise_location || profile.city}</span>
-                    </div>
+                      <span className="row" style={{ gap: 8, minWidth: 0, overflow: 'hidden' }}>
+                        <MapPin size={15} color="var(--safe-emerald)" style={{ flexShrink: 0 }} />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {editLocation || 'Add your location (e.g. New York, Earth)'}
+                        </span>
+                      </span>
+                      <ChevronRight size={16} color="var(--ink-tertiary)" style={{ flexShrink: 0 }} />
+                    </button>
                     <span className="muted" style={{ fontSize: 12 }}>
-                      Auto-verified from your device location in Settings.
+                      Search any place worldwide or type anything you like.
                     </span>
                   </div>
+                  {locationPickerOpen &&
+                    createPortal(
+                      <LocationPickerModal
+                        open={locationPickerOpen}
+                        initialValue={editLocation}
+                        onCancel={() => setLocationPickerOpen(false)}
+                        onDone={(loc) => {
+                          setEditLocation(loc);
+                          setLocationPickerOpen(false);
+                        }}
+                      />,
+                      document.body
+                    )}
 
                   <div
                     className="field"

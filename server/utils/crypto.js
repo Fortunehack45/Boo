@@ -120,7 +120,7 @@ export function generateShareToken() {
   return crypto.randomBytes(16).toString('base64url');
 }
 
-export function isAdult18Plus(dobStr) {
+export function isAtLeastAge(dobStr, minAge = 13) {
   const dob = new Date(dobStr);
   if (Number.isNaN(dob.getTime())) return false;
   const today = new Date();
@@ -129,7 +129,15 @@ export function isAdult18Plus(dobStr) {
   if (m < 0 || (m === 0 && today.getUTCDate() < dob.getUTCDate())) {
     age -= 1;
   }
-  return age >= 18;
+  return age >= minAge;
+}
+
+export function isAtLeast13(dobStr) {
+  return isAtLeastAge(dobStr, 13);
+}
+
+export function isAdult18Plus(dobStr) {
+  return isAtLeastAge(dobStr, 18);
 }
 
 function deriveAesKey(secret) {

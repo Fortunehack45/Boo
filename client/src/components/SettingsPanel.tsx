@@ -952,7 +952,7 @@ export function SettingsPanel({
             {([
               { id: 'everyone', label: 'Everyone', desc: 'Anyone on Boo can message you.' },
               { id: 'following', label: 'People you follow', desc: 'Only accounts you follow or subscribe to.' },
-              { id: 'verified', label: 'Verified accounts only', desc: 'Only 18+ verified users and verified organizations.' },
+              { id: 'verified', label: 'Verified accounts only', desc: 'Only verified users and verified organizations.' },
             ] as const).map((opt) => {
               const active = optMsgPrivacy === opt.id;
               return (
@@ -1190,7 +1190,7 @@ export function SettingsPanel({
     const kycLabel = isOrgVerified
       ? 'Verified Organization'
       : user.kyc_status === 'VERIFIED'
-        ? 'Verified 18+'
+        ? 'Verified'
         : user.kyc_status === 'PENDING'
           ? 'Pending Review'
           : 'Not verified';
@@ -1544,7 +1544,7 @@ export function SettingsPanel({
         <span className="row" style={{ gap: 12 }}>
           <ShieldCheck size={18} color="var(--ink-secondary)" style={{ flexShrink: 0 }} />
           <span style={{ fontWeight: 500, fontSize: 15, color: 'var(--ink-primary)' }}>
-            Identity verification (18+)
+            Account verification
           </span>
         </span>
         <span className="row" style={{ gap: 6, fontSize: 13 }}>

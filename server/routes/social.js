@@ -2143,6 +2143,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
     displayAlias: z.string().trim().min(2, 'Display name must be 2–15 characters').max(15, 'Display name must be at most 15 characters').optional(),
     username: z.string().regex(USERNAME_REGEX, 'Username must be 3-15 lowercase letters, numbers, or underscores').optional(),
     bio: z.string().max(300).optional(),
+    location: z.string().max(80).optional(),
+    preciseLocation: z.string().max(80).optional(),
     avatarUrl: z.string().max(5_000_000).optional(),
     bannerUrl: z.string().max(5_000_000).optional(),
     websiteUrl: z.string().max(200).optional(),
@@ -2236,10 +2238,19 @@ export function registerSocialRoutes(app, db, requireAuth) {
       `, generateId(), req.user.id, current.username, nextUsername, new Date().toISOString());
     }
 
+    const hasLocationUpdate = d.preciseLocation !== undefined || d.location !== undefined;
+    const rawLocation = d.preciseLocation !== undefined ? d.preciseLocation : d.location;
+    const nextPreciseLocation = hasLocationUpdate
+      ? String(rawLocation || '').trim().slice(0, 80)
+      : current.precise_location;
+    const nextCity = hasLocationUpdate
+      ? (nextPreciseLocation ? nextPreciseLocation.split(',')[0].trim().slice(0, 80) : '')
+      : current.city;
+
     await db.run(`
       UPDATE users
       SET display_alias = ?, username = ?, username_change_count = ?,
-          bio = ?, avatar_url = ?, banner_url = ?,
+          bio = ?, city = ?, precise_location = ?, avatar_url = ?, banner_url = ?,
           website_url = ?, profile_links = ?, avatar_shape = ?
       WHERE id = ?
     `, 
@@ -2247,6 +2258,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
       nextUsername,
       nextChangeCount,
       d.bio !== undefined ? d.bio.trim() : current.bio,
+      nextCity,
+      nextPreciseLocation,
       d.avatarUrl !== undefined ? d.avatarUrl.trim() : current.avatar_url,
       d.bannerUrl !== undefined ? d.bannerUrl.trim() : current.banner_url,
       nextWebsite,
@@ -2263,6 +2276,87 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     if (updated && (!updated.phone || updated.phone.startsWith('unset:'))) updated.phone = '';
     res.json({ user: updated });
+  });
+
+  // Worldwide location autocomplete (curated global places + live OpenStreetMap Nominatim lookup)
+  const WORLD_LOCATIONS = [
+    'New York, USA', 'New York, NY', 'Sydney, New South Wales', 'New Orleans, LA',
+    'New Jersey, USA', 'Auckland, New Zealand', 'Newark, NJ', 'New Hampshire, USA',
+    'New Haven, CT', 'Newark, DE', 'New Brunswick, NJ', 'Newcastle Upon Tyne, England',
+    'Newton, MA', 'Newport News, VA', 'New Mexico, USA', 'New Delhi, India',
+    'London, England', 'Los Angeles, CA', 'San Francisco, CA', 'Chicago, IL',
+    'Miami, FL', 'Atlanta, GA', 'Houston, TX', 'Austin, TX', 'Seattle, WA',
+    'Boston, MA', 'Washington, DC', 'Las Vegas, NV', 'Toronto, Canada',
+    'Vancouver, Canada', 'Montreal, Canada', 'Paris, France', 'Berlin, Germany',
+    'Amsterdam, Netherlands', 'Madrid, Spain', 'Barcelona, Spain', 'Rome, Italy',
+    'Milan, Italy', 'Zurich, Switzerland', 'Dublin, Ireland', 'Stockholm, Sweden',
+    'Tokyo, Japan', 'Osaka, Japan', 'Seoul, South Korea', 'Singapore',
+    'Hong Kong', 'Bangkok, Thailand', 'Dubai, UAE', 'Abu Dhabi, UAE',
+    'Riyadh, Saudi Arabia', 'Doha, Qatar', 'Istanbul, Turkey',
+    'Lagos, Nigeria', 'Abuja, Nigeria', 'Port Harcourt, Nigeria', 'Ibadan, Nigeria',
+    'Accra, Ghana', 'Nairobi, Kenya', 'Cape Town, South Africa', 'Johannesburg, South Africa',
+    'Cairo, Egypt', 'Casablanca, Morocco', 'Kigali, Rwanda',
+    'Mumbai, India', 'Bengaluru, India', 'Melbourne, Australia', 'Brisbane, Australia',
+    'São Paulo, Brazil', 'Rio de Janeiro, Brazil', 'Mexico City, Mexico',
+    'Buenos Aires, Argentina', 'Bogotá, Colombia', 'Kingston, Jamaica',
+    'Earth', 'Worldwide', 'Everywhere',
+  ];
+  const locSearchCache = new Map();
+
+  app.get('/api/locations/search', async (req, res) => {
+    const q = String(req.query.q || '').trim().slice(0, 80);
+    const qLower = q.toLowerCase();
+    if (!qLower) {
+      return res.json({ locations: WORLD_LOCATIONS.slice(0, 15) });
+    }
+    const localMatches = WORLD_LOCATIONS.filter((loc) => loc.toLowerCase().includes(qLower));
+    const cached = locSearchCache.get(qLower);
+    if (cached && Date.now() - cached.ts < 10 * 60_000) {
+      return res.json({ locations: cached.locations });
+    }
+    const merged = [...localMatches];
+    const seen = new Set(merged.map((m) => m.toLowerCase()));
+    if (q.length >= 2) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2200);
+        const resp = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=12&q=${encodeURIComponent(q)}`,
+          {
+            signal: controller.signal,
+            headers: { 'User-Agent': 'BooSocial/1.0 (+https://boo.ng)', Accept: 'application/json' },
+          }
+        );
+        clearTimeout(timer);
+        if (resp.ok) {
+          const items = await resp.json();
+          if (Array.isArray(items)) {
+            for (const item of items) {
+              const addr = item?.address || {};
+              const primary = addr.city || addr.town || addr.village || addr.municipality || addr.state || item?.name || '';
+              const secondary = addr.state && addr.state !== primary
+                ? addr.state
+                : (addr.country || '');
+              const country = addr.country && addr.country !== primary && addr.country !== secondary ? addr.country : '';
+              const formatted = [primary, secondary || country].filter(Boolean).join(', ').trim();
+              if (formatted && !seen.has(formatted.toLowerCase())) {
+                seen.add(formatted.toLowerCase());
+                merged.push(formatted);
+              }
+            }
+          }
+        }
+      } catch {
+        // Fallback silently to curated global list
+      }
+    }
+    const result = merged.slice(0, 18);
+    locSearchCache.set(qLower, { ts: Date.now(), locations: result });
+    if (locSearchCache.size > 300) {
+      const oldestKey = locSearchCache.keys().next().value;
+      if (oldestKey) locSearchCache.delete(oldestKey);
+    }
+    return res.json({ locations: result });
   });
 
   // Free Follow / Unfollow toggle (Works for both Members & Creators)
@@ -5025,7 +5119,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
     }
 
     const title = `${user.display_alias} (@${user.username}) on Boo`;
-    const desc = (user.bio || '').trim() || `${user.display_alias} · ${user.precise_location || user.city || 'Nigeria'} on Boo`;
+    const locPart = (user.precise_location || user.city || '').trim();
+    const desc = (user.bio || '').trim() || (locPart ? `${user.display_alias} · ${locPart} on Boo` : `${user.display_alias} on Boo`);
     const ogImageUrl = `${origin}/api/og/profile/${encodeURIComponent(user.username)}/image`;
     const androidIntentUrl = `intent://u/${encodeURIComponent(user.username)}#Intent;scheme=boo;package=ng.boo.app;S.browser_fallback_url=${encodeURIComponent(webUrl)};end`;
 

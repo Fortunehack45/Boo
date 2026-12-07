@@ -10,7 +10,7 @@ import {
   verifyToken,
   generateId,
   generateShareToken,
-  isAdult18Plus,
+  isAtLeast13,
 } from './utils/crypto.js';
 import { createAuthMiddleware } from './middleware/auth.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
@@ -37,7 +37,7 @@ import { registerDraftsRoutes } from './routes/drafts.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const NG_PHONE_REGEX = /^\+234[789][01]\d{8}$/;
+const INTL_PHONE_REGEX = /^\+[1-9]\d{6,14}$/;
 
 function isProductionRuntime() {
   return (
@@ -212,8 +212,8 @@ export function createApp(db, options = {}) {
     phone: z.preprocess(
       (v) => (v == null ? '' : v),
       z.string().trim().refine(
-        (v) => !v || NG_PHONE_REGEX.test(v),
-        'Use Nigerian E.164 format, e.g. +2348031234567'
+        (v) => !v || INTL_PHONE_REGEX.test(v),
+        'Use international E.164 format, e.g. +14155552671 or +2348031234567'
       )
     ),
     password: z.string().min(8, 'Password must be at least 8 characters'),
@@ -224,10 +224,10 @@ export function createApp(db, options = {}) {
       /^[a-z0-9_]{3,15}$/,
       'Username must be 3-15 lowercase letters, numbers, or underscores'
     ),
-    city: z.string().min(2).max(40).default('Lagos'),
-    preciseLocation: z.string().min(2).max(100).optional(),
+    city: z.string().max(80).optional().default(''),
+    preciseLocation: z.string().max(100).optional(),
     bio: z.string().max(300).optional().default(''),
-    dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format'),
+    dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format').optional().default('2000-01-01'),
     safePin: z.string().regex(/^\d{4,6}$/, 'Safe PIN must be 4-6 digits').optional().default('2468'),
     duressPin: z.string().regex(/^\d{4,6}$/, 'Duress PIN must be 4-6 digits').optional().default('9110'),
   });
@@ -238,15 +238,15 @@ export function createApp(db, options = {}) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid registration data' });
     }
     const data = parsed.data;
-    if (!isAdult18Plus(data.dob)) {
-      return res.status(403).json({ error: 'Strict 18+ requirement: You must be at least 18 years old.' });
+    if (data.dob && !isAtLeast13(data.dob)) {
+      return res.status(403).json({ error: 'You must be at least 13 years old to create an account on Boo.' });
     }
     if (data.safePin === data.duressPin) {
       return res.status(400).json({ error: 'Safe PIN and Silent Duress PIN must be different.' });
     }
 
     const baseHandle = (data.username || data.displayAlias.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'member').slice(0, 18);
-    let finalUsername = (baseHandle.length >= 3 ? baseHandle : `${baseHandle}_ng`).toLowerCase();
+    let finalUsername = (baseHandle.length >= 3 ? baseHandle : `${baseHandle}_boo`).toLowerCase();
     if (data.username && (await db.get('SELECT id FROM users WHERE lower(username) = ?', finalUsername))) {
       return res.status(409).json({ error: 'That @username is already taken.' });
     }
@@ -266,7 +266,8 @@ export function createApp(db, options = {}) {
     const id = generateId();
     const storedPhone = cleanPhone || null;
     const now = new Date().toISOString();
-    const preciseLoc = (data.preciseLocation || `${data.city.trim()}, Nigeria`).trim();
+    const preciseLoc = (data.preciseLocation ?? data.city ?? '').trim();
+    const storedCity = (data.city || preciseLoc.split(',')[0] || '').trim().slice(0, 80);
     await db.run(`
       INSERT INTO users (
         id, email, phone, password_hash, role, sex, display_alias, username, username_change_count,
@@ -275,7 +276,7 @@ export function createApp(db, options = {}) {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'preset:emerald', 'banner:lagos-dusk', ?, 'UNVERIFIED', ?, ?, ?, ?, ?)
     `, 
       id, data.email.toLowerCase(), storedPhone, hashSecret(data.password), data.role, data.sex,
-      data.displayAlias.trim(), finalUsername, data.city.trim(), preciseLoc, data.bio.trim(), data.dob,
+      data.displayAlias.trim(), finalUsername, storedCity, preciseLoc, data.bio.trim(), data.dob,
       hashSecret(data.safePin), hashSecret(data.duressPin), data.safePin && data.duressPin ? 1 : 0, now, now
     );
 
@@ -552,13 +553,17 @@ export function createApp(db, options = {}) {
   });
 
   // ---------------------------------------------------------------------------
-  // 2. IDENTITY & AGE VERIFICATION (KYC — NDPA 2023 PRIVACY-MINIMIZED)
+  // 2. ACCOUNT VERIFICATION REQUESTS (ADMIN REVIEWED)
   // ---------------------------------------------------------------------------
   const kycSchema = z.object({
-    documentType: z.enum(['NIN', 'DRIVERS_LICENSE', 'INTL_PASSPORT', 'VOTERS_CARD']),
-    documentNumber: z.string().min(6).max(24),
-    selfieLivenessConfirmed: z.literal(true, { errorMap: () => ({ message: 'Liveness check confirmation is required.' }) }),
-    consentNdpa: z.literal(true, { errorMap: () => ({ message: 'NDPA 2023 data processing consent is required.' }) }),
+    category: z.string().trim().min(2).max(40).optional(),
+    reason: z.string().trim().max(500).optional().default(''),
+    referenceUrl: z.string().trim().max(240).optional().default(''),
+    // Optional legacy document fields (kept for backward compatibility)
+    documentType: z.enum(['NIN', 'DRIVERS_LICENSE', 'INTL_PASSPORT', 'VOTERS_CARD', 'VERIFICATION_REQUEST', 'CREATOR', 'PUBLIC_FIGURE', 'BRAND', 'COMMUNITY', 'JOURNALIST', 'DEVELOPER']).optional(),
+    documentNumber: z.string().min(4).max(32).optional(),
+    selfieLivenessConfirmed: z.boolean().optional().default(true),
+    consentNdpa: z.boolean().optional().default(true),
     sandboxAutoApprove: z.boolean().optional().default(false),
   });
 
@@ -567,9 +572,16 @@ export function createApp(db, options = {}) {
   app.post('/api/kyc/submit', requireAuth, sensitiveLimiter, async (req, res) => {
     const parsed = kycSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid KYC payload' });
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid verification request payload' });
     }
-    const { documentType, documentNumber, sandboxAutoApprove } = parsed.data;
+    const {
+      category,
+      reason,
+      referenceUrl,
+      documentType,
+      documentNumber,
+      sandboxAutoApprove,
+    } = parsed.data;
     if (sandboxAutoApprove && !allowKycSandbox) {
       await logSecurityEvent(db, {
         eventType: 'KYC_MANIPULATION_ATTEMPT',
@@ -578,18 +590,23 @@ export function createApp(db, options = {}) {
         req,
         detail: { endpoint: '/api/kyc/submit', field: 'sandboxAutoApprove' },
       });
-      return res.status(403).json({ error: 'Sandbox KYC auto-approval is disabled in production.' });
-    }
-    const cleanNum = documentNumber.replace(/[\s-]/g, '');
-    if (documentType === 'NIN' && !/^\d{11}$/.test(cleanNum)) {
-      return res.status(400).json({ error: 'Nigerian NIN must be exactly 11 digits.' });
+      return res.status(403).json({ error: 'Sandbox verification auto-approval is disabled in production.' });
     }
 
-    const docHash = hashDocumentNumber(documentType, cleanNum);
-    const last4 = cleanNum.slice(-4);
+    const resolvedType = (documentType || category || 'VERIFICATION_REQUEST').toUpperCase().slice(0, 32);
+    const cleanNum = (documentNumber || '').replace(/[\s-]/g, '');
+    if (resolvedType === 'NIN' && cleanNum && !/^\d{11}$/.test(cleanNum)) {
+      return res.status(400).json({ error: 'NIN must be exactly 11 digits.' });
+    }
+
     const now = new Date().toISOString();
     const kycId = generateId();
-    const providerRef = allowKycSandbox ? `prembly_sandbox_${kycId.slice(0, 8)}` : `boo_kyc_${kycId.slice(0, 8)}`;
+    const docHash = cleanNum
+      ? hashDocumentNumber(resolvedType, cleanNum)
+      : hashDocumentNumber(resolvedType, `${req.user.id}:${kycId}`);
+    const last4 = cleanNum ? cleanNum.slice(-4) : kycId.slice(-4);
+    const summaryText = [reason, referenceUrl].filter(Boolean).join(' · ').slice(0, 180);
+    const providerRef = summaryText || (allowKycSandbox ? `boo_req_${kycId.slice(0, 8)}` : `boo_verify_${kycId.slice(0, 8)}`);
     const nextStatus = sandboxAutoApprove && allowKycSandbox ? 'VERIFIED' : 'PENDING';
 
     await db.run(`
@@ -598,8 +615,8 @@ export function createApp(db, options = {}) {
         selfie_liveness_token, consent_ndpa_at, provider_ref, status, submitted_at, reviewed_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
-      kycId, req.user.id, documentType, docHash, last4,
-      `liveness_${kycId.slice(0, 8)}`, now, providerRef, nextStatus, now,
+      kycId, req.user.id, resolvedType, docHash, last4,
+      `req_${kycId.slice(0, 8)}`, now, providerRef, nextStatus, now,
       nextStatus === 'VERIFIED' ? now : null
     );
 
@@ -614,12 +631,12 @@ export function createApp(db, options = {}) {
       kyc,
       kyc_status: nextStatus,
       message: nextStatus === 'VERIFIED'
-        ? 'Identity verified via sandbox provider. Raw ID number was hashed and discarded.'
-        : 'Verification submitted for review. Raw ID number was hashed and discarded.',
+        ? 'Account verified.'
+        : 'Verification request sent to Boo Admin for review.',
     });
   });
 
-  // Sandbox helper to approve pending KYC (strictly disabled in production)
+  // Sandbox helper to approve pending verification (strictly disabled in production)
   app.post('/api/kyc/sandbox-approve', requireAuth, sensitiveLimiter, async (req, res) => {
     if (!allowKycSandbox) {
       await logSecurityEvent(db, {
@@ -629,12 +646,12 @@ export function createApp(db, options = {}) {
         req,
         detail: { endpoint: '/api/kyc/sandbox-approve' },
       });
-      return res.status(403).json({ error: 'Sandbox KYC approval is disabled in production.' });
+      return res.status(403).json({ error: 'Sandbox verification approval is disabled in production.' });
     }
     const now = new Date().toISOString();
     const latest = await db.get('SELECT id FROM kyc_submissions WHERE user_id = ? ORDER BY submitted_at DESC LIMIT 1', req.user.id);
     if (!latest) {
-      return res.status(404).json({ error: 'No KYC submission found to approve.' });
+      return res.status(404).json({ error: 'No verification request found to approve.' });
     }
     await db.run(`UPDATE kyc_submissions SET status = 'VERIFIED', reviewed_at = ? WHERE id = ?`, now, latest.id);
     await db.run(`UPDATE users SET kyc_status = 'VERIFIED' WHERE id = ?`, req.user.id);
@@ -647,7 +664,7 @@ export function createApp(db, options = {}) {
   const contactSchema = z.object({
     name: z.string().min(2).max(60),
     relationship: z.string().min(2).max(40),
-    phone: z.string().regex(NG_PHONE_REGEX, 'Use Nigerian E.164 format, e.g. +2348031234567'),
+    phone: z.string().regex(INTL_PHONE_REGEX, 'Use international E.164 format, e.g. +14155552671 or +2348031234567'),
     channelSms: z.boolean().default(true),
     channelWhatsapp: z.boolean().default(true),
     isPrimary: z.boolean().default(false),

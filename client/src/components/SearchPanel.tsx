@@ -90,14 +90,18 @@ function saveRecentSearches(items: RecentSearchItem[]) {
 }
 
 const NG_LOCATION_OPTIONS = [
-  { value: '', label: 'All Nigeria' },
-  { value: 'Lagos', label: 'Lagos State' },
-  { value: 'Victoria Island', label: 'Victoria Island, Lagos' },
-  { value: 'Lekki', label: 'Lekki, Lagos' },
-  { value: 'Ikoyi', label: 'Ikoyi, Lagos' },
-  { value: 'Abuja', label: 'Abuja FCT' },
-  { value: 'Wuse II', label: 'Wuse II, Abuja' },
-  { value: 'Port Harcourt', label: 'Port Harcourt, Rivers' },
+  { value: '', label: 'Worldwide' },
+  { value: 'New York', label: 'New York, USA' },
+  { value: 'London', label: 'London, UK' },
+  { value: 'Lagos', label: 'Lagos, Nigeria' },
+  { value: 'Abuja', label: 'Abuja, Nigeria' },
+  { value: 'Toronto', label: 'Toronto, Canada' },
+  { value: 'Dubai', label: 'Dubai, UAE' },
+  { value: 'Tokyo', label: 'Tokyo, Japan' },
+  { value: 'Paris', label: 'Paris, France' },
+  { value: 'Accra', label: 'Accra, Ghana' },
+  { value: 'Nairobi', label: 'Nairobi, Kenya' },
+  { value: 'Earth', label: 'Earth' },
 ];
 
 interface TrendingHashtagItem {
@@ -500,7 +504,7 @@ export function SearchPanel({
               onChange={setLocation}
               compact
               inline
-              ariaLabel="Filter by Nigerian location"
+              ariaLabel="Filter by location"
             />
             <button
               id="btn-verified-only"
@@ -508,7 +512,7 @@ export function SearchPanel({
               className={`btn btn-sm ${verifiedOnly ? 'btn-safe' : 'btn-secondary'}`}
               onClick={() => setVerifiedOnly((v) => !v)}
             >
-              <VerifiedBadge size={14} /> Verified 18+
+              <VerifiedBadge size={14} /> Verified
             </button>
           </div>
         )}
@@ -539,7 +543,7 @@ export function SearchPanel({
             className={`underline-tab ${exploreTab === 'nigeria' ? 'active' : ''}`}
             onClick={() => setExploreTab('nigeria')}
           >
-            Nigeria
+            Worldwide
           </button>
           <button
             id="explore-tab-people"
@@ -782,7 +786,7 @@ export function SearchPanel({
                 suggestions.users.length === 0 &&
                 !loadingSuggestions && (
                   <div className="section-pad muted" style={{ fontSize: 13.5, textAlign: 'center' }}>
-                    Try searching for people, #hashtags, or locations in Nigeria.
+                    Try searching for people, #hashtags, or locations worldwide.
                   </div>
                 )}
             </>
@@ -1023,7 +1027,7 @@ export function SearchPanel({
                       <div className="row-between" style={{ gap: 10, alignItems: 'flex-start' }}>
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div className="muted" style={{ fontSize: 12 }}>
-                            {idx + 1} · {h.top_location ? `Trending in ${h.top_location.split(',')[0]}` : 'Trending in Nigeria'}
+                            {idx + 1} · {h.top_location ? `Trending in ${h.top_location.split(',')[0]}` : 'Trending worldwide'}
                           </div>
                           <div style={{ fontSize: 15, fontWeight: 700, marginTop: 2, color: 'var(--ink-primary)' }}>
                             #{h.tag}
@@ -1139,7 +1143,7 @@ export function SearchPanel({
           )}
           {exploreTab === 'trending' && (
             <div>
-              <div className="list-section-label">Nigeria trends</div>
+              <div className="list-section-label">Worldwide trends</div>
               {trendingHashtags.length === 0 && hasLoaded ? (
                 <div className="section-pad muted" style={{ fontSize: 13.5 }}>
                   No trending hashtags yet — include #hashtags in posts to start a trend.
@@ -1154,7 +1158,7 @@ export function SearchPanel({
                     <div className="row-between" style={{ gap: 10, alignItems: 'flex-start' }}>
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div className="muted" style={{ fontSize: 12 }}>
-                          {idx + 1} · {h.top_location ? `Trending in ${h.top_location.split(',')[0]}` : 'Trending in Nigeria'}
+                          {idx + 1} · {h.top_location ? `Trending in ${h.top_location.split(',')[0]}` : 'Trending worldwide'}
                         </div>
                         <div style={{ fontSize: 15.5, fontWeight: 700, marginTop: 2, color: 'var(--ink-primary)' }}>
                           #{h.tag}
@@ -1207,7 +1211,7 @@ export function SearchPanel({
                       <div className="row-between" style={{ gap: 10, alignItems: 'flex-start' }}>
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div className="muted" style={{ fontSize: 12 }}>
-                            {idx + 1} · Location · Nigeria
+                            {idx + 1} · Location · Worldwide
                           </div>
                           <div style={{ fontSize: 15, fontWeight: 700, marginTop: 2, color: 'var(--ink-primary)' }}>
                             {loc.location}
@@ -1248,7 +1252,7 @@ export function SearchPanel({
                     onChange={setLocation}
                     compact
                     inline
-                    ariaLabel="Filter by Nigerian location"
+                    ariaLabel="Filter by location"
                   />
                 </div>
                 <button
@@ -1257,7 +1261,7 @@ export function SearchPanel({
                   style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                   onClick={() => setVerifiedOnly((v) => !v)}
                 >
-                  <VerifiedBadge size={14} /> Verified 18+
+                  <VerifiedBadge size={14} /> Verified
                 </button>
               </div>
 
@@ -1288,7 +1292,7 @@ export function SearchPanel({
                 </>
               )}
 
-              <div className="list-section-label">Latest across Nigeria</div>
+              <div className="list-section-label">Latest worldwide</div>
               {posts.map((post) => (
                 <PostCard
                   key={`ng-post-${post.id}`}
@@ -1337,7 +1341,7 @@ export function SearchPanel({
                   className={`btn btn-sm ${verifiedOnly ? 'btn-safe' : 'btn-secondary'}`}
                   onClick={() => setVerifiedOnly((v) => !v)}
                 >
-                  <VerifiedBadge size={14} /> Verified 18+
+                  <VerifiedBadge size={14} /> Verified
                 </button>
               </div>
               {users.length === 0 && hasLoaded ? (

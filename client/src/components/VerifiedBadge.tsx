@@ -108,7 +108,7 @@ export function VerifiedBadge({ size = 14, isOrg = false, className }: VerifiedB
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
-      aria-label="Verified 18+"
+      aria-label="Verified"
       role="img"
       style={{ display: 'inline-block', verticalAlign: 'middle', flexShrink: 0 }}
     >

@@ -82,7 +82,7 @@ export function ContactsPanel({ contacts, logs, onRefresh, onToast }: ContactsPa
           <div className="card-subtle" style={{ textAlign: 'center', padding: 20 }}>
             <div style={{ fontWeight: 600 }}>No trusted contacts yet</div>
             <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
-              Add at least one trusted friend or family member in Nigeria to activate SOS alerts.
+              Add at least one trusted friend or family member to activate SOS alerts.
             </p>
           </div>
         ) : (
@@ -108,7 +108,7 @@ export function ContactsPanel({ contacts, logs, onRefresh, onToast }: ContactsPa
                 </button>
               </div>
               <div className="row-wrap" style={{ marginTop: 10 }}>
-                {c.channel_sms === 1 && <span className="badge badge-neutral"><Phone size={11} /> SMS (Termii)</span>}
+                {c.channel_sms === 1 && <span className="badge badge-neutral"><Phone size={11} /> SMS</span>}
                 {c.channel_whatsapp === 1 && <span className="badge badge-neutral"><MessageSquare size={11} /> WhatsApp</span>}
               </div>
             </div>
@@ -125,7 +125,7 @@ export function ContactsPanel({ contacts, logs, onRefresh, onToast }: ContactsPa
             <div className="grid-2">
               <div className="field">
                 <label htmlFor="contact-name">Full Name</label>
-                <input id="contact-name" className="input" placeholder="e.g. Chidinma O." value={name} onChange={(e) => setName(e.target.value)} required />
+                <input id="contact-name" className="input" placeholder="e.g. Alex Morgan" value={name} onChange={(e) => setName(e.target.value)} required />
               </div>
               <div className="field">
                 <label htmlFor="contact-rel">Relationship</label>
@@ -133,8 +133,8 @@ export function ContactsPanel({ contacts, logs, onRefresh, onToast }: ContactsPa
               </div>
             </div>
             <div className="field">
-              <label htmlFor="contact-phone">Nigerian Phone (+234...)</label>
-              <input id="contact-phone" className="input mono" placeholder="+2348023334455" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+              <label htmlFor="contact-phone">Phone Number (international format)</label>
+              <input id="contact-phone" className="input mono" placeholder="+14155552671" value={phone} onChange={(e) => setPhone(e.target.value)} required />
             </div>
             <div className="row-wrap" style={{ gap: 14, fontSize: 13 }}>
               <label className="row" style={{ gap: 6, cursor: 'pointer' }}>
