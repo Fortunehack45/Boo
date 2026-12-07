@@ -311,7 +311,7 @@ export function CommunityDetailView({
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      style={{ height: 26, fontSize: 12, color: '#10B981', padding: '0 4px' }}
+                      style={{ height: 26, fontSize: 12, color: '#10B981', padding: '0 6px', border: 'none', background: 'transparent' }}
                       onClick={() => {
                         setBioDraft(community.description || '');
                         setEditingBio(true);
@@ -322,7 +322,7 @@ export function CommunityDetailView({
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      style={{ height: 26, fontSize: 12, color: '#10B981', padding: '0 4px' }}
+                      style={{ height: 26, fontSize: 12, color: '#10B981', padding: '0 6px', border: 'none', background: 'transparent' }}
                       onClick={openCommunitySettings}
                     >
                       <Settings size={12} /> Rules &amp; settings
