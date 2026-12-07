@@ -2045,8 +2045,16 @@ export function MessagesPanel({
                           ) : m.media_type === 'shared_post' ? (
                             renderSharedPost(m, mine, isSelected)
                           ) : (
+                            (() => {
+                              const hasTopMedia =
+                                !m.reply_to &&
+                                (isMediaOnly ||
+                                  hasLinkPreview ||
+                                  ((m.media_type === 'image' || m.media_type === 'video') && Boolean(m.media_data)));
+                              const useMediaTail = !sameAsPrev && hasTopMedia;
+                              return (
                             <div style={{ position: 'relative', maxWidth: '100%' }}>
-                              {!sameAsPrev && (
+                              {!sameAsPrev && !hasTopMedia && (
                                 <svg
                                   viewBox="0 0 9 13"
                                   width="9"
@@ -2065,7 +2073,7 @@ export function MessagesPanel({
                                 </svg>
                               )}
                             <div
-                              className={`chat-bubble ${mine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly && !m.reply_to ? 'media-only' : hasLinkPreview ? 'has-link-preview' : (m.media_type === 'image' || m.media_type === 'video') && m.media_data ? 'has-media' : ''} ${isSelected ? 'selected' : ''}`}
+                              className={`chat-bubble ${mine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly && !m.reply_to ? 'media-only' : hasLinkPreview ? 'has-link-preview' : (m.media_type === 'image' || m.media_type === 'video') && m.media_data ? 'has-media' : ''} ${useMediaTail ? (mine ? 'media-tail-mine' : 'media-tail-theirs') : ''} ${isSelected ? 'selected' : ''}`}
                               style={{
                                 ...(isEditingThis || isHighlighted ? { boxShadow: '0 0 0 2px var(--safe-emerald)' } : {}),
                                 ...((m.media_type === 'image' || m.media_type === 'video') && m.media_data && !(isMediaOnly && !m.reply_to)
@@ -2179,6 +2187,8 @@ export function MessagesPanel({
                               )}
                             </div>
                             </div>
+                              );
+                            })()
                           )}
 
                           {showMetaRow && (

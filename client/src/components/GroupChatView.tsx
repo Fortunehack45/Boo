@@ -606,8 +606,15 @@ export function GroupChatView({
                     <div style={{ width: 28, flexShrink: 0 }} />
                   )
                 )}
+                {(() => {
+                  const hasTopMedia =
+                    !m.reply_to &&
+                    (isMine || isMediaOnly) &&
+                    (isMediaOnly || hasLinkPreview || Boolean(m.media_url));
+                  const useMediaTail = !sameAsPrev && hasTopMedia;
+                  return (
                 <div style={{ position: 'relative', minWidth: 0, maxWidth: '100%' }}>
-                  {!sameAsPrev && (
+                  {!sameAsPrev && !hasTopMedia && (
                     <svg
                       viewBox="0 0 9 13"
                       width="9"
@@ -626,7 +633,7 @@ export function GroupChatView({
                     </svg>
                   )}
                 <div
-                  className={`chat-bubble ${isMine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly ? 'media-only' : hasLinkPreview ? 'has-link-preview' : m.media_url ? 'has-media' : ''}`}
+                  className={`chat-bubble ${isMine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly ? 'media-only' : hasLinkPreview ? 'has-link-preview' : m.media_url ? 'has-media' : ''} ${useMediaTail ? (isMine ? 'media-tail-mine' : 'media-tail-theirs') : ''}`}
                   style={{
                     minWidth: 0,
                     maxWidth: m.media_url && !isMediaOnly ? 260 : '100%',
@@ -779,6 +786,8 @@ export function GroupChatView({
                   )}
                 </div>
                 </div>
+                  );
+                })()}
                 {isMine && (
                   <Avatar
                     name={currentUser.display_alias}

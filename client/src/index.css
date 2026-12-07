@@ -1462,6 +1462,134 @@ h1, h2, h3 {
   border-top-left-radius: 0;
 }
 
+/* Media / link-preview first-in-group bubbles: mask the media itself into the curved tip */
+.chat-bubble.media-tail-mine {
+  border-radius: 0 !important;
+  margin-right: -8px;
+  padding-right: 8px;
+  -webkit-mask-image:
+    linear-gradient(#000, #000),
+    linear-gradient(#000, #000),
+    linear-gradient(#000, #000),
+    radial-gradient(circle 12px at 100% 100%, #000 98%, transparent 100%),
+    radial-gradient(circle 12px at 100% 0, #000 98%, transparent 100%),
+    radial-gradient(circle 12px at 0 0, #000 98%, transparent 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 13'%3E%3Cpath d='M0 0h7.4c1.15 0 1.72 1.38.92 2.2L0 11.4V0z' fill='%23000'/%3E%3C/svg%3E");
+  -webkit-mask-position:
+    left 0 top 12px,
+    left 12px top 0,
+    left 12px bottom 0,
+    left 0 top 0,
+    left 0 bottom 0,
+    right 8px bottom 0,
+    right 0 top 0;
+  -webkit-mask-size:
+    calc(100% - 8px) calc(100% - 24px),
+    calc(100% - 20px) 12px,
+    calc(100% - 32px) 12px,
+    12px 12px,
+    12px 12px,
+    12px 12px,
+    9px 13px;
+  -webkit-mask-repeat: no-repeat;
+  mask-image:
+    linear-gradient(#000, #000),
+    linear-gradient(#000, #000),
+    linear-gradient(#000, #000),
+    radial-gradient(circle 12px at 100% 100%, #000 98%, transparent 100%),
+    radial-gradient(circle 12px at 100% 0, #000 98%, transparent 100%),
+    radial-gradient(circle 12px at 0 0, #000 98%, transparent 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 13'%3E%3Cpath d='M0 0h7.4c1.15 0 1.72 1.38.92 2.2L0 11.4V0z' fill='%23000'/%3E%3C/svg%3E");
+  mask-position:
+    left 0 top 12px,
+    left 12px top 0,
+    left 12px bottom 0,
+    left 0 top 0,
+    left 0 bottom 0,
+    right 8px bottom 0,
+    right 0 top 0;
+  mask-size:
+    calc(100% - 8px) calc(100% - 24px),
+    calc(100% - 20px) 12px,
+    calc(100% - 32px) 12px,
+    12px 12px,
+    12px 12px,
+    12px 12px,
+    9px 13px;
+  mask-repeat: no-repeat;
+}
+
+.chat-bubble.media-tail-mine > img,
+.chat-bubble.media-tail-mine > div,
+.chat-bubble.media-tail-mine > a {
+  width: calc(100% + 8px);
+  max-width: none !important;
+}
+
+.chat-bubble.media-tail-theirs {
+  border-radius: 0 !important;
+  margin-left: -8px;
+  padding-left: 8px;
+  -webkit-mask-image:
+    linear-gradient(#000, #000),
+    linear-gradient(#000, #000),
+    linear-gradient(#000, #000),
+    radial-gradient(circle 12px at 0 100%, #000 98%, transparent 100%),
+    radial-gradient(circle 12px at 0 0, #000 98%, transparent 100%),
+    radial-gradient(circle 12px at 100% 0, #000 98%, transparent 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 13'%3E%3Cpath d='M9 0H1.6C.45 0-.12 1.38.68 2.2L9 11.4V0z' fill='%23000'/%3E%3C/svg%3E");
+  -webkit-mask-position:
+    right 0 top 12px,
+    left 8px top 0,
+    left 20px bottom 0,
+    right 0 top 0,
+    right 0 bottom 0,
+    left 8px bottom 0,
+    left 0 top 0;
+  -webkit-mask-size:
+    calc(100% - 8px) calc(100% - 24px),
+    calc(100% - 20px) 12px,
+    calc(100% - 32px) 12px,
+    12px 12px,
+    12px 12px,
+    12px 12px,
+    9px 13px;
+  -webkit-mask-repeat: no-repeat;
+  mask-image:
+    linear-gradient(#000, #000),
+    linear-gradient(#000, #000),
+    linear-gradient(#000, #000),
+    radial-gradient(circle 12px at 0 100%, #000 98%, transparent 100%),
+    radial-gradient(circle 12px at 0 0, #000 98%, transparent 100%),
+    radial-gradient(circle 12px at 100% 0, #000 98%, transparent 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 13'%3E%3Cpath d='M9 0H1.6C.45 0-.12 1.38.68 2.2L9 11.4V0z' fill='%23000'/%3E%3C/svg%3E");
+  mask-position:
+    right 0 top 12px,
+    left 8px top 0,
+    left 20px bottom 0,
+    right 0 top 0,
+    right 0 bottom 0,
+    left 8px bottom 0,
+    left 0 top 0;
+  mask-size:
+    calc(100% - 8px) calc(100% - 24px),
+    calc(100% - 20px) 12px,
+    calc(100% - 32px) 12px,
+    12px 12px,
+    12px 12px,
+    12px 12px,
+    9px 13px;
+  mask-repeat: no-repeat;
+}
+
+.chat-bubble.media-tail-theirs > img,
+.chat-bubble.media-tail-theirs > div,
+.chat-bubble.media-tail-theirs > a {
+  width: calc(100% + 8px);
+  margin-left: -8px;
+  max-width: none !important;
+}
+
 .chat-card-shell {
   width: 268px;
   max-width: 100%;
