@@ -43,6 +43,7 @@ import {
   getRealDevicePosition,
   getSavedAccounts,
   getStoredToken,
+  getAccountAccessToken,
   logoutSession,
   MAX_SAVED_ACCOUNTS,
   removeSavedAccount,
@@ -362,7 +363,7 @@ export default function App() {
   // Fetch unread notification counts for other saved accounts (for sidebar + accounts sheet badges)
   useEffect(() => {
     if (!user?.id) return;
-    const others = savedAccounts.filter((a) => a.id !== user.id && a.token);
+    const others = savedAccounts.filter((a) => a.id !== user.id);
     if (others.length === 0) {
       setOtherAccountUnreads({});
       return;
@@ -374,8 +375,10 @@ export default function App() {
       await Promise.all(
         others.map(async (acct) => {
           try {
+            const acctToken = await getAccountAccessToken(acct.id);
+            if (!acctToken) return;
             const res = await fetch(`${apiBase}/api/notifications`, {
-              headers: { Authorization: `Bearer ${acct.token}` },
+              headers: { Authorization: `Bearer ${acctToken}` },
             });
             if (!res.ok) return;
             const data = (await res.json()) as {

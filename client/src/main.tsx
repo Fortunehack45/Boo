@@ -249,7 +249,7 @@ if (typeof window !== 'undefined') {
 // Never let native-storage restore block the first paint: render as soon as it finishes or after 2.5s.
 const withTimeout = (p: Promise<unknown>, ms: number) =>
   Promise.race([p.catch(() => undefined), new Promise((r) => window.setTimeout(r, ms))]);
-void withTimeout(hydrateStoredToken(), 2500).finally(() => {
+void withTimeout(hydrateStoredToken(), 5000).finally(() => {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BooErrorBoundary>

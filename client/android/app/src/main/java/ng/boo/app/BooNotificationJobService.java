@@ -20,8 +20,10 @@ import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
@@ -36,6 +38,7 @@ public class BooNotificationJobService extends JobService {
   public static final String PREFS_NAME = "boo_bg_notify";
   public static final String KEY_API_BASE = "api_base";
   public static final String KEY_AUTH_TOKEN = "auth_token";
+  public static final String KEY_NOTIFY_RT = "notify_rt";
   public static final String KEY_SEEN_IDS = "seen_ids";
   public static final String KEY_NEEDS_SEED = "needs_seed";
   public static final String NOTIF_CHANNEL_ID = "boo_alerts_v1";
@@ -140,13 +143,67 @@ public class BooNotificationJobService extends JobService {
     return "notifications";
   }
 
-  public static void fetchAndShow(Context context) {
+  private static String refreshNotifyAccessToken(Context context, String apiBase) {
+    try {
+      String rt = BooSecureStorage.getString(context, KEY_NOTIFY_RT);
+      if (rt == null || rt.isEmpty()) return "";
+      String refreshUrl = apiBase.replaceAll("/+$", "") + "/api/auth/refresh";
+      HttpURLConnection conn = (HttpURLConnection) new URL(refreshUrl).openConnection();
+      conn.setRequestMethod("POST");
+      conn.setConnectTimeout(10000);
+      conn.setReadTimeout(10000);
+      conn.setDoOutput(true);
+      conn.setRequestProperty("Content-Type", "application/json");
+      conn.setRequestProperty("Accept", "application/json");
+      conn.setRequestProperty("X-Boo-Platform", "android");
+      JSONObject body = new JSONObject();
+      body.put("refreshToken", rt);
+      body.put("setActive", false);
+      byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+      try (OutputStream os = conn.getOutputStream()) {
+        os.write(bytes);
+      }
+      int code = conn.getResponseCode();
+      if (code < 200 || code >= 300) {
+        conn.disconnect();
+        return "";
+      }
+      BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+      StringBuilder sb = new StringBuilder();
+      String line;
+      while ((line = reader.readLine()) != null) {
+        sb.append(line);
+      }
+      reader.close();
+      conn.disconnect();
+      JSONObject resp = new JSONObject(sb.toString());
+      String newAccess = resp.optString("token", "");
+      String newRefresh = resp.optString("refreshToken", "");
+      if (!newAccess.isEmpty()) {
+        BooSecureStorage.putString(context, KEY_AUTH_TOKEN, newAccess);
+      }
+      if (!newRefresh.isEmpty()) {
+        BooSecureStorage.putString(context, KEY_NOTIFY_RT, newRefresh);
+      }
+      return newAccess;
+    } catch (Exception ignored) {
+      return "";
+    }
+  }
+
+  public static synchronized void fetchAndShow(Context context) {
     try {
       SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
       String apiBase = prefs.getString(KEY_API_BASE, "");
+      if (apiBase == null || apiBase.isEmpty()) {
+        return;
+      }
       String token = BooSecureStorage.getString(context, KEY_AUTH_TOKEN);
       if (token == null) token = "";
-      if (apiBase == null || apiBase.isEmpty() || token == null || token.isEmpty()) {
+      if (token.isEmpty()) {
+        token = refreshNotifyAccessToken(context, apiBase);
+      }
+      if (token.isEmpty()) {
         return;
       }
 
@@ -166,6 +223,18 @@ public class BooNotificationJobService extends JobService {
       conn.setRequestProperty("Accept", "application/json");
 
       int code = conn.getResponseCode();
+      if (code == 401) {
+        conn.disconnect();
+        String refreshed = refreshNotifyAccessToken(context, apiBase);
+        if (refreshed.isEmpty()) return;
+        conn = (HttpURLConnection) new URL(endpoint).openConnection();
+        conn.setRequestMethod("GET");
+        conn.setConnectTimeout(10000);
+        conn.setReadTimeout(10000);
+        conn.setRequestProperty("Authorization", "Bearer " + refreshed);
+        conn.setRequestProperty("Accept", "application/json");
+        code = conn.getResponseCode();
+      }
       if (code < 200 || code >= 300) {
         conn.disconnect();
         return;

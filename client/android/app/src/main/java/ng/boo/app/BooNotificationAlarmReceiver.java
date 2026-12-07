@@ -26,8 +26,8 @@ public class BooNotificationAlarmReceiver extends BroadcastReceiver {
       Context.MODE_PRIVATE
     );
     String token = BooSecureStorage.getString(context, BooNotificationJobService.KEY_AUTH_TOKEN);
-    if (token == null) token = "";
-    if (token == null || token.isEmpty()) {
+    String notifyRt = BooSecureStorage.getString(context, BooNotificationJobService.KEY_NOTIFY_RT);
+    if ((token == null || token.isEmpty()) && (notifyRt == null || notifyRt.isEmpty())) {
       return;
     }
 

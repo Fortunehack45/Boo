@@ -5,8 +5,10 @@ import {
   apiRequest,
   formatCompactNumber,
   formatRelativeTime,
+  getAccountAccessToken,
   getPublicOrigin,
   getSavedAccounts,
+  refreshAccountAccessToken,
   type FeedPost,
   type PostComment,
   type PostMediaItem,
@@ -700,16 +702,33 @@ export function PostDetailView({
         parentCommentId: focusedNode ? focusedNode.id : null,
         mediaItems: replyMedia,
       };
-      if (replyAsAccount && replyAsAccount.id !== currentUser.id && replyAsAccount.token) {
+      if (replyAsAccount && replyAsAccount.id !== currentUser.id) {
+        let acctToken = await getAccountAccessToken(replyAsAccount.id);
+        if (!acctToken) {
+          throw new Error(`Session expired for @${replyAsAccount.username}. Switch to that account to sign in again.`);
+        }
         const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-        const resp = await fetch(`${apiBase}/api/posts/${postId}/comments`, {
+        let resp = await fetch(`${apiBase}/api/posts/${postId}/comments`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${replyAsAccount.token}`,
+            Authorization: `Bearer ${acctToken}`,
           },
           body: JSON.stringify(payload),
         });
+        if (resp.status === 401) {
+          acctToken = await refreshAccountAccessToken(replyAsAccount.id);
+          if (acctToken) {
+            resp = await fetch(`${apiBase}/api/posts/${postId}/comments`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${acctToken}`,
+              },
+              body: JSON.stringify(payload),
+            });
+          }
+        }
         if (!resp.ok) {
           const errData = (await resp.json().catch(() => ({}))) as { error?: string };
           throw new Error(errData.error || 'Failed to post reply.');
@@ -1883,7 +1902,7 @@ export function PostDetailView({
                 affiliated_org: currentUser.affiliated_org || null,
                 token: '',
               },
-              ...savedAccounts.filter((a) => a.id !== currentUser.id && a.token),
+              ...savedAccounts.filter((a) => a.id !== currentUser.id),
             ];
             const isExpanded = replyExpanded || replyDraft.trim().length > 0 || replyMedia.length > 0;
 

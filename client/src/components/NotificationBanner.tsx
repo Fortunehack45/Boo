@@ -20,9 +20,12 @@ interface AndroidNotifyBridge {
   showNotification: (id: string, type: string, title: string, body: string, route: string) => void;
   requestPermission?: () => void;
   syncSession?: (apiBase: string, authToken: string) => void;
+  syncNotifyRefreshToken?: (refreshToken: string) => void;
   clearSession?: () => void;
   markSeen?: (csvIds: string) => void;
 }
+
+let lastProvisionedNotifyForToken: string | null = null;
 
 export function syncAndroidNotificationSession(apiBase: string, authToken: string | null) {
   const win = window as unknown as { AndroidNotify?: AndroidNotifyBridge };
@@ -30,7 +33,28 @@ export function syncAndroidNotificationSession(apiBase: string, authToken: strin
   try {
     if (authToken && apiBase) {
       win.AndroidNotify.syncSession?.(apiBase, authToken);
+      if (win.AndroidNotify.syncNotifyRefreshToken && lastProvisionedNotifyForToken !== authToken) {
+        lastProvisionedNotifyForToken = authToken;
+        const cleanBase = apiBase.replace(/\/+$/, '');
+        void fetch(`${cleanBase}/api/auth/notify-session`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+            'X-Boo-Platform': 'android',
+          },
+          body: '{}',
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data?.refreshToken) {
+              win.AndroidNotify?.syncNotifyRefreshToken?.(String(data.refreshToken));
+            }
+          })
+          .catch(() => {});
+      }
     } else {
+      lastProvisionedNotifyForToken = null;
       win.AndroidNotify.clearSession?.();
     }
   } catch {

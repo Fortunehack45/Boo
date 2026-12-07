@@ -249,8 +249,17 @@ public class MainActivity extends BridgeActivity {
     }
 
     @JavascriptInterface
+    public void syncNotifyRefreshToken(String refreshToken) {
+      if (refreshToken == null || refreshToken.isEmpty()) return;
+      BooSecureStorage.putString(MainActivity.this, BooNotificationJobService.KEY_NOTIFY_RT, refreshToken);
+      BooNotificationJobService.schedule(MainActivity.this);
+      BooNotificationAlarmReceiver.scheduleNext(MainActivity.this, 5_000L);
+    }
+
+    @JavascriptInterface
     public void clearSession() {
       BooSecureStorage.remove(MainActivity.this, BooNotificationJobService.KEY_AUTH_TOKEN);
+      BooSecureStorage.remove(MainActivity.this, BooNotificationJobService.KEY_NOTIFY_RT);
       getSharedPreferences(BooNotificationJobService.PREFS_NAME, MODE_PRIVATE)
         .edit()
         .remove(BooNotificationJobService.KEY_AUTH_TOKEN)

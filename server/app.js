@@ -19,10 +19,12 @@ import {
   clearRefreshCookie,
   extractRefreshToken,
   issueSession,
+  removeAccountFromVaultCookie,
   revokeAllUserSessions,
   revokeSession,
   rotateSession,
   setRefreshCookie,
+  upsertAccountVaultCookie,
 } from './services/sessionService.js';
 import { dispatchToTrustedContacts } from './services/notifier.js';
 import { runOverdueCheck } from './services/escalation.js';
@@ -292,6 +294,7 @@ export function createApp(db, options = {}) {
 
     const session = await issueSession(db, { user: { id, role: data.role }, req });
     setRefreshCookie(res, session.refreshToken, req);
+    upsertAccountVaultCookie(res, req, id, session.refreshToken);
     return res.status(201).json({
       token: session.accessToken,
       refreshToken: session.refreshToken,
@@ -320,6 +323,7 @@ export function createApp(db, options = {}) {
 
     const session = await issueSession(db, { user: { id: row.id, role: row.role }, req });
     setRefreshCookie(res, session.refreshToken, req);
+    upsertAccountVaultCookie(res, req, row.id, session.refreshToken);
     const { password_hash, safe_pin_hash, duress_pin_hash, ...user } = row;
     user.safety_pins_configured = Boolean(row.safety_pins_configured);
     if (!user.phone || user.phone.startsWith('unset:')) user.phone = '';
@@ -342,17 +346,49 @@ export function createApp(db, options = {}) {
 
   app.post('/api/auth/refresh', authLimiter, async (req, res) => {
     const rawRefreshToken = extractRefreshToken(req);
+    const setActive = req.body?.setActive !== false;
+    const requestedAccountId = typeof req.body?.accountUserId === 'string' ? req.body.accountUserId.trim() : '';
     const result = await rotateSession(db, { rawRefreshToken, req });
     if (result.error) {
-      clearRefreshCookie(res, req);
+      if (requestedAccountId) {
+        removeAccountFromVaultCookie(res, req, requestedAccountId);
+      } else if (setActive) {
+        clearRefreshCookie(res, req);
+      }
       return res.status(result.status || 401).json({ error: result.error });
     }
-    setRefreshCookie(res, result.session.refreshToken, req);
+    if (setActive) {
+      setRefreshCookie(res, result.session.refreshToken, req);
+    }
+    upsertAccountVaultCookie(res, req, result.user.id, result.session.refreshToken);
     return res.json({
       token: result.session.accessToken,
       refreshToken: result.session.refreshToken,
       expiresIn: result.session.expiresIn,
       sessionId: result.session.sessionId,
+      user: {
+        id: result.user.id,
+        username: result.user.username,
+        role: result.user.role,
+      },
+    });
+  });
+
+  // Dedicated background notification session (Android JobService/AlarmManager) so background
+  // notification polling refreshes independently without racing against UI refresh-token rotation.
+  app.post('/api/auth/notify-session', requireAuth, async (req, res) => {
+    const session = await issueSession(db, {
+      user: { id: req.user.id, role: req.user.role },
+      req: {
+        ...req,
+        body: { ...(req.body || {}), deviceLabel: 'Boo Android Notifications' },
+      },
+    });
+    return res.json({
+      token: session.accessToken,
+      refreshToken: session.refreshToken,
+      expiresIn: session.expiresIn,
+      sessionId: session.sessionId,
     });
   });
 
@@ -371,6 +407,7 @@ export function createApp(db, options = {}) {
     }
     const session = await issueSession(db, { user: { id: row.id, role: row.role }, req });
     setRefreshCookie(res, session.refreshToken, req);
+    upsertAccountVaultCookie(res, req, row.id, session.refreshToken);
     await logSecurityEvent(db, {
       eventType: 'SESSION_MIGRATED',
       severity: 'info',
@@ -395,11 +432,15 @@ export function createApp(db, options = {}) {
     const header = req.headers.authorization || '';
     const access = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
     const payload = verifyToken(access);
+    const targetUserId = payload?.sub || (typeof req.body?.accountUserId === 'string' ? req.body.accountUserId.trim() : null);
     await revokeSession(db, {
       sessionId: payload?.sid || null,
       rawRefreshToken: rawRefreshToken || null,
-      userId: payload?.sub || null,
+      userId: targetUserId,
     });
+    if (targetUserId) {
+      removeAccountFromVaultCookie(res, req, targetUserId);
+    }
     clearRefreshCookie(res, req);
     return res.json({ ok: true });
   });

@@ -679,9 +679,12 @@ export const MAX_SAVED_ACCOUNTS = 10;
 
 // Short-lived access token lives strictly in JS memory (never persisted to localStorage or plaintext Preferences)
 let memoryAccessToken: string | null = null;
-// In-memory map of accountId -> refreshToken for active web session switching (never written to localStorage)
+// In-memory maps of accountId -> tokens for active session switching & Reply-As (never written to localStorage)
 const memoryAccountRefreshTokens = new Map<string, string>();
-let inflightRefresh: Promise<string | null> | null = null;
+const memoryAccountAccessTokens = new Map<string, string>();
+const inflightAccountRefreshes = new Map<string, Promise<string | null>>();
+let pendingStorageWrite: Promise<void> = Promise.resolve();
+let inflightHydration: Promise<void> | null = null;
 
 interface BooSecureStoragePluginInterface {
   get(opts: { key: string }): Promise<{ value: string | null }>;
@@ -772,20 +775,32 @@ function persistSavedAccountsMetadata(accounts: SavedAccount[]) {
 
 export function setSessionCredentials(accessToken: string | null, refreshToken?: string | null, userId?: string | null) {
   memoryAccessToken = accessToken || null;
-  if (refreshToken && userId) {
-    memoryAccountRefreshTokens.set(userId, refreshToken);
-  }
-  void getNativeSecureStorage().then(async (store) => {
-    if (!store) return;
-    if (refreshToken) {
-      await store.set({ key: 'active_refresh_token', value: refreshToken }).catch(() => {});
-      if (userId) {
-        await store.set({ key: `account_rt_${userId}`, value: refreshToken }).catch(() => {});
-      }
-    } else if (accessToken === null) {
-      await store.remove({ key: 'active_refresh_token' }).catch(() => {});
+  if (userId) {
+    if (accessToken) {
+      memoryAccountAccessTokens.set(userId, accessToken);
+    } else {
+      memoryAccountAccessTokens.delete(userId);
     }
-  });
+    if (refreshToken) {
+      memoryAccountRefreshTokens.set(userId, refreshToken);
+    } else if (accessToken === null) {
+      memoryAccountRefreshTokens.delete(userId);
+    }
+  }
+  pendingStorageWrite = pendingStorageWrite
+    .then(async () => {
+      const store = await getNativeSecureStorage();
+      if (!store) return;
+      if (refreshToken) {
+        await store.set({ key: 'active_refresh_token', value: refreshToken }).catch(() => {});
+        if (userId) {
+          await store.set({ key: `account_rt_${userId}`, value: refreshToken }).catch(() => {});
+        }
+      } else if (accessToken === null) {
+        await store.remove({ key: 'active_refresh_token' }).catch(() => {});
+      }
+    })
+    .catch(() => {});
 }
 
 export function setStoredToken(token: string | null) {
@@ -838,11 +853,20 @@ function buildUrl(path: string) {
   return path.startsWith('/') && API_BASE ? `${API_BASE}${path}` : path;
 }
 
-export async function refreshAccessToken(explicitRefreshToken?: string | null, accountUserId?: string | null): Promise<string | null> {
-  if (!explicitRefreshToken && inflightRefresh) return inflightRefresh;
+export async function refreshAccessToken(
+  explicitRefreshToken?: string | null,
+  accountUserId?: string | null,
+  setActive = true
+): Promise<string | null> {
+  const inflightKey = `${accountUserId || '__active__'}:${setActive ? '1' : '0'}`;
+  if (!explicitRefreshToken) {
+    const existing = inflightAccountRefreshes.get(inflightKey);
+    if (existing) return existing;
+  }
 
   const task = (async () => {
     try {
+      await pendingStorageWrite.catch(() => {});
       let rt = explicitRefreshToken || null;
       const store = await getNativeSecureStorage();
       if (!rt && store) {
@@ -861,28 +885,56 @@ export async function refreshAccessToken(explicitRefreshToken?: string | null, a
           'Content-Type': 'application/json',
           'X-Boo-Platform': store ? 'android' : 'web',
         },
-        body: JSON.stringify(rt ? { refreshToken: rt } : {}),
+        body: JSON.stringify({
+          ...(rt ? { refreshToken: rt } : {}),
+          ...(accountUserId ? { accountUserId } : {}),
+          setActive,
+        }),
       });
       if (!res.ok) return null;
       const data = await res.json().catch(() => ({}));
       if (data?.token) {
-        setSessionCredentials(data.token, data.refreshToken || null, accountUserId || null);
+        const resolvedUserId = accountUserId || data?.user?.id || null;
+        if (setActive) {
+          setSessionCredentials(data.token, data.refreshToken || null, resolvedUserId);
+        } else if (resolvedUserId) {
+          memoryAccountAccessTokens.set(resolvedUserId, String(data.token));
+          if (data.refreshToken) {
+            memoryAccountRefreshTokens.set(resolvedUserId, String(data.refreshToken));
+            if (store) {
+              pendingStorageWrite = pendingStorageWrite
+                .then(() => store.set({ key: `account_rt_${resolvedUserId}`, value: String(data.refreshToken) }).catch(() => {}))
+                .catch(() => {});
+            }
+          }
+        }
         return String(data.token);
       }
       return null;
     } catch {
       return null;
     } finally {
-      if (!explicitRefreshToken) inflightRefresh = null;
+      if (!explicitRefreshToken) inflightAccountRefreshes.delete(inflightKey);
     }
   })();
 
-  if (!explicitRefreshToken) inflightRefresh = task;
+  if (!explicitRefreshToken) inflightAccountRefreshes.set(inflightKey, task);
   return task;
 }
 
+export async function getAccountAccessToken(accountId: string): Promise<string | null> {
+  const cached = memoryAccountAccessTokens.get(accountId);
+  if (cached) return cached;
+  return refreshAccessToken(null, accountId, false);
+}
+
+export async function refreshAccountAccessToken(accountId: string): Promise<string | null> {
+  memoryAccountAccessTokens.delete(accountId);
+  return refreshAccessToken(null, accountId, false);
+}
+
 export async function switchToSavedAccount(accountId: string): Promise<boolean> {
-  const fresh = await refreshAccessToken(null, accountId);
+  const fresh = await refreshAccessToken(null, accountId, true);
   return Boolean(fresh);
 }
 
@@ -913,7 +965,9 @@ export async function logoutSession(userId?: string | null): Promise<void> {
  * 3. Permanently scrubs all plaintext tokens from localStorage and Capacitor Preferences.
  * 4. Otherwise restores session via POST /api/auth/refresh (Keystore on Android / HttpOnly cookie on Web).
  */
-export async function hydrateStoredToken(): Promise<void> {
+export function hydrateStoredToken(): Promise<void> {
+  if (inflightHydration) return inflightHydration;
+  inflightHydration = (async () => {
   try {
     const store = await getNativeSecureStorage();
     const legacyPrefs = await getLegacyNativePrefs();
@@ -1004,7 +1058,11 @@ export async function hydrateStoredToken(): Promise<void> {
     await refreshAccessToken();
   } catch {
     // Never trap startup in an endless loading screen
+  } finally {
+    inflightHydration = null;
   }
+  })();
+  return inflightHydration;
 }
 
 export class ApiError extends Error {
@@ -1020,6 +1078,9 @@ export async function apiRequest<T>(
   options: { method?: string; body?: unknown; auth?: boolean; idempotencyKey?: string; _retried?: boolean } = {}
 ): Promise<T> {
   const { method = 'GET', body, auth = true, idempotencyKey, _retried = false } = options;
+  if (auth && !getStoredToken() && inflightHydration) {
+    await inflightHydration.catch(() => {});
+  }
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (idempotencyKey) {
     headers['Idempotency-Key'] = idempotencyKey;

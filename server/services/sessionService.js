@@ -15,42 +15,91 @@ const IS_PROD =
   process.env.NODE_ENV === 'production' ||
   Boolean(process.env.VERCEL);
 
-export function setRefreshCookie(res, refreshToken, req) {
+const VAULT_COOKIE_NAME = 'boo_rt_vault';
+
+function buildCookieAttrs(req, maxAgeSec) {
   const isHttps =
     IS_PROD ||
     req?.secure ||
     req?.headers?.['x-forwarded-proto'] === 'https';
-  const maxAgeSec = REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60;
-  const parts = [
-    `${REFRESH_COOKIE_NAME}=${encodeURIComponent(refreshToken)}`,
+  const attrs = [
     'HttpOnly',
     'Path=/api/auth',
     `Max-Age=${maxAgeSec}`,
     isHttps ? 'SameSite=None' : 'SameSite=Lax',
   ];
-  if (isHttps) parts.push('Secure');
+  if (isHttps) attrs.push('Secure');
+  return attrs;
+}
+
+export function readVaultMap(req) {
+  try {
+    const cookies = parseCookies(req?.headers?.cookie || '');
+    const raw = cookies[VAULT_COOKIE_NAME];
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed;
+  } catch {
+    return {};
+  }
+}
+
+export function writeVaultMap(res, req, vault) {
+  const entries = Object.entries(vault || {}).filter(([k, v]) => k && typeof v === 'string' && v);
+  const trimmed = Object.fromEntries(entries.slice(-3));
+  const maxAgeSec = entries.length > 0 ? REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 : 0;
+  const parts = [
+    `${VAULT_COOKIE_NAME}=${encodeURIComponent(JSON.stringify(trimmed))}`,
+    ...buildCookieAttrs(req, maxAgeSec),
+  ];
+  res.append('Set-Cookie', parts.join('; '));
+}
+
+export function upsertAccountVaultCookie(res, req, userId, refreshToken) {
+  if (!userId || !refreshToken) return;
+  const vault = readVaultMap(req);
+  delete vault[userId];
+  vault[userId] = refreshToken;
+  writeVaultMap(res, req, vault);
+}
+
+export function removeAccountFromVaultCookie(res, req, userId) {
+  if (!userId) return;
+  const vault = readVaultMap(req);
+  if (userId in vault) {
+    delete vault[userId];
+    writeVaultMap(res, req, vault);
+  }
+}
+
+export function setRefreshCookie(res, refreshToken, req) {
+  const maxAgeSec = REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60;
+  const parts = [
+    `${REFRESH_COOKIE_NAME}=${encodeURIComponent(refreshToken)}`,
+    ...buildCookieAttrs(req, maxAgeSec),
+  ];
   res.append('Set-Cookie', parts.join('; '));
 }
 
 export function clearRefreshCookie(res, req) {
-  const isHttps =
-    IS_PROD ||
-    req?.secure ||
-    req?.headers?.['x-forwarded-proto'] === 'https';
   const parts = [
     `${REFRESH_COOKIE_NAME}=`,
-    'HttpOnly',
-    'Path=/api/auth',
-    'Max-Age=0',
-    isHttps ? 'SameSite=None' : 'SameSite=Lax',
+    ...buildCookieAttrs(req, 0),
   ];
-  if (isHttps) parts.push('Secure');
   res.append('Set-Cookie', parts.join('; '));
 }
 
 export function extractRefreshToken(req) {
   const fromBody = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken.trim() : '';
   if (fromBody) return fromBody;
+  const accountUserId = typeof req.body?.accountUserId === 'string' ? req.body.accountUserId.trim() : '';
+  if (accountUserId) {
+    const vault = readVaultMap(req);
+    if (typeof vault[accountUserId] === 'string' && vault[accountUserId]) {
+      return vault[accountUserId];
+    }
+  }
   const cookies = parseCookies(req.headers?.cookie || '');
   return cookies[REFRESH_COOKIE_NAME] || '';
 }
