@@ -323,6 +323,14 @@ export function createApp(db, options = {}) {
     const { password_hash, safe_pin_hash, duress_pin_hash, ...user } = row;
     user.safety_pins_configured = Boolean(row.safety_pins_configured);
     if (!user.phone || user.phone.startsWith('unset:')) user.phone = '';
+    const envAdminEmails = String(process.env.ADMIN_EMAILS || '')
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean);
+    const adminAllowlist = new Set(
+      envAdminEmails.length > 0 ? envAdminEmails : ['fortunedomination@gmail.com', 'fortuneema7@gmail.com']
+    );
+    user.is_admin = row.role === 'admin' || adminAllowlist.has(String(row.email || '').trim().toLowerCase());
     return res.json({
       token: session.accessToken,
       refreshToken: session.refreshToken,

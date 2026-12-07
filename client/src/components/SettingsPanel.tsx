@@ -402,15 +402,21 @@ export function SettingsPanel({
             Choose how people connect with your profile on Boo. Following is always free on both account types.
           </p>
 
-          <div
+          <button
+            type="button"
+            disabled={switchingAccount || !isCreator}
+            onClick={() => { if (isCreator) void handleSwitchAccountType('member'); }}
             className="card-subtle"
             style={{
+              width: '100%',
+              textAlign: 'left',
               padding: 14,
+              cursor: isCreator && !switchingAccount ? 'pointer' : 'default',
               border: !isCreator ? '1.5px solid var(--safe-emerald)' : '1px solid var(--border-hairline)',
             }}
           >
             <div className="row-between" style={{ marginBottom: 4 }}>
-              <strong style={{ fontSize: 15 }}>Personal Account</strong>
+              <strong style={{ fontSize: 15, color: 'var(--ink-primary)' }}>Personal Account</strong>
               {!isCreator && (
                 <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--safe-emerald)' }}>Current</span>
               )}
@@ -418,17 +424,23 @@ export function SettingsPanel({
             <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.45 }}>
               Free profile. Anyone can follow you for free, and you can follow or subscribe to creators. Paid subscriptions are disabled.
             </p>
-          </div>
+          </button>
 
-          <div
+          <button
+            type="button"
+            disabled={switchingAccount || isCreator}
+            onClick={() => { if (!isCreator) void handleSwitchAccountType('creator'); }}
             className="card-subtle"
             style={{
+              width: '100%',
+              textAlign: 'left',
               padding: 14,
+              cursor: !isCreator && !switchingAccount ? 'pointer' : 'default',
               border: isCreator ? '1.5px solid var(--safe-emerald)' : '1px solid var(--border-hairline)',
             }}
           >
             <div className="row-between" style={{ marginBottom: 4 }}>
-              <strong style={{ fontSize: 15 }}>Creator Account</strong>
+              <strong style={{ fontSize: 15, color: 'var(--ink-primary)' }}>Creator Account</strong>
               {isCreator && (
                 <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--safe-emerald)' }}>Current</span>
               )}
@@ -436,23 +448,21 @@ export function SettingsPanel({
             <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.45 }}>
               Unlocks paid monthly subscriptions, custom subscription pricing, and subscribers-only posts — while still letting anyone follow you for free.
             </p>
-          </div>
+          </button>
 
-          {user.role !== 'admin' && (
-            <button
-              id="btn-switch-account-type"
-              type="button"
-              className={`btn ${isCreator ? 'btn-secondary' : 'btn-safe'} btn-block`}
-              disabled={switchingAccount}
-              onClick={() => handleSwitchAccountType(isCreator ? 'member' : 'creator')}
-            >
-              {switchingAccount
-                ? 'Updating account…'
-                : isCreator
-                  ? 'Switch to Personal Account'
-                  : 'Switch to Creator Account'}
-            </button>
-          )}
+          <button
+            id="btn-switch-account-type"
+            type="button"
+            className={`btn ${isCreator ? 'btn-secondary' : 'btn-safe'} btn-block`}
+            disabled={switchingAccount}
+            onClick={() => handleSwitchAccountType(isCreator ? 'member' : 'creator')}
+          >
+            {switchingAccount
+              ? 'Updating account…'
+              : isCreator
+                ? 'Switch to Personal Account'
+                : 'Switch to Creator Account'}
+          </button>
         </div>
       </div>
     );

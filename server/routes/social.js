@@ -4040,10 +4040,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
       if (accountType !== 'creator' && accountType !== 'member') {
         return res.status(400).json({ error: 'Account type must be either creator or member.' });
       }
-      if (req.user.role !== 'admin') {
-        effectiveRole = accountType === 'creator' ? 'provider' : 'client';
-        await db.run('UPDATE users SET role = ? WHERE id = ?', effectiveRole, req.user.id);
-      }
+      effectiveRole = accountType === 'creator' ? 'provider' : 'client';
+      await db.run('UPDATE users SET role = ? WHERE id = ?', effectiveRole, req.user.id);
     }
 
     if (subscriptionPriceNgn !== undefined) {

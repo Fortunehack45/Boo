@@ -351,7 +351,7 @@ export default function App() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Sign-in failed');
-      if (data.user?.role !== 'admin') {
+      if (data.user?.role !== 'admin' && !data.user?.is_admin) {
         throw new Error('This account does not have Boo staff operations access.');
       }
       setAdminToken(data.token);
