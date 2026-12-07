@@ -263,17 +263,18 @@ export function createApp(db, options = {}) {
     if (ids.length > 0) {
       const ph = ids.map(() => '?').join(',');
       const affs = await db.all(
-        `SELECT oa.affiliate_user_id, oa.role_label, o.id, o.display_alias, o.username, o.avatar_url
-         FROM org_affiliations oa
-         JOIN users o ON o.id = oa.org_user_id
-         WHERE oa.status = 'APPROVED' AND oa.affiliate_user_id IN (${ph})`,
+        `SELECT oa.affiliate_user_id, oa.role_label, o.id, o.display_alias, o.org_name, o.username, o.avatar_url
+         FROM organization_affiliations oa
+         JOIN users o ON o.id = oa.org_user_id AND o.org_verified = 1
+         WHERE oa.affiliate_user_id IN (${ph})
+         ORDER BY oa.created_at DESC`,
         ...ids
       );
       for (const a of affs) {
         if (!affMap.has(a.affiliate_user_id)) {
           affMap.set(a.affiliate_user_id, {
             id: a.id,
-            display_alias: a.display_alias,
+            display_alias: a.org_name || a.display_alias,
             username: a.username,
             avatar_url: a.avatar_url,
             role_label: a.role_label || '',
