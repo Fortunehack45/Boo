@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   CheckSquare,
   ChevronRight,
+  ChevronsDown,
   Clock,
   Copy,
   Edit3,
@@ -16,12 +17,12 @@ import {
   Lock,
   MapPin,
   Mic,
+  Pause,
   Pin,
   Plus,
   Reply,
   Send,
   Smile,
-  Square,
   Trash2,
   User as UserIcon,
   Users,
@@ -62,8 +63,9 @@ import { VideoStudioModal, type MusicTrack, type VideoStudioResult } from './Vid
 import { VoiceNotePlayer } from './VoiceNotePlayer';
 import { XVideoPlayer } from './XVideoPlayer';
 
-function formatChatDateLabel(iso: string): string {
+export function formatChatDateLabel(iso: string): string {
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
   const now = new Date();
   const sameDay = (a: Date, b: Date) =>
     a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -71,7 +73,18 @@ function formatChatDateLabel(iso: string): string {
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (sameDay(d, yesterday)) return 'Yesterday';
-  return d.toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' });
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfMsgDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((startOfToday - startOfMsgDay) / 86_400_000);
+  if (diffDays > 1 && diffDays <= 6) {
+    return d.toLocaleDateString('en-US', { weekday: 'long' });
+  }
+  const day = d.getDate();
+  const month = d.toLocaleDateString('en-US', { month: 'long' });
+  if (d.getFullYear() === now.getFullYear()) {
+    return `${day} ${month}`;
+  }
+  return `${day} ${month}, ${d.getFullYear()}`;
 }
 
 interface MessagesPanelProps {
@@ -306,12 +319,16 @@ export function MessagesPanel({
 
   // Voice note recording
   const [recording, setRecording] = useState(false);
+  const [recordPaused, setRecordPaused] = useState(false);
   const [recordSec, setRecordSec] = useState(0);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
   const recordStartRef = useRef<number>(0);
+  const recordAccumRef = useRef<number>(0);
 
+  const [showScrollDown, setShowScrollDown] = useState(false);
+  const chatListRef = useRef<HTMLDivElement>(null);
   const longPressTimer = useRef<number | null>(null);
   const swipeStartRef = useRef<{ id: string; x: number; y: number; locked?: 'h' | 'v'; vibrated?: boolean } | null>(null);
   const msgRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -625,15 +642,50 @@ export function MessagesPanel({
         if (ev.data.size > 0) chunksRef.current.push(ev.data);
       };
       recorderRef.current = recorder;
+      recordAccumRef.current = 0;
       recordStartRef.current = Date.now();
       setRecordSec(0);
+      setRecordPaused(false);
       setRecording(true);
       recorder.start();
       recordTimerRef.current = window.setInterval(() => {
-        setRecordSec(Math.floor((Date.now() - recordStartRef.current) / 1000));
-      }, 500);
+        const elapsed = recordAccumRef.current + (Date.now() - recordStartRef.current);
+        setRecordSec(Math.floor(elapsed / 1000));
+      }, 350);
     } catch {
       onToast('Microphone permission denied.', true);
+    }
+  };
+
+  const togglePauseVoiceRecording = () => {
+    const recorder = recorderRef.current;
+    if (!recorder) return;
+    if (recordPaused) {
+      try {
+        if (recorder.state === 'paused') recorder.resume();
+      } catch {
+        // ignore
+      }
+      recordStartRef.current = Date.now();
+      setRecordPaused(false);
+      if (recordTimerRef.current === null) {
+        recordTimerRef.current = window.setInterval(() => {
+          const elapsed = recordAccumRef.current + (Date.now() - recordStartRef.current);
+          setRecordSec(Math.floor(elapsed / 1000));
+        }, 350);
+      }
+    } else {
+      try {
+        if (recorder.state === 'recording') recorder.pause();
+      } catch {
+        // ignore
+      }
+      recordAccumRef.current += Date.now() - recordStartRef.current;
+      if (recordTimerRef.current !== null) {
+        window.clearInterval(recordTimerRef.current);
+        recordTimerRef.current = null;
+      }
+      setRecordPaused(true);
     }
   };
 
@@ -643,9 +695,14 @@ export function MessagesPanel({
       recordTimerRef.current = null;
     }
     const recorder = recorderRef.current;
-    const durationSec = Math.max(1, Math.round((Date.now() - recordStartRef.current) / 1000));
+    const totalMs = recordPaused
+      ? recordAccumRef.current
+      : recordAccumRef.current + (Date.now() - recordStartRef.current);
+    const durationSec = Math.max(1, Math.round(totalMs / 1000));
     setRecording(false);
+    setRecordPaused(false);
     setRecordSec(0);
+    recordAccumRef.current = 0;
     if (!recorder) return;
 
     recorder.onstop = async () => {
@@ -1640,7 +1697,15 @@ export function MessagesPanel({
             })()}
 
             {/* Message Stream */}
-            <div className="chat-list">
+            <div
+              ref={chatListRef}
+              className="chat-list"
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+                setShowScrollDown(distFromBottom > 140);
+              }}
+            >
               {displayedMessages.length === 0 ? (
                 <div className="muted" style={{ textAlign: 'center', padding: '52px 20px', fontSize: 13.5, lineHeight: 1.5 }}>
                   <div style={{ fontWeight: 600, color: 'var(--ink-primary)', marginBottom: 4 }}>
@@ -2254,6 +2319,35 @@ export function MessagesPanel({
               onChange={handleFileSelected}
             />
 
+            {showScrollDown && (
+              <button
+                type="button"
+                aria-label="Scroll to latest message"
+                onClick={() => {
+                  endRef.current?.scrollIntoView({ behavior: 'smooth' });
+                  setShowScrollDown(false);
+                }}
+                style={{
+                  position: 'absolute',
+                  right: 14,
+                  bottom: recording ? 124 : 74,
+                  zIndex: 25,
+                  width: 38,
+                  height: 38,
+                  borderRadius: '50%',
+                  border: '1px solid var(--border-hairline)',
+                  background: 'var(--bg-subtle)',
+                  color: 'var(--ink-primary)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  boxShadow: '0 4px 14px rgba(0,0,0,0.35)',
+                  cursor: 'pointer',
+                }}
+              >
+                <ChevronsDown size={18} />
+              </button>
+            )}
+
             {/* Blocked Banner or Composer */}
             {isBlockedByMe || hasBlockedMe ? (
               <div className="chat-composer" style={{ justifyContent: 'space-between' }}>
@@ -2267,19 +2361,118 @@ export function MessagesPanel({
                 )}
               </div>
             ) : recording ? (
-              <div className="chat-composer" style={{ justifyContent: 'space-between' }}>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => stopVoiceRecording(false)}>
-                  Cancel
-                </button>
-                <div className="row" style={{ gap: 8 }}>
-                  <span className="chat-recording-dot" />
-                  <span className="tabular" style={{ fontWeight: 600, fontSize: 14 }}>
-                    {formatTimer(recordSec)}
-                  </span>
+              <div
+                style={{
+                  padding: '10px 14px calc(10px + env(safe-area-inset-bottom))',
+                  background: 'var(--bg-canvas)',
+                  borderTop: '1px solid var(--border-hairline)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div className="row-between" style={{ gap: 12 }}>
+                  <div className="row" style={{ gap: 8 }}>
+                    <span
+                      className="chat-recording-dot"
+                      style={recordPaused ? { animation: 'none', opacity: 0.45 } : undefined}
+                    />
+                    <span className="tabular" style={{ fontWeight: 700, fontSize: 15 }}>
+                      {formatTimer(recordSec)}
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      flex: 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'flex-end',
+                      gap: 3,
+                      height: 20,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {Array.from({ length: 24 }, (_, i) => {
+                      const active = !recordPaused && (i + recordSec) % 3 === 0;
+                      const h = recordPaused ? 4 : active ? 16 : 6 + ((i * 5) % 9);
+                      return (
+                        <span
+                          key={i}
+                          style={{
+                            width: 2.5,
+                            height: h,
+                            borderRadius: 99,
+                            background: recordPaused ? 'var(--ink-muted)' : '#10B981',
+                            opacity: recordPaused ? 0.4 : 0.85,
+                            transition: 'height 180ms ease',
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
                 </div>
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => stopVoiceRecording(true)}>
-                  <Square size={12} fill="currentColor" /> Send
-                </button>
+                <div className="row-between" style={{ gap: 10 }}>
+                  <button
+                    type="button"
+                    aria-label="Discard voice note"
+                    onClick={() => stopVoiceRecording(false)}
+                    style={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: '50%',
+                      border: 'none',
+                      background: 'rgba(217, 45, 32, 0.14)',
+                      color: '#F04438',
+                      display: 'grid',
+                      placeItems: 'center',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Trash2 size={18} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={togglePauseVoiceRecording}
+                    style={{
+                      flex: 1,
+                      height: 40,
+                      borderRadius: 999,
+                      border: '1px solid var(--border-hairline)',
+                      background: 'var(--bg-subtle)',
+                      color: 'var(--ink-primary)',
+                      fontSize: 13.5,
+                      fontWeight: 600,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 7,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {recordPaused ? <Mic size={16} /> : <Pause size={16} />}
+                    <span>{recordPaused ? 'Resume' : 'Pause'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Send voice note"
+                    onClick={() => stopVoiceRecording(true)}
+                    style={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: '50%',
+                      border: 'none',
+                      background: '#10B981',
+                      color: '#FFFFFF',
+                      display: 'grid',
+                      placeItems: 'center',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Send size={17} />
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="chat-composer">

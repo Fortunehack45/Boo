@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Ban, BarChart2, Check, Edit3, Eye, Image as ImageIcon, Info, Lock, Pin, Reply, Send, Smile, Trash2, Users, X } from 'lucide-react';
+import { ArrowLeft, Ban, BarChart2, Check, ChevronsDown, Edit3, Eye, Image as ImageIcon, Info, Lock, Pin, Reply, Send, Smile, Trash2, Users, X } from 'lucide-react';
 import { apiRequest, formatRelativeTime, type CustomEmoji, type GroupChatMessage, type GroupChatPoll, type GroupChatSummary, type MessageReaction, type MessageReactionDetail, type User } from '../api';
 import { analyzeAndPrepareImage } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
@@ -8,6 +8,7 @@ import { GifPickerModal } from './GifPickerModal';
 import { GroupInfoModal } from './GroupInfoModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { MessageReactionPills, QuickReactionBar, ReactionDetailsSheet } from './MessageReactionsBar';
+import { formatChatDateLabel } from './MessagesPanel';
 import { RichPostText } from './RichPostText';
 import { TypingBubble } from './TypingBubble';
 import { VerifiedBadge } from './VerifiedBadge';
@@ -52,6 +53,7 @@ export function GroupChatView({
   const [pollOpen, setPollOpen] = useState(false);
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOptions, setPollOptions] = useState<string[]>(['', '']);
+  const [showScrollDown, setShowScrollDown] = useState(false);
   const lastTypingSentRef = useRef(0);
   const imgRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -332,13 +334,22 @@ export function GroupChatView({
       )}
 
       {/* Messages */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 0 }}>
+      <div
+        style={{ flex: 1, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 0 }}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          setShowScrollDown(el.scrollHeight - el.scrollTop - el.clientHeight > 140);
+        }}
+      >
         {messages.map((m, idx) => {
           const isMine = m.sender_id === currentUser.id;
           const prev = idx > 0 ? messages[idx - 1] : null;
           const next = idx < messages.length - 1 ? messages[idx + 1] : null;
-          const sameAsPrev = Boolean(prev && prev.sender_id === m.sender_id);
-          const sameAsNext = Boolean(next && next.sender_id === m.sender_id);
+          const currDate = formatChatDateLabel(m.created_at);
+          const prevDate = prev ? formatChatDateLabel(prev.created_at) : '';
+          const showDateDivider = currDate !== prevDate;
+          const sameAsPrev = Boolean(prev && !showDateDivider && prev.sender_id === m.sender_id);
+          const sameAsNext = Boolean(next && formatChatDateLabel(next.created_at) === currDate && next.sender_id === m.sender_id);
           const grpClass =
             !sameAsPrev && !sameAsNext
               ? ''
@@ -355,16 +366,17 @@ export function GroupChatView({
             !m.deleted_for_everyone;
 
           return (
-            <div
-              key={m.id}
-              onClick={() => setMenuMsg(m)}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: isMine ? 'flex-end' : 'flex-start',
-                marginTop: sameAsPrev ? 3 : 10,
-              }}
-            >
+            <div key={m.id} style={{ display: 'contents' }}>
+              {showDateDivider && <div className="chat-date-divider">{currDate}</div>}
+              <div
+                onClick={() => setMenuMsg(m)}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: isMine ? 'flex-end' : 'flex-start',
+                  marginTop: sameAsPrev ? 3 : 10,
+                }}
+              >
               {!isMine && !sameAsPrev && (
                 <div
                   className="row"
@@ -600,6 +612,7 @@ export function GroupChatView({
                   />
                 </div>
               )}
+              </div>
             </div>
           );
         })}
@@ -655,6 +668,35 @@ export function GroupChatView({
             <X size={14} />
           </button>
         </div>
+      )}
+
+      {showScrollDown && (
+        <button
+          type="button"
+          aria-label="Scroll to latest message"
+          onClick={() => {
+            endRef.current?.scrollIntoView({ behavior: 'smooth' });
+            setShowScrollDown(false);
+          }}
+          style={{
+            position: 'absolute',
+            right: 14,
+            bottom: 74,
+            zIndex: 25,
+            width: 38,
+            height: 38,
+            borderRadius: '50%',
+            border: '1px solid var(--border-hairline)',
+            background: 'var(--bg-subtle)',
+            color: 'var(--ink-primary)',
+            display: 'grid',
+            placeItems: 'center',
+            boxShadow: '0 4px 14px rgba(0,0,0,0.35)',
+            cursor: 'pointer',
+          }}
+        >
+          <ChevronsDown size={18} />
+        </button>
       )}
 
       {/* Composer */}
