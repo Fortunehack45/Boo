@@ -59,6 +59,7 @@ import { Avatar } from './Avatar';
 import { Dropdown } from './Dropdown';
 import { RichPostText } from './RichPostText';
 import { VideoStudioModal, type MusicTrack, type VideoStudioResult } from './VideoStudioModal';
+import { VoiceNotePlayer } from './VoiceNotePlayer';
 import { XVideoPlayer } from './XVideoPlayer';
 
 function formatChatDateLabel(iso: string): string {
@@ -1929,12 +1930,13 @@ export function MessagesPanel({
                                   )}
                                   {m.media_type === 'voice' && m.media_data && (
                                     <div style={{ marginBottom: m.body ? 6 : 0 }}>
-                                      <audio src={m.media_data} controls className="chat-audio" />
-                                      {m.duration_sec ? (
-                                        <div style={{ fontSize: 11, opacity: 0.72, marginTop: 2 }}>
-                                          Voice note · {formatTimer(m.duration_sec)}
-                                        </div>
-                                      ) : null}
+                                      <VoiceNotePlayer
+                                        src={m.media_data}
+                                        durationSec={m.duration_sec}
+                                        isMine={mine}
+                                        avatarName={mine ? user.display_alias : peerInfo.display_alias}
+                                        avatarUrl={mine ? user.avatar_url : peerInfo.avatar_url}
+                                      />
                                     </div>
                                   )}
                                   {m.body && (

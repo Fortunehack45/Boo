@@ -332,9 +332,28 @@ export function GroupChatView({
       )}
 
       {/* Messages */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {messages.map((m) => {
+      <div style={{ flex: 1, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 0 }}>
+        {messages.map((m, idx) => {
           const isMine = m.sender_id === currentUser.id;
+          const prev = idx > 0 ? messages[idx - 1] : null;
+          const next = idx < messages.length - 1 ? messages[idx + 1] : null;
+          const sameAsPrev = Boolean(prev && prev.sender_id === m.sender_id);
+          const sameAsNext = Boolean(next && next.sender_id === m.sender_id);
+          const grpClass =
+            !sameAsPrev && !sameAsNext
+              ? ''
+              : !sameAsPrev && sameAsNext
+                ? 'grp-first'
+                : sameAsPrev && sameAsNext
+                  ? 'grp-mid'
+                  : 'grp-last';
+          const isMediaOnly =
+            Boolean(m.media_url) &&
+            !m.content &&
+            !m.reply_to &&
+            !m.poll &&
+            !m.deleted_for_everyone;
+
           return (
             <div
               key={m.id}
@@ -343,12 +362,13 @@ export function GroupChatView({
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: isMine ? 'flex-end' : 'flex-start',
+                marginTop: sameAsPrev ? 3 : 10,
               }}
             >
-              {!isMine && (
+              {!isMine && !sameAsPrev && (
                 <div
-                  className="row muted"
-                  style={{ gap: 5, fontSize: 11.5, marginBottom: 3, marginLeft: 34, cursor: 'pointer' }}
+                  className="row"
+                  style={{ gap: 5, fontSize: 12, fontWeight: 600, color: '#10B981', marginBottom: 3, marginLeft: 34, cursor: 'pointer' }}
                   onClick={(e) => {
                     e.stopPropagation();
                     onOpenProfile(m.sender_username);
@@ -360,25 +380,22 @@ export function GroupChatView({
                   )}
                 </div>
               )}
-              <div className="row" style={{ gap: 8, alignItems: 'flex-end', maxWidth: '82%' }}>
+              <div className="row" style={{ gap: 8, alignItems: 'flex-end', maxWidth: '84%' }}>
                 {!isMine && (
-                  <Avatar
-                    name={m.sender_alias}
-                    avatarUrl={m.sender_avatar || undefined}
-                    shape={m.sender_avatar_shape === 'square' ? 'square' : m.sender_avatar_shape === 'circle' ? 'circle' : undefined}
-                    size={26}
-                  />
+                  !sameAsNext ? (
+                    <Avatar
+                      name={m.sender_alias}
+                      avatarUrl={m.sender_avatar || undefined}
+                      shape={m.sender_avatar_shape === 'square' ? 'square' : m.sender_avatar_shape === 'circle' ? 'circle' : undefined}
+                      size={26}
+                    />
+                  ) : (
+                    <div style={{ width: 26, flexShrink: 0 }} />
+                  )
                 )}
                 <div
+                  className={`chat-bubble ${isMine ? 'mine' : 'theirs'} ${grpClass} ${isMediaOnly ? 'media-only' : ''}`}
                   style={{
-                    padding: m.media_url && !m.content ? 4 : '9px 12px',
-                    borderRadius: 16,
-                    background: isMine ? '#10B981' : 'var(--bg-subtle)',
-                    color: isMine ? '#FFFFFF' : 'var(--ink-primary)',
-                    border: isMine ? 'none' : '1px solid var(--border-hairline)',
-                    fontSize: 14,
-                    lineHeight: 1.4,
-                    wordBreak: 'break-word',
                     minWidth: 0,
                     maxWidth: '100%',
                     overflow: 'hidden',
@@ -387,15 +404,20 @@ export function GroupChatView({
                   {m.reply_to && (
                     <div
                       style={{
-                        fontSize: 11.5,
-                        opacity: 0.85,
-                        padding: '4px 8px',
-                        marginBottom: 5,
-                        borderRadius: 8,
-                        background: isMine ? 'rgba(0,0,0,0.18)' : 'var(--bg-hover)',
+                        fontSize: 12,
+                        padding: '5px 9px',
+                        marginBottom: 6,
+                        borderRadius: 9,
+                        borderLeft: isMine ? '3px solid rgba(255,255,255,0.85)' : '3px solid #10B981',
+                        background: isMine ? 'rgba(0,0,0,0.18)' : 'rgba(16, 185, 129, 0.1)',
                       }}
                     >
-                      <strong>{m.reply_to.sender_alias}:</strong> {m.reply_to.content || 'Media'}
+                      <div style={{ fontWeight: 700, fontSize: 11.5, color: isMine ? '#ffffff' : '#10B981', marginBottom: 1 }}>
+                        {m.reply_to.sender_alias}
+                      </div>
+                      <div style={{ opacity: 0.85, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {m.reply_to.content || 'Media'}
+                      </div>
                     </div>
                   )}
                   {m.deleted_for_everyone ? (
@@ -412,11 +434,10 @@ export function GroupChatView({
                           loop
                           muted
                           playsInline
+                          className="chat-media-video"
                           style={{
-                            maxWidth: '100%',
-                            maxHeight: 220,
-                            borderRadius: 12,
-                            display: 'block',
+                            maxHeight: 240,
+                            borderRadius: isMediaOnly ? 14 : 11,
                             marginBottom: m.content ? 6 : 0,
                           }}
                         />
@@ -424,11 +445,10 @@ export function GroupChatView({
                         <img
                           src={m.media_url}
                           alt=""
+                          className="chat-media-img"
                           style={{
-                            maxWidth: '100%',
-                            maxHeight: 220,
-                            borderRadius: 12,
-                            display: 'block',
+                            maxHeight: 240,
+                            borderRadius: isMediaOnly ? 14 : 11,
                             marginBottom: m.content ? 6 : 0,
                           }}
                         />
@@ -502,15 +522,32 @@ export function GroupChatView({
                     </>
                   )}
                   <div
-                    style={{
-                      fontSize: 10,
-                      opacity: 0.78,
-                      marginTop: 3,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'flex-end',
-                      gap: 6,
-                    }}
+                    style={
+                      isMediaOnly
+                        ? {
+                            position: 'absolute',
+                            bottom: 6,
+                            right: 6,
+                            padding: '2px 7px',
+                            borderRadius: 999,
+                            background: 'rgba(0, 0, 0, 0.58)',
+                            backdropFilter: 'blur(4px)',
+                            color: '#FFFFFF',
+                            fontSize: 10,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 5,
+                          }
+                        : {
+                            fontSize: 10,
+                            opacity: 0.78,
+                            marginTop: 3,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'flex-end',
+                            gap: 6,
+                          }
+                    }
                   >
                     {m.sender_id === currentUser.id && (m.seen_count || 0) > 0 && (
                       <button
