@@ -92,6 +92,32 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
     }
   }
 
+  const commentRefIds = new Set();
+  for (const p of [...rawPosts, ...extraPostsMap.values()]) {
+    if (p.original_comment_id) commentRefIds.add(p.original_comment_id);
+    if (p.quoted_comment_id) commentRefIds.add(p.quoted_comment_id);
+  }
+  const extraCommentsMap = new Map();
+  if (commentRefIds.size > 0) {
+    const cIds = [...commentRefIds];
+    const cRows = await db.all(
+      `SELECT c.id, c.post_id, c.parent_comment_id, c.author_id, c.content, c.media_items, c.created_at,
+              u.display_alias as author_alias, u.username as author_username,
+              u.avatar_url as author_avatar, u.kyc_status as author_kyc, u.org_verified as author_org_verified
+       FROM post_comments c
+       JOIN users u ON u.id = c.author_id
+       WHERE c.id IN (${makeIn(cIds)})`,
+      ...cIds
+    );
+    for (const cr of cRows) {
+      extraCommentsMap.set(cr.id, {
+        ...cr,
+        author_org_verified: Boolean(cr.author_org_verified),
+        media_items: parseMediaItems(cr.media_items, ''),
+      });
+    }
+  }
+
   // Collect all unique author IDs (for paywall subscriptions + prices)
   const allRowsForPaywall = [...rawPosts, ...extraPostsMap.values()];
   const subAuthorIds = [...new Set(
@@ -511,6 +537,8 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
       reposted_by_me: repostedSet.has(targetId),
       bookmarked_by_me: bookmarkedSet.has(targetId),
       original_post: originalPost || null,
+      original_comment: p.original_comment_id ? extraCommentsMap.get(p.original_comment_id) || null : null,
+      quoted_comment: p.quoted_comment_id ? extraCommentsMap.get(p.quoted_comment_id) || null : null,
     };
   });
 }
@@ -735,6 +763,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     mediaLayout: z.enum(['grid', 'carousel']).optional().default('grid'),
     collabUserId: z.string().nullable().optional(),
     quotedPostId: z.string().nullable().optional(),
+    quotedCommentId: z.string().nullable().optional(),
     taggedUserIds: z.array(z.string()).max(10).optional().default([]),
     hideLocation: z.boolean().optional(),
     subscribersOnly: z.boolean().optional().default(false),
@@ -761,6 +790,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       mediaLayout,
       collabUserId,
       quotedPostId,
+      quotedCommentId,
       taggedUserIds,
       hideLocation,
       subscribersOnly,
@@ -772,7 +802,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       poll,
     } = parsed.data;
     const trimmedContent = content.trim();
-    if (!trimmedContent && mediaItems.length === 0 && !mediaUrl.trim() && !quotedPostId && !poll) {
+    if (!trimmedContent && mediaItems.length === 0 && !mediaUrl.trim() && !quotedPostId && !quotedCommentId && !poll) {
       return res.status(400).json({ error: 'Add text, a poll, photo(s), GIF, or video(s) to post.' });
     }
 
@@ -804,6 +834,15 @@ export function registerSocialRoutes(app, db, requireAuth) {
       if (!qPost) return res.status(404).json({ error: 'Quoted post not found.' });
       resolvedQuotedId = qPost.post_type === 'REPOST' && qPost.original_post_id ? qPost.original_post_id : qPost.id;
       quotedTarget = await db.get('SELECT id, author_id FROM posts WHERE id = ?', resolvedQuotedId);
+    }
+
+    let resolvedQuotedCommentId = null;
+    let quotedCommentTarget = null;
+    if (quotedCommentId) {
+      const qComment = await db.get('SELECT id, author_id, post_id FROM post_comments WHERE id = ?', quotedCommentId);
+      if (!qComment) return res.status(404).json({ error: 'Quoted comment not found.' });
+      resolvedQuotedCommentId = qComment.id;
+      quotedCommentTarget = qComment;
     }
 
     // Validate & scan every attached image/video (AI content is allowed & auto-labeled "Made with AI")
@@ -953,8 +992,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const finalSensitivity = Array.from(new Set(mediaSensitivity || [])).join(',');
 
     await db.run(`
-      INSERT INTO posts (id, author_id, content, media_url, media_items, media_layout, post_type, original_post_id, quoted_post_id, collab_user_id, location_tag, subscribers_only, is_ai_generated, paid_partnership, reply_policy, media_sensitivity, community_id, link_preview_json, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO posts (id, author_id, content, media_url, media_items, media_layout, post_type, original_post_id, quoted_post_id, quoted_comment_id, collab_user_id, location_tag, subscribers_only, is_ai_generated, paid_partnership, reply_policy, media_sensitivity, community_id, link_preview_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
       id,
       req.user.id,
@@ -964,6 +1003,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       mediaLayout || 'grid',
       isCollab ? 'COLLAB' : 'POST',
       resolvedQuotedId,
+      resolvedQuotedCommentId,
       isCollab ? collabUserId : null,
       resolvedLocation,
       subscribersOnly ? 1 : 0,
@@ -975,6 +1015,17 @@ export function registerSocialRoutes(app, db, requireAuth) {
       linkPreviewJson,
       now
     );
+
+    if (quotedCommentTarget && quotedCommentTarget.author_id !== req.user.id) {
+      await createNotification(db, {
+        userId: quotedCommentTarget.author_id,
+        actorId: req.user.id,
+        type: 'REPOST',
+        title: 'Reply Quoted',
+        body: `${req.user.display_alias} (@${req.user.username}) quoted your reply.`,
+        targetId: id,
+      });
+    }
 
     if (cleanPollOptions && cleanPollOptions.length >= 2) {
       const durationHours = Number(poll?.durationHours || 24);
@@ -1577,13 +1628,15 @@ export function registerSocialRoutes(app, db, requireAuth) {
         u.avatar_url as author_avatar, u.kyc_status as author_kyc, u.org_verified as author_org_verified,
         (SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id) as likes_count,
         (SELECT COUNT(*) FROM comment_bookmarks cb WHERE cb.comment_id = c.id) as bookmarks_count,
+        (SELECT COUNT(*) FROM posts p2 WHERE p2.original_comment_id = c.id OR p2.quoted_comment_id = c.id) as reposts_count,
         EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = ?) as liked_by_me,
-        EXISTS(SELECT 1 FROM comment_bookmarks cb WHERE cb.comment_id = c.id AND cb.user_id = ?) as bookmarked_by_me
+        EXISTS(SELECT 1 FROM comment_bookmarks cb WHERE cb.comment_id = c.id AND cb.user_id = ?) as bookmarked_by_me,
+        EXISTS(SELECT 1 FROM posts p3 WHERE p3.author_id = ? AND p3.post_type = 'REPOST' AND p3.original_comment_id = c.id) as reposted_by_me
       FROM post_comments c
       JOIN users u ON u.id = c.author_id
       WHERE c.post_id = ?
       ORDER BY c.created_at ASC
-    `, req.user.id, req.user.id, targetId);
+    `, req.user.id, req.user.id, req.user.id, targetId);
 
     const uniqueAuthorIds = [...new Set(rows.map((r) => r.author_id).filter(Boolean))];
     const affMap = new Map();
@@ -1669,8 +1722,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
       poll: buildCommentPoll(r.id),
       views_count: r.views_count ?? 1,
       bookmarks_count: r.bookmarks_count ?? 0,
+      reposts_count: Number(r.reposts_count ?? 0),
       liked_by_me: Boolean(r.liked_by_me),
       bookmarked_by_me: Boolean(r.bookmarked_by_me),
+      reposted_by_me: Boolean(r.reposted_by_me),
     }));
     res.json({ postId: targetId, comments });
   });
@@ -2030,6 +2085,44 @@ export function registerSocialRoutes(app, db, requireAuth) {
     }
     await db.run('INSERT INTO comment_likes (user_id, comment_id, created_at) VALUES (?, ?, ?)', req.user.id, comment.id, new Date().toISOString());
     res.json({ liked: true });
+  });
+
+  app.post('/api/comments/:id/repost', requireAuth, async (req, res) => {
+    const comment = await db.get('SELECT id, post_id, author_id FROM post_comments WHERE id = ?', req.params.id);
+    if (!comment) return res.status(404).json({ error: 'Comment not found.' });
+
+    const existing = await db.get(
+      "SELECT id FROM posts WHERE author_id = ? AND post_type = 'REPOST' AND original_comment_id = ?",
+      req.user.id,
+      comment.id
+    );
+    if (existing) {
+      await db.run('DELETE FROM posts WHERE id = ?', existing.id);
+      return res.json({ reposted: false });
+    }
+
+    const id = generateId();
+    const now = new Date().toISOString();
+    await db.run(
+      `INSERT INTO posts (id, author_id, content, media_url, post_type, original_post_id, original_comment_id, collab_user_id, location_tag, created_at)
+       VALUES (?, ?, '', '', 'REPOST', NULL, ?, NULL, '', ?)`,
+      id,
+      req.user.id,
+      comment.id,
+      now
+    );
+
+    if (comment.author_id !== req.user.id) {
+      await createNotification(db, {
+        userId: comment.author_id,
+        actorId: req.user.id,
+        type: 'REPOST',
+        title: 'Reply Reposted',
+        body: `${req.user.display_alias} (@${req.user.username}) reposted your reply.`,
+        targetId: comment.post_id,
+      });
+    }
+    res.json({ reposted: true });
   });
 
   app.post('/api/comments/:id/bookmark', requireAuth, async (req, res) => {

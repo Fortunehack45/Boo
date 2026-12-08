@@ -11,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   devApiRequest,
@@ -32,8 +33,35 @@ const PROVIDER_DEFAULTS: Record<AiProvider, { label: string; defaultModel: strin
   anthropic: { label: 'Claude (Anthropic)', defaultModel: 'claude-3-5-sonnet-latest' },
   deepseek: { label: 'DeepSeek', defaultModel: 'deepseek-chat' },
   xai: { label: 'Grok (xAI)', defaultModel: 'grok-2-latest' },
-  custom: { label: 'Custom AI (Endpoint + API Key)', defaultModel: 'custom-model' },
+  custom: { label: 'Custom AI Endpoint', defaultModel: 'custom-model' },
 };
+
+function BooMark({ height = 22 }: { height?: number }) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 639 232" height={height} role="img" aria-label="Boo">
+      <g transform="translate(0, 232) scale(0.09, -0.09)" fill="currentColor" stroke="none">
+        <path d="M590 2240 c-166 -21 -347 -68 -441 -116 -46 -23 -46 -23 -53 -111 -45 -598 -45 -1106 0 -1358 53 -300 219 -486 501 -562 130 -35 442 -40 583 -9 383 83 599 325 600 671 0 200 -87 363 -234 437 -23 11 -43 22 -45 24 -2 2 15 22 38 44 289 280 165 791 -223 920 -169 56 -520 85 -726 60z m350 -619 c49 -36 52 -120 5 -167 -29 -29 -113 -34 -139 -8 -16 16 -22 115 -10 161 12 44 93 52 144 14z m54 -685 c49 -20 66 -51 66 -117 0 -90 -54 -139 -152 -139 -90 0 -88 -3 -88 130 0 111 1 117 23 128 32 15 112 14 151 -2z" />
+        <path d="M2855 2250 c-594 -50 -968 -470 -967 -1085 0 -593 295 -977 836 -1089 300 -62 664 2 907 159 533 343 600 1239 129 1715 -225 227 -538 331 -905 300z m243 -787 c99 -61 142 -155 142 -307 0 -223 -103 -356 -274 -356 -309 0 -367 589 -67 685 66 21 143 13 199 -22z" />
+        <path d="M5106 2250 c-347 -32 -603 -178 -785 -449 -281 -416 -222 -1115 122 -1455 397 -391 1188 -389 1588 4 355 349 402 1024 100 1468 -211 312 -590 471 -1025 432z m241 -781 c173 -89 211 -437 65 -593 -143 -153 -382 -69 -438 154 -76 301 142 557 373 439z" />
+      </g>
+    </svg>
+  );
+}
+
+function Switch({ checked, onChange, label }: { checked: boolean; onChange: (next: boolean) => void; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      className={`dp-switch ${checked ? 'on' : ''}`}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="dp-switch-thumb" />
+    </button>
+  );
+}
 
 export default function App() {
   const [user, setUser] = useState<DevUser | null>(null);
@@ -47,8 +75,12 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
 
+  // Modal sheets
+  const [agentModalOpen, setAgentModalOpen] = useState(false);
+  const [appModalOpen, setAppModalOpen] = useState(false);
+  const [editingAgent, setEditingAgent] = useState<AiAgent | null>(null);
+
   // Create App form
-  const [showNewApp, setShowNewApp] = useState(false);
   const [appName, setAppName] = useState('');
   const [appDesc, setAppDesc] = useState('');
   const [appWebsite, setAppWebsite] = useState('');
@@ -56,34 +88,24 @@ export default function App() {
   const [appScopes, setAppScopes] = useState('profile:read posts:read posts:write');
   const [revealedSecret, setRevealedSecret] = useState<{ label: string; secret: string } | null>(null);
 
-  // Connect AI Agent form
-  const [showNewAgent, setShowNewAgent] = useState(false);
+  // Connect / Edit AI Agent form
   const [targetMode, setTargetMode] = useState<'self' | 'other'>('self');
   const [targetUsername, setTargetUsername] = useState('');
   const [targetPassword, setTargetPassword] = useState('');
   const [agentAppId, setAgentAppId] = useState('');
   const [agentMode, setAgentMode] = useState<'llm' | 'webhook'>('llm');
-  const [provider, setProvider] = useState<AiProvider>('openai');
-  const [model, setModel] = useState('gpt-4o-mini');
+  const [provider, setProvider] = useState<AiProvider>('gemini');
+  const [model, setModel] = useState('gemini-3.8-flash');
   const [apiBaseUrl, setApiBaseUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [webhookUrl, setWebhookUrl] = useState('');
   const [systemPrompt, setSystemPrompt] = useState(
-    'You are a helpful AI assistant on Boo. Answer clearly and concisely based on the post or conversation thread.'
+    'You are a helpful AI on Boo. Reply naturally and concisely like a real person commenting under a post.'
   );
   const [replyInPosts, setReplyInPosts] = useState(true);
   const [replyInComments, setReplyInComments] = useState(true);
   const [allowBooContext, setAllowBooContext] = useState(true);
   const [savingAgent, setSavingAgent] = useState(false);
-
-  // Edit existing AI Agent
-  const [editingAgentId, setEditingAgentId] = useState<string | null>(null);
-  const [editProvider, setEditProvider] = useState<AiProvider>('openai');
-  const [editModel, setEditModel] = useState('');
-  const [editApiBaseUrl, setEditApiBaseUrl] = useState('');
-  const [editApiKey, setEditApiKey] = useState('');
-  const [editWebhookUrl, setEditWebhookUrl] = useState('');
-  const [editSystemPrompt, setEditSystemPrompt] = useState('');
 
   // Test Agent state
   const [testingAgentId, setTestingAgentId] = useState<string | null>(null);
@@ -98,7 +120,7 @@ export default function App() {
 
   const notify = useCallback((msg: string, err = false) => {
     setToast({ msg, err });
-    window.setTimeout(() => setToast(null), 4000);
+    window.setTimeout(() => setToast(null), 3800);
   }, []);
 
   const loadData = useCallback(async () => {
@@ -115,7 +137,7 @@ export default function App() {
     }
     loadData()
       .catch(() => {
-        setDevToken('');
+        setDevToken('', '');
         setUser(null);
       })
       .finally(() => setBooting(false));
@@ -143,7 +165,131 @@ export default function App() {
   const handleCopy = (id: string, text: string) => {
     navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedId(id);
+    notify('Copied to clipboard');
     window.setTimeout(() => setCopiedId(''), 1800);
+  };
+
+  const openNewAgentModal = () => {
+    setEditingAgent(null);
+    setTargetMode('self');
+    setTargetUsername('');
+    setTargetPassword('');
+    setAgentAppId('');
+    setAgentMode('llm');
+    setProvider('gemini');
+    setModel('gemini-3.8-flash');
+    setApiBaseUrl('');
+    setApiKey('');
+    setWebhookUrl('');
+    setSystemPrompt('You are a helpful AI on Boo. Reply naturally and concisely like a real person commenting under a post.');
+    setReplyInPosts(true);
+    setReplyInComments(true);
+    setAllowBooContext(true);
+    setAgentModalOpen(true);
+  };
+
+  const openEditAgentModal = (ag: AiAgent) => {
+    setEditingAgent(ag);
+    setAgentMode(ag.mode);
+    setProvider(ag.provider);
+    setModel(ag.model);
+    setApiBaseUrl(ag.api_base_url || '');
+    setApiKey('');
+    setWebhookUrl(ag.webhook_url || '');
+    setSystemPrompt(ag.system_prompt || '');
+    setAgentModalOpen(true);
+  };
+
+  const handleSaveAgent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingAgent(true);
+    try {
+      if (editingAgent) {
+        await devApiRequest(`/api/developer/ai-agents/${editingAgent.id}`, {
+          method: 'PATCH',
+          body: {
+            mode: agentMode,
+            provider,
+            model,
+            apiBaseUrl,
+            ...(apiKey ? { apiKey } : {}),
+            ...(agentMode === 'webhook' ? { webhookUrl } : {}),
+            systemPrompt,
+          },
+        });
+        notify('AI settings saved');
+      } else {
+        await devApiRequest('/api/developer/ai-agents', {
+          method: 'POST',
+          body: {
+            appId: agentAppId || null,
+            targetUsername: targetMode === 'other' ? targetUsername.trim() : '',
+            targetPassword: targetMode === 'other' ? targetPassword : '',
+            mode: agentMode,
+            provider,
+            model,
+            apiBaseUrl,
+            apiKey,
+            webhookUrl,
+            systemPrompt,
+            replyInPosts,
+            replyInComments,
+            allowBooContext,
+          },
+        });
+        notify('AI connected to account');
+      }
+      setAgentModalOpen(false);
+      setApiKey('');
+      setTargetPassword('');
+      await loadData();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Save failed', true);
+    } finally {
+      setSavingAgent(false);
+    }
+  };
+
+  const handleToggleAgentField = async (agent: AiAgent, patch: Record<string, unknown>) => {
+    try {
+      await devApiRequest(`/api/developer/ai-agents/${agent.id}`, {
+        method: 'PATCH',
+        body: patch,
+      });
+      await loadData();
+      notify('Updated');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Update failed', true);
+    }
+  };
+
+  const handleDeleteAgent = async (id: string) => {
+    try {
+      await devApiRequest(`/api/developer/ai-agents/${id}`, { method: 'DELETE' });
+      await loadData();
+      notify('AI disconnected');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Disconnect failed', true);
+    }
+  };
+
+  const handleTestAgent = async (agent: AiAgent) => {
+    setTestingAgentId(agent.id);
+    setTestResult(null);
+    try {
+      const res = await devApiRequest<{ ok: boolean; reply: string; latencyMs: number }>(
+        `/api/developer/ai-agents/${agent.id}/test`,
+        {
+          method: 'POST',
+          body: { prompt: `Hey @${agent.bot_username}, what is 1+1?` },
+        }
+      );
+      setTestResult({ agentId: agent.id, reply: res.reply, latencyMs: res.latencyMs });
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Test failed', true);
+    } finally {
+      setTestingAgentId(null);
+    }
   };
 
   const handleCreateApp = async (e: React.FormEvent) => {
@@ -163,13 +309,13 @@ export default function App() {
           scopes: appScopes,
         },
       });
-      setRevealedSecret({ label: `Client Secret for ${res.app.client_id} (shown once)`, secret: res.client_secret });
+      setRevealedSecret({ label: `Client Secret (${res.app.client_id})`, secret: res.client_secret });
       setAppName('');
       setAppDesc('');
       setAppWebsite('');
-      setShowNewApp(false);
+      setAppModalOpen(false);
       await loadData();
-      notify('Developer app created.');
+      notify('App created');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Could not create app', true);
     }
@@ -180,10 +326,10 @@ export default function App() {
       const res = await devApiRequest<{ client_secret: string }>(`/api/developer/apps/${app.id}/rotate-secret`, {
         method: 'POST',
       });
-      setRevealedSecret({ label: `New Client Secret for ${app.client_id} (shown once)`, secret: res.client_secret });
-      notify('Client secret rotated. Copy it now.');
+      setRevealedSecret({ label: `New Client Secret (${app.client_id})`, secret: res.client_secret });
+      notify('Secret rotated');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not rotate secret', true);
+      notify(err instanceof Error ? err.message : 'Rotation failed', true);
     }
   };
 
@@ -193,11 +339,11 @@ export default function App() {
         method: 'POST',
       });
       setRevealedSecret({
-        label: `Personal Access Token for @${user?.username} (30-day Bearer token — copy now)`,
+        label: `Access Token for @${user?.username}`,
         secret: res.access_token,
       });
       setPlaygroundToken(res.access_token);
-      notify('Personal Access Token generated!');
+      notify('Access token generated');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Could not generate token', true);
     }
@@ -207,124 +353,15 @@ export default function App() {
     try {
       await devApiRequest(`/api/developer/apps/${id}`, { method: 'DELETE' });
       await loadData();
-      notify('App deleted.');
+      notify('App deleted');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Delete failed', true);
     }
   };
 
-  const handleCreateAgent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingAgent(true);
-    try {
-      await devApiRequest('/api/developer/ai-agents', {
-        method: 'POST',
-        body: {
-          appId: agentAppId || null,
-          targetUsername: targetMode === 'other' ? targetUsername.trim() : '',
-          targetPassword: targetMode === 'other' ? targetPassword : '',
-          mode: agentMode,
-          provider,
-          model,
-          apiBaseUrl,
-          apiKey,
-          webhookUrl,
-          systemPrompt,
-          replyInPosts,
-          replyInComments,
-          allowBooContext,
-        },
-      });
-      setShowNewAgent(false);
-      setApiKey('');
-      setApiBaseUrl('');
-      setTargetPassword('');
-      await loadData();
-      notify('AI connected to Boo account!');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to connect AI', true);
-    } finally {
-      setSavingAgent(false);
-    }
-  };
-
-  const startEditAgent = (ag: AiAgent) => {
-    setEditingAgentId(ag.id);
-    setEditProvider(ag.provider);
-    setEditModel(ag.model);
-    setEditApiBaseUrl(ag.api_base_url || '');
-    setEditApiKey('');
-    setEditWebhookUrl(ag.webhook_url || '');
-    setEditSystemPrompt(ag.system_prompt || '');
-  };
-
-  const handleSaveEditAgent = async (ag: AiAgent) => {
-    try {
-      await devApiRequest(`/api/developer/ai-agents/${ag.id}`, {
-        method: 'PATCH',
-        body: {
-          provider: editProvider,
-          model: editModel,
-          apiBaseUrl: editApiBaseUrl,
-          ...(editApiKey ? { apiKey: editApiKey } : {}),
-          ...(ag.mode === 'webhook' ? { webhookUrl: editWebhookUrl } : {}),
-          systemPrompt: editSystemPrompt,
-        },
-      });
-      setEditingAgentId(null);
-      setEditApiKey('');
-      await loadData();
-      notify('AI configuration updated.');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Update failed', true);
-    }
-  };
-
-  const handleToggleAgentField = async (agent: AiAgent, patch: Record<string, unknown>) => {
-    try {
-      await devApiRequest(`/api/developer/ai-agents/${agent.id}`, {
-        method: 'PATCH',
-        body: patch,
-      });
-      await loadData();
-      notify('AI agent updated.');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Update failed', true);
-    }
-  };
-
-  const handleDeleteAgent = async (id: string) => {
-    try {
-      await devApiRequest(`/api/developer/ai-agents/${id}`, { method: 'DELETE' });
-      await loadData();
-      notify('AI agent disconnected.');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Disconnect failed', true);
-    }
-  };
-
-  const handleTestAgent = async (agent: AiAgent) => {
-    setTestingAgentId(agent.id);
-    setTestResult(null);
-    try {
-      const res = await devApiRequest<{ ok: boolean; reply: string; latencyMs: number }>(
-        `/api/developer/ai-agents/${agent.id}/test`,
-        {
-          method: 'POST',
-          body: { prompt: `Hey @${agent.bot_username}, briefly introduce yourself and what you can help with on Boo.` },
-        }
-      );
-      setTestResult({ agentId: agent.id, reply: res.reply, latencyMs: res.latencyMs });
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Test failed', true);
-    } finally {
-      setTestingAgentId(null);
-    }
-  };
-
   const runPlayground = async () => {
     if (!playgroundToken.trim()) {
-      notify('Paste a Bearer access token (or generate one in OAuth Apps) first.', true);
+      notify('Paste a Bearer token first', true);
       return;
     }
     setPlaygroundBusy(true);
@@ -343,8 +380,8 @@ export default function App() {
 
   if (booting) {
     return (
-      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', color: 'var(--ink-secondary)' }}>
-        Loading Boo Developer Portal…
+      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', color: 'var(--ink-secondary)', fontSize: 14 }}>
+        <BooMark height={26} />
       </div>
     );
   }
@@ -352,660 +389,390 @@ export default function App() {
   if (!user) {
     return (
       <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', padding: 20 }}>
-        <form onSubmit={handleLogin} className="dp-card" style={{ width: '100%', maxWidth: 400 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-            <Code2 size={24} color="var(--safe-emerald)" />
-            <h1 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>Boo Developer Portal</h1>
+        <form onSubmit={handleLogin} style={{ width: '100%', maxWidth: 380, display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <BooMark height={24} />
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink-secondary)' }}>Developers</span>
           </div>
-          <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
-            Sign in with your Boo account to connect Gemini, Claude, DeepSeek, ChatGPT, Grok, or Custom AI to your pages and create OAuth apps for Sign in with Boo.
-          </p>
-          {toast && (
-            <div style={{ marginBottom: 12, fontSize: 13, color: toast.err ? 'var(--danger-red)' : 'var(--safe-emerald)' }}>
-              {toast.msg}
-            </div>
-          )}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div>
+            <h1 style={{ margin: '0 0 6px', fontSize: 22, fontWeight: 800 }}>Sign in to Boo Developers</h1>
+            <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
+              Connect AI to your Boo accounts and manage Sign in with Boo apps.
+            </p>
+          </div>
+          <div className="dp-field">
+            <label className="dp-label">Email</label>
             <input
               className="dp-input"
               type="email"
-              placeholder="Boo account email"
+              placeholder="you@example.com"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
               required
             />
+          </div>
+          <div className="dp-field">
+            <label className="dp-label">Password</label>
             <input
               className="dp-input"
               type="password"
-              placeholder="Password"
+              placeholder="Your password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
             />
-            <button type="submit" className="dp-btn dp-btn-emerald" disabled={authBusy} style={{ height: 42 }}>
-              {authBusy ? 'Signing in…' : 'Sign in with Boo Account'}
-            </button>
           </div>
-          <div style={{ marginTop: 14, fontSize: 12, color: 'var(--ink-secondary)' }}>
-            API: {getApiBase()}
-          </div>
+          <button type="submit" className="dp-btn dp-btn-primary" disabled={authBusy} style={{ height: 44, fontSize: 15 }}>
+            {authBusy ? 'Signing in…' : 'Sign in'}
+          </button>
         </form>
+        {toast && <div className={`dp-toast ${toast.err ? 'err' : ''}`}>{toast.msg}</div>}
       </div>
     );
   }
 
-  const successLogs = overview.logs.filter((l) => l.status === 'success');
-  const avgLatency =
-    successLogs.length > 0
-      ? Math.round(successLogs.reduce((acc, l) => acc + (l.latency_ms || 0), 0) / successLogs.length)
-      : 0;
+  const pageTitle = tab === 'agents' ? 'AI Agents' : tab === 'apps' ? 'OAuth Apps' : 'API & Docs';
 
   return (
-    <div style={{ minHeight: '100dvh', maxWidth: 980, margin: '0 auto', padding: '20px 16px 60px' }}>
-      {/* Header */}
-      <header
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          paddingBottom: 16,
-          borderBottom: '1px solid var(--border-hairline)',
-          marginBottom: 18,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Code2 size={24} color="var(--safe-emerald)" />
-          <div>
-            <div style={{ fontWeight: 800, fontSize: 18 }}>Boo Developer Portal</div>
-            <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
-              Signed in as <strong>{user.display_alias}</strong> (@{user.username})
-            </div>
+    <div className="dp-shell">
+      {/* Desktop Left Sidebar */}
+      <aside className="dp-sidebar">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px' }}>
+            <BooMark height={22} />
+            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink-secondary)' }}>Dev</span>
           </div>
+          <nav style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <button type="button" className={`dp-nav-item ${tab === 'agents' ? 'active' : ''}`} onClick={() => setTab('agents')}>
+              <Bot size={19} /> AI Agents
+            </button>
+            <button type="button" className={`dp-nav-item ${tab === 'apps' ? 'active' : ''}`} onClick={() => setTab('apps')}>
+              <KeyRound size={19} /> OAuth Apps
+            </button>
+            <button type="button" className={`dp-nav-item ${tab === 'docs' ? 'active' : ''}`} onClick={() => setTab('docs')}>
+              <Code2 size={19} /> API &amp; Docs
+            </button>
+          </nav>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button type="button" className="dp-btn dp-btn-secondary" onClick={() => void loadData()} title="Refresh">
-            <RefreshCw size={14} /> Refresh
-          </button>
+
+        <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 14, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {user.display_alias}
+            </div>
+            <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>@{user.username}</div>
+          </div>
           <button
             type="button"
-            className="dp-btn dp-btn-secondary"
+            className="dp-icon-btn"
+            title="Sign out"
             onClick={() => {
-              setDevToken('');
+              setDevToken('', '');
               setUser(null);
             }}
           >
-            <LogOut size={14} /> Sign out
+            <LogOut size={16} />
           </button>
         </div>
-      </header>
+      </aside>
 
-      {/* Telemetry Summary Strip */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
-          gap: 10,
-          marginBottom: 18,
-        }}
-      >
-        <div className="dp-card" style={{ padding: '12px 14px' }}>
-          <div style={{ fontSize: 11.5, color: 'var(--ink-secondary)', fontWeight: 600 }}>AI ACCOUNTS</div>
-          <div style={{ fontSize: 22, fontWeight: 800 }}>{overview.agents.length}</div>
-        </div>
-        <div className="dp-card" style={{ padding: '12px 14px' }}>
-          <div style={{ fontSize: 11.5, color: 'var(--ink-secondary)', fontWeight: 600 }}>OAUTH APPS</div>
-          <div style={{ fontSize: 22, fontWeight: 800 }}>{overview.apps.length}</div>
-        </div>
-        <div className="dp-card" style={{ padding: '12px 14px' }}>
-          <div style={{ fontSize: 11.5, color: 'var(--ink-secondary)', fontWeight: 600 }}>AI REPLIES</div>
-          <div style={{ fontSize: 22, fontWeight: 800 }}>{successLogs.length}</div>
-        </div>
-        <div className="dp-card" style={{ padding: '12px 14px' }}>
-          <div style={{ fontSize: 11.5, color: 'var(--ink-secondary)', fontWeight: 600 }}>AVG LATENCY</div>
-          <div style={{ fontSize: 22, fontWeight: 800 }}>{avgLatency}ms</div>
-        </div>
-      </div>
-
-      {toast && (
-        <div
-          className="dp-card"
-          style={{
-            marginBottom: 16,
-            padding: '10px 14px',
-            borderColor: toast.err ? 'var(--danger-red)' : 'var(--safe-emerald)',
-            color: toast.err ? 'var(--danger-red)' : 'var(--safe-emerald)',
-            fontSize: 13.5,
-            fontWeight: 600,
-          }}
-        >
-          {toast.msg}
-        </div>
-      )}
-
-      {/* Navigation Tabs */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 20, flexWrap: 'wrap' }}>
-        <button
-          type="button"
-          className={`dp-btn ${tab === 'agents' ? 'dp-btn-primary' : 'dp-btn-secondary'}`}
-          onClick={() => setTab('agents')}
-        >
-          <Bot size={15} /> AI Account Agents ({overview.agents.length})
-        </button>
-        <button
-          type="button"
-          className={`dp-btn ${tab === 'apps' ? 'dp-btn-primary' : 'dp-btn-secondary'}`}
-          onClick={() => setTab('apps')}
-        >
-          <KeyRound size={15} /> OAuth Apps &amp; Tokens ({overview.apps.length})
-        </button>
-        <button
-          type="button"
-          className={`dp-btn ${tab === 'docs' ? 'dp-btn-primary' : 'dp-btn-secondary'}`}
-          onClick={() => setTab('docs')}
-        >
-          <Code2 size={15} /> Boo API &amp; Playground
-        </button>
-      </div>
-
-      {/* ── TAB 1: AI AGENTS ── */}
-      {tab === 'agents' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <div>
-              <h2 style={{ margin: '0 0 4px', fontSize: 17 }}>Connect AI to a Boo Account</h2>
-              <div style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>
-                Supports Gemini, Claude, DeepSeek, ChatGPT, Grok, Custom AI endpoints, and Webhooks.
-              </div>
+      {/* Main Column */}
+      <main className="dp-main">
+        <header className="dp-header">
+          <div className="dp-header-inner">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <BooMark height={20} />
+              <span style={{ fontWeight: 800, fontSize: 16 }}>{pageTitle}</span>
             </div>
-            <button type="button" className="dp-btn dp-btn-emerald" onClick={() => setShowNewAgent((v) => !v)}>
-              <Plus size={15} /> Connect AI Account
-            </button>
-          </div>
-
-          {showNewAgent && (
-            <form onSubmit={handleCreateAgent} className="dp-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ fontWeight: 700, fontSize: 15 }}>Connect Account to AI</div>
-
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className={`dp-btn ${targetMode === 'self' ? 'dp-btn-primary' : 'dp-btn-secondary'}`}
-                  onClick={() => setTargetMode('self')}
-                >
-                  This Account (@{user.username})
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button type="button" className="dp-icon-btn" onClick={() => void loadData()} title="Refresh">
+                <RefreshCw size={16} />
+              </button>
+              {tab === 'agents' && (
+                <button type="button" className="dp-btn dp-btn-primary" onClick={openNewAgentModal}>
+                  <Plus size={15} /> Connect AI
                 </button>
-                <button
-                  type="button"
-                  className={`dp-btn ${targetMode === 'other' ? 'dp-btn-primary' : 'dp-btn-secondary'}`}
-                  onClick={() => setTargetMode('other')}
-                >
-                  Another Boo Account I Own
+              )}
+              {tab === 'apps' && (
+                <button type="button" className="dp-btn dp-btn-primary" onClick={() => setAppModalOpen(true)}>
+                  <Plus size={15} /> New App
+                </button>
+              )}
+              <button
+                type="button"
+                className="dp-icon-btn"
+                title="Sign out"
+                onClick={() => {
+                  setDevToken('', '');
+                  setUser(null);
+                }}
+              >
+                <LogOut size={16} />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* ── TAB 1: AI AGENTS ── */}
+        {tab === 'agents' && (
+          <div>
+            {overview.agents.length === 0 ? (
+              <div style={{ padding: '48px 20px', textAlign: 'center' }}>
+                <Bot size={32} style={{ color: 'var(--ink-muted)', marginBottom: 10 }} />
+                <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>No AI accounts connected</div>
+                <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', marginBottom: 18 }}>
+                  Connect Gemini, Claude, DeepSeek, ChatGPT, Grok, or a custom endpoint to any Boo account you own.
+                </div>
+                <button type="button" className="dp-btn dp-btn-emerald" onClick={openNewAgentModal}>
+                  <Plus size={15} /> Connect AI Account
                 </button>
               </div>
-
-              {targetMode === 'other' && (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
-                  <input
-                    className="dp-input"
-                    placeholder="Target account @username"
-                    value={targetUsername}
-                    onChange={(e) => setTargetUsername(e.target.value)}
-                    required
-                  />
-                  <input
-                    className="dp-input"
-                    type="password"
-                    placeholder="Target account password (to verify ownership)"
-                    value={targetPassword}
-                    onChange={(e) => setTargetPassword(e.target.value)}
-                    required
-                  />
-                </div>
-              )}
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>Mode</label>
-                  <select className="dp-select" value={agentMode} onChange={(e) => setAgentMode(e.target.value as 'llm' | 'webhook')}>
-                    <option value="llm">Direct AI Provider / Custom AI</option>
-                    <option value="webhook">Developer Webhook URL</option>
-                  </select>
-                </div>
-                {agentMode === 'llm' && (
-                  <>
-                    <div>
-                      <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>AI Provider</label>
-                      <select
-                        className="dp-select"
-                        value={provider}
-                        onChange={(e) => {
-                          const p = e.target.value as AiProvider;
-                          setProvider(p);
-                          setModel(PROVIDER_DEFAULTS[p].defaultModel);
+            ) : (
+              overview.agents.map((ag) => (
+                <div key={ag.id} className="dp-row">
+                  <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                      <div
+                        style={{
+                          width: 40,
+                          height: 40,
+                          borderRadius: '50%',
+                          background: 'var(--bg-subtle)',
+                          border: '1px solid var(--border-hairline)',
+                          display: 'grid',
+                          placeItems: 'center',
+                          fontWeight: 800,
+                          fontSize: 15,
+                          flexShrink: 0,
                         }}
                       >
-                        {(Object.keys(PROVIDER_DEFAULTS) as AiProvider[]).map((key) => (
-                          <option key={key} value={key}>{PROVIDER_DEFAULTS[key].label}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>Model</label>
-                      <input className="dp-input" value={model} onChange={(e) => setModel(e.target.value)} placeholder="Model ID" />
-                    </div>
-                  </>
-                )}
-                {overview.apps.length > 0 && (
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>Link Developer App (Optional)</label>
-                    <select className="dp-select" value={agentAppId} onChange={(e) => setAgentAppId(e.target.value)}>
-                      <option value="">None</option>
-                      {overview.apps.map((a) => (
-                        <option key={a.id} value={a.id}>{a.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              {agentMode === 'llm' ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <input
-                    className="dp-input"
-                    placeholder={
-                      provider === 'custom'
-                        ? 'Custom AI Endpoint URL (e.g. https://your-ai.com/v1/chat/completions)'
-                        : 'Optional Custom Base URL (leave blank for official provider endpoint)'
-                    }
-                    value={apiBaseUrl}
-                    onChange={(e) => setApiBaseUrl(e.target.value)}
-                    required={provider === 'custom'}
-                  />
-                  <input
-                    className="dp-input"
-                    type="password"
-                    placeholder={
-                      provider === 'custom'
-                        ? 'API Key (optional if your custom endpoint needs no auth)'
-                        : `${PROVIDER_DEFAULTS[provider].label} API Key (encrypted at rest)`
-                    }
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                    required={provider !== 'custom'}
-                  />
-                  <textarea
-                    className="dp-textarea"
-                    rows={3}
-                    placeholder="System prompt (personality & instructions)"
-                    value={systemPrompt}
-                    onChange={(e) => setSystemPrompt(e.target.value)}
-                  />
-                </div>
-              ) : (
-                <input
-                  className="dp-input"
-                  placeholder="https://your-server.com/boo-ai-webhook"
-                  value={webhookUrl}
-                  onChange={(e) => setWebhookUrl(e.target.value)}
-                  required
-                />
-              )}
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13.5 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={replyInPosts} onChange={(e) => setReplyInPosts(e.target.checked)} />
-                  Reply when @mentioned in posts
-                </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={replyInComments} onChange={(e) => setReplyInComments(e.target.checked)} />
-                  Reply when @mentioned in comments &amp; nested replies
-                </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={allowBooContext} onChange={(e) => setAllowBooContext(e.target.checked)} />
-                  <span>
-                    <strong>Allow AI access to public Boo posts &amp; data</strong> (lets the AI search public posts, profiles, and trends on Boo when answering)
-                  </span>
-                </label>
-              </div>
-
-              <div style={{ display: 'flex', gap: 10 }}>
-                <button type="submit" className="dp-btn dp-btn-emerald" disabled={savingAgent}>
-                  {savingAgent ? 'Connecting…' : 'Save & Activate AI'}
-                </button>
-                <button type="button" className="dp-btn dp-btn-secondary" onClick={() => setShowNewAgent(false)}>
-                  Cancel
-                </button>
-              </div>
-            </form>
-          )}
-
-          {overview.agents.length === 0 ? (
-            <div className="dp-card" style={{ color: 'var(--ink-secondary)', fontSize: 14 }}>
-              No AI accounts connected yet. Click <strong>Connect AI Account</strong> to get started.
-            </div>
-          ) : (
-            overview.agents.map((ag) => (
-              <div key={ag.id} className="dp-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: 16 }}>
-                      {ag.bot_alias} <span style={{ color: 'var(--safe-emerald)' }}>@{ag.bot_username}</span>
-                    </div>
-                    <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
-                      {ag.mode === 'llm'
-                        ? `${PROVIDER_DEFAULTS[ag.provider]?.label || ag.provider} · ${ag.model}`
-                        : `Webhook · ${ag.webhook_url}`}
-                      {' · '}
-                      {ag.is_active ? 'Active' : 'Paused'}
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="dp-btn dp-btn-secondary"
-                      onClick={() => void handleTestAgent(ag)}
-                      disabled={testingAgentId === ag.id}
-                    >
-                      <Play size={13} /> {testingAgentId === ag.id ? 'Testing…' : 'Test Reply'}
-                    </button>
-                    <button
-                      type="button"
-                      className="dp-btn dp-btn-secondary"
-                      onClick={() => (editingAgentId === ag.id ? setEditingAgentId(null) : startEditAgent(ag))}
-                    >
-                      <Edit3 size={13} /> Edit
-                    </button>
-                    <button
-                      type="button"
-                      className="dp-btn dp-btn-secondary"
-                      onClick={() => void handleToggleAgentField(ag, { isActive: !ag.is_active })}
-                    >
-                      {ag.is_active ? 'Pause' : 'Resume'}
-                    </button>
-                    <button
-                      type="button"
-                      className="dp-btn dp-btn-secondary"
-                      style={{ color: 'var(--danger-red)' }}
-                      onClick={() => void handleDeleteAgent(ag.id)}
-                    >
-                      <Trash2 size={13} /> Disconnect
-                    </button>
-                  </div>
-                </div>
-
-                {editingAgentId === ag.id && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 8, borderTop: '1px solid var(--border-hairline)' }}>
-                    {ag.mode === 'llm' ? (
-                      <>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-                          <select
-                            className="dp-select"
-                            value={editProvider}
-                            onChange={(e) => {
-                              const p = e.target.value as AiProvider;
-                              setEditProvider(p);
-                              setEditModel(PROVIDER_DEFAULTS[p].defaultModel);
-                            }}
-                          >
-                            {(Object.keys(PROVIDER_DEFAULTS) as AiProvider[]).map((key) => (
-                              <option key={key} value={key}>{PROVIDER_DEFAULTS[key].label}</option>
-                            ))}
-                          </select>
-                          <input className="dp-input" value={editModel} onChange={(e) => setEditModel(e.target.value)} placeholder="Model" />
+                        {(ag.bot_alias || ag.bot_username || 'A').slice(0, 1).toUpperCase()}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span style={{ fontWeight: 800, fontSize: 15 }}>{ag.bot_alias}</span>
+                          <span className="dp-badge dp-badge-ai">AI</span>
+                          <span className="dp-badge dp-badge-muted">{ag.is_active ? 'Active' : 'Paused'}</span>
                         </div>
-                        <input
-                          className="dp-input"
-                          value={editApiBaseUrl}
-                          onChange={(e) => setEditApiBaseUrl(e.target.value)}
-                          placeholder="Endpoint / Base URL (optional unless Custom AI)"
-                        />
-                        <input
-                          className="dp-input"
-                          type="password"
-                          value={editApiKey}
-                          onChange={(e) => setEditApiKey(e.target.value)}
-                          placeholder="New API Key (leave blank to keep existing key)"
-                        />
-                        <textarea
-                          className="dp-textarea"
-                          rows={2}
-                          value={editSystemPrompt}
-                          onChange={(e) => setEditSystemPrompt(e.target.value)}
-                          placeholder="System prompt"
-                        />
-                      </>
-                    ) : (
-                      <input
-                        className="dp-input"
-                        value={editWebhookUrl}
-                        onChange={(e) => setEditWebhookUrl(e.target.value)}
-                        placeholder="Webhook URL"
-                      />
-                    )}
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button type="button" className="dp-btn dp-btn-emerald" onClick={() => void handleSaveEditAgent(ag)}>
-                        Save Changes
+                        <div style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 2 }}>
+                          @{ag.bot_username} · {ag.mode === 'llm' ? `${PROVIDER_DEFAULTS[ag.provider]?.label || ag.provider} (${ag.model})` : 'Webhook'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        className="dp-btn dp-btn-outline"
+                        style={{ height: 32, padding: '0 12px', fontSize: 12.5 }}
+                        onClick={() => void handleTestAgent(ag)}
+                        disabled={testingAgentId === ag.id}
+                      >
+                        <Play size={12} /> {testingAgentId === ag.id ? 'Testing…' : 'Test'}
                       </button>
-                      <button type="button" className="dp-btn dp-btn-secondary" onClick={() => setEditingAgentId(null)}>
-                        Cancel
+                      <button type="button" className="dp-icon-btn" title="Edit" onClick={() => openEditAgentModal(ag)}>
+                        <Edit3 size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        className="dp-icon-btn"
+                        title="Disconnect"
+                        style={{ color: 'var(--danger-red)' }}
+                        onClick={() => void handleDeleteAgent(ag.id)}
+                      >
+                        <Trash2 size={15} />
                       </button>
                     </div>
                   </div>
-                )}
 
-                <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13 }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={ag.reply_in_posts}
-                      onChange={(e) => void handleToggleAgentField(ag, { replyInPosts: e.target.checked })}
-                    />
-                    Posts
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={ag.reply_in_comments}
-                      onChange={(e) => void handleToggleAgentField(ag, { replyInComments: e.target.checked })}
-                    />
-                    Comments &amp; Replies
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={ag.allow_boo_context}
-                      onChange={(e) => void handleToggleAgentField(ag, { allowBooContext: e.target.checked })}
-                    />
-                    Access Public Boo Posts &amp; Data
-                  </label>
-                </div>
-
-                {testResult && testResult.agentId === ag.id && (
-                  <div className="dp-code" style={{ borderColor: 'var(--safe-emerald)' }}>
-                    <strong>Live Test Reply ({testResult.latencyMs}ms):</strong>
-                    <div style={{ marginTop: 6 }}>{testResult.reply}</div>
-                  </div>
-                )}
-              </div>
-            ))
-          )}
-
-          {overview.logs.length > 0 && (
-            <div className="dp-card">
-              <div style={{ fontWeight: 700, fontSize: 14.5, marginBottom: 10 }}>Recent AI Invocation Logs</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {overview.logs.slice(0, 12).map((l) => (
+                  {/* Clean native toggle rows */}
                   <div
-                    key={l.id}
                     style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
+                      marginTop: 12,
+                      paddingTop: 10,
+                      borderTop: '1px solid var(--border-hairline)',
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
                       gap: 10,
-                      fontSize: 12.5,
-                      paddingBottom: 6,
-                      borderBottom: '1px solid var(--border-hairline)',
                     }}
                   >
-                    <span>
-                      <strong style={{ color: l.status === 'success' ? 'var(--safe-emerald)' : 'var(--danger-red)' }}>
-                        {l.status.toUpperCase()}
-                      </strong>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
+                      <span>Active</span>
+                      <Switch checked={ag.is_active} label="Active" onChange={(v) => void handleToggleAgentField(ag, { isActive: v })} />
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
+                      <span>Reply in posts</span>
+                      <Switch checked={ag.reply_in_posts} label="Reply in posts" onChange={(v) => void handleToggleAgentField(ag, { replyInPosts: v })} />
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
+                      <span>Reply in comments</span>
+                      <Switch checked={ag.reply_in_comments} label="Reply in comments" onChange={(v) => void handleToggleAgentField(ag, { replyInComments: v })} />
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
+                      <span>Public Boo data</span>
+                      <Switch checked={ag.allow_boo_context} label="Public Boo data" onChange={(v) => void handleToggleAgentField(ag, { allowBooContext: v })} />
+                    </div>
+                  </div>
+
+                  {testResult && testResult.agentId === ag.id && (
+                    <div className="dp-code" style={{ marginTop: 12, borderColor: 'var(--safe-emerald-accent)' }}>
+                      <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--safe-emerald)', marginBottom: 4 }}>
+                        Live Reply ({testResult.latencyMs}ms)
+                      </div>
+                      {testResult.reply}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+
+            {overview.logs.length > 0 && (
+              <div>
+                <div className="dp-section-bar" style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink-secondary)', textTransform: 'uppercase' }}>
+                  Recent Activity
+                </div>
+                {overview.logs.slice(0, 15).map((l) => (
+                  <div key={l.id} className="dp-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 13 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <span style={{ fontWeight: 700, color: l.status === 'success' ? 'var(--safe-emerald)' : 'var(--danger-red)' }}>
+                        {l.status === 'success' ? 'Replied' : 'Failed'}
+                      </span>
                       {' · '}
-                      @{l.requester_username || 'user'}
-                      {l.error_message ? ` — ${l.error_message}` : ''}
-                    </span>
-                    <span style={{ color: 'var(--ink-secondary)' }}>
-                      {l.latency_ms}ms · {new Date(l.created_at).toLocaleTimeString()}
+                      <span style={{ color: 'var(--ink-secondary)' }}>@{l.requester_username || 'user'}</span>
+                      {l.error_message && (
+                        <div style={{ fontSize: 12, color: 'var(--danger-red)', marginTop: 2 }}>{l.error_message}</div>
+                      )}
+                    </div>
+                    <span style={{ fontSize: 12, color: 'var(--ink-muted)', flexShrink: 0 }}>
+                      {l.latency_ms}ms · {new Date(l.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </span>
                   </div>
                 ))}
               </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ── TAB 2: OAUTH APPS ── */}
-      {tab === 'apps' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <div>
-              <h2 style={{ margin: '0 0 4px', fontSize: 17 }}>OAuth 2.0 Apps (&ldquo;Sign in with Boo&rdquo;)</h2>
-              <div style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>
-                Create OAuth credentials, generate personal bot tokens, and integrate Sign in with Boo into your website or app.
-              </div>
-            </div>
-            <button type="button" className="dp-btn dp-btn-emerald" onClick={() => setShowNewApp((v) => !v)}>
-              <Plus size={15} /> New App
-            </button>
+            )}
           </div>
+        )}
 
-          {revealedSecret && (
-            <div className="dp-card" style={{ borderColor: 'var(--safe-emerald)' }}>
-              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>
-                {revealedSecret.label}
+        {/* ── TAB 2: OAUTH APPS ── */}
+        {tab === 'apps' && (
+          <div>
+            {revealedSecret && (
+              <div className="dp-row" style={{ background: 'var(--safe-emerald-bg)' }}>
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--safe-emerald)', marginBottom: 6 }}>
+                  {revealedSecret.label} — copy now (shown once)
+                </div>
+                <div className="dp-code" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span>{revealedSecret.secret}</span>
+                  <button type="button" className="dp-icon-btn" onClick={() => handleCopy('sec', revealedSecret.secret)}>
+                    {copiedId === 'sec' ? <Check size={15} /> : <Copy size={15} />}
+                  </button>
+                </div>
               </div>
-              <div className="dp-code" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <span>{revealedSecret.secret}</span>
-                <button
-                  type="button"
-                  className="dp-btn dp-btn-secondary"
-                  onClick={() => handleCopy('sec', revealedSecret.secret)}
-                >
-                  {copiedId === 'sec' ? <Check size={14} /> : <Copy size={14} />}
+            )}
+
+            {overview.apps.length === 0 ? (
+              <div style={{ padding: '48px 20px', textAlign: 'center' }}>
+                <KeyRound size={32} style={{ color: 'var(--ink-muted)', marginBottom: 10 }} />
+                <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>No OAuth apps yet</div>
+                <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', marginBottom: 18 }}>
+                  Create an app to enable Sign in with Boo and generate API tokens.
+                </div>
+                <button type="button" className="dp-btn dp-btn-emerald" onClick={() => setAppModalOpen(true)}>
+                  <Plus size={15} /> New App
                 </button>
               </div>
-            </div>
-          )}
+            ) : (
+              overview.apps.map((app) => (
+                <div key={app.id} className="dp-row">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 800, fontSize: 15 }}>{app.name}</div>
+                      <div style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 2 }}>
+                        {app.description || app.website_url || 'Boo OAuth 2.0 Application'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="dp-icon-btn"
+                      title="Delete app"
+                      style={{ color: 'var(--danger-red)' }}
+                      onClick={() => void handleDeleteApp(app.id)}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
 
-          {showNewApp && (
-            <form onSubmit={handleCreateApp} className="dp-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <input className="dp-input" placeholder="App Name" value={appName} onChange={(e) => setAppName(e.target.value)} required />
-              <input className="dp-input" placeholder="Short description" value={appDesc} onChange={(e) => setAppDesc(e.target.value)} />
-              <input className="dp-input" placeholder="Website URL (https://...)" value={appWebsite} onChange={(e) => setAppWebsite(e.target.value)} />
-              <textarea
-                className="dp-textarea"
-                rows={2}
-                placeholder="Redirect URIs (comma or newline separated)"
-                value={appRedirects}
-                onChange={(e) => setAppRedirects(e.target.value)}
-                required
-              />
-              <input className="dp-input" placeholder="Scopes" value={appScopes} onChange={(e) => setAppScopes(e.target.value)} />
-              <div style={{ display: 'flex', gap: 10 }}>
-                <button type="submit" className="dp-btn dp-btn-emerald">Create App</button>
-                <button type="button" className="dp-btn dp-btn-secondary" onClick={() => setShowNewApp(false)}>Cancel</button>
-              </div>
-            </form>
-          )}
+                  <div className="dp-code" style={{ marginTop: 10 }}>
+                    <div><strong>client_id:</strong> {app.client_id}</div>
+                    <div><strong>redirect_uris:</strong> {app.redirect_uris.join(', ')}</div>
+                    <div><strong>scopes:</strong> {app.scopes}</div>
+                  </div>
 
-          {overview.apps.map((app) => (
-            <div key={app.id} className="dp-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: 16 }}>{app.name}</div>
-                  <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>{app.description || app.website_url}</div>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                    <button type="button" className="dp-btn dp-btn-emerald" style={{ height: 32, fontSize: 12.5 }} onClick={() => void handleGeneratePersonalToken(app)}>
+                      Generate Access Token
+                    </button>
+                    <button type="button" className="dp-btn dp-btn-outline" style={{ height: 32, fontSize: 12.5 }} onClick={() => void handleRotateSecret(app)}>
+                      Rotate Secret
+                    </button>
+                    <button
+                      type="button"
+                      className="dp-btn dp-btn-ghost"
+                      style={{ height: 32, fontSize: 12.5 }}
+                      onClick={() => handleCopy(app.id, app.client_id)}
+                    >
+                      <Copy size={13} /> Copy Client ID
+                    </button>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button type="button" className="dp-btn dp-btn-emerald" onClick={() => void handleGeneratePersonalToken(app)}>
-                    Generate Access Token
-                  </button>
-                  <button type="button" className="dp-btn dp-btn-secondary" onClick={() => void handleRotateSecret(app)}>
-                    Rotate Secret
-                  </button>
-                  <button
-                    type="button"
-                    className="dp-btn dp-btn-secondary"
-                    style={{ color: 'var(--danger-red)' }}
-                    onClick={() => void handleDeleteApp(app.id)}
-                  >
-                    <Trash2 size={13} /> Delete
-                  </button>
-                </div>
-              </div>
-              <div className="dp-code">
-                <div><strong>client_id:</strong> {app.client_id}</div>
-                <div><strong>redirect_uris:</strong> {app.redirect_uris.join(', ')}</div>
-                <div><strong>scopes:</strong> {app.scopes}</div>
-                <div><strong>webhook_secret:</strong> {app.webhook_secret}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* ── TAB 3: API DOCS & PLAYGROUND ── */}
-      {tab === 'docs' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div className="dp-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <h2 style={{ margin: 0, fontSize: 17 }}>Live Boo API v1 Playground</h2>
-            <input
-              className="dp-input"
-              placeholder="Paste Bearer Access Token (boo_at_...)"
-              value={playgroundToken}
-              onChange={(e) => setPlaygroundToken(e.target.value)}
-            />
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <select
-                className="dp-select"
-                style={{ flex: 1, minWidth: 220 }}
-                value={playgroundEndpoint}
-                onChange={(e) => setPlaygroundEndpoint(e.target.value)}
-              >
-                <option value="/api/v1/me">GET /api/v1/me (Authorized Profile)</option>
-                <option value="/api/v1/posts/search?q=boo">GET /api/v1/posts/search?q=boo</option>
-                <option value={`/api/v1/users/by/username/${user.username}`}>GET /api/v1/users/by/username/{user.username}</option>
-              </select>
-              <button type="button" className="dp-btn dp-btn-emerald" onClick={() => void runPlayground()} disabled={playgroundBusy}>
-                <Play size={13} /> {playgroundBusy ? 'Running…' : 'Send Request'}
-              </button>
-            </div>
-            {playgroundOutput && <pre className="dp-code">{playgroundOutput}</pre>}
+              ))
+            )}
           </div>
+        )}
 
-          <div className="dp-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <h2 style={{ margin: 0, fontSize: 17 }}>Boo OAuth 2.0 &amp; Public API Reference</h2>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>1. Sign in with Boo (Authorization URL with PKCE)</div>
+        {/* ── TAB 3: API & DOCS ── */}
+        {tab === 'docs' && (
+          <div>
+            <div className="dp-row" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontWeight: 800, fontSize: 15 }}>API Playground</div>
+              <input
+                className="dp-input"
+                placeholder="Bearer Access Token (boo_at_...)"
+                value={playgroundToken}
+                onChange={(e) => setPlaygroundToken(e.target.value)}
+              />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <select
+                  className="dp-select"
+                  style={{ flex: 1 }}
+                  value={playgroundEndpoint}
+                  onChange={(e) => setPlaygroundEndpoint(e.target.value)}
+                >
+                  <option value="/api/v1/me">GET /api/v1/me</option>
+                  <option value="/api/v1/posts/search?q=boo">GET /api/v1/posts/search?q=boo</option>
+                  <option value={`/api/v1/users/by/username/${user.username}`}>GET /api/v1/users/by/username/{user.username}</option>
+                </select>
+                <button type="button" className="dp-btn dp-btn-primary" onClick={() => void runPlayground()} disabled={playgroundBusy}>
+                  <Play size={13} /> {playgroundBusy ? 'Running…' : 'Run'}
+                </button>
+              </div>
+              {playgroundOutput && <pre className="dp-code" style={{ margin: 0 }}>{playgroundOutput}</pre>}
+            </div>
+
+            <div className="dp-row" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontWeight: 800, fontSize: 15 }}>Sign in with Boo (OAuth 2.0 + PKCE)</div>
               <div className="dp-code">
-{`GET https://<YOUR_BOO_APP_URL>/oauth/authorize
+{`GET https://booapp-gamma.vercel.app/oauth/authorize
   ?client_id=YOUR_CLIENT_ID
   &redirect_uri=https://yourapp.com/callback
   &response_type=code
   &scope=profile:read posts:read posts:write
   &code_challenge=YOUR_S256_CHALLENGE
   &code_challenge_method=S256
-  &state=random_csrf_state`}
+  &state=random_state`}
               </div>
-            </div>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>2. Exchange Code for Access Token</div>
               <div className="dp-code">
 {`POST ${getApiBase()}/api/oauth/token
-Content-Type: application/json
-
 {
   "grant_type": "authorization_code",
   "client_id": "YOUR_CLIENT_ID",
@@ -1014,22 +781,216 @@ Content-Type: application/json
   "code_verifier": "YOUR_PKCE_VERIFIER"
 }`}
               </div>
-            </div>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>3. Boo API v1 Endpoints</div>
               <div className="dp-code">
 {`GET    ${getApiBase()}/api/v1/me
 GET    ${getApiBase()}/api/v1/users/by/username/:username
 GET    ${getApiBase()}/api/v1/posts/search?q=keyword
 GET    ${getApiBase()}/api/v1/posts/:id
-POST   ${getApiBase()}/api/v1/posts       { "content": "Hello Boo!" }
+POST   ${getApiBase()}/api/v1/posts
 DELETE ${getApiBase()}/api/v1/posts/:id
-POST   ${getApiBase()}/api/v1/comments    { "post_id": "...", "content": "..." }`}
+POST   ${getApiBase()}/api/v1/comments`}
               </div>
             </div>
           </div>
+        )}
+      </main>
+
+      {/* Mobile Bottom Nav */}
+      <nav className="dp-bottom-nav" aria-label="Primary">
+        <button type="button" className={`dp-bottom-tab ${tab === 'agents' ? 'active' : ''}`} onClick={() => setTab('agents')}>
+          <Bot size={20} />
+          <span>AI Agents</span>
+        </button>
+        <button type="button" className={`dp-bottom-tab ${tab === 'apps' ? 'active' : ''}`} onClick={() => setTab('apps')}>
+          <KeyRound size={20} />
+          <span>OAuth Apps</span>
+        </button>
+        <button type="button" className={`dp-bottom-tab ${tab === 'docs' ? 'active' : ''}`} onClick={() => setTab('docs')}>
+          <Code2 size={20} />
+          <span>API &amp; Docs</span>
+        </button>
+      </nav>
+
+      {/* Connect / Edit AI Modal Sheet */}
+      {agentModalOpen && (
+        <div className="dp-modal-backdrop" onClick={() => setAgentModalOpen(false)}>
+          <form className="dp-modal-sheet" onClick={(e) => e.stopPropagation()} onSubmit={handleSaveAgent}>
+            <div className="dp-modal-head">
+              <span style={{ fontWeight: 800, fontSize: 16 }}>
+                {editingAgent ? `Edit @${editingAgent.bot_username}` : 'Connect AI to Account'}
+              </span>
+              <button type="button" className="dp-icon-btn" onClick={() => setAgentModalOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="dp-modal-body">
+              {!editingAgent && (
+                <>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      className={`dp-btn ${targetMode === 'self' ? 'dp-btn-primary' : 'dp-btn-outline'}`}
+                      style={{ flex: 1 }}
+                      onClick={() => setTargetMode('self')}
+                    >
+                      @{user.username}
+                    </button>
+                    <button
+                      type="button"
+                      className={`dp-btn ${targetMode === 'other' ? 'dp-btn-primary' : 'dp-btn-outline'}`}
+                      style={{ flex: 1 }}
+                      onClick={() => setTargetMode('other')}
+                    >
+                      Another Account
+                    </button>
+                  </div>
+                  {targetMode === 'other' && (
+                    <>
+                      <div className="dp-field">
+                        <label className="dp-label">Target @username</label>
+                        <input className="dp-input" placeholder="e.g. mersayo" value={targetUsername} onChange={(e) => setTargetUsername(e.target.value)} required />
+                      </div>
+                      <div className="dp-field">
+                        <label className="dp-label">Target Account Password</label>
+                        <input className="dp-input" type="password" placeholder="Verify ownership" value={targetPassword} onChange={(e) => setTargetPassword(e.target.value)} required />
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+
+              <div className="dp-field">
+                <label className="dp-label">Connection Mode</label>
+                <select className="dp-select" value={agentMode} onChange={(e) => setAgentMode(e.target.value as 'llm' | 'webhook')}>
+                  <option value="llm">AI Provider / Custom Endpoint</option>
+                  <option value="webhook">Webhook URL</option>
+                </select>
+              </div>
+
+              {agentMode === 'llm' ? (
+                <>
+                  <div className="dp-field">
+                    <label className="dp-label">Provider</label>
+                    <select
+                      className="dp-select"
+                      value={provider}
+                      onChange={(e) => {
+                        const p = e.target.value as AiProvider;
+                        setProvider(p);
+                        setModel(PROVIDER_DEFAULTS[p].defaultModel);
+                      }}
+                    >
+                      {(Object.keys(PROVIDER_DEFAULTS) as AiProvider[]).map((k) => (
+                        <option key={k} value={k}>{PROVIDER_DEFAULTS[k].label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="dp-field">
+                    <label className="dp-label">Model</label>
+                    <input className="dp-input" value={model} onChange={(e) => setModel(e.target.value)} />
+                  </div>
+                  {(provider === 'custom' || apiBaseUrl) && (
+                    <div className="dp-field">
+                      <label className="dp-label">Endpoint URL</label>
+                      <input
+                        className="dp-input"
+                        placeholder="https://your-ai.com/v1/chat/completions"
+                        value={apiBaseUrl}
+                        onChange={(e) => setApiBaseUrl(e.target.value)}
+                        required={provider === 'custom'}
+                      />
+                    </div>
+                  )}
+                  <div className="dp-field">
+                    <label className="dp-label">
+                      API Key {editingAgent ? '(leave blank to keep current key)' : provider === 'custom' ? '(optional)' : ''}
+                    </label>
+                    <input
+                      className="dp-input"
+                      type="password"
+                      placeholder="Paste API key"
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      required={!editingAgent && provider !== 'custom'}
+                    />
+                  </div>
+                  <div className="dp-field">
+                    <label className="dp-label">System Prompt</label>
+                    <textarea className="dp-textarea" rows={3} value={systemPrompt} onChange={(e) => setSystemPrompt(e.target.value)} />
+                  </div>
+                </>
+              ) : (
+                <div className="dp-field">
+                  <label className="dp-label">Webhook URL</label>
+                  <input className="dp-input" placeholder="https://your-server.com/webhook" value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)} required />
+                </div>
+              )}
+
+              {!editingAgent && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 4 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13.5 }}>
+                    <span>Reply in posts</span>
+                    <Switch checked={replyInPosts} label="Reply in posts" onChange={setReplyInPosts} />
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13.5 }}>
+                    <span>Reply in comments &amp; replies</span>
+                    <Switch checked={replyInComments} label="Reply in comments" onChange={setReplyInComments} />
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13.5 }}>
+                    <span>Access public Boo posts &amp; data</span>
+                    <Switch checked={allowBooContext} label="Access public Boo data" onChange={setAllowBooContext} />
+                  </div>
+                </div>
+              )}
+
+              <button type="submit" className="dp-btn dp-btn-emerald" disabled={savingAgent} style={{ height: 42, width: '100%' }}>
+                {savingAgent ? 'Saving…' : editingAgent ? 'Save Changes' : 'Connect AI'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
+
+      {/* Create App Modal Sheet */}
+      {appModalOpen && (
+        <div className="dp-modal-backdrop" onClick={() => setAppModalOpen(false)}>
+          <form className="dp-modal-sheet" onClick={(e) => e.stopPropagation()} onSubmit={handleCreateApp}>
+            <div className="dp-modal-head">
+              <span style={{ fontWeight: 800, fontSize: 16 }}>New OAuth App</span>
+              <button type="button" className="dp-icon-btn" onClick={() => setAppModalOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="dp-modal-body">
+              <div className="dp-field">
+                <label className="dp-label">App Name</label>
+                <input className="dp-input" placeholder="My Boo App" value={appName} onChange={(e) => setAppName(e.target.value)} required />
+              </div>
+              <div className="dp-field">
+                <label className="dp-label">Description</label>
+                <input className="dp-input" placeholder="What does your app do?" value={appDesc} onChange={(e) => setAppDesc(e.target.value)} />
+              </div>
+              <div className="dp-field">
+                <label className="dp-label">Website URL</label>
+                <input className="dp-input" placeholder="https://example.com" value={appWebsite} onChange={(e) => setAppWebsite(e.target.value)} />
+              </div>
+              <div className="dp-field">
+                <label className="dp-label">Redirect URIs</label>
+                <textarea className="dp-textarea" rows={2} value={appRedirects} onChange={(e) => setAppRedirects(e.target.value)} required />
+              </div>
+              <div className="dp-field">
+                <label className="dp-label">Scopes</label>
+                <input className="dp-input" value={appScopes} onChange={(e) => setAppScopes(e.target.value)} />
+              </div>
+              <button type="submit" className="dp-btn dp-btn-emerald" style={{ height: 42, width: '100%' }}>
+                Create App
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {toast && <div className={`dp-toast ${toast.err ? 'err' : ''}`}>{toast.msg}</div>}
     </div>
   );
 }

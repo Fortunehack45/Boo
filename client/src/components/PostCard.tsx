@@ -90,9 +90,11 @@ export function PostCard({
   const cardRef = useRef<HTMLElement | null>(null);
 
   const isRepost = post.post_type === 'REPOST' && post.original_post;
+  const repostedComment = post.post_type === 'REPOST' && post.original_comment ? post.original_comment : null;
   const display = isRepost && post.original_post ? post.original_post : post;
   const targetId = display.id;
   const quotedPost = display.quoted_post || post.quoted_post || null;
+  const quotedComment = display.quoted_comment || post.quoted_comment || null;
   const serverViews = post.views_count ?? display.views_count ?? 0;
   const [liveViews, setLiveViews] = useState<number>(serverViews);
 
@@ -1108,6 +1110,39 @@ export function PostCard({
                   onClickHashtag={onClickHashtag}
                 />
               )}
+              {(repostedComment || quotedComment) && (() => {
+                const qc = repostedComment || quotedComment!;
+                return (
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenPost(qc.post_id);
+                    }}
+                    style={{
+                      marginTop: 8,
+                      border: '1px solid var(--border-hairline)',
+                      borderRadius: 12,
+                      padding: '10px 12px',
+                      background: 'var(--bg-subtle)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <div className="row" style={{ gap: 6, marginBottom: 4 }}>
+                      <Avatar name={qc.author_alias} avatarUrl={qc.author_avatar} size={18} />
+                      <strong style={{ fontSize: 13 }}>
+                        <RichDisplayName name={qc.author_alias} emojiSize={13} />
+                      </strong>
+                      <span className="muted" style={{ fontSize: 12.5 }}>@{qc.author_username}</span>
+                      <span className="muted" style={{ fontSize: 11.5 }}>· Reply</span>
+                    </div>
+                    <div style={{ fontSize: 14, color: 'var(--ink-primary)', lineHeight: 1.4 }}>
+                      <RichPostText text={qc.content || '[Media reply]'} onOpenProfile={onOpenProfile} onClickHashtag={onClickHashtag} />
+                    </div>
+                  </div>
+                );
+              })()}
             </>
           )}
 

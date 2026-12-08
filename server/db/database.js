@@ -101,6 +101,12 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!postCols.includes('quoted_post_id')) {
     db.exec('ALTER TABLE posts ADD COLUMN quoted_post_id TEXT REFERENCES posts(id) ON DELETE SET NULL');
   }
+  if (!postCols.includes('original_comment_id')) {
+    db.exec('ALTER TABLE posts ADD COLUMN original_comment_id TEXT');
+  }
+  if (!postCols.includes('quoted_comment_id')) {
+    db.exec('ALTER TABLE posts ADD COLUMN quoted_comment_id TEXT');
+  }
   if (!postCols.includes('media_layout')) {
     db.exec("ALTER TABLE posts ADD COLUMN media_layout TEXT NOT NULL DEFAULT 'grid'");
   }

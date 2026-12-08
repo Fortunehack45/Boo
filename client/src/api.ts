@@ -184,6 +184,10 @@ export interface FeedPost {
   post_type: 'POST' | 'REPOST' | 'COLLAB';
   original_post_id: string | null;
   quoted_post_id?: string | null;
+  original_comment_id?: string | null;
+  quoted_comment_id?: string | null;
+  original_comment?: PostComment | null;
+  quoted_comment?: PostComment | null;
   collab_user_id: string | null;
   collab_alias: string | null;
   collab_username: string | null;
@@ -439,8 +443,10 @@ export interface PostComment {
   created_at: string;
   likes_count: number;
   bookmarks_count?: number;
+  reposts_count?: number;
   liked_by_me: boolean;
   bookmarked_by_me?: boolean;
+  reposted_by_me?: boolean;
   post_author_alias?: string;
   post_author_username?: string;
   post_content?: string;

@@ -63,6 +63,7 @@ import {
   type KycSubmission,
   type NotificationItem,
   type NotificationLog,
+  type PostComment,
   type PostDraft,
   type ProfileSummary,
   type SavedAccount,
@@ -196,6 +197,7 @@ export default function App() {
   };
   const [sharingPost, setSharingPost] = useState<FeedPost | null>(null);
   const [quotingPost, setQuotingPost] = useState<FeedPost | null>(null);
+  const [quotingComment, setQuotingComment] = useState<PostComment | null>(null);
   const [subscribeTarget, setSubscribeTarget] = useState<SubscribeTarget | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [subRefreshKey, setSubRefreshKey] = useState(0);
@@ -2416,6 +2418,7 @@ export default function App() {
             onOpenPost={(id) => openPost(id)}
             onSharePost={setSharingPost}
             onQuotePost={setQuotingPost}
+            onQuoteComment={setQuotingComment}
             onClickHashtag={(tag) => {
               setActivePostId(null);
               setActiveReplyId(null);
@@ -3070,9 +3073,13 @@ export default function App() {
       {/* Full-Screen X-style Quote Post Composer */}
       <ProfileComposeModal
         user={user}
-        open={Boolean(quotingPost)}
+        open={Boolean(quotingPost || quotingComment)}
         quotedPost={quotingPost}
-        onClose={() => setQuotingPost(null)}
+        quotedComment={quotingComment}
+        onClose={() => {
+          setQuotingPost(null);
+          setQuotingComment(null);
+        }}
         onPublished={() => {
           setSubRefreshKey((k) => k + 1);
           refreshAll();

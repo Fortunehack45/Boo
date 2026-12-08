@@ -47,7 +47,7 @@ function extractMentions(text) {
 
 export async function buildThreadContext(db, { postId, commentId = null }) {
   const post = await db.get(
-    `SELECT p.id, p.author_id, p.content, p.post_type, p.subscribers_only, p.quoted_post_id, p.created_at,
+    `SELECT p.id, p.author_id, p.content, p.post_type, p.subscribers_only, p.quoted_post_id, p.quoted_comment_id, p.created_at,
             u.username as author_username, u.display_alias as author_alias
      FROM posts p
      JOIN users u ON u.id = p.author_id
@@ -57,6 +57,7 @@ export async function buildThreadContext(db, { postId, commentId = null }) {
   if (!post) return null;
 
   let quotedPost = null;
+  let quotedPostComments = [];
   if (post.quoted_post_id) {
     quotedPost = await db.get(
       `SELECT p.id, p.content, p.subscribers_only, u.username as author_username, u.display_alias as author_alias
@@ -65,7 +66,54 @@ export async function buildThreadContext(db, { postId, commentId = null }) {
        WHERE p.id = ?`,
       post.quoted_post_id
     );
+    if (quotedPost && !quotedPost.subscribers_only) {
+      quotedPostComments = await db.all(
+        `SELECT c.id, c.parent_comment_id, c.content, c.created_at,
+                u.username as author_username, u.display_alias as author_alias
+         FROM post_comments c
+         JOIN users u ON u.id = c.author_id
+         WHERE c.post_id = ?
+         ORDER BY c.created_at ASC
+         LIMIT 25`,
+        quotedPost.id
+      );
+    }
   }
+
+  let quotedComment = null;
+  let quotedCommentPost = null;
+  if (post.quoted_comment_id) {
+    quotedComment = await db.get(
+      `SELECT c.id, c.post_id, c.content, c.created_at,
+              u.username as author_username, u.display_alias as author_alias
+       FROM post_comments c
+       JOIN users u ON u.id = c.author_id
+       WHERE c.id = ?`,
+      post.quoted_comment_id
+    );
+    if (quotedComment) {
+      quotedCommentPost = await db.get(
+        `SELECT p.id, p.content, p.subscribers_only, u.username as author_username, u.display_alias as author_alias
+         FROM posts p
+         JOIN users u ON u.id = p.author_id
+         WHERE p.id = ?`,
+        quotedComment.post_id
+      );
+    }
+  }
+
+  const allComments = !post.subscribers_only
+    ? await db.all(
+        `SELECT c.id, c.parent_comment_id, c.author_id, c.content, c.created_at,
+                u.username as author_username, u.display_alias as author_alias
+         FROM post_comments c
+         JOIN users u ON u.id = c.author_id
+         WHERE c.post_id = ?
+         ORDER BY c.created_at ASC
+         LIMIT 40`,
+        postId
+      )
+    : [];
 
   const commentChain = [];
   let cursor = commentId;
@@ -85,7 +133,15 @@ export async function buildThreadContext(db, { postId, commentId = null }) {
     cursor = row.parent_comment_id;
   }
 
-  return { post, quotedPost, commentChain };
+  return {
+    post,
+    quotedPost,
+    quotedPostComments,
+    quotedComment,
+    quotedCommentPost,
+    allComments,
+    commentChain,
+  };
 }
 
 export async function buildBooPlatformContext(db, { queryText, postAuthorId, mentionedUsernames = [] }) {
@@ -181,8 +237,55 @@ export async function buildBooPlatformContext(db, { queryText, postAuthorId, men
   };
 }
 
-function formatPromptMessages({ agent, threadContext, booContext, triggerText }) {
+export async function fetchLiveWebContext(queryText) {
+  const cleanQuery = String(queryText || '')
+    .replace(/@[a-z0-9_]+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+  if (!cleanQuery) return null;
+
+  const news = [];
+  let instantSummary = '';
+
+  await Promise.allSettled([
+    (async () => {
+      const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(cleanQuery)}&hl=en-US&gl=US&ceid=US:en`;
+      const res = await fetch(rssUrl, { signal: AbortSignal.timeout(2000) });
+      if (!res.ok) return;
+      const xml = await res.text();
+      const itemMatches = xml.matchAll(/<item>[\s\S]*?<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>[\s\S]*?(?:<pubDate>([\s\S]*?)<\/pubDate>)?[\s\S]*?<\/item>/gi);
+      for (const m of itemMatches) {
+        const title = String(m[1] || '').replace(/<[^>]+>/g, '').trim();
+        const pubDate = String(m[2] || '').trim();
+        if (title) news.push({ title, pubDate });
+        if (news.length >= 6) break;
+      }
+    })(),
+    (async () => {
+      const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(cleanQuery)}&format=json&no_html=1&skip_disambig=1`;
+      const res = await fetch(ddgUrl, { signal: AbortSignal.timeout(2000) });
+      if (!res.ok) return;
+      const json = await res.json().catch(() => null);
+      if (json?.AbstractText) {
+        instantSummary = String(json.AbstractText).slice(0, 400);
+      } else if (Array.isArray(json?.RelatedTopics) && json.RelatedTopics[0]?.Text) {
+        instantSummary = String(json.RelatedTopics[0].Text).slice(0, 400);
+      }
+    })(),
+  ]);
+
+  if (!instantSummary && news.length === 0) return null;
+  return {
+    fetchedAt: new Date().toISOString(),
+    instantSummary,
+    newsHeadlines: news,
+  };
+}
+
+function formatPromptMessages({ agent, threadContext, booContext, liveWebContext, triggerText }) {
   const lines = [];
+  lines.push(`Current UTC Date/Time: ${new Date().toISOString()}`);
   if (threadContext?.post) {
     const p = threadContext.post;
     lines.push(`Post by ${p.author_alias} (@${p.author_username}):`);
@@ -193,10 +296,31 @@ function formatPromptMessages({ agent, threadContext, booContext, triggerText })
     lines.push('');
     lines.push(`Quoted post by ${q.author_alias} (@${q.author_username}):`);
     lines.push(q.subscribers_only ? '[Subscriber-only post]' : (q.content || '[Media post]'));
+    if (threadContext?.quotedPostComments?.length) {
+      lines.push('Comments on the quoted post:');
+      for (const qc of threadContext.quotedPostComments) {
+        lines.push(`- ${qc.author_alias} (@${qc.author_username}): ${qc.content || '[Media]'}`);
+      }
+    }
+  }
+  if (threadContext?.quotedComment) {
+    const qc = threadContext.quotedComment;
+    lines.push('');
+    lines.push(`Quoted comment/reply by ${qc.author_alias} (@${qc.author_username}): ${qc.content || '[Media]'}`);
+    if (threadContext?.quotedCommentPost && !threadContext.quotedCommentPost.subscribers_only) {
+      lines.push(`(On post by @${threadContext.quotedCommentPost.author_username}: ${threadContext.quotedCommentPost.content || '[Media post]'})`);
+    }
+  }
+  if (threadContext?.allComments?.length) {
+    lines.push('');
+    lines.push('Full comment section on this post:');
+    for (const c of threadContext.allComments) {
+      lines.push(`- ${c.author_alias} (@${c.author_username}): ${c.content || '[Media]'}`);
+    }
   }
   if (threadContext?.commentChain?.length) {
     lines.push('');
-    lines.push('Conversation thread:');
+    lines.push('Direct reply chain leading to this tag:');
     for (const c of threadContext.commentChain) {
       lines.push(`- ${c.author_alias} (@${c.author_username}): ${c.content || '[Media]'}`);
     }
@@ -218,6 +342,16 @@ function formatPromptMessages({ agent, threadContext, booContext, triggerText })
       }
     }
   }
+  if (liveWebContext) {
+    lines.push('');
+    lines.push(`Live Internet & Real-Time News (fetched ${liveWebContext.fetchedAt}):`);
+    if (liveWebContext.instantSummary) {
+      lines.push(`Summary: ${liveWebContext.instantSummary}`);
+    }
+    for (const item of liveWebContext.newsHeadlines || []) {
+      lines.push(`- ${item.title}${item.pubDate ? ` (${item.pubDate})` : ''}`);
+    }
+  }
   lines.push('');
   lines.push(`Current message tagging you: ${triggerText}`);
   lines.push('Reply naturally and conversationally like a real person commenting on Boo (under 800 characters, no robotic disclaimers).');
@@ -229,7 +363,7 @@ function formatPromptMessages({ agent, threadContext, booContext, triggerText })
   return { systemPrompt, userPrompt: lines.join('\n') };
 }
 
-export async function invokeAiAgent(agent, { threadContext, booContext, triggerText, eventPayload, webhookSecret = '' }) {
+export async function invokeAiAgent(agent, { threadContext, booContext, liveWebContext = null, triggerText, eventPayload, webhookSecret = '' }) {
   const start = Date.now();
   if (agent.mode === 'webhook') {
     if (!agent.webhook_url) {
@@ -249,7 +383,7 @@ export async function invokeAiAgent(agent, { threadContext, booContext, triggerT
         'X-Boo-Signature': `sha256=${sig}`,
       },
       body,
-      signal: AbortSignal.timeout(55000),
+      signal: AbortSignal.timeout(180000),
     });
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
@@ -273,6 +407,7 @@ export async function invokeAiAgent(agent, { threadContext, booContext, triggerT
     agent,
     threadContext,
     booContext,
+    liveWebContext,
     triggerText,
   });
 
@@ -288,9 +423,10 @@ export async function invokeAiAgent(agent, { threadContext, booContext, triggerT
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        tools: [{ google_search: {} }],
         generationConfig: { maxOutputTokens: 450, temperature: 0.7, thinkingConfig: { thinkingBudget: 0 } },
       }),
-      signal: AbortSignal.timeout(55000),
+      signal: AbortSignal.timeout(180000),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -320,7 +456,7 @@ export async function invokeAiAgent(agent, { threadContext, booContext, triggerT
         messages: [{ role: 'user', content: userPrompt }],
         max_tokens: 450,
       }),
-      signal: AbortSignal.timeout(55000),
+      signal: AbortSignal.timeout(180000),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -371,7 +507,7 @@ export async function invokeAiAgent(agent, { threadContext, booContext, triggerT
       max_tokens: 450,
       temperature: 0.7,
     }),
-    signal: AbortSignal.timeout(55000),
+    signal: AbortSignal.timeout(180000),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -417,14 +553,16 @@ export async function processAiMentions(db, { postId, commentId = null, content,
     const logId = generateId();
     const now = new Date().toISOString();
     try {
-      const booContext =
+      const [booContext, liveWebContext] = await Promise.all([
         Number(agent.allow_boo_context) === 1
-          ? await buildBooPlatformContext(db, {
+          ? buildBooPlatformContext(db, {
               queryText: content,
               postAuthorId: threadContext.post.author_id,
               mentionedUsernames: mentions,
             })
-          : null;
+          : Promise.resolve(null),
+        fetchLiveWebContext(content).catch(() => null),
+      ]);
 
       const eventPayload = {
         event: 'mention',
@@ -433,11 +571,13 @@ export async function processAiMentions(db, { postId, commentId = null, content,
         trigger: { post_id: postId, comment_id: commentId, content },
         thread: threadContext,
         ...(booContext ? { boo_context: booContext } : {}),
+        ...(liveWebContext ? { live_web_context: liveWebContext } : {}),
       };
 
       const { replyText, latencyMs } = await invokeAiAgent(agent, {
         threadContext,
         booContext,
+        liveWebContext,
         triggerText: content,
         eventPayload,
         webhookSecret: agent.app_webhook_secret || '',

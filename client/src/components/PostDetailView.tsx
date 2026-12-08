@@ -68,6 +68,8 @@ interface XReplyRowProps {
   onExpandReply: (id: string) => void;
   onSubmitReply: (parentId: string, text: string) => Promise<void>;
   onLikeComment: (id: string) => Promise<void>;
+  onRepostComment: (id: string) => Promise<void>;
+  onQuoteComment?: (node: CommentTreeNode) => void;
   onBookmarkComment: (id: string) => Promise<void>;
   onDeleteComment: (id: string) => Promise<void>;
   onShareComment: (node: CommentTreeNode) => void;
@@ -87,6 +89,8 @@ function XReplyRow({
   onExpandReply,
   onSubmitReply,
   onLikeComment,
+  onRepostComment,
+  onQuoteComment,
   onBookmarkComment,
   onDeleteComment,
   onShareComment,
@@ -98,6 +102,7 @@ function XReplyRow({
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [repostSheetOpen, setRepostSheetOpen] = useState(false);
   const hasChildren = node.children.length > 0;
   const isReplying = replyingToId === node.id;
   const canDelete = node.author_id === currentUserId || postAuthorId === currentUserId;
@@ -346,6 +351,22 @@ function XReplyRow({
             </button>
             <button
               type="button"
+              className={`post-action-btn ${node.reposted_by_me ? 'active-repost' : ''}`}
+              aria-label="Repost or quote reply"
+              onClick={() => setRepostSheetOpen(true)}
+            >
+              <Repeat2 size={15} />
+              {(node.reposts_count ?? 0) > 0 && <span>{node.reposts_count}</span>}
+            </button>
+            <RepostSheet
+              open={repostSheetOpen}
+              reposted={Boolean(node.reposted_by_me)}
+              onClose={() => setRepostSheetOpen(false)}
+              onRepost={() => onRepostComment(node.id)}
+              onQuote={() => onQuoteComment?.(node)}
+            />
+            <button
+              type="button"
               className={`post-action-btn ${node.liked_by_me ? 'active-like' : ''}`}
               aria-label="Like reply"
               onClick={() => onLikeComment(node.id)}
@@ -450,6 +471,8 @@ function XReplyRow({
               onExpandReply={onExpandReply}
               onSubmitReply={onSubmitReply}
               onLikeComment={onLikeComment}
+              onRepostComment={onRepostComment}
+              onQuoteComment={onQuoteComment}
               onBookmarkComment={onBookmarkComment}
               onDeleteComment={onDeleteComment}
               onShareComment={onShareComment}
@@ -473,6 +496,7 @@ interface PostDetailViewProps {
   onOpenPost?: (postId: string) => void;
   onSharePost: (post: FeedPost) => void;
   onQuotePost?: (post: FeedPost) => void;
+  onQuoteComment?: (comment: PostComment) => void;
   onClickHashtag?: (tag: string) => void;
   onRequestSubscribe?: (target: SubscribeTarget) => void;
   onReportUser?: (target: ReportTarget) => void;
@@ -489,6 +513,7 @@ export function PostDetailView({
   onOpenPost,
   onSharePost,
   onQuotePost,
+  onQuoteComment,
   onClickHashtag,
   onRequestSubscribe,
   onReportUser,
@@ -830,6 +855,13 @@ export function PostDetailView({
     await apiRequest(`/api/comments/${commentId}/like`, { method: 'POST' });
     const cRes = await apiRequest<{ comments: PostComment[] }>(`/api/posts/${postId}/comments`);
     setComments(cRes.comments);
+  };
+
+  const handleRepostComment = async (commentId: string) => {
+    const res = await apiRequest<{ reposted: boolean }>(`/api/comments/${commentId}/repost`, { method: 'POST' });
+    const cRes = await apiRequest<{ comments: PostComment[] }>(`/api/posts/${postId}/comments`);
+    setComments(cRes.comments);
+    onToast(res.reposted ? 'Reply reposted to your feed.' : 'Repost removed.');
   };
 
   const handleBookmarkComment = async (commentId: string) => {
@@ -1323,6 +1355,8 @@ export function PostDetailView({
                 onExpandReply={handleExpandReply}
                 onSubmitReply={handleNestedReply}
                 onLikeComment={handleLikeComment}
+                onRepostComment={handleRepostComment}
+                onQuoteComment={(node) => onQuoteComment?.(node)}
                 onBookmarkComment={handleBookmarkComment}
                 onDeleteComment={handleDeleteComment}
                 onShareComment={handleShareComment}
@@ -1848,6 +1882,8 @@ export function PostDetailView({
                 onExpandReply={handleExpandReply}
                 onSubmitReply={handleNestedReply}
                 onLikeComment={handleLikeComment}
+                onRepostComment={handleRepostComment}
+                onQuoteComment={(node) => onQuoteComment?.(node)}
                 onBookmarkComment={handleBookmarkComment}
                 onDeleteComment={handleDeleteComment}
                 onShareComment={handleShareComment}

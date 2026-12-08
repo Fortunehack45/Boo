@@ -89,6 +89,8 @@ CREATE TABLE IF NOT EXISTS posts (
   post_type TEXT NOT NULL DEFAULT 'POST' CHECK(post_type IN ('POST', 'REPOST', 'COLLAB')),
   original_post_id TEXT REFERENCES posts(id) ON DELETE CASCADE,
   quoted_post_id TEXT REFERENCES posts(id) ON DELETE SET NULL,
+  original_comment_id TEXT,
+  quoted_comment_id TEXT,
   collab_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   location_tag TEXT NOT NULL DEFAULT '',
   subscribers_only INTEGER NOT NULL DEFAULT 0,

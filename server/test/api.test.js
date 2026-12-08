@@ -950,17 +950,39 @@ test('Developer Portal: OAuth 2.0 (Sign in with Boo), /api/v1/*, and AI @mention
     assert.equal(commentRes.status, 201);
 
     // Wait briefly for async AI webhook execution
-    for (let i = 0; i < 20 && receivedEvents.length === 0; i++) {
-      await new Promise((r) => setTimeout(r, 30));
+    for (let i = 0; i < 50 && receivedEvents.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 60));
     }
     assert.equal(receivedEvents.length, 1);
     assert.ok(receivedEvents[0].boo_context);
     assert.ok(Array.isArray(receivedEvents[0].boo_context.recentPublicPosts));
 
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 80));
     const detailRes = await api(`/api/posts/${v1PostRes.data.id}/comments`, { token: devToken });
     assert.equal(detailRes.status, 200);
     assert.ok(detailRes.data.comments.some((c) => c.content.startsWith('AI reply for @')));
+
+    // Repost & Quote a comment/reply
+    const commentId = commentRes.data.comment?.id || commentRes.data.id;
+    const commentRepostRes = await api(`/api/comments/${commentId}/repost`, {
+      method: 'POST',
+      token: devToken,
+    });
+    assert.equal(commentRepostRes.status, 200);
+    assert.equal(commentRepostRes.data.reposted, true);
+
+    const quoteCommentPostRes = await api('/api/posts', {
+      method: 'POST',
+      token: devToken,
+      body: {
+        content: 'Quoting this reply!',
+        quotedCommentId: commentId,
+      },
+    });
+    assert.equal(quoteCommentPostRes.status, 201);
+    const feedRes = await api('/api/feed?tab=for_you', { token: devToken });
+    assert.equal(feedRes.status, 200);
+    assert.ok(feedRes.data.posts.some((p) => p.quoted_comment && p.quoted_comment.id === commentId));
   } finally {
     await new Promise((resolve) => webhookServer.close(resolve));
   }

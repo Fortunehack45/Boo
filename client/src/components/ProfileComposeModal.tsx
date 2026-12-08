@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BarChart2, CalendarClock, CheckCircle2, Clapperboard, EyeOff, Globe, Image as ImageIcon, Loader2, Lock, MapPin, Plus, Scissors, Smile, Sparkles, Users, Video, X } from 'lucide-react';
-import { apiRequest, type CommunitySummary, type FeedPost, type PostDraft, type RepeatRule, type User } from '../api';
+import { apiRequest, type CommunitySummary, type FeedPost, type PostComment, type PostDraft, type RepeatRule, type User } from '../api';
 import {
   analyzeAndPrepareImage,
   analyzeAndPrepareVideo,
@@ -48,6 +48,7 @@ interface ProfileComposeModalProps {
   user: User;
   open: boolean;
   quotedPost?: FeedPost | null;
+  quotedComment?: PostComment | null;
   defaultCommunity?: CommunitySummary | null;
   initialVideoFile?: File | null;
   initialSoundCredit?: string | null;
@@ -64,6 +65,7 @@ export function ProfileComposeModal({
   user,
   open,
   quotedPost = null,
+  quotedComment = null,
   defaultCommunity = null,
   initialVideoFile = null,
   initialSoundCredit = null,
@@ -494,7 +496,7 @@ export function ProfileComposeModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if ((!content.trim() && pendingMedia.length === 0 && !resolvedQuoted && !hasValidPoll) || scanningMedia || posting) return;
+    if ((!content.trim() && pendingMedia.length === 0 && !resolvedQuoted && !quotedComment && !hasValidPoll) || scanningMedia || posting) return;
     if (pollOpen && !hasValidPoll) {
       onToast('Add text or an image to at least 2 poll choices.', true);
       return;
@@ -558,6 +560,7 @@ export function ProfileComposeModal({
           mediaItems: preparedMedia,
           mediaLayout,
           quotedPostId: resolvedQuoted ? resolvedQuoted.id : null,
+          quotedCommentId: quotedComment ? quotedComment.id : null,
           hideLocation,
           subscribersOnly,
           communityId: targetCommunity ? targetCommunity.id : null,
@@ -782,7 +785,7 @@ export function ProfileComposeModal({
                 alignItems: 'center',
                 gap: 6,
               }}
-              disabled={posting || scanningMedia || (!content.trim() && pendingMedia.length === 0 && !resolvedQuoted && !hasValidPoll)}
+              disabled={posting || scanningMedia || (!content.trim() && pendingMedia.length === 0 && !resolvedQuoted && !quotedComment && !hasValidPoll)}
             >
               {scheduledFor && <CalendarClock size={14} />}
               <span>
@@ -1163,6 +1166,26 @@ export function ProfileComposeModal({
 
               {resolvedQuoted && (
                 <QuotedPostEmbed quoted={resolvedQuoted} interactive={false} />
+              )}
+              {quotedComment && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    border: '1px solid var(--border-hairline)',
+                    borderRadius: 12,
+                    padding: '10px 12px',
+                    background: 'var(--bg-subtle)',
+                  }}
+                >
+                  <div className="row" style={{ gap: 6, marginBottom: 4 }}>
+                    <Avatar name={quotedComment.author_alias} avatarUrl={quotedComment.author_avatar} size={18} />
+                    <strong style={{ fontSize: 13 }}>{quotedComment.author_alias}</strong>
+                    <span className="muted" style={{ fontSize: 12.5 }}>@{quotedComment.author_username}</span>
+                  </div>
+                  <div style={{ fontSize: 13.5, color: 'var(--ink-primary)', lineHeight: 1.4 }}>
+                    {quotedComment.content || '[Media reply]'}
+                  </div>
+                </div>
               )}
             </div>
           </div>
