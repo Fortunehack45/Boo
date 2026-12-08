@@ -37,6 +37,7 @@ import { compareSemver, useControlPlane } from './lib/controlPlane';
 import {
   ApiError,
   apiRequest,
+  getAuthState,
   getPublicOrigin,
   getCached,
   getRealDevicePosition,
@@ -46,11 +47,15 @@ import {
   logoutSession,
   MAX_SAVED_ACCOUNTS,
   removeSavedAccount,
+  resetCorruptedSecureStorage,
+  retrySessionRestore,
   setCached,
   setStoredToken,
+  subscribeAuthState,
   switchToSavedAccount,
   upsertSavedAccount,
   type Appointment,
+  type AuthLifecycleSnapshot,
   type CommunitySummary,
   type FeedPost,
   type GroupedNotification,
@@ -128,9 +133,11 @@ export default function App() {
     return match ? match[1] : null;
   });
 
+  const [authLifecycle, setAuthLifecycle] = useState<AuthLifecycleSnapshot>(() => getAuthState());
+  useEffect(() => subscribeAuthState(setAuthLifecycle), []);
   const [user, setUser] = useState<User | null>(null);
   const [authScreen, setAuthScreen] = useState<'welcome' | 'login' | 'register'>('welcome');
-  const [minSplashDone, setMinSplashDone] = useState(() => !getStoredToken());
+  const [minSplashDone, setMinSplashDone] = useState(() => !getStoredToken() && getAuthState().state === 'unauthenticated');
   const [kyc, setKyc] = useState<KycSubmission | null>(null);
   const [healthPass, setHealthPass] = useState<HealthPass | null>(null);
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
@@ -695,7 +702,9 @@ export default function App() {
     if (!user) {
       seenNotifIdsRef.current = null;
       setBannerQueue([]);
-      clearAndroidNotificationSession();
+      if (authLifecycle.state === 'unauthenticated') {
+        clearAndroidNotificationSession();
+      }
       return;
     }
 
@@ -932,11 +941,28 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!getStoredToken()) {
+    if (authLifecycle.state === 'initializing' || authLifecycle.state === 'restoring_session') {
+      setBooting(true);
+      return;
+    }
+    if (
+      authLifecycle.state === 'unauthenticated' ||
+      authLifecycle.state === 'recoverable_error' ||
+      authLifecycle.state === 'storage_error'
+    ) {
       setBooting(false);
       setMinSplashDone(true);
       return;
     }
+    if (authLifecycle.state !== 'authenticated' || !getStoredToken()) {
+      return;
+    }
+    if (user && (!authLifecycle.activeUserId || user.id === authLifecycle.activeUserId)) {
+      setBooting(false);
+      setMinSplashDone(true);
+      return;
+    }
+
     const timer = window.setTimeout(() => setMinSplashDone(true), 80);
     // A 401 only signs the user out after several spaced retries, so a transient server hiccup
     // (cold start, DB reconnect) never ejects a valid session.
@@ -965,7 +991,7 @@ export default function App() {
       })
       .finally(() => setBooting(false));
     return () => window.clearTimeout(timer);
-  }, [refreshAll]);
+  }, [authLifecycle.state, authLifecycle.activeUserId, refreshAll, showToast]);
 
   const activeAppt = appointments.find((a) => ['CHECKED_IN', 'OVERDUE', 'SOS_ACTIVE'].includes(a.status)) || null;
   const activeSos = sosAlerts.find((s) => s.status === 'ACTIVE') || null;
@@ -1040,7 +1066,12 @@ export default function App() {
     );
   }
 
-  if (booting || (user && !minSplashDone)) {
+  if (
+    booting ||
+    authLifecycle.state === 'initializing' ||
+    authLifecycle.state === 'restoring_session' ||
+    (user && !minSplashDone)
+  ) {
     return (
       <div className="app-shell">
         <main
@@ -1061,6 +1092,79 @@ export default function App() {
   }
 
   if (!user) {
+    if (
+      (authLifecycle.state === 'recoverable_error' || authLifecycle.state === 'storage_error') &&
+      authScreen === 'welcome'
+    ) {
+      const isCorruptedStorage =
+        authLifecycle.state === 'storage_error' && authLifecycle.errorCode === 'PREFS_CORRUPTED';
+      return (
+        <div className="app-shell">
+          <main
+            className="main-content"
+            style={{
+              justifyContent: 'center',
+              alignItems: 'center',
+              minHeight: '100dvh',
+              padding: 24,
+              paddingTop: 'calc(var(--safe-top, 0px) + 24px)',
+              paddingBottom: 'calc(var(--safe-bottom, 0px) + 24px)',
+              textAlign: 'center',
+              gap: 14,
+            }}
+          >
+            <BooLogo height={44} />
+            <h2 style={{ fontSize: 19, fontWeight: 800, margin: 0 }}>
+              {isCorruptedStorage
+                ? 'Secure Storage Needs Reset'
+                : authLifecycle.state === 'storage_error'
+                  ? 'Secure Storage Unavailable'
+                  : 'Connection Paused'}
+            </h2>
+            <p className="muted" style={{ maxWidth: 340, fontSize: 13.5, lineHeight: 1.5, margin: 0 }}>
+              {authLifecycle.errorMessage || 'Unable to restore your session right now. Your saved accounts are safe.'}
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%', maxWidth: 280, marginTop: 6 }}>
+              {!isCorruptedStorage && (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => void retrySessionRestore()}
+                  style={{ width: '100%' }}
+                >
+                  Retry Session Restore
+                </button>
+              )}
+              {isCorruptedStorage && (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={async () => {
+                    const ok = await resetCorruptedSecureStorage();
+                    if (ok) {
+                      setAuthScreen('login');
+                    } else {
+                      showToast('Unable to reset device secure storage.', true);
+                    }
+                  }}
+                  style={{ width: '100%' }}
+                >
+                  Reset Secure Storage & Sign In
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setAuthScreen('login')}
+                style={{ width: '100%' }}
+              >
+                Sign in manually
+              </button>
+            </div>
+          </main>
+        </div>
+      );
+    }
     if (authScreen === 'welcome') {
       return (
         <WelcomeSplash
@@ -1300,16 +1404,28 @@ export default function App() {
       setShowAccountsSheet(false);
       return;
     }
-    const prevToken = getStoredToken();
     setShowAccountsSheet(false);
     setAddAccountChoiceOpen(false);
     setSidebarOpen(false);
     try {
-      const switched = await switchToSavedAccount(acct.id);
-      if (!switched) {
-        if (prevToken) setStoredToken(prevToken);
-        showToast(`Please sign in again to switch to @${acct.username}.`, true);
-        startAddAccount('login', true);
+      const result = await switchToSavedAccount(acct.id);
+      if (!result.ok) {
+        if (result.reason === 'ALREADY_SWITCHING') {
+          return;
+        }
+        if (result.reason === 'INVALID_SESSION') {
+          setSavedAccounts(removeSavedAccount(acct.id));
+          showToast(`Session expired for @${acct.username}. Please sign in again.`, true);
+          startAddAccount('login', true);
+          return;
+        }
+        if (result.reason === 'MISSING_CREDENTIAL' || result.reason === 'ACCOUNT_MISMATCH') {
+          showToast(`Please sign in again to switch to @${acct.username}.`, true);
+          startAddAccount('login', true);
+          return;
+        }
+        // Network or storage error: previous session was atomically restored; keep saved account
+        showToast(result.message || 'Unable to switch account right now.', true);
         return;
       }
       setViewingProfileId(null);
@@ -1321,10 +1437,8 @@ export default function App() {
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setSavedAccounts(removeSavedAccount(acct.id));
-        if (prevToken) setStoredToken(prevToken);
         showToast(`Session expired for @${acct.username}. Please sign in again.`, true);
       } else {
-        if (prevToken) setStoredToken(prevToken);
         showToast(err instanceof Error ? err.message : 'Unable to switch account.', true);
       }
     }

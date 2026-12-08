@@ -18,6 +18,7 @@ import { attachRequestId, logSecurityEvent } from './services/securityLogger.js'
 import {
   clearRefreshCookie,
   extractRefreshToken,
+  isAndroidPlatformRequest,
   issueSession,
   removeAccountFromVaultCookie,
   revokeAllUserSessions,
@@ -293,8 +294,10 @@ export function createApp(db, options = {}) {
     }
 
     const session = await issueSession(db, { user: { id, role: data.role }, req });
-    setRefreshCookie(res, session.refreshToken, req);
-    upsertAccountVaultCookie(res, req, id, session.refreshToken);
+    if (!isAndroidPlatformRequest(req)) {
+      setRefreshCookie(res, session.refreshToken, req);
+      upsertAccountVaultCookie(res, req, id, session.refreshToken);
+    }
     return res.status(201).json({
       token: session.accessToken,
       refreshToken: session.refreshToken,
@@ -322,8 +325,10 @@ export function createApp(db, options = {}) {
     }
 
     const session = await issueSession(db, { user: { id: row.id, role: row.role }, req });
-    setRefreshCookie(res, session.refreshToken, req);
-    upsertAccountVaultCookie(res, req, row.id, session.refreshToken);
+    if (!isAndroidPlatformRequest(req)) {
+      setRefreshCookie(res, session.refreshToken, req);
+      upsertAccountVaultCookie(res, req, row.id, session.refreshToken);
+    }
     const { password_hash, safe_pin_hash, duress_pin_hash, ...user } = row;
     user.safety_pins_configured = Boolean(row.safety_pins_configured);
     if (!user.phone || user.phone.startsWith('unset:')) user.phone = '';
@@ -345,22 +350,31 @@ export function createApp(db, options = {}) {
   });
 
   app.post('/api/auth/refresh', authLimiter, async (req, res) => {
+    const isAndroid = isAndroidPlatformRequest(req);
     const rawRefreshToken = extractRefreshToken(req);
     const setActive = req.body?.setActive !== false;
     const requestedAccountId = typeof req.body?.accountUserId === 'string' ? req.body.accountUserId.trim() : '';
-    const result = await rotateSession(db, { rawRefreshToken, req });
+    const result = await rotateSession(db, {
+      rawRefreshToken,
+      req,
+      expectedUserId: requestedAccountId || null,
+    });
     if (result.error) {
-      if (requestedAccountId) {
-        removeAccountFromVaultCookie(res, req, requestedAccountId);
-      } else if (setActive) {
-        clearRefreshCookie(res, req);
+      if (!isAndroid) {
+        if (requestedAccountId) {
+          removeAccountFromVaultCookie(res, req, requestedAccountId);
+        } else if (setActive) {
+          clearRefreshCookie(res, req);
+        }
       }
-      return res.status(result.status || 401).json({ error: result.error });
+      return res.status(result.status || 401).json({ error: result.error, code: result.code || 'REFRESH_FAILED' });
     }
-    if (setActive) {
-      setRefreshCookie(res, result.session.refreshToken, req);
+    if (!isAndroid) {
+      if (setActive) {
+        setRefreshCookie(res, result.session.refreshToken, req);
+      }
+      upsertAccountVaultCookie(res, req, result.user.id, result.session.refreshToken);
     }
-    upsertAccountVaultCookie(res, req, result.user.id, result.session.refreshToken);
     return res.json({
       token: result.session.accessToken,
       refreshToken: result.session.refreshToken,
@@ -406,8 +420,10 @@ export function createApp(db, options = {}) {
       return res.status(401).json({ error: 'Account not found.' });
     }
     const session = await issueSession(db, { user: { id: row.id, role: row.role }, req });
-    setRefreshCookie(res, session.refreshToken, req);
-    upsertAccountVaultCookie(res, req, row.id, session.refreshToken);
+    if (!isAndroidPlatformRequest(req)) {
+      setRefreshCookie(res, session.refreshToken, req);
+      upsertAccountVaultCookie(res, req, row.id, session.refreshToken);
+    }
     await logSecurityEvent(db, {
       eventType: 'SESSION_MIGRATED',
       severity: 'info',
@@ -428,6 +444,7 @@ export function createApp(db, options = {}) {
   });
 
   app.post('/api/auth/logout', async (req, res) => {
+    const isAndroid = isAndroidPlatformRequest(req);
     const rawRefreshToken = extractRefreshToken(req);
     const header = req.headers.authorization || '';
     const access = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
@@ -438,10 +455,12 @@ export function createApp(db, options = {}) {
       rawRefreshToken: rawRefreshToken || null,
       userId: targetUserId,
     });
-    if (targetUserId) {
-      removeAccountFromVaultCookie(res, req, targetUserId);
+    if (!isAndroid) {
+      if (targetUserId) {
+        removeAccountFromVaultCookie(res, req, targetUserId);
+      }
+      clearRefreshCookie(res, req);
     }
-    clearRefreshCookie(res, req);
     return res.json({ ok: true });
   });
 

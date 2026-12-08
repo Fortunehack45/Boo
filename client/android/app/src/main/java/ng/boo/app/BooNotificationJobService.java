@@ -179,11 +179,14 @@ public class BooNotificationJobService extends JobService {
       JSONObject resp = new JSONObject(sb.toString());
       String newAccess = resp.optString("token", "");
       String newRefresh = resp.optString("refreshToken", "");
+      if (!newRefresh.isEmpty()) {
+        boolean rtSaved = BooSecureStorage.putString(context, KEY_NOTIFY_RT, newRefresh);
+        if (!rtSaved) {
+          return "";
+        }
+      }
       if (!newAccess.isEmpty()) {
         BooSecureStorage.putString(context, KEY_AUTH_TOKEN, newAccess);
-      }
-      if (!newRefresh.isEmpty()) {
-        BooSecureStorage.putString(context, KEY_NOTIFY_RT, newRefresh);
       }
       return newAccess;
     } catch (Exception ignored) {

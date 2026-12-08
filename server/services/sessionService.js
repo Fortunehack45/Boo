@@ -90,9 +90,17 @@ export function clearRefreshCookie(res, req) {
   res.append('Set-Cookie', parts.join('; '));
 }
 
+export function isAndroidPlatformRequest(req) {
+  const platform = String(req?.headers?.['x-boo-platform'] || req?.body?.platform || '').trim().toLowerCase();
+  return platform === 'android';
+}
+
 export function extractRefreshToken(req) {
   const fromBody = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken.trim() : '';
   if (fromBody) return fromBody;
+  if (isAndroidPlatformRequest(req)) {
+    return '';
+  }
   const accountUserId = typeof req.body?.accountUserId === 'string' ? req.body.accountUserId.trim() : '';
   if (accountUserId) {
     const vault = readVaultMap(req);
@@ -152,9 +160,9 @@ export async function issueSession(db, { user, req, familyId = null }) {
  * If an already-rotated or revoked token from the family is presented, revokes the ENTIRE
  * token family immediately (refresh-token reuse detection) and logs a high-severity security event.
  */
-export async function rotateSession(db, { rawRefreshToken, req }) {
+export async function rotateSession(db, { rawRefreshToken, req, expectedUserId = null }) {
   if (!rawRefreshToken) {
-    return { error: 'Refresh token required', status: 401 };
+    return { error: 'Refresh token required', code: 'REFRESH_TOKEN_MISSING', status: 401 };
   }
   const tokenHash = hashRefreshToken(rawRefreshToken);
   const sess = await db.get('SELECT * FROM user_sessions WHERE refresh_token_hash = ?', tokenHash);
@@ -165,7 +173,18 @@ export async function rotateSession(db, { rawRefreshToken, req }) {
       req,
       detail: { reason: 'unknown_refresh_token' },
     });
-    return { error: 'Invalid or expired refresh token', status: 401 };
+    return { error: 'Invalid or expired refresh token', code: 'REFRESH_TOKEN_INVALID', status: 401 };
+  }
+
+  if (expectedUserId && sess.user_id !== expectedUserId) {
+    await logSecurityEvent(db, {
+      eventType: 'REFRESH_TOKEN_ACCOUNT_MISMATCH',
+      severity: 'warn',
+      userId: sess.user_id,
+      req,
+      detail: { expectedUserId, actualUserId: sess.user_id },
+    });
+    return { error: 'Refresh token does not belong to the requested account', code: 'ACCOUNT_MISMATCH', status: 401 };
   }
 
   const nowIso = new Date().toISOString();
@@ -184,18 +203,18 @@ export async function rotateSession(db, { rawRefreshToken, req }) {
       req,
       detail: { familyId: sess.family_id, sessionId: sess.id },
     });
-    return { error: 'Session compromised (token reuse detected). Please sign in again.', status: 401 };
+    return { error: 'Session compromised (token reuse detected). Please sign in again.', code: 'REFRESH_TOKEN_REUSE_DETECTED', status: 401 };
   }
 
   if (sess.expires_at < nowIso) {
     await db.run('UPDATE user_sessions SET revoked_at = ? WHERE id = ?', nowIso, sess.id);
-    return { error: 'Refresh token expired. Please sign in again.', status: 401 };
+    return { error: 'Refresh token expired. Please sign in again.', code: 'REFRESH_TOKEN_EXPIRED', status: 401 };
   }
 
   const user = await db.get('SELECT id, role, email, username FROM users WHERE id = ?', sess.user_id);
   if (!user) {
     await db.run('UPDATE user_sessions SET revoked_at = ? WHERE family_id = ?', nowIso, sess.family_id);
-    return { error: 'Account not found', status: 401 };
+    return { error: 'Account not found', code: 'ACCOUNT_NOT_FOUND', status: 401 };
   }
 
   const next = await issueSession(db, { user, req, familyId: sess.family_id });

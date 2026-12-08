@@ -675,22 +675,117 @@ export interface LocationPing {
 
 const LEGACY_TOKEN_KEY = 'aegis_ng_token';
 const ACCOUNTS_KEY = 'boo_saved_accounts';
+const KEY_ACTIVE_USER_ID = 'active_user_id';
+const KEY_ACTIVE_REFRESH_TOKEN = 'active_refresh_token';
+const accountRtKey = (userId: string) => `account_rt_${userId}`;
 export const MAX_SAVED_ACCOUNTS = 10;
+
+export type AuthState =
+  | 'initializing'
+  | 'restoring_session'
+  | 'authenticated'
+  | 'unauthenticated'
+  | 'switching_account'
+  | 'refreshing_session'
+  | 'recoverable_error'
+  | 'storage_error';
+
+export interface AuthLifecycleSnapshot {
+  state: AuthState;
+  activeUserId: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+}
+
+export interface SwitchAccountResult {
+  ok: boolean;
+  reason?:
+    | 'ALREADY_SWITCHING'
+    | 'MISSING_CREDENTIAL'
+    | 'INVALID_SESSION'
+    | 'ACCOUNT_MISMATCH'
+    | 'NETWORK_ERROR'
+    | 'STORAGE_ERROR';
+  message?: string;
+}
 
 // Short-lived access token lives strictly in JS memory (never persisted to localStorage or plaintext Preferences)
 let memoryAccessToken: string | null = null;
 // In-memory maps of accountId -> tokens for active session switching & Reply-As (never written to localStorage)
 const memoryAccountRefreshTokens = new Map<string, string>();
 const memoryAccountAccessTokens = new Map<string, string>();
-const inflightAccountRefreshes = new Map<string, Promise<string | null>>();
+const inflightAccountRefreshes = new Map<string, Promise<RefreshOutcome>>();
 let pendingStorageWrite: Promise<void> = Promise.resolve();
 let inflightHydration: Promise<void> | null = null;
+let activeUserId: string | null = null;
+
+let authSnapshot: AuthLifecycleSnapshot = {
+  state: 'initializing',
+  activeUserId: null,
+  errorCode: null,
+  errorMessage: null,
+};
+const authListeners = new Set<(snap: AuthLifecycleSnapshot) => void>();
+
+function logAuthEvent(event: string, detail: Record<string, unknown> = {}) {
+  try {
+    // Privacy-safe structured diagnostics: never log tokens, passwords, or auth headers
+    console.info('[BooAuth]', event, {
+      ...detail,
+      ts: new Date().toISOString(),
+    });
+  } catch {
+    // ignore console errors in restricted environments
+  }
+}
+
+function updateAuthState(
+  state: AuthState,
+  opts: { activeUserId?: string | null; errorCode?: string | null; errorMessage?: string | null } = {}
+) {
+  authSnapshot = {
+    state,
+    activeUserId: opts.activeUserId !== undefined ? opts.activeUserId : activeUserId,
+    errorCode: opts.errorCode !== undefined ? opts.errorCode : null,
+    errorMessage: opts.errorMessage !== undefined ? opts.errorMessage : null,
+  };
+  for (const listener of authListeners) {
+    try {
+      listener(authSnapshot);
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
+
+export function getAuthState(): AuthLifecycleSnapshot {
+  return authSnapshot;
+}
+
+export function subscribeAuthState(listener: (snap: AuthLifecycleSnapshot) => void): () => void {
+  authListeners.add(listener);
+  try {
+    listener(authSnapshot);
+  } catch {
+    // ignore
+  }
+  return () => {
+    authListeners.delete(listener);
+  };
+}
+
+export function markAuthAuthenticated(userId: string | null) {
+  if (userId) activeUserId = userId;
+  updateAuthState('authenticated', { activeUserId: userId || activeUserId });
+}
 
 interface BooSecureStoragePluginInterface {
-  get(opts: { key: string }): Promise<{ value: string | null }>;
-  set(opts: { key: string; value: string }): Promise<void>;
-  remove(opts: { key: string }): Promise<void>;
-  clear(): Promise<void>;
+  getStatus?(): Promise<{ available: boolean; status: string; message?: string }>;
+  resetCorrupted?(): Promise<{ ok: boolean; status: string }>;
+  get(opts: { key: string }): Promise<{ value: string | null; found?: boolean; status?: string }>;
+  set(opts: { key: string; value: string }): Promise<{ ok?: boolean; status?: string } | void>;
+  remove(opts: { key: string }): Promise<{ ok?: boolean; status?: string } | void>;
+  clear(): Promise<{ ok?: boolean; status?: string } | void>;
 }
 
 let cachedSecureStoragePromise: Promise<BooSecureStoragePluginInterface | null> | null = null;
@@ -704,6 +799,8 @@ function getNativeSecureStorage(): Promise<BooSecureStoragePluginInterface | nul
         const raw = registerPlugin<BooSecureStoragePluginInterface>('BooSecureStorage');
         // Wrap the Capacitor Proxy in a plain object so Promise resolution never invokes raw.then()
         return {
+          getStatus: () => (raw.getStatus ? raw.getStatus() : Promise.resolve({ available: true, status: 'OK' })),
+          resetCorrupted: () => (raw.resetCorrupted ? raw.resetCorrupted() : raw.clear().then(() => ({ ok: true, status: 'OK' }))),
           get: (opts) => raw.get(opts),
           set: (opts) => raw.set(opts),
           remove: (opts) => raw.remove(opts),
@@ -728,6 +825,75 @@ async function getLegacyNativePrefs() {
     };
   } catch {
     return null;
+  }
+}
+
+function extractStorageErrorCode(err: unknown): string {
+  if (err && typeof err === 'object') {
+    const rec = err as { code?: string; message?: string };
+    if (rec.code) return String(rec.code);
+    if (rec.message) {
+      const m = rec.message.toUpperCase();
+      if (m.includes('PREFS_CORRUPTED') || m.includes('AEAD')) return 'PREFS_CORRUPTED';
+      if (m.includes('KEYSTORE_UNAVAILABLE')) return 'KEYSTORE_UNAVAILABLE';
+      if (m.includes('WRITE_FAILED')) return 'WRITE_FAILED';
+      if (m.includes('READ_FAILED')) return 'READ_FAILED';
+      if (m.includes('DELETE_FAILED')) return 'DELETE_FAILED';
+    }
+  }
+  return 'STORAGE_ERROR';
+}
+
+async function safeStoreGet(
+  store: BooSecureStoragePluginInterface,
+  key: string
+): Promise<{ ok: true; value: string | null } | { ok: false; code: string; message: string }> {
+  try {
+    const res = await store.get({ key });
+    return { ok: true, value: res?.value || null };
+  } catch (err) {
+    const code = extractStorageErrorCode(err);
+    const message = err instanceof Error ? err.message : 'Secure storage read failed';
+    logAuthEvent('storage_read_error', { keyPrefix: key.slice(0, 12), code });
+    return { ok: false, code, message };
+  }
+}
+
+async function safeStoreSet(
+  store: BooSecureStoragePluginInterface,
+  key: string,
+  value: string
+): Promise<{ ok: true } | { ok: false; code: string; message: string }> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await store.set({ key, value });
+      return { ok: true };
+    } catch (err) {
+      const code = extractStorageErrorCode(err);
+      if (attempt === 0 && code !== 'PREFS_CORRUPTED') {
+        await new Promise((r) => setTimeout(r, 80));
+        continue;
+      }
+      const message = err instanceof Error ? err.message : 'Secure storage write failed';
+      logAuthEvent('storage_write_error', { keyPrefix: key.slice(0, 12), code });
+      return { ok: false, code, message };
+    }
+  }
+  return { ok: false, code: 'WRITE_FAILED', message: 'Secure storage write failed' };
+}
+
+async function safeStoreRemove(
+  store: BooSecureStoragePluginInterface,
+  key: string
+): Promise<{ ok: true } | { ok: false; code: string; message: string }> {
+  try {
+    await store.remove({ key });
+    return { ok: true };
+  } catch (err) {
+    const code = extractStorageErrorCode(err);
+    const message = err instanceof Error ? err.message : 'Secure storage delete failed';
+    logAuthEvent('storage_delete_error', { keyPrefix: key.slice(0, 12), code });
+    return { ok: false, code, message };
   }
 }
 
@@ -789,9 +955,12 @@ function persistSavedAccountsMetadata(accounts: SavedAccount[]) {
   }
 }
 
-let activeUserId: string | null = null;
-
-export function setSessionCredentials(accessToken: string | null, refreshToken?: string | null, userId?: string | null) {
+export function setSessionCredentials(
+  accessToken: string | null,
+  refreshToken?: string | null,
+  userId?: string | null
+): Promise<boolean> {
+  const prevActive = activeUserId;
   memoryAccessToken = accessToken || null;
   if (accessToken === null && (!userId || userId === activeUserId)) {
     activeUserId = null;
@@ -810,22 +979,40 @@ export function setSessionCredentials(accessToken: string | null, refreshToken?:
       memoryAccountRefreshTokens.delete(userId);
     }
   }
-  pendingStorageWrite = pendingStorageWrite
+
+  let writeOk = true;
+  const writeTask = pendingStorageWrite
     .then(async () => {
       const store = await getNativeSecureStorage();
       if (!store) return;
       if (refreshToken) {
-        await store.set({ key: 'active_refresh_token', value: refreshToken }).catch(() => {});
         if (userId) {
-          await store.set({ key: `account_rt_${userId}`, value: refreshToken }).catch(() => {});
+          const acctWrite = await safeStoreSet(store, accountRtKey(userId), refreshToken);
+          if (!acctWrite.ok) writeOk = false;
         }
-      } else if (accessToken === null) {
-        await store.remove({ key: 'active_refresh_token' }).catch(() => {});
+        const activeRtWrite = await safeStoreSet(store, KEY_ACTIVE_REFRESH_TOKEN, refreshToken);
+        if (!activeRtWrite.ok) writeOk = false;
+        if (userId) {
+          const activeIdWrite = await safeStoreSet(store, KEY_ACTIVE_USER_ID, userId);
+          if (!activeIdWrite.ok) writeOk = false;
+        }
+      } else if (accessToken === null && (!userId || userId === prevActive)) {
+        await safeStoreRemove(store, KEY_ACTIVE_REFRESH_TOKEN);
+        await safeStoreRemove(store, KEY_ACTIVE_USER_ID);
       }
     })
-    .catch(() => {});
+    .catch(() => {
+      writeOk = false;
+    });
+  pendingStorageWrite = writeTask;
+  return writeTask.then(() => writeOk);
 }
 
+/**
+ * Updates only the in-memory access token (and scrubs legacy plaintext keys).
+ * Does NOT delete persisted Android Keystore refresh credentials so transient errors
+ * never wipe saved sessions.
+ */
 export function setStoredToken(token: string | null) {
   memoryAccessToken = token || null;
   if (!token) {
@@ -834,7 +1021,6 @@ export function setStoredToken(token: string | null) {
     } catch {
       // ignore
     }
-    void getNativeSecureStorage().then((store) => store?.remove({ key: 'active_refresh_token' }).catch(() => {}));
   }
 }
 
@@ -853,9 +1039,14 @@ export function upsertSavedAccount(user: User, _token?: string | null, refreshTo
   persistSavedAccountsMetadata(next);
   if (refreshToken) {
     memoryAccountRefreshTokens.set(user.id, refreshToken);
-    void getNativeSecureStorage().then((store) =>
-      store?.set({ key: `account_rt_${user.id}`, value: refreshToken }).catch(() => {})
-    );
+    pendingStorageWrite = pendingStorageWrite
+      .then(async () => {
+        const store = await getNativeSecureStorage();
+        if (store) {
+          await safeStoreSet(store, accountRtKey(user.id), refreshToken);
+        }
+      })
+      .catch(() => {});
   }
   return next;
 }
@@ -864,9 +1055,20 @@ export function removeSavedAccount(userId: string): SavedAccount[] {
   const next = getSavedAccounts().filter((a) => a.id !== userId);
   persistSavedAccountsMetadata(next);
   memoryAccountRefreshTokens.delete(userId);
-  void getNativeSecureStorage().then((store) =>
-    store?.remove({ key: `account_rt_${userId}` }).catch(() => {})
-  );
+  memoryAccountAccessTokens.delete(userId);
+  pendingStorageWrite = pendingStorageWrite
+    .then(async () => {
+      const store = await getNativeSecureStorage();
+      if (store) {
+        await safeStoreRemove(store, accountRtKey(userId));
+        const activeIdRes = await safeStoreGet(store, KEY_ACTIVE_USER_ID);
+        if (activeIdRes.ok && activeIdRes.value === userId) {
+          await safeStoreRemove(store, KEY_ACTIVE_USER_ID);
+          await safeStoreRemove(store, KEY_ACTIVE_REFRESH_TOKEN);
+        }
+      }
+    })
+    .catch(() => {});
   return next;
 }
 
@@ -876,78 +1078,223 @@ function buildUrl(path: string) {
   return path.startsWith('/') && API_BASE ? `${API_BASE}${path}` : path;
 }
 
-export async function refreshAccessToken(
+interface RefreshOutcome {
+  ok: boolean;
+  token: string | null;
+  userId: string | null;
+  reason?:
+    | 'MISSING_CREDENTIAL'
+    | 'INVALID_SESSION'
+    | 'ACCOUNT_MISMATCH'
+    | 'NETWORK_ERROR'
+    | 'STORAGE_ERROR';
+  message?: string;
+}
+
+async function resolvePersistedActiveUserId(store: BooSecureStoragePluginInterface | null): Promise<string | null> {
+  if (activeUserId) return activeUserId;
+  if (!store) return null;
+  const res = await safeStoreGet(store, KEY_ACTIVE_USER_ID);
+  return res.ok ? res.value : null;
+}
+
+async function refreshAccessTokenDetailed(
   explicitRefreshToken?: string | null,
   accountUserId?: string | null,
   setActive = true
-): Promise<string | null> {
-  const inflightKey = accountUserId || activeUserId || '__active__';
+): Promise<RefreshOutcome> {
+  await pendingStorageWrite.catch(() => {});
+  const store = await getNativeSecureStorage();
+  const resolvedTargetId = accountUserId || (await resolvePersistedActiveUserId(store));
+  const inflightKey = resolvedTargetId || '__active__';
+
   if (!explicitRefreshToken) {
     const existing = inflightAccountRefreshes.get(inflightKey);
     if (existing) {
-      const token = await existing.catch(() => null);
-      if (token && setActive && accountUserId) {
-        setSessionCredentials(token, memoryAccountRefreshTokens.get(accountUserId) || null, accountUserId);
+      logAuthEvent('refresh_deduped', { targetId: resolvedTargetId || 'active' });
+      const outcome = await existing;
+      if (outcome.ok && outcome.token && setActive && outcome.userId) {
+        const knownRt = memoryAccountRefreshTokens.get(outcome.userId) || null;
+        await setSessionCredentials(outcome.token, knownRt, outcome.userId);
       }
-      return token;
+      return outcome;
     }
   }
 
-  let task: Promise<string | null> | null = null;
-  task = (async () => {
+  let task: Promise<RefreshOutcome> | null = null;
+  task = (async (): Promise<RefreshOutcome> => {
     try {
-      await pendingStorageWrite.catch(() => {});
-      const targetId = accountUserId || activeUserId || null;
-      let rt = explicitRefreshToken || (targetId ? memoryAccountRefreshTokens.get(targetId) || null : null);
-      const store = await getNativeSecureStorage();
-      if (!rt && store) {
-        const key = accountUserId ? `account_rt_${accountUserId}` : 'active_refresh_token';
-        const res = await store.get({ key }).catch(() => ({ value: null }));
-        rt = res?.value || null;
-        if (!rt && !accountUserId && activeUserId) {
-          const acctRes = await store.get({ key: `account_rt_${activeUserId}` }).catch(() => ({ value: null }));
-          rt = acctRes?.value || null;
-        }
-      }
+      let rt =
+        explicitRefreshToken ||
+        (resolvedTargetId ? memoryAccountRefreshTokens.get(resolvedTargetId) || null : null);
 
-      const res = await fetch(buildUrl('/api/auth/refresh'), {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Boo-Platform': store ? 'android' : 'web',
-        },
-        body: JSON.stringify({
-          ...(rt ? { refreshToken: rt } : {}),
-          ...(targetId ? { accountUserId: targetId } : {}),
-          setActive,
-        }),
-      });
-      if (!res.ok) return null;
-      const data = await res.json().catch(() => ({}));
-      if (data?.token) {
-        if (accountUserId && data?.user?.id && String(data.user.id) !== accountUserId) {
-          return null;
-        }
-        const resolvedUserId = accountUserId || data?.user?.id || activeUserId || null;
-        if (setActive) {
-          setSessionCredentials(data.token, data.refreshToken || null, resolvedUserId);
-        } else if (resolvedUserId) {
-          memoryAccountAccessTokens.set(resolvedUserId, String(data.token));
-          if (data.refreshToken) {
-            memoryAccountRefreshTokens.set(resolvedUserId, String(data.refreshToken));
-            if (store) {
-              pendingStorageWrite = pendingStorageWrite
-                .then(() => store.set({ key: `account_rt_${resolvedUserId}`, value: String(data.refreshToken) }).catch(() => {}))
-                .catch(() => {});
+      if (!rt && store) {
+        if (accountUserId) {
+          // Strict account isolation: only read this account's dedicated refresh token
+          const acctRes = await safeStoreGet(store, accountRtKey(accountUserId));
+          if (!acctRes.ok) {
+            return {
+              ok: false,
+              token: null,
+              userId: accountUserId,
+              reason: 'STORAGE_ERROR',
+              message: acctRes.message,
+            };
+          }
+          rt = acctRes.value;
+        } else {
+          const activeRtRes = await safeStoreGet(store, KEY_ACTIVE_REFRESH_TOKEN);
+          if (!activeRtRes.ok) {
+            return {
+              ok: false,
+              token: null,
+              userId: resolvedTargetId,
+              reason: 'STORAGE_ERROR',
+              message: activeRtRes.message,
+            };
+          }
+          rt = activeRtRes.value;
+          if (!rt && resolvedTargetId) {
+            const acctRes = await safeStoreGet(store, accountRtKey(resolvedTargetId));
+            if (acctRes.ok) {
+              rt = acctRes.value;
             }
           }
         }
-        return String(data.token);
       }
-      return null;
-    } catch {
-      return null;
+
+      // On Android, refresh tokens live exclusively in Keystore (never cookies)
+      if (store && !rt) {
+        logAuthEvent('refresh_missing_credential', { targetId: resolvedTargetId || 'active' });
+        return {
+          ok: false,
+          token: null,
+          userId: resolvedTargetId,
+          reason: 'MISSING_CREDENTIAL',
+          message: 'Saved session credential not found on device.',
+        };
+      }
+
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 12_000);
+      let res: Response;
+      try {
+        res = await fetch(buildUrl('/api/auth/refresh'), {
+          method: 'POST',
+          credentials: 'include',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Boo-Platform': store ? 'android' : 'web',
+          },
+          body: JSON.stringify({
+            ...(rt ? { refreshToken: rt } : {}),
+            ...(resolvedTargetId ? { accountUserId: resolvedTargetId } : {}),
+            setActive,
+          }),
+        });
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          logAuthEvent('refresh_rejected', {
+            status: res.status,
+            code: data?.code || 'INVALID_SESSION',
+            targetId: resolvedTargetId || 'active',
+          });
+          return {
+            ok: false,
+            token: null,
+            userId: resolvedTargetId,
+            reason: data?.code === 'ACCOUNT_MISMATCH' ? 'ACCOUNT_MISMATCH' : 'INVALID_SESSION',
+            message: data?.error || 'Session expired. Please sign in again.',
+          };
+        }
+        logAuthEvent('refresh_server_error', { status: res.status, targetId: resolvedTargetId || 'active' });
+        return {
+          ok: false,
+          token: null,
+          userId: resolvedTargetId,
+          reason: 'NETWORK_ERROR',
+          message: data?.error || `Server temporarily unavailable (${res.status}).`,
+        };
+      }
+
+      if (!data?.token) {
+        return {
+          ok: false,
+          token: null,
+          userId: resolvedTargetId,
+          reason: 'NETWORK_ERROR',
+          message: 'Invalid response from authentication server.',
+        };
+      }
+
+      const returnedUserId = data?.user?.id ? String(data.user.id) : null;
+      if (accountUserId && returnedUserId && returnedUserId !== accountUserId) {
+        logAuthEvent('refresh_account_mismatch', { expected: accountUserId, actual: returnedUserId });
+        return {
+          ok: false,
+          token: null,
+          userId: accountUserId,
+          reason: 'ACCOUNT_MISMATCH',
+          message: 'Account identity mismatch during session refresh.',
+        };
+      }
+
+      const finalUserId = accountUserId || returnedUserId || resolvedTargetId || null;
+      const newToken = String(data.token);
+      const newRt = data.refreshToken ? String(data.refreshToken) : null;
+
+      if (setActive) {
+        const persisted = await setSessionCredentials(newToken, newRt, finalUserId);
+        if (store && newRt && !persisted) {
+          logAuthEvent('refresh_persist_failed', { userId: finalUserId });
+          return {
+            ok: false,
+            token: newToken,
+            userId: finalUserId,
+            reason: 'STORAGE_ERROR',
+            message: 'Unable to save rotated session credential to Android Keystore.',
+          };
+        }
+      } else if (finalUserId) {
+        memoryAccountAccessTokens.set(finalUserId, newToken);
+        if (newRt) {
+          memoryAccountRefreshTokens.set(finalUserId, newRt);
+          if (store) {
+            const writeRes = await safeStoreSet(store, accountRtKey(finalUserId), newRt);
+            if (!writeRes.ok) {
+              logAuthEvent('refresh_secondary_persist_failed', { userId: finalUserId, code: writeRes.code });
+              return {
+                ok: false,
+                token: newToken,
+                userId: finalUserId,
+                reason: 'STORAGE_ERROR',
+                message: writeRes.message,
+              };
+            }
+          }
+        }
+      }
+
+      logAuthEvent('refresh_succeeded', { userId: finalUserId, setActive });
+      return { ok: true, token: newToken, userId: finalUserId };
+    } catch (err) {
+      logAuthEvent('refresh_network_error', {
+        targetId: resolvedTargetId || 'active',
+        name: err instanceof Error ? err.name : 'Error',
+      });
+      return {
+        ok: false,
+        token: null,
+        userId: resolvedTargetId,
+        reason: 'NETWORK_ERROR',
+        message: 'Unable to reach Boo servers. Check your connection and retry.',
+      };
     } finally {
       if (!explicitRefreshToken && inflightAccountRefreshes.get(inflightKey) === task) {
         inflightAccountRefreshes.delete(inflightKey);
@@ -957,6 +1304,15 @@ export async function refreshAccessToken(
 
   if (!explicitRefreshToken) inflightAccountRefreshes.set(inflightKey, task);
   return task;
+}
+
+export async function refreshAccessToken(
+  explicitRefreshToken?: string | null,
+  accountUserId?: string | null,
+  setActive = true
+): Promise<string | null> {
+  const outcome = await refreshAccessTokenDetailed(explicitRefreshToken, accountUserId, setActive);
+  return outcome.ok ? outcome.token : outcome.token && outcome.reason === 'STORAGE_ERROR' ? outcome.token : null;
 }
 
 export async function getAccountAccessToken(accountId: string): Promise<string | null> {
@@ -970,19 +1326,45 @@ export async function refreshAccountAccessToken(accountId: string): Promise<stri
   return refreshAccessToken(null, accountId, false);
 }
 
-export async function switchToSavedAccount(accountId: string): Promise<boolean> {
-  const fresh = await refreshAccessToken(null, accountId, true);
-  if (fresh) return true;
-  const cached = memoryAccountAccessTokens.get(accountId);
-  if (cached) {
-    const knownRt = memoryAccountRefreshTokens.get(accountId) || null;
-    setSessionCredentials(cached, knownRt, accountId);
-    if (!knownRt) {
-      void getNativeSecureStorage().then((store) => store?.remove({ key: 'active_refresh_token' }).catch(() => {}));
-    }
-    return true;
+export async function switchToSavedAccount(accountId: string): Promise<SwitchAccountResult> {
+  if (authSnapshot.state === 'switching_account') {
+    return {
+      ok: false,
+      reason: 'ALREADY_SWITCHING',
+      message: 'An account switch is already in progress.',
+    };
   }
-  return false;
+
+  const prevUserId = activeUserId;
+  const prevAccessToken = memoryAccessToken;
+  const prevRefreshToken = prevUserId ? memoryAccountRefreshTokens.get(prevUserId) || null : null;
+
+  updateAuthState('switching_account', { activeUserId: prevUserId });
+  logAuthEvent('account_switch_start', { fromUserId: prevUserId, toUserId: accountId });
+
+  const outcome = await refreshAccessTokenDetailed(null, accountId, true);
+  if (outcome.ok && outcome.token) {
+    updateAuthState('authenticated', { activeUserId: accountId });
+    logAuthEvent('account_switch_success', { toUserId: accountId });
+    return { ok: true };
+  }
+
+  // Atomic rollback: restore previous active session intact
+  logAuthEvent('account_switch_rollback', {
+    fromUserId: prevUserId,
+    toUserId: accountId,
+    reason: outcome.reason || 'UNKNOWN',
+  });
+  await setSessionCredentials(prevAccessToken, prevRefreshToken, prevUserId);
+  updateAuthState(prevUserId && prevAccessToken ? 'authenticated' : 'unauthenticated', {
+    activeUserId: prevUserId,
+  });
+
+  return {
+    ok: false,
+    reason: outcome.reason || 'INVALID_SESSION',
+    message: outcome.message || 'Unable to switch account.',
+  };
 }
 
 export async function logoutSession(userId?: string | null): Promise<void> {
@@ -990,15 +1372,21 @@ export async function logoutSession(userId?: string | null): Promise<void> {
   const timer = window.setTimeout(() => controller.abort(), 4000);
   try {
     const store = await getNativeSecureStorage();
-    const rt = store
-      ? (await store.get({ key: userId ? `account_rt_${userId}` : 'active_refresh_token' }).catch(() => ({ value: null })))?.value
-      : (userId ? memoryAccountRefreshTokens.get(userId) : null);
+    let rt: string | null = null;
+    if (store) {
+      const key = userId ? accountRtKey(userId) : KEY_ACTIVE_REFRESH_TOKEN;
+      const res = await safeStoreGet(store, key);
+      rt = res.ok ? res.value : null;
+    } else if (userId) {
+      rt = memoryAccountRefreshTokens.get(userId) || null;
+    }
     await fetch(buildUrl('/api/auth/logout'), {
       method: 'POST',
       credentials: 'include',
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
+        'X-Boo-Platform': store ? 'android' : 'web',
         ...(memoryAccessToken ? { Authorization: `Bearer ${memoryAccessToken}` } : {}),
       },
       body: JSON.stringify({
@@ -1008,113 +1396,253 @@ export async function logoutSession(userId?: string | null): Promise<void> {
     }).catch(() => {});
   } finally {
     window.clearTimeout(timer);
-    setSessionCredentials(null, null, userId || null);
+    await setSessionCredentials(null, null, userId || null);
+    if (!userId || userId === activeUserId) {
+      updateAuthState('unauthenticated', { activeUserId: null });
+    }
   }
 }
 
+export async function resetCorruptedSecureStorage(): Promise<boolean> {
+  const store = await getNativeSecureStorage();
+  if (!store || !store.resetCorrupted) return false;
+  try {
+    await store.resetCorrupted();
+    memoryAccessToken = null;
+    activeUserId = null;
+    memoryAccountAccessTokens.clear();
+    memoryAccountRefreshTokens.clear();
+    updateAuthState('unauthenticated', { activeUserId: null });
+    logAuthEvent('storage_reset_corrupted_completed');
+    return true;
+  } catch (err) {
+    logAuthEvent('storage_reset_corrupted_failed', { code: extractStorageErrorCode(err) });
+    return false;
+  }
+}
+
+export async function retrySessionRestore(): Promise<void> {
+  inflightHydration = null;
+  await hydrateStoredToken();
+}
+
 /**
- * Startup session hydration & one-time legacy plaintext credential migration:
- * 1. Detects any legacy `aegis_ng_token` or `boo_saved_accounts[].token` in localStorage / Preferences.
- * 2. Exchanges valid legacy token via POST /api/auth/migrate-session into Keystore / HttpOnly cookie.
- * 3. Permanently scrubs all plaintext tokens from localStorage and Capacitor Preferences.
- * 4. Otherwise restores session via POST /api/auth/refresh (Keystore on Android / HttpOnly cookie on Web).
+ * Deterministic startup session hydration & one-time legacy plaintext credential migration:
+ * 1. Verifies native Keystore storage health on Android without wiping credentials on transient errors.
+ * 2. Detects any legacy `aegis_ng_token` or `boo_saved_accounts[].token` in localStorage / Preferences.
+ * 3. Exchanges valid legacy token via POST /api/auth/migrate-session into Keystore / HttpOnly cookie.
+ * 4. Permanently scrubs all plaintext tokens from localStorage and Capacitor Preferences.
+ * 5. Restores active session via persistent `active_user_id` + `active_refresh_token` / `account_rt_<id>`
+ *    (on Android) or HttpOnly cookie (on Web), transitioning the auth state machine deterministically.
  */
 export function hydrateStoredToken(): Promise<void> {
   if (inflightHydration) return inflightHydration;
   inflightHydration = (async () => {
-  try {
-    const store = await getNativeSecureStorage();
-    const legacyPrefs = await getLegacyNativePrefs();
-
-    // 1. Check for legacy plaintext token
-    let legacyToken: string | null = null;
+    updateAuthState('restoring_session', { activeUserId });
     try {
-      legacyToken = localStorage.getItem(LEGACY_TOKEN_KEY);
-    } catch {
-      // ignore
-    }
-    if (!legacyToken && legacyPrefs) {
-      const { value } = await legacyPrefs.get({ key: LEGACY_TOKEN_KEY }).catch(() => ({ value: null }));
-      legacyToken = value || null;
-    }
+      const store = await getNativeSecureStorage();
+      const legacyPrefs = await getLegacyNativePrefs();
 
-    // Also scrub any plaintext `.token` fields from legacy boo_saved_accounts
-    try {
-      const rawAccts = localStorage.getItem(ACCOUNTS_KEY);
-      if (rawAccts && rawAccts.includes('"token"')) {
-        const parsed = JSON.parse(rawAccts);
-        if (Array.isArray(parsed)) {
-          if (store) {
-            for (const a of parsed) {
-              if (a?.id && a?.token) {
-                try {
-                  const mig = await fetch(buildUrl('/api/auth/migrate-session'), {
-                    method: 'POST',
-                    credentials: 'include',
-                    headers: { 'Content-Type': 'application/json', 'X-Boo-Platform': 'android' },
-                    body: JSON.stringify({ legacyToken: a.token }),
-                  });
-                  if (mig.ok) {
-                    const mData = await mig.json().catch(() => ({}));
-                    if (mData?.refreshToken) {
-                      await store.set({ key: `account_rt_${a.id}`, value: mData.refreshToken }).catch(() => {});
+      if (store?.getStatus) {
+        const statusRes = await store.getStatus().catch(() => ({
+          available: false,
+          status: 'KEYSTORE_UNAVAILABLE',
+          message: 'Android Keystore bridge failed to initialize.',
+        }));
+        if (!statusRes.available) {
+          logAuthEvent('startup_storage_unavailable', { status: statusRes.status });
+          updateAuthState('storage_error', {
+            errorCode: statusRes.status || 'KEYSTORE_UNAVAILABLE',
+            errorMessage:
+              statusRes.status === 'PREFS_CORRUPTED'
+                ? 'Device secure storage encryption key was invalidated. Reset secure storage to sign in again.'
+                : 'Android secure storage is temporarily unavailable. Tap Retry to restore your session.',
+          });
+          return;
+        }
+      }
+
+      // 1. Check for legacy plaintext token
+      let legacyToken: string | null = null;
+      try {
+        legacyToken = localStorage.getItem(LEGACY_TOKEN_KEY);
+      } catch {
+        // ignore
+      }
+      if (!legacyToken && legacyPrefs) {
+        const { value } = await legacyPrefs.get({ key: LEGACY_TOKEN_KEY }).catch(() => ({ value: null }));
+        legacyToken = value || null;
+      }
+
+      // Also scrub any plaintext `.token` fields from legacy boo_saved_accounts
+      try {
+        const rawAccts = localStorage.getItem(ACCOUNTS_KEY);
+        if (rawAccts && rawAccts.includes('"token"')) {
+          const parsed = JSON.parse(rawAccts);
+          if (Array.isArray(parsed)) {
+            if (store) {
+              for (const a of parsed) {
+                if (a?.id && a?.token) {
+                  try {
+                    const mig = await fetch(buildUrl('/api/auth/migrate-session'), {
+                      method: 'POST',
+                      credentials: 'include',
+                      headers: { 'Content-Type': 'application/json', 'X-Boo-Platform': 'android' },
+                      body: JSON.stringify({ legacyToken: a.token }),
+                    });
+                    if (mig.ok) {
+                      const mData = await mig.json().catch(() => ({}));
+                      if (mData?.refreshToken) {
+                        await safeStoreSet(store, accountRtKey(String(a.id)), String(mData.refreshToken));
+                      }
                     }
+                  } catch {
+                    // ignore individual account migration failure
                   }
-                } catch {
-                  // ignore individual account migration failure
                 }
               }
             }
+            persistSavedAccountsMetadata(getSavedAccounts());
           }
-          persistSavedAccountsMetadata(getSavedAccounts());
-        }
-      }
-      if (legacyPrefs) {
-        void legacyPrefs.remove({ key: ACCOUNTS_KEY }).catch(() => {});
-      }
-    } catch {
-      // ignore
-    }
-
-    if (legacyToken) {
-      try {
-        const res = await fetch(buildUrl('/api/auth/migrate-session'), {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Boo-Platform': store ? 'android' : 'web',
-          },
-          body: JSON.stringify({ legacyToken }),
-        });
-        if (res.ok) {
-          const data = await res.json().catch(() => ({}));
-          if (data?.token) {
-            setSessionCredentials(data.token, data.refreshToken || null, data.user?.id || null);
-          }
-        }
-      } catch {
-        // If offline or migration fails, fail securely without keeping plaintext
-      } finally {
-        try {
-          localStorage.removeItem(LEGACY_TOKEN_KEY);
-        } catch {
-          // ignore
         }
         if (legacyPrefs) {
-          void legacyPrefs.remove({ key: LEGACY_TOKEN_KEY }).catch(() => {});
+          void legacyPrefs.remove({ key: ACCOUNTS_KEY }).catch(() => {});
         }
+      } catch {
+        // ignore
       }
-      if (memoryAccessToken) return;
-    }
 
-    // 2. Normal startup: obtain short-lived in-memory access token via rotating refresh
-    await refreshAccessToken();
-  } catch {
-    // Never trap startup in an endless loading screen
-  } finally {
-    inflightHydration = null;
-  }
+      if (legacyToken) {
+        try {
+          const res = await fetch(buildUrl('/api/auth/migrate-session'), {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Boo-Platform': store ? 'android' : 'web',
+            },
+            body: JSON.stringify({ legacyToken }),
+          });
+          if (res.ok) {
+            const data = await res.json().catch(() => ({}));
+            if (data?.token) {
+              const uid = data.user?.id ? String(data.user.id) : null;
+              await setSessionCredentials(data.token, data.refreshToken || null, uid);
+              updateAuthState('authenticated', { activeUserId: uid });
+            }
+          }
+        } catch {
+          // If offline or migration fails, fail securely without keeping plaintext
+        } finally {
+          try {
+            localStorage.removeItem(LEGACY_TOKEN_KEY);
+          } catch {
+            // ignore
+          }
+          if (legacyPrefs) {
+            void legacyPrefs.remove({ key: LEGACY_TOKEN_KEY }).catch(() => {});
+          }
+        }
+        if (memoryAccessToken) return;
+      }
+
+      // 2. Normal startup: obtain short-lived in-memory access token via rotating refresh
+      let targetUserId: string | null = null;
+      if (store) {
+        const activeIdRes = await safeStoreGet(store, KEY_ACTIVE_USER_ID);
+        if (!activeIdRes.ok) {
+          updateAuthState('storage_error', {
+            errorCode: activeIdRes.code,
+            errorMessage: activeIdRes.message,
+          });
+          return;
+        }
+        targetUserId = activeIdRes.value;
+        const activeRtRes = await safeStoreGet(store, KEY_ACTIVE_REFRESH_TOKEN);
+        if (!activeRtRes.ok) {
+          updateAuthState('storage_error', {
+            errorCode: activeRtRes.code,
+            errorMessage: activeRtRes.message,
+          });
+          return;
+        }
+        let activeRt = activeRtRes.value;
+        if (!activeRt && targetUserId) {
+          const acctRtRes = await safeStoreGet(store, accountRtKey(targetUserId));
+          if (!acctRtRes.ok) {
+            updateAuthState('storage_error', {
+              errorCode: acctRtRes.code,
+              errorMessage: acctRtRes.message,
+            });
+            return;
+          }
+          activeRt = acctRtRes.value;
+        }
+        if (!activeRt) {
+          logAuthEvent('startup_no_active_session');
+          updateAuthState('unauthenticated', { activeUserId: null });
+          return;
+        }
+        const outcome = await refreshAccessTokenDetailed(activeRt, targetUserId, true);
+        if (outcome.ok && outcome.token) {
+          updateAuthState('authenticated', { activeUserId: outcome.userId });
+          return;
+        }
+        if (outcome.reason === 'INVALID_SESSION' || outcome.reason === 'ACCOUNT_MISMATCH') {
+          await setSessionCredentials(null, null, null);
+          await safeStoreRemove(store, KEY_ACTIVE_REFRESH_TOKEN);
+          await safeStoreRemove(store, KEY_ACTIVE_USER_ID);
+          if (targetUserId) {
+            await safeStoreRemove(store, accountRtKey(targetUserId));
+          }
+          updateAuthState('unauthenticated', {
+            activeUserId: null,
+            errorCode: outcome.reason,
+            errorMessage: outcome.message || null,
+          });
+          return;
+        }
+        if (outcome.reason === 'STORAGE_ERROR') {
+          updateAuthState('storage_error', {
+            activeUserId: outcome.userId || targetUserId,
+            errorCode: 'STORAGE_ERROR',
+            errorMessage: outcome.message || 'Unable to save session to Android Keystore.',
+          });
+          return;
+        }
+        // Network / server unavailable: preserve stored credentials and enter recoverable_error
+        updateAuthState('recoverable_error', {
+          activeUserId: targetUserId,
+          errorCode: 'NETWORK_ERROR',
+          errorMessage: outcome.message || 'Unable to reach Boo servers. Tap Retry to continue.',
+        });
+        return;
+      }
+
+      // Web startup (HttpOnly cookie)
+      const webOutcome = await refreshAccessTokenDetailed(null, null, true);
+      if (webOutcome.ok && webOutcome.token) {
+        updateAuthState('authenticated', { activeUserId: webOutcome.userId });
+      } else if (webOutcome.reason === 'NETWORK_ERROR') {
+        updateAuthState('recoverable_error', {
+          activeUserId: null,
+          errorCode: 'NETWORK_ERROR',
+          errorMessage: webOutcome.message || 'Unable to reach Boo servers.',
+        });
+      } else {
+        updateAuthState('unauthenticated', { activeUserId: null });
+      }
+    } catch (err) {
+      logAuthEvent('startup_unexpected_error', {
+        name: err instanceof Error ? err.name : 'Error',
+      });
+      updateAuthState('recoverable_error', {
+        errorCode: 'STARTUP_ERROR',
+        errorMessage: 'Session restoration paused unexpectedly. Tap Retry to continue.',
+      });
+    } finally {
+      inflightHydration = null;
+    }
   })();
   return inflightHydration;
 }
@@ -1136,6 +1664,10 @@ export async function apiRequest<T>(
     await inflightHydration.catch(() => {});
   }
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (path.startsWith('/api/auth/')) {
+    const store = await getNativeSecureStorage();
+    headers['X-Boo-Platform'] = store ? 'android' : 'web';
+  }
   if (idempotencyKey) {
     headers['Idempotency-Key'] = idempotencyKey;
   }

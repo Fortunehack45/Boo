@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Check, ChevronRight, Eye, EyeOff, MapPin } from 'lucide-react';
-import { apiRequest, formatCompactNumber, setSessionCredentials, type AffiliatedOrg, type User } from '../api';
+import { apiRequest, formatCompactNumber, markAuthAuthenticated, setSessionCredentials, type AffiliatedOrg, type User } from '../api';
 import { Avatar } from './Avatar';
 import { BooLogo } from './BooLogo';
 import { Dropdown } from './Dropdown';
@@ -102,7 +102,8 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
         auth: false,
         body: { email: loginEmail, password: loginPassword },
       });
-      setSessionCredentials(res.token, res.refreshToken || null, res.user.id);
+      await setSessionCredentials(res.token, res.refreshToken || null, res.user.id);
+      markAuthAuthenticated(res.user.id);
       onAuthenticated(res.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed.');
@@ -228,7 +229,8 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
           duressPin: regDuressPin,
         },
       });
-      setSessionCredentials(res.token, (res as { refreshToken?: string }).refreshToken || null, res.user.id);
+      await setSessionCredentials(res.token, (res as { refreshToken?: string }).refreshToken || null, res.user.id);
+      markAuthAuthenticated(res.user.id);
       setPendingUser(res.user);
       setRegStep(3);
     } catch (err) {

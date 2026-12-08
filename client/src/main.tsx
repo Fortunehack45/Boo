@@ -246,10 +246,9 @@ if (typeof window !== 'undefined') {
   document.addEventListener('touchcancel', finishSheetDrag, { passive: true });
 }
 
-// Never let native-storage restore block the first paint: render as soon as it finishes or after 2.5s.
-const withTimeout = (p: Promise<unknown>, ms: number) =>
-  Promise.race([p.catch(() => undefined), new Promise((r) => window.setTimeout(r, ms))]);
-void withTimeout(hydrateStoredToken(), 5000).finally(() => {
+// Start deterministic session restoration immediately; App.tsx subscribes to the auth state machine
+// so the splash screen stays up until restoration settles and never misses a late hydration result.
+void hydrateStoredToken();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BooErrorBoundary>
@@ -259,4 +258,3 @@ createRoot(document.getElementById('root')!).render(
     </BooErrorBoundary>
   </StrictMode>
 );
-});
