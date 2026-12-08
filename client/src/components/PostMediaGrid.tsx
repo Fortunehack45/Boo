@@ -1382,10 +1382,9 @@ export function PostMediaGrid({
                           <div
                             style={{
                               borderRadius: 18,
-                              background: 'rgba(20, 24, 32, 0.94)',
-                              backdropFilter: 'blur(16px)',
-                              WebkitBackdropFilter: 'blur(16px)',
-                              border: '1px solid rgba(255,255,255,0.14)',
+                              background: 'var(--bg-canvas)',
+                              border: '1px solid var(--border-hairline)',
+                              boxShadow: 'var(--shadow-modal)',
                               padding: 12,
                               display: 'flex',
                               flexDirection: 'column',
@@ -1424,11 +1423,11 @@ export function PostMediaGrid({
                                       bottom: 'calc(100% + 10px)',
                                       left: 0,
                                       zIndex: 60,
-                                      minWidth: 220,
+                                      minWidth: 230,
                                       borderRadius: 14,
                                       background: 'var(--bg-canvas)',
                                       border: '1px solid var(--border-strong, var(--border-hairline))',
-                                      boxShadow: '0 12px 30px rgba(0,0,0,0.32)',
+                                      boxShadow: '0 12px 30px rgba(0,0,0,0.24)',
                                       padding: 6,
                                       display: 'flex',
                                       flexDirection: 'column',
@@ -1460,8 +1459,14 @@ export function PostMediaGrid({
                                         >
                                           <Avatar name={acct.display_alias} avatarUrl={acct.avatar_url} size={26} />
                                           <div style={{ minWidth: 0, flex: 1 }}>
-                                            <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--ink-primary)' }}>
-                                              {acct.display_alias}
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13.5, fontWeight: 700, color: 'var(--ink-primary)' }}>
+                                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{acct.display_alias}</span>
+                                              {(acct.kyc_status === 'VERIFIED' || acct.org_verified) && (
+                                                <VerifiedBadge size={13} isOrg={Boolean(acct.org_verified)} />
+                                              )}
+                                              {acct.affiliated_org && (
+                                                <AffiliateBadge org={acct.affiliated_org} size={13} />
+                                              )}
                                             </div>
                                             <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
                                               @{acct.username}
@@ -1484,7 +1489,7 @@ export function PostMediaGrid({
                                   background: 'transparent',
                                   border: 'none',
                                   outline: 'none',
-                                  color: '#FFFFFF',
+                                  color: 'var(--ink-primary)',
                                   fontSize: 15,
                                   lineHeight: 1.4,
                                   resize: 'none',
@@ -1502,7 +1507,7 @@ export function PostMediaGrid({
                                 style={{
                                   border: 'none',
                                   background: 'transparent',
-                                  color: 'rgba(255,255,255,0.72)',
+                                  color: 'var(--ink-secondary)',
                                   padding: 4,
                                   cursor: 'pointer',
                                 }}
@@ -1513,7 +1518,7 @@ export function PostMediaGrid({
                             {replyMedia.length > 0 && (
                               <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
                                 {replyMedia.map((m, mIdx) => (
-                                  <div key={`inline-m-${mIdx}`} style={{ position: 'relative', width: 64, height: 64, flexShrink: 0, borderRadius: 10, overflow: 'hidden', border: '1px solid rgba(255,255,255,0.16)' }}>
+                                  <div key={`inline-m-${mIdx}`} style={{ position: 'relative', width: 64, height: 64, flexShrink: 0, borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border-hairline)' }}>
                                     {m.type === 'video' ? (
                                       <video src={m.url} muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                     ) : (
@@ -1532,7 +1537,7 @@ export function PostMediaGrid({
                               </div>
                             )}
                             {replyError && (
-                              <div style={{ fontSize: 12, color: '#F87171' }}>{replyError}</div>
+                              <div style={{ fontSize: 12, color: 'var(--sos-crimson)' }}>{replyError}</div>
                             )}
                             <div className="row-between" style={{ gap: 8 }}>
                               <div className="row" style={{ gap: 4 }}>
@@ -1541,7 +1546,7 @@ export function PostMediaGrid({
                                   aria-label="Attach image"
                                   disabled={scanningReplyMedia || replyMedia.length >= 4}
                                   onClick={() => replyImageInputRef.current?.click()}
-                                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: 'transparent', color: '#10B981', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
+                                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
                                 >
                                   <ImageIcon size={17} />
                                 </button>
@@ -1550,7 +1555,7 @@ export function PostMediaGrid({
                                   aria-label="Attach video"
                                   disabled={scanningReplyMedia || replyMedia.length >= 4}
                                   onClick={() => replyVideoInputRef.current?.click()}
-                                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: 'transparent', color: '#10B981', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
+                                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
                                 >
                                   <Video size={17} />
                                 </button>
@@ -1563,9 +1568,9 @@ export function PostMediaGrid({
                                     height: 24,
                                     padding: '0 7px',
                                     borderRadius: 6,
-                                    border: '1.5px solid #10B981',
+                                    border: '1.5px solid var(--safe-emerald)',
                                     background: 'transparent',
-                                    color: '#10B981',
+                                    color: 'var(--safe-emerald)',
                                     fontSize: 10.5,
                                     fontWeight: 800,
                                     display: 'inline-flex',
@@ -1581,7 +1586,7 @@ export function PostMediaGrid({
                                   type="button"
                                   aria-label="Insert emoji"
                                   onClick={() => setShowEmojiPicker(true)}
-                                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: 'transparent', color: '#10B981', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
                                 >
                                   <Smile size={17} />
                                 </button>
@@ -1593,7 +1598,7 @@ export function PostMediaGrid({
                                   style={{
                                     border: 'none',
                                     background: 'transparent',
-                                    color: 'rgba(255,255,255,0.68)',
+                                    color: 'var(--ink-secondary)',
                                     fontSize: 13,
                                     fontWeight: 600,
                                     cursor: 'pointer',
@@ -1610,10 +1615,11 @@ export function PostMediaGrid({
                                     padding: '0 16px',
                                     borderRadius: 999,
                                     border: 'none',
-                                    background: canSubmitReply ? '#10B981' : 'rgba(16,185,129,0.35)',
-                                    color: '#04120C',
+                                    background: 'var(--safe-emerald)',
+                                    opacity: canSubmitReply ? 1 : 0.45,
+                                    color: '#FFFFFF',
                                     fontSize: 13.5,
-                                    fontWeight: 800,
+                                    fontWeight: 700,
                                     cursor: canSubmitReply ? 'pointer' : 'default',
                                   }}
                                 >
@@ -2026,8 +2032,14 @@ export function PostMediaGrid({
                                 >
                                   <Avatar name={acct.display_alias} avatarUrl={acct.avatar_url} size={26} />
                                   <div style={{ minWidth: 0, flex: 1 }}>
-                                    <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--ink-primary)' }}>
-                                      {acct.display_alias}
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13.5, fontWeight: 700, color: 'var(--ink-primary)' }}>
+                                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{acct.display_alias}</span>
+                                      {(acct.kyc_status === 'VERIFIED' || acct.org_verified) && (
+                                        <VerifiedBadge size={13} isOrg={Boolean(acct.org_verified)} />
+                                      )}
+                                      {acct.affiliated_org && (
+                                        <AffiliateBadge org={acct.affiliated_org} size={13} />
+                                      )}
                                     </div>
                                     <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
                                       @{acct.username}
@@ -2276,33 +2288,34 @@ export function PostMediaGrid({
                     style={{
                       padding: '8px 14px',
                       borderTop: '1px solid var(--border-hairline)',
+                      gap: 8,
                     }}
                   >
-                    <div className="row" style={{ gap: 6 }}>
+                    <div className="row" style={{ gap: 2, minWidth: 0 }}>
                       <button
                         type="button"
                         aria-label="Attach image"
                         disabled={scanningReplyMedia || replyMedia.length >= 4}
                         onClick={() => replyImageInputRef.current?.click()}
-                        style={{ width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
+                        style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
                       >
-                        <ImageIcon size={20} />
+                        <ImageIcon size={18} />
                       </button>
                       <button
                         type="button"
                         aria-label="Attach video"
                         disabled={scanningReplyMedia || replyMedia.length >= 4}
                         onClick={() => replyVideoInputRef.current?.click()}
-                        style={{ width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
+                        style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
                       >
-                        <Video size={20} />
+                        <Video size={18} />
                       </button>
                       <button
                         type="button"
                         aria-label="Attach GIF"
                         disabled={replyMedia.length >= 4}
                         onClick={() => setShowGifPicker(true)}
-                        style={{ height: 30, padding: '0 8px', borderRadius: 8, border: '1.5px solid var(--safe-emerald)', background: 'transparent', color: 'var(--safe-emerald)', fontSize: 11, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
+                        style={{ height: 26, padding: '0 7px', borderRadius: 7, border: '1.5px solid var(--safe-emerald)', background: 'transparent', color: 'var(--safe-emerald)', fontSize: 10.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
                       >
                         GIF
                       </button>
@@ -2310,17 +2323,17 @@ export function PostMediaGrid({
                         type="button"
                         aria-label="Insert emoji"
                         onClick={() => setShowEmojiPicker(true)}
-                        style={{ width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                        style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
                       >
-                        <Smile size={20} />
+                        <Smile size={18} />
                       </button>
                       <button
                         type="button"
                         aria-label="Add poll"
                         onClick={() => setShowReplyPollBuilder((v) => !v)}
                         style={{
-                          width: 36,
-                          height: 36,
+                          width: 32,
+                          height: 32,
                           borderRadius: '50%',
                           border: 'none',
                           background: showReplyPollBuilder ? 'var(--safe-emerald)' : 'transparent',
@@ -2331,15 +2344,15 @@ export function PostMediaGrid({
                           cursor: 'pointer',
                         }}
                       >
-                        <BarChart2 size={20} />
+                        <BarChart2 size={18} />
                       </button>
                       <button
                         type="button"
                         aria-label="Schedule reply"
                         onClick={() => setShowReplyScheduleSheet(true)}
                         style={{
-                          width: 36,
-                          height: 36,
+                          width: 32,
+                          height: 32,
                           borderRadius: '50%',
                           border: 'none',
                           background: replyScheduledFor ? 'var(--safe-emerald)' : 'transparent',
@@ -2350,12 +2363,12 @@ export function PostMediaGrid({
                           cursor: 'pointer',
                         }}
                       >
-                        <CalendarClock size={20} />
+                        <CalendarClock size={18} />
                       </button>
                     </div>
 
-                    <div className="row" style={{ gap: 10 }}>
-                      <span className="tabular" style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
+                    <div className="row" style={{ gap: 8, flexShrink: 0 }}>
+                      <span className="tabular" style={{ fontSize: 12, color: 'var(--ink-secondary)', whiteSpace: 'nowrap' }}>
                         {replyText.length}/500
                       </span>
                       {postMeta.onReply && (
@@ -2372,6 +2385,9 @@ export function PostMediaGrid({
                             color: 'var(--safe-emerald)',
                             fontSize: 12.5,
                             fontWeight: 700,
+                            whiteSpace: 'nowrap',
+                            flexShrink: 0,
+                            padding: 0,
                             cursor: 'pointer',
                           }}
                         >

@@ -2312,7 +2312,15 @@ export function ReelsView({
                             >
                               <Avatar name={acct.display_alias} avatarUrl={acct.avatar_url} size={24} />
                               <div style={{ minWidth: 0, flex: 1 }}>
-                                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink-primary)' }}>{acct.display_alias}</div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13, fontWeight: 700, color: 'var(--ink-primary)' }}>
+                                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{acct.display_alias}</span>
+                                  {(acct.kyc_status === 'VERIFIED' || acct.org_verified) && (
+                                    <VerifiedBadge size={12} isOrg={Boolean(acct.org_verified)} />
+                                  )}
+                                  {acct.affiliated_org && (
+                                    <AffiliateBadge org={acct.affiliated_org} size={12} />
+                                  )}
+                                </div>
                                 <div style={{ fontSize: 11.5, color: 'var(--ink-secondary)' }}>@{acct.username}</div>
                               </div>
                             </button>
