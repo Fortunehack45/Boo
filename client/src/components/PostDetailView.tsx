@@ -969,6 +969,43 @@ export function PostDetailView({
                     fallbackUrl={post.media_url}
                     layout={post.media_layout || 'grid'}
                     protectedMedia={Boolean(post.subscribers_only)}
+                    sensitivity={post.media_sensitivity}
+                    postMeta={{
+                      id: post.id,
+                      author_alias: post.author_alias,
+                      author_username: post.author_username,
+                      author_avatar: post.author_avatar,
+                      author_kyc: post.author_kyc,
+                      author_org_verified: post.author_org_verified,
+                      author_affiliated_org: post.author_affiliated_org,
+                      content: post.content,
+                      comments_count: post.comments_count ?? comments.length,
+                      reposts_count: post.reposts_count,
+                      quotes_count: post.quotes_count,
+                      likes_count: post.likes_count,
+                      liked_by_me: post.liked_by_me,
+                      reposted_by_me: post.reposted_by_me,
+                      bookmarked_by_me: post.bookmarked_by_me,
+                      current_user_avatar: currentUser.avatar_url,
+                      current_user_alias: currentUser.display_alias,
+                      onOpenProfile: () => onOpenProfile(post.author_username),
+                      onReply: () => setReplyExpanded(true),
+                      onRepost: () => void handleRepost(),
+                      onLike: () => void handleLikePost(),
+                      onBookmark: () => void handleBookmark(),
+                      onShare: () => onSharePost(post),
+                      onReport: onReportUser
+                        ? () =>
+                            onReportUser({
+                              id: post.author_id,
+                              username: post.author_username,
+                              display_alias: post.author_alias,
+                              postId: post.id,
+                              kind: 'post',
+                            })
+                        : undefined,
+                      onReplySubmitted: () => void loadAll(),
+                    }}
                   />
                 </div>
               )}

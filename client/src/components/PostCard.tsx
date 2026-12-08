@@ -956,6 +956,9 @@ export function PostCard({
                     author_alias: display.author_alias,
                     author_username: display.author_username,
                     author_avatar: display.author_avatar,
+                    author_kyc: display.author_kyc,
+                    author_org_verified: display.author_org_verified,
+                    author_affiliated_org: display.author_affiliated_org,
                     content: display.content,
                     comments_count: post.comments_count ?? 0,
                     reposts_count: post.reposts_count,
@@ -971,6 +974,16 @@ export function PostCard({
                     onLike: () => onLike(targetId),
                     onBookmark: onBookmark ? () => onBookmark(targetId) : undefined,
                     onShare: () => onSharePost(post),
+                    onReport: onReportUser
+                      ? () =>
+                          onReportUser({
+                            id: display.author_id,
+                            username: display.author_username,
+                            display_alias: display.author_alias,
+                            postId: targetId,
+                            kind: 'post',
+                          })
+                      : undefined,
                   }}
                 />
               )}

@@ -1,18 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowLeft,
   Bookmark,
   ChevronLeft,
   ChevronRight,
+  Download,
+  ExternalLink,
+  Flag,
   Heart,
+  Maximize2,
   MessageCircle,
+  MoreVertical,
   Repeat2,
   Share2,
-  X,
 } from 'lucide-react';
-import type { PostMediaItem } from '../api';
+import { apiRequest, formatCompactNumber, type AffiliatedOrg, type PostMediaItem } from '../api';
 import { Avatar } from './Avatar';
 import { SensitiveMediaOverlay } from './PostControlsSheets';
+import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { XVideoPlayer } from './XVideoPlayer';
 
 export interface MediaViewerPostMeta {
@@ -20,6 +26,9 @@ export interface MediaViewerPostMeta {
   author_alias: string;
   author_username: string;
   author_avatar?: string;
+  author_kyc?: string;
+  author_org_verified?: boolean;
+  author_affiliated_org?: AffiliatedOrg | null;
   content: string;
   comments_count: number;
   reposts_count: number;
@@ -28,6 +37,8 @@ export interface MediaViewerPostMeta {
   liked_by_me: boolean;
   reposted_by_me: boolean;
   bookmarked_by_me?: boolean;
+  current_user_avatar?: string;
+  current_user_alias?: string;
   onOpenProfile?: () => void;
   onOpenPost?: () => void;
   onReply?: () => void;
@@ -35,6 +46,8 @@ export interface MediaViewerPostMeta {
   onLike?: () => void;
   onBookmark?: () => void;
   onShare?: () => void;
+  onReport?: () => void;
+  onReplySubmitted?: () => void;
 }
 
 interface PostMediaGridProps {
@@ -80,13 +93,26 @@ export function PostMediaGrid({
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [activeSlide, setActiveSlide] = useState(0);
   const [chromeVisible, setChromeVisible] = useState(true);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [videoSpeed, setVideoSpeed] = useState(1);
+  const [replyOpen, setReplyOpen] = useState(false);
+  const [replyText, setReplyText] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
+  const [replyDelta, setReplyDelta] = useState(0);
+  const [replySentNotice, setReplySentNotice] = useState(false);
+  const [captionExpanded, setCaptionExpanded] = useState(false);
   const [blackedOut, setBlackedOut] = useState(false);
   const [swipeAspectRatio, setSwipeAspectRatio] = useState<string>('4 / 5');
   const [sensitiveRevealed, setSensitiveRevealed] = useState(false);
   const isSensitiveHidden = Boolean(sensitivity && sensitivity.length > 0 && !sensitiveRevealed);
 
   useEffect(() => {
-    if (viewerIndex === null) return;
+    if (viewerIndex === null) {
+      setMenuOpen(false);
+      setReplyOpen(false);
+      setCaptionExpanded(false);
+      return;
+    }
     const prev = document.documentElement.style.overflowY;
     document.documentElement.style.overflowY = 'hidden';
     return () => {
@@ -481,340 +507,998 @@ export function PostMediaGrid({
       {/* Full-Screen X-Style Swipeable Media Viewer (portaled to body so header/nav/FAB never overlap) */}
       {viewerIndex !== null &&
         createPortal(
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Full-screen media viewer"
-          className={protectedMedia ? 'protected-media-wrap' : undefined}
-          onClick={(e) => e.stopPropagation()}
-          onContextMenu={blockContext}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            width: '100vw',
-            height: '100dvh',
-            zIndex: 2200,
-            background: '#000000',
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden',
-          }}
-        >
-          {/* Top HUD (Close + Slide Counter) */}
-          <div
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              zIndex: 10,
-              paddingTop: 'calc(var(--safe-top, 0px) + 14px)',
-              paddingBottom: 14,
-              paddingLeft: 16,
-              paddingRight: 16,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              background: 'linear-gradient(180deg, rgba(0,0,0,0.72) 0%, transparent 100%)',
-              opacity: chromeVisible ? 1 : 0,
-              pointerEvents: chromeVisible ? 'auto' : 'none',
-              transition: 'opacity 180ms ease',
-            }}
-          >
-            <button
-              type="button"
-              aria-label="Close media viewer"
-              onClick={() => setViewerIndex(null)}
-              className="x-vid-clean-btn"
+        (() => {
+          const currentItem = mediaList[activeSlide] || mediaList[0];
+          const isCurrentVideo = currentItem?.type === 'video';
+          const canSaveCurrent = !protectedMedia && Boolean(currentItem?.url);
+          const hasMenuActions =
+            isCurrentVideo || canSaveCurrent || Boolean(postMeta?.onOpenPost) || Boolean(postMeta?.onShare) || Boolean(postMeta?.onReport);
+          const displayedCommentsCount = (postMeta?.comments_count ?? 0) + replyDelta;
+
+          const handleDownloadMedia = () => {
+            if (!currentItem?.url || protectedMedia) return;
+            try {
+              const a = document.createElement('a');
+              a.href = currentItem.url;
+              a.download = `boo-media-${Date.now()}.${isCurrentVideo ? 'mp4' : 'jpg'}`;
+              a.target = '_blank';
+              a.rel = 'noopener noreferrer';
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+            } catch {
+              window.open(currentItem.url, '_blank', 'noopener,noreferrer');
+            }
+            setMenuOpen(false);
+          };
+
+          const handleSubmitQuickReply = async () => {
+            if (!postMeta || !replyText.trim() || sendingReply) return;
+            setSendingReply(true);
+            try {
+              await apiRequest(`/api/posts/${postMeta.id}/comments`, {
+                method: 'POST',
+                body: { content: replyText.trim() },
+              });
+              setReplyText('');
+              setReplyOpen(false);
+              setReplyDelta((d) => d + 1);
+              setReplySentNotice(true);
+              window.setTimeout(() => setReplySentNotice(false), 2400);
+              postMeta.onReplySubmitted?.();
+            } catch {
+              // Fall back to full post reply view if quick reply fails (e.g. auth/network)
+              setViewerIndex(null);
+              postMeta.onReply?.();
+            } finally {
+              setSendingReply(false);
+            }
+          };
+
+          const hudBtnStyle: React.CSSProperties = {
+            width: 38,
+            height: 38,
+            borderRadius: '50%',
+            border: '1px solid rgba(255,255,255,0.14)',
+            background: 'rgba(14,17,22,0.72)',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            color: '#FFFFFF',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+          };
+
+          const pillBtnStyle = (active = false): React.CSSProperties => ({
+            height: 34,
+            padding: '0 12px',
+            borderRadius: 999,
+            border: active ? '1px solid rgba(16,185,129,0.45)' : '1px solid rgba(255,255,255,0.1)',
+            background: active ? 'rgba(16,185,129,0.18)' : 'rgba(255,255,255,0.12)',
+            backdropFilter: 'blur(10px)',
+            WebkitBackdropFilter: 'blur(10px)',
+            color: active ? '#10B981' : '#FFFFFF',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            fontSize: 13,
+            fontWeight: 600,
+            cursor: 'pointer',
+          });
+
+          const iconPillStyle = (active = false): React.CSSProperties => ({
+            width: 34,
+            height: 34,
+            borderRadius: '50%',
+            border: active ? '1px solid rgba(16,185,129,0.45)' : '1px solid rgba(255,255,255,0.1)',
+            background: active ? 'rgba(16,185,129,0.18)' : 'rgba(255,255,255,0.12)',
+            backdropFilter: 'blur(10px)',
+            WebkitBackdropFilter: 'blur(10px)',
+            color: active ? '#10B981' : '#FFFFFF',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+          });
+
+          return (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Full-screen media viewer"
+              className={protectedMedia ? 'protected-media-wrap' : undefined}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (menuOpen) setMenuOpen(false);
+              }}
+              onContextMenu={blockContext}
               style={{
-                width: 36,
-                height: 36,
+                position: 'fixed',
+                inset: 0,
+                width: '100vw',
+                height: '100dvh',
+                zIndex: 2200,
+                background: '#000000',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
               }}
             >
-              <X size={24} strokeWidth={2} />
-            </button>
-
-            {mediaList.length > 1 && (
-              <span
-                className="tabular"
-                style={{
-                  color: 'rgba(255,255,255,0.9)',
-                  fontSize: 13.5,
-                  fontWeight: 600,
-                  textShadow: '0 1px 4px rgba(0,0,0,0.65)',
-                }}
-              >
-                {activeSlide + 1} / {mediaList.length}
-              </span>
-            )}
-
-            <div style={{ width: 36 }} />
-          </div>
-
-          {/* Horizontal Swipe Track */}
-          <div
-            ref={viewerTrackRef}
-            onScroll={(e) => {
-              const el = e.currentTarget;
-              if (el.clientWidth > 0) {
-                const idx = Math.round(el.scrollLeft / el.clientWidth);
-                if (idx !== activeSlide && idx >= 0 && idx < mediaList.length) {
-                  setActiveSlide(idx);
-                }
-              }
-            }}
-            style={{
-              flex: 1,
-              display: 'flex',
-              overflowX: 'auto',
-              scrollSnapType: 'x mandatory',
-              WebkitOverflowScrolling: 'touch',
-              scrollbarWidth: 'none',
-            }}
-          >
-            {mediaList.map((item, idx) => (
+              {/* Top HUD (Back Arrow + Slide Counter + More Options) */}
               <div
-                key={`slide-${idx}`}
-                onClick={() => setChromeVisible((v) => !v)}
                 style={{
-                  flex: '0 0 100%',
-                  width: '100%',
-                  height: '100%',
-                  scrollSnapAlign: 'center',
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  zIndex: 15,
+                  paddingTop: 'calc(var(--safe-top, 0px) + 12px)',
+                  paddingBottom: 14,
+                  paddingLeft: 14,
+                  paddingRight: 14,
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'center',
-                  position: 'relative',
-                  background: '#000000',
+                  justifyContent: 'space-between',
+                  background: 'linear-gradient(180deg, rgba(0,0,0,0.72) 0%, transparent 100%)',
+                  opacity: chromeVisible ? 1 : 0,
+                  pointerEvents: chromeVisible ? 'auto' : 'none',
+                  transition: 'opacity 180ms ease',
                 }}
               >
-                {item.type === 'video' ? (
-                  <XVideoPlayer
-                    src={item.url}
-                    poster={item.poster}
-                    mode="fullscreen"
-                    protectedMedia={protectedMedia}
-                    blackedOut={blackedOut}
-                    chromeVisible={chromeVisible}
-                    hasPostMeta={Boolean(postMeta)}
-                    onToggleChrome={() => setChromeVisible((v) => !v)}
-                  />
+                <button
+                  type="button"
+                  aria-label="Back"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setViewerIndex(null);
+                  }}
+                  style={hudBtnStyle}
+                >
+                  <ArrowLeft size={20} strokeWidth={2.2} />
+                </button>
+
+                {mediaList.length > 1 ? (
+                  <span
+                    className="tabular"
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      background: 'rgba(14,17,22,0.68)',
+                      border: '1px solid rgba(255,255,255,0.12)',
+                      color: 'rgba(255,255,255,0.92)',
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {activeSlide + 1} / {mediaList.length}
+                  </span>
                 ) : (
-                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', maxWidth: '100%', maxHeight: '100%' }}>
-                    <img
-                      src={item.url}
-                      alt={`Full size media ${idx + 1}`}
-                      draggable={!protectedMedia}
-                      onContextMenu={blockContext}
-                      onDragStart={blockContext}
-                      style={{
-                        maxWidth: '100vw',
-                        maxHeight: '100dvh',
-                        objectFit: 'contain',
-                        visibility: protectedMedia && blackedOut ? 'hidden' : 'visible',
-                        pointerEvents: protectedMedia ? 'none' : undefined,
-                        userSelect: protectedMedia ? 'none' : undefined,
-                        WebkitUserSelect: protectedMedia ? 'none' : undefined,
-                        WebkitTouchCallout: protectedMedia ? 'none' : undefined,
-                      } as React.CSSProperties}
-                    />
-                    {protectedMedia && (
-                      <div
-                        aria-hidden="true"
-                        onContextMenu={blockContext}
-                        onDragStart={blockContext}
-                        style={{
-                          position: 'absolute',
-                          inset: 0,
-                          background: blackedOut ? '#000000' : 'transparent',
-                          userSelect: 'none',
-                          WebkitUserSelect: 'none',
-                          WebkitTouchCallout: 'none',
-                        } as React.CSSProperties}
-                      />
-                    )}
-                  </div>
+                  <div />
+                )}
+
+                {hasMenuActions ? (
+                  <button
+                    type="button"
+                    aria-label="More media options"
+                    aria-expanded={menuOpen}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMenuOpen((v) => !v);
+                    }}
+                    style={hudBtnStyle}
+                  >
+                    <MoreVertical size={19} strokeWidth={2.2} />
+                  </button>
+                ) : (
+                  <div style={{ width: 38 }} />
                 )}
               </div>
-            ))}
-          </div>
 
-          {/* Prev / Next Arrows for Multi-Media */}
-          {mediaList.length > 1 && chromeVisible && activeSlide > 0 && (
-            <button
-              type="button"
-              aria-label="Previous media"
-              onClick={() => scrollToSlide(activeSlide - 1)}
-              style={{
-                position: 'absolute',
-                left: 12,
-                top: '50%',
-                transform: 'translateY(-50%)',
-                zIndex: 10,
-                width: 38,
-                height: 38,
-                borderRadius: '50%',
-                border: '1px solid rgba(255,255,255,0.2)',
-                background: 'rgba(14,17,22,0.68)',
-                color: '#FFFFFF',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-              }}
-            >
-              <ChevronLeft size={20} />
-            </button>
-          )}
-          {mediaList.length > 1 && chromeVisible && activeSlide < mediaList.length - 1 && (
-            <button
-              type="button"
-              aria-label="Next media"
-              onClick={() => scrollToSlide(activeSlide + 1)}
-              style={{
-                position: 'absolute',
-                right: 12,
-                top: '50%',
-                transform: 'translateY(-50%)',
-                zIndex: 10,
-                width: 38,
-                height: 38,
-                borderRadius: '50%',
-                border: '1px solid rgba(255,255,255,0.2)',
-                background: 'rgba(14,17,22,0.68)',
-                color: '#FFFFFF',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-              }}
-            >
-              <ChevronRight size={20} />
-            </button>
-          )}
-
-          {/* Bottom X-Style Post Write-Up & Action Bar Overlay (Tap screen to hide/show) */}
-          {postMeta && (
-            <div
-              style={{
-                position: 'absolute',
-                bottom: 0,
-                left: 0,
-                right: 0,
-                zIndex: 10,
-                background: 'linear-gradient(0deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.58) 65%, transparent 100%)',
-                padding: '28px 16px calc(16px + env(safe-area-inset-bottom))',
-                color: '#FFFFFF',
-                opacity: chromeVisible ? 1 : 0,
-                pointerEvents: chromeVisible ? 'auto' : 'none',
-                transition: 'opacity 180ms ease',
-              }}
-            >
-              <div style={{ maxWidth: 560, margin: '0 auto' }}>
+              {/* Image Overflow Popover Menu */}
+              {menuOpen && !isCurrentVideo && (
                 <div
-                  className="row"
-                  style={{ gap: 8, marginBottom: 6, cursor: postMeta.onOpenProfile ? 'pointer' : 'default' }}
-                  onClick={() => {
-                    if (!postMeta.onOpenProfile) return;
-                    setViewerIndex(null);
-                    postMeta.onOpenProfile();
-                  }}
-                >
-                  <Avatar
-                    name={postMeta.author_alias}
-                    avatarUrl={postMeta.author_avatar}
-                    size={26}
-                  />
-                  <strong style={{ fontSize: 14, color: '#FFFFFF' }}>{postMeta.author_alias}</strong>
-                  <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.72)' }}>@{postMeta.author_username}</span>
-                </div>
-                {postMeta.content && (
-                  <p
-                    onClick={() => {
-                      if (!postMeta.onOpenPost) return;
-                      setViewerIndex(null);
-                      postMeta.onOpenPost();
-                    }}
-                    style={{
-                      margin: '0 0 12px',
-                      fontSize: 14,
-                      lineHeight: 1.45,
-                      color: 'rgba(255,255,255,0.92)',
-                      display: '-webkit-box',
-                      WebkitLineClamp: 3,
-                      WebkitBoxOrient: 'vertical',
-                      overflow: 'hidden',
-                      cursor: postMeta.onOpenPost ? 'pointer' : 'default',
-                    }}
-                  >
-                    {postMeta.content}
-                  </p>
-                )}
-
-                <div
-                  className="row-between"
+                  onClick={(e) => e.stopPropagation()}
                   style={{
-                    paddingTop: 8,
-                    borderTop: '1px solid rgba(255,255,255,0.16)',
-                    maxWidth: 420,
+                    position: 'absolute',
+                    top: 'calc(var(--safe-top, 0px) + 56px)',
+                    right: 14,
+                    zIndex: 25,
+                    minWidth: 184,
+                    borderRadius: 16,
+                    background: 'rgba(18, 22, 29, 0.94)',
+                    backdropFilter: 'blur(18px)',
+                    WebkitBackdropFilter: 'blur(18px)',
+                    border: '1px solid rgba(255,255,255,0.14)',
+                    boxShadow: '0 14px 36px rgba(0,0,0,0.55)',
+                    padding: 6,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 2,
                   }}
                 >
-                  <button
-                    type="button"
-                    className="post-action-btn"
-                    style={{ color: '#FFFFFF' }}
-                    onClick={() => {
-                      setViewerIndex(null);
-                      postMeta.onReply?.();
-                    }}
-                  >
-                    <MessageCircle size={17} />
-                    <span>{postMeta.comments_count}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="post-action-btn"
-                    style={{ color: postMeta.reposted_by_me ? '#10B981' : '#FFFFFF' }}
-                    onClick={() => postMeta.onRepost?.()}
-                  >
-                    <Repeat2 size={18} />
-                    <span>{postMeta.reposts_count + (postMeta.quotes_count ?? 0)}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="post-action-btn"
-                    style={{ color: postMeta.liked_by_me ? '#10B981' : '#FFFFFF' }}
-                    onClick={() => postMeta.onLike?.()}
-                  >
-                    <Heart size={17} fill={postMeta.liked_by_me ? 'currentColor' : 'none'} />
-                    <span>{postMeta.likes_count}</span>
-                  </button>
-                  {postMeta.onBookmark && (
+                  {canSaveCurrent && (
                     <button
                       type="button"
-                      className="post-action-btn"
-                      style={{ color: postMeta.bookmarked_by_me ? '#10B981' : '#FFFFFF' }}
-                      onClick={() => postMeta.onBookmark?.()}
+                      onClick={handleDownloadMedia}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: '10px 12px',
+                        borderRadius: 10,
+                        border: 'none',
+                        background: 'transparent',
+                        color: '#FFFFFF',
+                        fontSize: 14,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                      }}
                     >
-                      <Bookmark size={16} fill={postMeta.bookmarked_by_me ? 'currentColor' : 'none'} />
+                      <Download size={16} />
+                      <span>Save</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="post-action-btn"
-                    style={{ color: '#FFFFFF' }}
+                  {postMeta?.onOpenPost && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setViewerIndex(null);
+                        postMeta.onOpenPost?.();
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: '10px 12px',
+                        borderRadius: 10,
+                        border: 'none',
+                        background: 'transparent',
+                        color: '#FFFFFF',
+                        fontSize: 14,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <ExternalLink size={16} />
+                      <span>Go to Post</span>
+                    </button>
+                  )}
+                  {postMeta?.onReport && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setViewerIndex(null);
+                        postMeta.onReport?.();
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: '10px 12px',
+                        borderRadius: 10,
+                        border: 'none',
+                        background: 'transparent',
+                        color: '#F87171',
+                        fontSize: 14,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <Flag size={16} />
+                      <span>Report post</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Horizontal Swipe Track */}
+              <div
+                ref={viewerTrackRef}
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  if (el.clientWidth > 0) {
+                    const idx = Math.round(el.scrollLeft / el.clientWidth);
+                    if (idx !== activeSlide && idx >= 0 && idx < mediaList.length) {
+                      setActiveSlide(idx);
+                      setMenuOpen(false);
+                    }
+                  }
+                }}
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  overflowX: 'auto',
+                  scrollSnapType: 'x mandatory',
+                  WebkitOverflowScrolling: 'touch',
+                  scrollbarWidth: 'none',
+                }}
+              >
+                {mediaList.map((item, idx) => (
+                  <div
+                    key={`slide-${idx}`}
                     onClick={() => {
-                      setViewerIndex(null);
-                      postMeta.onShare?.();
+                      if (menuOpen) {
+                        setMenuOpen(false);
+                        return;
+                      }
+                      if (replyOpen) {
+                        setReplyOpen(false);
+                        return;
+                      }
+                      setChromeVisible((v) => !v);
+                    }}
+                    style={{
+                      flex: '0 0 100%',
+                      width: '100%',
+                      height: '100%',
+                      scrollSnapAlign: 'center',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      position: 'relative',
+                      background: '#000000',
                     }}
                   >
-                    <Share2 size={16} />
-                  </button>
-                </div>
+                    {item.type === 'video' ? (
+                      <XVideoPlayer
+                        src={item.url}
+                        poster={item.poster}
+                        mode="fullscreen"
+                        protectedMedia={protectedMedia}
+                        blackedOut={blackedOut}
+                        chromeVisible={chromeVisible}
+                        hasPostMeta={Boolean(postMeta)}
+                        playbackRate={videoSpeed}
+                        onPlaybackRateChange={setVideoSpeed}
+                        onToggleChrome={() => {
+                          if (menuOpen) {
+                            setMenuOpen(false);
+                            return;
+                          }
+                          setChromeVisible((v) => !v);
+                        }}
+                      />
+                    ) : (
+                      <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', maxWidth: '100%', maxHeight: '100%' }}>
+                        <img
+                          src={item.url}
+                          alt={`Full size media ${idx + 1}`}
+                          draggable={!protectedMedia}
+                          onContextMenu={blockContext}
+                          onDragStart={blockContext}
+                          style={{
+                            maxWidth: '100vw',
+                            maxHeight: '100dvh',
+                            objectFit: 'contain',
+                            visibility: protectedMedia && blackedOut ? 'hidden' : 'visible',
+                            pointerEvents: protectedMedia ? 'none' : undefined,
+                            userSelect: protectedMedia ? 'none' : undefined,
+                            WebkitUserSelect: protectedMedia ? 'none' : undefined,
+                            WebkitTouchCallout: protectedMedia ? 'none' : undefined,
+                          } as React.CSSProperties}
+                        />
+                        {protectedMedia && (
+                          <div
+                            aria-hidden="true"
+                            onContextMenu={blockContext}
+                            onDragStart={blockContext}
+                            style={{
+                              position: 'absolute',
+                              inset: 0,
+                              background: blackedOut ? '#000000' : 'transparent',
+                              userSelect: 'none',
+                              WebkitUserSelect: 'none',
+                              WebkitTouchCallout: 'none',
+                            } as React.CSSProperties}
+                          />
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
+
+              {/* Prev / Next Arrows for Multi-Media */}
+              {mediaList.length > 1 && chromeVisible && activeSlide > 0 && (
+                <button
+                  type="button"
+                  aria-label="Previous media"
+                  onClick={() => scrollToSlide(activeSlide - 1)}
+                  style={{
+                    position: 'absolute',
+                    left: 12,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    zIndex: 10,
+                    width: 38,
+                    height: 38,
+                    borderRadius: '50%',
+                    border: '1px solid rgba(255,255,255,0.2)',
+                    background: 'rgba(14,17,22,0.68)',
+                    color: '#FFFFFF',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <ChevronLeft size={20} />
+                </button>
+              )}
+              {mediaList.length > 1 && chromeVisible && activeSlide < mediaList.length - 1 && (
+                <button
+                  type="button"
+                  aria-label="Next media"
+                  onClick={() => scrollToSlide(activeSlide + 1)}
+                  style={{
+                    position: 'absolute',
+                    right: 12,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    zIndex: 10,
+                    width: 38,
+                    height: 38,
+                    borderRadius: '50%',
+                    border: '1px solid rgba(255,255,255,0.2)',
+                    background: 'rgba(14,17,22,0.68)',
+                    color: '#FFFFFF',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <ChevronRight size={20} />
+                </button>
+              )}
+
+              {/* Bottom Boo-Styled X-Like Overlay: Author + Write-up + Pill Actions + Reply Bar */}
+              {postMeta && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    position: 'absolute',
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    zIndex: 12,
+                    background:
+                      'linear-gradient(0deg, rgba(0,0,0,0.94) 0%, rgba(0,0,0,0.74) 68%, transparent 100%)',
+                    paddingTop: 32,
+                    paddingLeft: 16,
+                    paddingRight: 16,
+                    paddingBottom: isCurrentVideo
+                      ? 'calc(66px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)))'
+                      : 'calc(12px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)))',
+                    color: '#FFFFFF',
+                    opacity: chromeVisible ? 1 : 0,
+                    pointerEvents: chromeVisible ? 'auto' : 'none',
+                    transition: 'opacity 180ms ease',
+                  }}
+                >
+                  <div style={{ maxWidth: 560, margin: '0 auto' }}>
+                    {!replyOpen && (
+                      <>
+                        {/* Author Identity Row */}
+                        <div
+                          className="row"
+                          style={{
+                            gap: 9,
+                            marginBottom: 8,
+                            cursor: postMeta.onOpenProfile ? 'pointer' : 'default',
+                          }}
+                          onClick={() => {
+                            if (!postMeta.onOpenProfile) return;
+                            setViewerIndex(null);
+                            postMeta.onOpenProfile();
+                          }}
+                        >
+                          <Avatar
+                            name={postMeta.author_alias}
+                            avatarUrl={postMeta.author_avatar}
+                            size={34}
+                          />
+                          <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
+                            <div className="row" style={{ gap: 4 }}>
+                              <strong style={{ fontSize: 14.5, color: '#FFFFFF', letterSpacing: '-0.01em' }}>
+                                {postMeta.author_alias}
+                              </strong>
+                              {(postMeta.author_kyc === 'VERIFIED' || postMeta.author_org_verified) && (
+                                <VerifiedBadge
+                                  isOrg={Boolean(postMeta.author_org_verified)}
+                                  size={14}
+                                />
+                              )}
+                              {postMeta.author_affiliated_org && (
+                                <AffiliateBadge org={postMeta.author_affiliated_org} size={14} />
+                              )}
+                            </div>
+                            <span style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.68)' }}>
+                              @{postMeta.author_username}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Post Caption / Write-up with "..." expand to full post */}
+                        {postMeta.content && (
+                          <div
+                            onClick={() => {
+                              if (postMeta.onOpenPost) {
+                                setViewerIndex(null);
+                                postMeta.onOpenPost();
+                              } else {
+                                setCaptionExpanded((v) => !v);
+                              }
+                            }}
+                            style={{
+                              margin: '0 0 12px',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <p
+                              style={{
+                                margin: 0,
+                                fontSize: 14,
+                                lineHeight: 1.45,
+                                color: 'rgba(255,255,255,0.94)',
+                                display: captionExpanded ? 'block' : '-webkit-box',
+                                WebkitLineClamp: captionExpanded ? undefined : 2,
+                                WebkitBoxOrient: 'vertical',
+                                overflow: 'hidden',
+                              }}
+                            >
+                              {postMeta.content}
+                            </p>
+                            {!captionExpanded && (postMeta.onOpenPost || postMeta.content.length > 80 || postMeta.content.includes('\n')) && (
+                              <span
+                                aria-label="Expand post"
+                                style={{
+                                  display: 'inline-block',
+                                  marginTop: 2,
+                                  fontSize: 14,
+                                  fontWeight: 700,
+                                  letterSpacing: '0.06em',
+                                  color: 'rgba(255,255,255,0.72)',
+                                  lineHeight: 1,
+                                }}
+                              >
+                                •••
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Pill Action Bar (Boo Emerald + Frosted Glass) */}
+                        <div
+                          className="row-between"
+                          style={{
+                            gap: 6,
+                            flexWrap: 'nowrap',
+                            marginBottom: isCurrentVideo ? 0 : 10,
+                          }}
+                        >
+                          <div className="row" style={{ gap: 6 }}>
+                            <button
+                              type="button"
+                              aria-label="Reply"
+                              style={pillBtnStyle(false)}
+                              onClick={() => {
+                                if (!isCurrentVideo) {
+                                  setReplyOpen(true);
+                                } else {
+                                  setViewerIndex(null);
+                                  postMeta.onReply?.();
+                                }
+                              }}
+                            >
+                              <MessageCircle size={15} />
+                              <span className="tabular">{formatCompactNumber(displayedCommentsCount)}</span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Repost"
+                              style={pillBtnStyle(postMeta.reposted_by_me)}
+                              onClick={() => postMeta.onRepost?.()}
+                            >
+                              <Repeat2 size={16} />
+                              <span className="tabular">
+                                {formatCompactNumber(postMeta.reposts_count + (postMeta.quotes_count ?? 0))}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Like"
+                              style={pillBtnStyle(postMeta.liked_by_me)}
+                              onClick={() => postMeta.onLike?.()}
+                            >
+                              <Heart size={15} fill={postMeta.liked_by_me ? 'currentColor' : 'none'} />
+                              <span className="tabular">{formatCompactNumber(postMeta.likes_count)}</span>
+                            </button>
+                          </div>
+
+                          <div className="row" style={{ gap: 6 }}>
+                            {postMeta.onBookmark && (
+                              <button
+                                type="button"
+                                aria-label="Bookmark"
+                                style={iconPillStyle(Boolean(postMeta.bookmarked_by_me))}
+                                onClick={() => postMeta.onBookmark?.()}
+                              >
+                                <Bookmark size={15} fill={postMeta.bookmarked_by_me ? 'currentColor' : 'none'} />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              aria-label="Share"
+                              style={iconPillStyle(false)}
+                              onClick={() => {
+                                setViewerIndex(null);
+                                postMeta.onShare?.();
+                              }}
+                            >
+                              <Share2 size={15} />
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    {/* Inline "Post your reply" Bar on Image Slides */}
+                    {!isCurrentVideo && (
+                      <div
+                        style={{
+                          borderTop: replyOpen ? 'none' : '1px solid rgba(255,255,255,0.12)',
+                          paddingTop: replyOpen ? 0 : 10,
+                        }}
+                      >
+                        {replySentNotice && (
+                          <div
+                            style={{
+                              marginBottom: 8,
+                              fontSize: 12.5,
+                              fontWeight: 600,
+                              color: '#10B981',
+                            }}
+                          >
+                            Reply posted
+                          </div>
+                        )}
+                        {!replyOpen ? (
+                          <div
+                            className="row"
+                            style={{
+                              gap: 10,
+                              padding: '8px 12px',
+                              borderRadius: 999,
+                              background: 'rgba(255,255,255,0.09)',
+                              border: '1px solid rgba(255,255,255,0.1)',
+                              cursor: 'text',
+                            }}
+                            onClick={() => setReplyOpen(true)}
+                          >
+                            <Avatar
+                              name={postMeta.current_user_alias || 'You'}
+                              avatarUrl={postMeta.current_user_avatar}
+                              size={26}
+                            />
+                            <span style={{ flex: 1, fontSize: 14, color: 'rgba(255,255,255,0.62)' }}>
+                              Post your reply
+                            </span>
+                            {postMeta.onReply && (
+                              <button
+                                type="button"
+                                aria-label="Expand reply composer"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setViewerIndex(null);
+                                  postMeta.onReply?.();
+                                }}
+                                style={{
+                                  border: 'none',
+                                  background: 'transparent',
+                                  color: 'rgba(255,255,255,0.72)',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  padding: 4,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <Maximize2 size={15} />
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <div
+                            style={{
+                              borderRadius: 18,
+                              background: 'rgba(20, 24, 32, 0.94)',
+                              backdropFilter: 'blur(16px)',
+                              WebkitBackdropFilter: 'blur(16px)',
+                              border: '1px solid rgba(255,255,255,0.14)',
+                              padding: 12,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 10,
+                            }}
+                          >
+                            <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                              <Avatar
+                                name={postMeta.current_user_alias || 'You'}
+                                avatarUrl={postMeta.current_user_avatar}
+                                size={28}
+                              />
+                              <textarea
+                                autoFocus
+                                rows={2}
+                                value={replyText}
+                                onChange={(e) => setReplyText(e.target.value)}
+                                placeholder="Post your reply"
+                                style={{
+                                  flex: 1,
+                                  background: 'transparent',
+                                  border: 'none',
+                                  outline: 'none',
+                                  color: '#FFFFFF',
+                                  fontSize: 15,
+                                  lineHeight: 1.4,
+                                  resize: 'none',
+                                  fontFamily: 'inherit',
+                                }}
+                              />
+                              {postMeta.onReply && (
+                                <button
+                                  type="button"
+                                  aria-label="Open full reply screen"
+                                  onClick={() => {
+                                    setReplyOpen(false);
+                                    setViewerIndex(null);
+                                    postMeta.onReply?.();
+                                  }}
+                                  style={{
+                                    border: 'none',
+                                    background: 'transparent',
+                                    color: 'rgba(255,255,255,0.72)',
+                                    padding: 4,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  <Maximize2 size={15} />
+                                </button>
+                              )}
+                            </div>
+                            <div className="row-between" style={{ gap: 10 }}>
+                              <button
+                                type="button"
+                                onClick={() => setReplyOpen(false)}
+                                style={{
+                                  border: 'none',
+                                  background: 'transparent',
+                                  color: 'rgba(255,255,255,0.68)',
+                                  fontSize: 13,
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!replyText.trim() || sendingReply}
+                                onClick={() => void handleSubmitQuickReply()}
+                                style={{
+                                  height: 32,
+                                  padding: '0 16px',
+                                  borderRadius: 999,
+                                  border: 'none',
+                                  background: replyText.trim() ? '#10B981' : 'rgba(16,185,129,0.35)',
+                                  color: '#04120C',
+                                  fontSize: 13.5,
+                                  fontWeight: 800,
+                                  cursor: replyText.trim() ? 'pointer' : 'default',
+                                }}
+                              >
+                                {sendingReply ? 'Sending...' : 'Reply'}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Video Overflow Bottom Sheet (Speed + Post Actions) */}
+              {menuOpen && isCurrentVideo && (
+                <div
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMenuOpen(false);
+                  }}
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    zIndex: 30,
+                    background: 'rgba(0,0,0,0.48)',
+                    display: 'flex',
+                    alignItems: 'flex-end',
+                  }}
+                >
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      width: '100%',
+                      maxWidth: 560,
+                      margin: '0 auto',
+                      background: '#141820',
+                      borderTopLeftRadius: 22,
+                      borderTopRightRadius: 22,
+                      borderTop: '1px solid rgba(255,255,255,0.12)',
+                      padding: '10px 16px calc(20px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)))',
+                      color: '#FFFFFF',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 36,
+                        height: 4,
+                        borderRadius: 999,
+                        background: 'rgba(255,255,255,0.22)',
+                        margin: '0 auto 14px',
+                      }}
+                    />
+
+                    {/* Playback Speed Selector */}
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(5, 1fr)',
+                        gap: 6,
+                        padding: 4,
+                        borderRadius: 999,
+                        background: 'rgba(255,255,255,0.07)',
+                        marginBottom: 14,
+                      }}
+                    >
+                      {[0.5, 1, 1.25, 1.5, 2].map((rate) => {
+                        const active = videoSpeed === rate;
+                        return (
+                          <button
+                            key={rate}
+                            type="button"
+                            onClick={() => setVideoSpeed(rate)}
+                            style={{
+                              height: 34,
+                              borderRadius: 999,
+                              border: 'none',
+                              background: active ? '#10B981' : 'transparent',
+                              color: active ? '#04120C' : 'rgba(255,255,255,0.88)',
+                              fontSize: 13.5,
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {rate}x
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      {postMeta?.onOpenPost && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setViewerIndex(null);
+                            postMeta.onOpenPost?.();
+                          }}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 12,
+                            padding: '12px 8px',
+                            border: 'none',
+                            background: 'transparent',
+                            color: '#FFFFFF',
+                            fontSize: 15,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <ExternalLink size={18} />
+                          <span>Go to Post</span>
+                        </button>
+                      )}
+                      {canSaveCurrent && (
+                        <button
+                          type="button"
+                          onClick={handleDownloadMedia}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 12,
+                            padding: '12px 8px',
+                            border: 'none',
+                            background: 'transparent',
+                            color: '#FFFFFF',
+                            fontSize: 15,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <Download size={18} />
+                          <span>Save video</span>
+                        </button>
+                      )}
+                      {postMeta?.onShare && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setViewerIndex(null);
+                            postMeta.onShare?.();
+                          }}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 12,
+                            padding: '12px 8px',
+                            border: 'none',
+                            background: 'transparent',
+                            color: '#FFFFFF',
+                            fontSize: 15,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <Share2 size={18} />
+                          <span>Share post</span>
+                        </button>
+                      )}
+                      {postMeta?.onReport && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setViewerIndex(null);
+                            postMeta.onReport?.();
+                          }}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 12,
+                            padding: '12px 8px',
+                            border: 'none',
+                            background: 'transparent',
+                            color: '#F87171',
+                            fontSize: 15,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <Flag size={18} />
+                          <span>Report post</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
-          )}
-        </div>,
+          );
+        })(),
         document.body
       )}
     </>

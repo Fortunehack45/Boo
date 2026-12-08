@@ -14,6 +14,8 @@ interface XVideoPlayerProps {
   blackedOut?: boolean;
   chromeVisible?: boolean;
   hasPostMeta?: boolean;
+  playbackRate?: number;
+  onPlaybackRateChange?: (rate: number) => void;
   onToggleChrome?: () => void;
   onOpenFullscreen?: () => void;
   onLoadedMetadata?: (width: number, height: number) => void;
@@ -21,7 +23,7 @@ interface XVideoPlayerProps {
   externalPaused?: boolean;
 }
 
-const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
+const SPEEDS = [0.5, 1, 1.25, 1.5, 2];
 
 function formatMediaTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
@@ -38,7 +40,9 @@ export function XVideoPlayer({
   protectedMedia = false,
   blackedOut = false,
   chromeVisible = true,
-  hasPostMeta = false,
+  hasPostMeta: _hasPostMeta = false,
+  playbackRate,
+  onPlaybackRateChange,
   onToggleChrome,
   onOpenFullscreen,
   onLoadedMetadata,
@@ -55,9 +59,22 @@ export function XVideoPlayer({
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [bufferedPct, setBufferedPct] = useState(0);
-  const [speedIdx, setSpeedIdx] = useState(0);
+  const [speedIdx, setSpeedIdx] = useState(1);
   const [scrubbing, setScrubbing] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
+
+  const effectiveSpeed = playbackRate ?? SPEEDS[speedIdx];
+
+  useEffect(() => {
+    const v = internalRef.current;
+    if (v) {
+      v.playbackRate = effectiveSpeed;
+    }
+    if (playbackRate !== undefined) {
+      const idx = SPEEDS.indexOf(playbackRate);
+      if (idx !== -1) setSpeedIdx(idx);
+    }
+  }, [effectiveSpeed, playbackRate]);
 
   useEffect(() => {
     const onOtherActive = (ev: Event) => {
@@ -168,7 +185,9 @@ export function XVideoPlayer({
     if (!v) return;
     const nextIdx = (speedIdx + 1) % SPEEDS.length;
     setSpeedIdx(nextIdx);
-    v.playbackRate = SPEEDS[nextIdx];
+    const nextRate = SPEEDS[nextIdx];
+    v.playbackRate = nextRate;
+    onPlaybackRateChange?.(nextRate);
   };
 
   const seekFromClientX = (clientX: number) => {
@@ -362,8 +381,8 @@ export function XVideoPlayer({
               position: 'absolute',
               left: 0,
               right: 0,
-              bottom: hasPostMeta ? 'calc(154px + env(safe-area-inset-bottom))' : 'calc(20px + env(safe-area-inset-bottom))',
-              zIndex: 11,
+              bottom: 'calc(10px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)))',
+              zIndex: 14,
               padding: '0 16px',
               maxWidth: 560,
               margin: '0 auto',
@@ -469,12 +488,12 @@ export function XVideoPlayer({
                   className="tabular"
                   style={{
                     fontSize: 12.5,
-                    fontWeight: 500,
-                    color: 'rgba(255,255,255,0.88)',
+                    fontWeight: 600,
+                    color: 'rgba(255,255,255,0.9)',
                     textShadow: '0 1px 3px rgba(0,0,0,0.65)',
                   }}
                 >
-                  {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
+                  {duration > 0 ? `-${formatMediaTime(remaining)}` : '0:00'}
                 </span>
               </div>
 
