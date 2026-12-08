@@ -701,7 +701,14 @@ function getNativeSecureStorage(): Promise<BooSecureStoragePluginInterface | nul
       try {
         const { Capacitor, registerPlugin } = await import('@capacitor/core');
         if (!Capacitor.isNativePlatform()) return null;
-        return registerPlugin<BooSecureStoragePluginInterface>('BooSecureStorage');
+        const raw = registerPlugin<BooSecureStoragePluginInterface>('BooSecureStorage');
+        // Wrap the Capacitor Proxy in a plain object so Promise resolution never invokes raw.then()
+        return {
+          get: (opts) => raw.get(opts),
+          set: (opts) => raw.set(opts),
+          remove: (opts) => raw.remove(opts),
+          clear: () => raw.clear(),
+        };
       } catch {
         return null;
       }
@@ -715,7 +722,10 @@ async function getLegacyNativePrefs() {
     const { Capacitor } = await import('@capacitor/core');
     if (!Capacitor.isNativePlatform()) return null;
     const { Preferences } = await import('@capacitor/preferences');
-    return Preferences;
+    return {
+      get: (opts: { key: string }) => Preferences.get(opts),
+      remove: (opts: { key: string }) => Preferences.remove(opts),
+    };
   } catch {
     return null;
   }

@@ -1304,18 +1304,18 @@ export default function App() {
     setShowAccountsSheet(false);
     setAddAccountChoiceOpen(false);
     setSidebarOpen(false);
-    const switched = await switchToSavedAccount(acct.id);
-    if (!switched) {
-      if (prevToken) setStoredToken(prevToken);
-      showToast(`Please sign in again to switch to @${acct.username}.`, true);
-      startAddAccount('login', true);
-      return;
-    }
-    setViewingProfileId(null);
-    setActivePostId(null);
-    setChatPeerId(null);
-    setTab('home');
     try {
+      const switched = await switchToSavedAccount(acct.id);
+      if (!switched) {
+        if (prevToken) setStoredToken(prevToken);
+        showToast(`Please sign in again to switch to @${acct.username}.`, true);
+        startAddAccount('login', true);
+        return;
+      }
+      setViewingProfileId(null);
+      setActivePostId(null);
+      setChatPeerId(null);
+      setTab('home');
       await refreshAll();
       showToast(`Switched to @${acct.username}`);
     } catch (err) {
@@ -1324,6 +1324,7 @@ export default function App() {
         if (prevToken) setStoredToken(prevToken);
         showToast(`Session expired for @${acct.username}. Please sign in again.`, true);
       } else {
+        if (prevToken) setStoredToken(prevToken);
         showToast(err instanceof Error ? err.message : 'Unable to switch account.', true);
       }
     }
