@@ -285,7 +285,10 @@ export function NotificationsPanel({
                 {renderGroupIcon(g)}
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
-                {g.actors.length > 0 && (
+                {g.actors.length > 0 &&
+                  !['verification status update', 'organization verified', 'organization review update', 'wallet credited', 'wallet adjusted'].includes(
+                    String(g.title || '').toLowerCase()
+                  ) && (
                   <div className="notif-avatar-stack">
                     {g.actors.slice(0, 8).map((actor, i) => (
                       <div

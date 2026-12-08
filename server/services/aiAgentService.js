@@ -220,11 +220,11 @@ function formatPromptMessages({ agent, threadContext, booContext, triggerText })
   }
   lines.push('');
   lines.push(`Current message tagging you: ${triggerText}`);
-  lines.push('Reply concisely, helpfully, and naturally as a Boo reply (under 800 characters).');
+  lines.push('Reply naturally and conversationally like a real person commenting on Boo (under 800 characters, no robotic disclaimers).');
 
   const systemPrompt =
     agent.system_prompt?.trim() ||
-    'You are a helpful AI assistant on Boo. Answer clearly and concisely based on the post or thread context.';
+    'You are a helpful AI on Boo. Reply naturally, concisely, and directly like a real person commenting under a post.';
 
   return { systemPrompt, userPrompt: lines.join('\n') };
 }
@@ -277,7 +277,7 @@ export async function invokeAiAgent(agent, { threadContext, booContext, triggerT
   });
 
   if (agent.provider === 'gemini') {
-    const model = agent.model || 'gemini-2.0-flash';
+    const model = !agent.model || agent.model === 'gemini-2.0-flash' ? 'gemini-3.8-flash' : agent.model;
     const base = agent.api_base_url
       ? agent.api_base_url.replace(/\/+$/, '')
       : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;

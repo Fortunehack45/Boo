@@ -286,13 +286,12 @@ export function registerAdminRoutes(app, db, requireAuth) {
     );
     await db.run(
       `INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
-       VALUES (?, ?, ?, 'SAFETY', 'Verification Status Update', ?, ?, 0, ?)`,
+       VALUES (?, ?, NULL, 'SAFETY', 'Verification Status Update', ?, ?, 0, ?)`,
       generateId(),
       target.id,
-      req.user.id,
       status === 'VERIFIED'
-        ? 'Your Boo account has been verified! Your emerald checkmark is now live.'
-        : `Your account verification status was updated to ${status}.`,
+        ? 'Boo has approved your verification! Your emerald checkmark is now live.'
+        : `Boo updated your account verification status to ${status}.`,
       target.id,
       now
     );
@@ -336,10 +335,9 @@ export function registerAdminRoutes(app, db, requireAuth) {
     );
     await db.run(
       `INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
-       VALUES (?, ?, ?, 'PAYMENT', ?, ?, ?, 0, ?)`,
+       VALUES (?, ?, NULL, 'PAYMENT', ?, ?, ?, 0, ?)`,
       generateId(),
       target.id,
-      req.user.id,
       amount > 0 ? 'Wallet Credited' : 'Wallet Adjusted',
       `${amount > 0 ? '+' : '-'}₦${Math.abs(amount).toLocaleString('en-NG')} · ${reason}`,
       target.id,
@@ -359,13 +357,11 @@ export function registerAdminRoutes(app, db, requireAuth) {
 
     await db.run(
       `INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
-       VALUES (?, ?, ?, 'SAFETY', ?, ?, ?, 0, ?)`,
+       VALUES (?, ?, NULL, 'SAFETY', ?, ?, NULL, 0, ?)`,
       generateId(),
       target.id,
-      req.user.id,
       title,
       body,
-      target.id,
       new Date().toISOString()
     );
     await logAdminAction(req.user, 'DIRECT_NOTIFY', 'user', target.id, { title });
@@ -456,11 +452,10 @@ export function registerAdminRoutes(app, db, requireAuth) {
       );
       await db.run(
         `INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
-         VALUES (?, ?, ?, 'FOLLOW', 'Organization Verified', ?, ?, 0, ?)`,
+         VALUES (?, ?, NULL, 'FOLLOW', 'Organization Verified', ?, ?, 0, ?)`,
         generateId(),
         target.id,
-        req.user.id,
-        `${target.org_name || target.display_alias} is now a verified organization on Boo! Your shiny diamond-green badge is active.`,
+        `Boo has verified ${target.org_name || target.display_alias} as an organization! Your shiny diamond-green badge is active.`,
         target.id,
         now
       );
@@ -469,13 +464,12 @@ export function registerAdminRoutes(app, db, requireAuth) {
       await db.run('UPDATE users SET org_verified = 0, org_status = ? WHERE id = ?', nextStatus, target.id);
       await db.run(
         `INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
-         VALUES (?, ?, ?, 'SAFETY', 'Organization Review Update', ?, ?, 0, ?)`,
+         VALUES (?, ?, NULL, 'SAFETY', 'Organization Review Update', ?, ?, 0, ?)`,
         generateId(),
         target.id,
-        req.user.id,
         action === 'revoke'
-          ? `Organization verification for ${target.org_name || target.display_alias} has been revoked by Boo Admin.`
-          : `Your organization verification request for ${target.org_name || target.display_alias} was not approved. You can update your details and re-apply in Settings.`,
+          ? `Boo has revoked organization verification for ${target.org_name || target.display_alias}.`
+          : `Boo did not approve the organization verification request for ${target.org_name || target.display_alias}. You can update your details and re-apply in Settings.`,
         target.id,
         now
       );
@@ -741,13 +735,11 @@ export function registerAdminRoutes(app, db, requireAuth) {
     for (const r of recipients) {
       await db.run(
         `INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
-         VALUES (?, ?, ?, 'SAFETY', ?, ?, ?, 0, ?)`,
+         VALUES (?, ?, NULL, 'SAFETY', ?, ?, NULL, 0, ?)`,
         generateId(),
         r.id,
-        req.user.id,
         title,
         body,
-        req.user.id,
         now
       );
     }

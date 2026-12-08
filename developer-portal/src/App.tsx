@@ -28,7 +28,7 @@ type AiProvider = 'openai' | 'gemini' | 'anthropic' | 'deepseek' | 'xai' | 'cust
 
 const PROVIDER_DEFAULTS: Record<AiProvider, { label: string; defaultModel: string }> = {
   openai: { label: 'ChatGPT (OpenAI)', defaultModel: 'gpt-4o-mini' },
-  gemini: { label: 'Google Gemini', defaultModel: 'gemini-2.0-flash' },
+  gemini: { label: 'Google Gemini', defaultModel: 'gemini-3.8-flash' },
   anthropic: { label: 'Claude (Anthropic)', defaultModel: 'claude-3-5-sonnet-latest' },
   deepseek: { label: 'DeepSeek', defaultModel: 'deepseek-chat' },
   xai: { label: 'Grok (xAI)', defaultModel: 'grok-2-latest' },
@@ -125,11 +125,11 @@ export default function App() {
     e.preventDefault();
     setAuthBusy(true);
     try {
-      const res = await devApiRequest<{ token: string; user: DevUser }>('/api/auth/login', {
+      const res = await devApiRequest<{ token: string; refreshToken?: string; user: DevUser }>('/api/auth/login', {
         method: 'POST',
         body: { email: identifier.trim(), password },
       });
-      setDevToken(res.token);
+      setDevToken(res.token, res.refreshToken || '');
       setUser(res.user);
       const data = await devApiRequest<DeveloperOverview>('/api/developer/overview');
       setOverview(data);

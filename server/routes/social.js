@@ -1052,7 +1052,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     }
 
     if (trimmedContent.includes('@')) {
-      processAiMentions(db, {
+      await processAiMentions(db, {
         postId: id,
         commentId: null,
         content: trimmedContent,
@@ -1852,7 +1852,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     }
 
     if (cleanContent.includes('@')) {
-      processAiMentions(db, {
+      await processAiMentions(db, {
         postId: targetId,
         commentId: id,
         content: cleanContent,

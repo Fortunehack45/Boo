@@ -1,4 +1,5 @@
 const TOKEN_KEY = 'boo_dev_token';
+const REFRESH_KEY = 'boo_dev_refresh_token';
 const API_BASE = String(import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
 
 export function getApiBase() {
@@ -13,18 +14,49 @@ export function getDevToken(): string {
   }
 }
 
-export function setDevToken(token: string) {
+export function setDevToken(token: string, refreshToken?: string) {
   try {
     if (token) localStorage.setItem(TOKEN_KEY, token);
     else localStorage.removeItem(TOKEN_KEY);
+    if (refreshToken !== undefined) {
+      if (refreshToken) localStorage.setItem(REFRESH_KEY, refreshToken);
+      else localStorage.removeItem(REFRESH_KEY);
+    }
   } catch {
     // ignore storage errors
   }
 }
 
+async function tryRefreshDevToken(): Promise<string> {
+  let rt = '';
+  try {
+    rt = localStorage.getItem(REFRESH_KEY) || '';
+  } catch {
+    return '';
+  }
+  if (!rt) return '';
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: rt }),
+    });
+    if (!res.ok) return '';
+    const data = await res.json().catch(() => ({}));
+    if (data.token) {
+      setDevToken(data.token, data.refreshToken || rt);
+      return String(data.token);
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
 export async function devApiRequest<T>(
   path: string,
-  options: { method?: string; body?: unknown } = {}
+  options: { method?: string; body?: unknown } = {},
+  isRetry = false
 ): Promise<T> {
   const token = getDevToken();
   const res = await fetch(`${API_BASE}${path}`, {
@@ -35,6 +67,12 @@ export async function devApiRequest<T>(
     },
     ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
   });
+  if (res.status === 401 && !isRetry && !path.startsWith('/api/auth/')) {
+    const nextToken = await tryRefreshDevToken();
+    if (nextToken) {
+      return devApiRequest<T>(path, options, true);
+    }
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
