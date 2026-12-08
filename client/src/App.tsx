@@ -900,27 +900,35 @@ export default function App() {
       setSavedAccounts(upsertSavedAccount(me.user, activeToken));
     }
 
-    const [pRes, cRes, aRes, sRes, nRes] = await Promise.all([
-      apiRequest<{ profiles: ProfileSummary[] }>('/api/profiles'),
-      apiRequest<{ contacts: TrustedContact[] }>('/api/contacts'),
-      apiRequest<{ appointments: Appointment[] }>('/api/appointments'),
-      apiRequest<{ alerts: SosAlert[]; notificationLogs: NotificationLog[] }>('/api/sos'),
-      apiRequest<{ notifications: NotificationItem[]; groupedNotifications?: GroupedNotification[]; unreadCount: number; unreadMessagesCount?: number }>('/api/notifications'),
-    ]);
-    setProfiles(pRes.profiles);
-    setContacts(cRes.contacts);
-    setAppointments(aRes.appointments);
-    setSosAlerts(sRes.alerts);
-    setLogs(sRes.notificationLogs);
-    setNotifications(nRes.notifications);
-    setGroupedNotifs(nRes.groupedNotifications || []);
-    setUnreadNotifs(nRes.unreadCount);
-    if (typeof nRes.unreadMessagesCount === 'number') {
-      setUnreadMessages(nRes.unreadMessagesCount);
-    }
-    if (pRes.profiles.length > 0) {
-      setApptCounterparty((prev) => prev || pRes.profiles[0].id);
-    }
+    // Fetch secondary data in parallel without blocking initial render / feed load
+    void Promise.all([
+      apiRequest<{ profiles: ProfileSummary[] }>('/api/profiles').catch(() => null),
+      apiRequest<{ contacts: TrustedContact[] }>('/api/contacts').catch(() => null),
+      apiRequest<{ appointments: Appointment[] }>('/api/appointments').catch(() => null),
+      apiRequest<{ alerts: SosAlert[]; notificationLogs: NotificationLog[] }>('/api/sos').catch(() => null),
+      apiRequest<{ notifications: NotificationItem[]; groupedNotifications?: GroupedNotification[]; unreadCount: number; unreadMessagesCount?: number }>('/api/notifications').catch(() => null),
+    ]).then(([pRes, cRes, aRes, sRes, nRes]) => {
+      if (pRes) {
+        setProfiles(pRes.profiles);
+        if (pRes.profiles.length > 0) {
+          setApptCounterparty((prev) => prev || pRes.profiles[0].id);
+        }
+      }
+      if (cRes) setContacts(cRes.contacts);
+      if (aRes) setAppointments(aRes.appointments);
+      if (sRes) {
+        setSosAlerts(sRes.alerts);
+        setLogs(sRes.notificationLogs);
+      }
+      if (nRes) {
+        setNotifications(nRes.notifications);
+        setGroupedNotifs(nRes.groupedNotifications || []);
+        setUnreadNotifs(nRes.unreadCount);
+        if (typeof nRes.unreadMessagesCount === 'number') {
+          setUnreadMessages(nRes.unreadMessagesCount);
+        }
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -929,7 +937,7 @@ export default function App() {
       setMinSplashDone(true);
       return;
     }
-    const timer = window.setTimeout(() => setMinSplashDone(true), 200);
+    const timer = window.setTimeout(() => setMinSplashDone(true), 80);
     // A 401 only signs the user out after several spaced retries, so a transient server hiccup
     // (cold start, DB reconnect) never ejects a valid session.
     const attempt = async () => {

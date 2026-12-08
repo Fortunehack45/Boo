@@ -142,23 +142,67 @@ export function ProfilePanel({
   });
   const [saving, setSaving] = useState(false);
   const [cropTarget, setCropTarget] = useState<{ mode: 'avatar' | 'banner'; src: string } | null>(null);
-  const [scrollY, setScrollY] = useState(0);
   const headerBarRef = useRef<HTMLDivElement | null>(null);
+  const headerBackdropRef = useRef<HTMLDivElement | null>(null);
+  const headerTitleRef = useRef<HTMLDivElement | null>(null);
+  const headerCtaRef = useRef<HTMLButtonElement | null>(null);
   const bannerWrapRef = useRef<HTMLDivElement | null>(null);
+  const bannerOverlayRef = useRef<HTMLDivElement | null>(null);
   const nameRef = useRef<HTMLHeadingElement | null>(null);
   const avatarRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let rafId = 0;
+    const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+    const applyScroll = () => {
+      rafId = 0;
+      const y = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
+      const headerEl = headerBarRef.current;
+      const bannerEl = bannerWrapRef.current;
+      const nameEl = nameRef.current;
+      const avatarEl = avatarRef.current;
+      const headerH = headerEl?.offsetHeight || 56;
+      const bannerH = bannerEl?.offsetHeight || 124;
+      const pinDistance = Math.max(48, bannerH - headerH);
+      const bannerCollapseP = clamp01(y / pinDistance);
+      const nameTop = nameEl ? nameEl.getBoundingClientRect().top : Number.POSITIVE_INFINITY;
+      const nameH = nameEl?.offsetHeight || 26;
+      const titleSlideP = y > 0 ? clamp01((headerH - nameTop) / nameH) : 0;
+      const ctaSlideP = clamp01((titleSlideP - 0.35) / 0.65);
+      const avatarScale = 1 - clamp01(y / Math.max(60, pinDistance)) * 0.42;
+      const stickyPinned = bannerCollapseP > 0.98;
+      const avatarTop = avatarEl ? avatarEl.getBoundingClientRect().top : Number.POSITIVE_INFINITY;
+      const avatarClipPx = Math.max(0, headerH * bannerCollapseP - avatarTop) / Math.max(0.5, avatarScale);
+
+      if (headerEl) {
+        headerEl.style.boxShadow = stickyPinned ? '0 2px 0 #10b981' : '0 2px 0 rgba(16, 185, 129, 0)';
+      }
+      if (headerBackdropRef.current) {
+        headerBackdropRef.current.style.opacity = String(clamp01(bannerCollapseP * 4));
+      }
+      if (headerTitleRef.current) {
+        headerTitleRef.current.style.opacity = String(titleSlideP);
+        headerTitleRef.current.style.transform = `translate3d(0, ${((1 - titleSlideP) * 16).toFixed(2)}px, 0)`;
+      }
+      if (headerCtaRef.current) {
+        headerCtaRef.current.style.opacity = String(ctaSlideP);
+        headerCtaRef.current.style.transform = `translate3d(0, ${((1 - ctaSlideP) * 12).toFixed(2)}px, 0)`;
+        headerCtaRef.current.style.pointerEvents = ctaSlideP > 0.2 ? 'auto' : 'none';
+      }
+      if (bannerOverlayRef.current) {
+        bannerOverlayRef.current.style.opacity = String(bannerCollapseP);
+      }
+      if (avatarEl) {
+        avatarEl.style.clipPath = avatarClipPx > 0 ? `inset(${avatarClipPx.toFixed(1)}px 0 0 0)` : 'none';
+        avatarEl.style.transform = `scale(${avatarScale.toFixed(3)})`;
+      }
+    };
     const onScroll = () => {
       if (rafId) return;
-      rafId = window.requestAnimationFrame(() => {
-        rafId = 0;
-        setScrollY(Math.max(0, window.scrollY || document.documentElement.scrollTop || 0));
-      });
+      rafId = window.requestAnimationFrame(applyScroll);
     };
     window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
+    applyScroll();
     return () => {
       window.removeEventListener('scroll', onScroll);
       if (rafId) window.cancelAnimationFrame(rafId);
@@ -1029,23 +1073,9 @@ export function ProfilePanel({
   }
 
   const effectiveTab = !isMe && subTab === 'likes' ? 'posts' : subTab;
-
-  // X-style collapse: the banner scrolls away until it reaches the pinned header height,
-  // cross-fading into a pinned (blurred + dimmed) banner bar; the name + post count rise into
-  // the bar once the display name has actually scrolled underneath it.
-  const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
   const headerH = headerBarRef.current?.offsetHeight || 56;
   const bannerH = bannerWrapRef.current?.offsetHeight || 124;
   const pinDistance = Math.max(48, bannerH - headerH);
-  const bannerCollapseP = clamp01(scrollY / pinDistance);
-  const nameTop = nameRef.current?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY;
-  const nameH = nameRef.current?.offsetHeight || 26;
-  const titleSlideP = scrollY > 0 ? clamp01((headerH - nameTop) / nameH) : 0;
-  const ctaSlideP = clamp01((titleSlideP - 0.35) / 0.65);
-  const avatarScale = 1 - clamp01(scrollY / Math.max(60, pinDistance)) * 0.42;
-  const stickyPinned = bannerCollapseP > 0.98;
-  const avatarTop = avatarRef.current?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY;
-  const avatarClipPx = Math.max(0, headerH * bannerCollapseP - avatarTop) / Math.max(0.5, avatarScale);
 
   return (
     <PullToRefresh safeTop onRefresh={() => loadProfile(true)}>
@@ -1072,12 +1102,13 @@ export function ProfilePanel({
           gap: 10,
           overflow: 'hidden',
           pointerEvents: 'none',
-          boxShadow: stickyPinned ? '0 2px 0 #10b981' : '0 2px 0 rgba(16, 185, 129, 0)',
+          boxShadow: '0 2px 0 rgba(16, 185, 129, 0)',
           transition: 'box-shadow 160ms ease',
         }}
       >
         {/* Opaque blurred-banner backdrop so feed content never shows through the pinned bar */}
         <div
+          ref={headerBackdropRef}
           aria-hidden="true"
           style={{
             position: 'absolute',
@@ -1085,7 +1116,8 @@ export function ProfilePanel({
             zIndex: 0,
             overflow: 'hidden',
             background: '#0b0e13',
-            opacity: clamp01(bannerCollapseP * 4),
+            opacity: 0,
+            willChange: 'opacity',
           }}
         >
           <div
@@ -1102,14 +1134,15 @@ export function ProfilePanel({
         {/* Left: Back + Sliding Name & Post Count */}
         <div style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
           <div
+            ref={headerTitleRef}
             style={{
               display: 'flex',
               alignItems: 'center',
               gap: 9,
               minWidth: 0,
-              opacity: titleSlideP,
-              transform: `translateY(${Math.round((1 - titleSlideP) * 16)}px)`,
-              transition: 'opacity 90ms linear, transform 90ms linear',
+              opacity: 0,
+              transform: 'translate3d(0, 16px, 0)',
+              willChange: 'transform, opacity',
             }}
           >
             <Avatar name={profile.display_alias} avatarUrl={profile.avatar_url} size={30} shape={profileAvatarShape} />
@@ -1143,6 +1176,7 @@ export function ProfilePanel({
         <div style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           {!isMe ? (
             <button
+              ref={headerCtaRef}
               type="button"
               onClick={handleFollow}
               style={{
@@ -1156,16 +1190,17 @@ export function ProfilePanel({
                 fontWeight: 800,
                 whiteSpace: 'nowrap',
                 cursor: 'pointer',
-                opacity: ctaSlideP,
-                transform: `translateY(${Math.round((1 - ctaSlideP) * 12)}px)`,
-                pointerEvents: ctaSlideP > 0.2 ? 'auto' : 'none',
-                transition: 'opacity 90ms linear, transform 90ms linear',
+                opacity: 0,
+                transform: 'translate3d(0, 12px, 0)',
+                pointerEvents: 'none',
+                willChange: 'transform, opacity',
               }}
             >
               {profile.is_following ? 'Following' : profile.follows_me ? 'Follow back' : 'Follow'}
             </button>
           ) : (
             <button
+              ref={headerCtaRef}
               type="button"
               onClick={openEditModal}
               style={{
@@ -1179,10 +1214,10 @@ export function ProfilePanel({
                 fontWeight: 700,
                 whiteSpace: 'nowrap',
                 cursor: 'pointer',
-                opacity: ctaSlideP,
-                transform: `translateY(${Math.round((1 - ctaSlideP) * 12)}px)`,
-                pointerEvents: ctaSlideP > 0.2 ? 'auto' : 'none',
-                transition: 'opacity 90ms linear, transform 90ms linear',
+                opacity: 0,
+                transform: 'translate3d(0, 12px, 0)',
+                pointerEvents: 'none',
+                willChange: 'transform, opacity',
               }}
             >
               Edit Profile
@@ -1410,6 +1445,7 @@ export function ProfilePanel({
       >
         {/* Boo scrim: solid emerald-black dim that deepens as the banner pins (no blur, no glass) */}
         <div
+          ref={bannerOverlayRef}
           aria-hidden="true"
           style={{
             position: 'absolute',
@@ -1417,7 +1453,8 @@ export function ProfilePanel({
             zIndex: 2,
             pointerEvents: 'none',
             background: 'linear-gradient(90deg, rgba(6, 22, 16, 0.78), rgba(11, 14, 19, 0.74))',
-            opacity: bannerCollapseP,
+            opacity: 0,
+            willChange: 'opacity',
           }}
         />
         {(() => {
@@ -1502,8 +1539,7 @@ export function ProfilePanel({
                     display: 'inline-flex',
                     position: 'relative',
                     zIndex: 21,
-                    clipPath: avatarClipPx > 0 ? `inset(${avatarClipPx.toFixed(1)}px 0 0 0)` : undefined,
-                    transform: `scale(${avatarScale.toFixed(3)})`,
+                    transform: 'scale(1)',
                     transformOrigin: 'bottom left',
                     willChange: 'transform',
                   }}

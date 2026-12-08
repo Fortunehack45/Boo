@@ -693,15 +693,21 @@ interface BooSecureStoragePluginInterface {
   clear(): Promise<void>;
 }
 
-async function getNativeSecureStorage(): Promise<BooSecureStoragePluginInterface | null> {
-  try {
-    const { Capacitor, registerPlugin } = await import('@capacitor/core');
-    if (!Capacitor.isNativePlatform()) return null;
-    const plugin = registerPlugin<BooSecureStoragePluginInterface>('BooSecureStorage');
-    return plugin;
-  } catch {
-    return null;
+let cachedSecureStoragePromise: Promise<BooSecureStoragePluginInterface | null> | null = null;
+
+function getNativeSecureStorage(): Promise<BooSecureStoragePluginInterface | null> {
+  if (!cachedSecureStoragePromise) {
+    cachedSecureStoragePromise = (async () => {
+      try {
+        const { Capacitor, registerPlugin } = await import('@capacitor/core');
+        if (!Capacitor.isNativePlatform()) return null;
+        return registerPlugin<BooSecureStoragePluginInterface>('BooSecureStorage');
+      } catch {
+        return null;
+      }
+    })();
   }
+  return cachedSecureStoragePromise;
 }
 
 async function getLegacyNativePrefs() {
@@ -878,15 +884,17 @@ export async function refreshAccessToken(
   task = (async () => {
     try {
       await pendingStorageWrite.catch(() => {});
-      let rt = explicitRefreshToken || null;
+      const targetId = accountUserId || activeUserId || null;
+      let rt = explicitRefreshToken || (targetId ? memoryAccountRefreshTokens.get(targetId) || null : null);
       const store = await getNativeSecureStorage();
       if (!rt && store) {
         const key = accountUserId ? `account_rt_${accountUserId}` : 'active_refresh_token';
         const res = await store.get({ key }).catch(() => ({ value: null }));
         rt = res?.value || null;
-      }
-      if (!rt && accountUserId) {
-        rt = memoryAccountRefreshTokens.get(accountUserId) || null;
+        if (!rt && !accountUserId && activeUserId) {
+          const acctRes = await store.get({ key: `account_rt_${activeUserId}` }).catch(() => ({ value: null }));
+          rt = acctRes?.value || null;
+        }
       }
 
       const res = await fetch(buildUrl('/api/auth/refresh'), {
@@ -898,7 +906,7 @@ export async function refreshAccessToken(
         },
         body: JSON.stringify({
           ...(rt ? { refreshToken: rt } : {}),
-          ...(accountUserId ? { accountUserId } : {}),
+          ...(targetId ? { accountUserId: targetId } : {}),
           setActive,
         }),
       });
@@ -908,7 +916,7 @@ export async function refreshAccessToken(
         if (accountUserId && data?.user?.id && String(data.user.id) !== accountUserId) {
           return null;
         }
-        const resolvedUserId = accountUserId || data?.user?.id || null;
+        const resolvedUserId = accountUserId || data?.user?.id || activeUserId || null;
         if (setActive) {
           setSessionCredentials(data.token, data.refreshToken || null, resolvedUserId);
         } else if (resolvedUserId) {
@@ -954,7 +962,11 @@ export async function switchToSavedAccount(accountId: string): Promise<boolean> 
   if (fresh) return true;
   const cached = memoryAccountAccessTokens.get(accountId);
   if (cached) {
-    setSessionCredentials(cached, memoryAccountRefreshTokens.get(accountId) || null, accountId);
+    const knownRt = memoryAccountRefreshTokens.get(accountId) || null;
+    setSessionCredentials(cached, knownRt, accountId);
+    if (!knownRt) {
+      void getNativeSecureStorage().then((store) => store?.remove({ key: 'active_refresh_token' }).catch(() => {}));
+    }
     return true;
   }
   return false;
