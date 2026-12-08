@@ -249,7 +249,7 @@ export async function invokeAiAgent(agent, { threadContext, booContext, triggerT
         'X-Boo-Signature': `sha256=${sig}`,
       },
       body,
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(55000),
     });
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
@@ -288,9 +288,9 @@ export async function invokeAiAgent(agent, { threadContext, booContext, triggerT
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: { maxOutputTokens: 450, temperature: 0.7 },
+        generationConfig: { maxOutputTokens: 450, temperature: 0.7, thinkingConfig: { thinkingBudget: 0 } },
       }),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(55000),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -320,7 +320,7 @@ export async function invokeAiAgent(agent, { threadContext, booContext, triggerT
         messages: [{ role: 'user', content: userPrompt }],
         max_tokens: 450,
       }),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(55000),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -371,7 +371,7 @@ export async function invokeAiAgent(agent, { threadContext, booContext, triggerT
       max_tokens: 450,
       temperature: 0.7,
     }),
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(55000),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {

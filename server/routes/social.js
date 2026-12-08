@@ -1052,12 +1052,16 @@ export function registerSocialRoutes(app, db, requireAuth) {
     }
 
     if (trimmedContent.includes('@')) {
-      await processAiMentions(db, {
+      const bgTask = processAiMentions(db, {
         postId: id,
         commentId: null,
         content: trimmedContent,
         requester: req.user,
       }).catch(() => {});
+      const vCtx = globalThis[Symbol.for('@vercel/request-context')]?.get?.();
+      if (vCtx && typeof vCtx.waitUntil === 'function') {
+        vCtx.waitUntil(bgTask);
+      }
     }
 
     // Dispatch post notifications to users who turned on the bell for this author
@@ -1852,12 +1856,16 @@ export function registerSocialRoutes(app, db, requireAuth) {
     }
 
     if (cleanContent.includes('@')) {
-      await processAiMentions(db, {
+      const bgTask = processAiMentions(db, {
         postId: targetId,
         commentId: id,
         content: cleanContent,
         requester: req.user,
       }).catch(() => {});
+      const vCtx = globalThis[Symbol.for('@vercel/request-context')]?.get?.();
+      if (vCtx && typeof vCtx.waitUntil === 'function') {
+        vCtx.waitUntil(bgTask);
+      }
     }
 
     const created = await db.get(`
