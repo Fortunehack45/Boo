@@ -875,8 +875,11 @@ export async function refreshAccessToken(
   if (!explicitRefreshToken) {
     const existing = inflightAccountRefreshes.get(inflightKey);
     if (existing) {
-      if (!setActive) return existing;
-      await existing.catch(() => null);
+      const token = await existing.catch(() => null);
+      if (token && setActive && accountUserId) {
+        setSessionCredentials(token, memoryAccountRefreshTokens.get(accountUserId) || null, accountUserId);
+      }
+      return token;
     }
   }
 
