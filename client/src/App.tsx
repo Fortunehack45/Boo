@@ -414,7 +414,7 @@ export default function App() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [user?.id, savedAccounts, sidebarOpen, showAccountsSheet]);
+  }, [user?.id, savedAccounts]);
   const [addAccountChoiceOpen, setAddAccountChoiceOpen] = useState(false);
   const [addAccountMode, setAddAccountMode] = useState<'login' | 'register' | null>(null);
   const prevTokenBeforeAddRef = useRef<string | null>(null);

@@ -714,7 +714,7 @@ let memoryAccessToken: string | null = null;
 // In-memory maps of accountId -> tokens for active session switching & Reply-As (never written to localStorage)
 const memoryAccountRefreshTokens = new Map<string, string>();
 const memoryAccountAccessTokens = new Map<string, string>();
-const inflightAccountRefreshes = new Map<string, Promise<RefreshOutcome>>();
+const inflightAccountRefreshes = new Map<string, { promise: Promise<RefreshOutcome>; setActive: boolean }>();
 let pendingStorageWrite: Promise<void> = Promise.resolve();
 let inflightHydration: Promise<void> | null = null;
 let activeUserId: string | null = null;
@@ -1111,13 +1111,19 @@ async function refreshAccessTokenDetailed(
   if (!explicitRefreshToken) {
     const existing = inflightAccountRefreshes.get(inflightKey);
     if (existing) {
-      logAuthEvent('refresh_deduped', { targetId: resolvedTargetId || 'active' });
-      const outcome = await existing;
-      if (outcome.ok && outcome.token && setActive && outcome.userId) {
-        const knownRt = memoryAccountRefreshTokens.get(outcome.userId) || null;
-        await setSessionCredentials(outcome.token, knownRt, outcome.userId);
+      if (setActive && !existing.setActive) {
+        // Wait for background (setActive=false) refresh to finish & persist its rotated token,
+        // then proceed with a setActive=true refresh so Web boo_rt cookie & Android active state are updated.
+        await existing.promise.catch(() => {});
+      } else {
+        logAuthEvent('refresh_deduped', { targetId: resolvedTargetId || 'active' });
+        const outcome = await existing.promise;
+        if (outcome.ok && outcome.token && setActive && outcome.userId) {
+          const knownRt = memoryAccountRefreshTokens.get(outcome.userId) || null;
+          await setSessionCredentials(outcome.token, knownRt, outcome.userId);
+        }
+        return outcome;
       }
-      return outcome;
     }
   }
 
@@ -1296,13 +1302,13 @@ async function refreshAccessTokenDetailed(
         message: 'Unable to reach Boo servers. Check your connection and retry.',
       };
     } finally {
-      if (!explicitRefreshToken && inflightAccountRefreshes.get(inflightKey) === task) {
+      if (!explicitRefreshToken && inflightAccountRefreshes.get(inflightKey)?.promise === task) {
         inflightAccountRefreshes.delete(inflightKey);
       }
     }
   })();
 
-  if (!explicitRefreshToken) inflightAccountRefreshes.set(inflightKey, task);
+  if (!explicitRefreshToken) inflightAccountRefreshes.set(inflightKey, { promise: task, setActive });
   return task;
 }
 
@@ -1318,11 +1324,13 @@ export async function refreshAccessToken(
 export async function getAccountAccessToken(accountId: string): Promise<string | null> {
   const cached = memoryAccountAccessTokens.get(accountId);
   if (cached) return cached;
+  if (authSnapshot.state === 'switching_account') return null;
   return refreshAccessToken(null, accountId, false);
 }
 
 export async function refreshAccountAccessToken(accountId: string): Promise<string | null> {
   memoryAccountAccessTokens.delete(accountId);
+  if (authSnapshot.state === 'switching_account') return null;
   return refreshAccessToken(null, accountId, false);
 }
 

@@ -47,7 +47,7 @@ export function readVaultMap(req) {
 
 export function writeVaultMap(res, req, vault) {
   const entries = Object.entries(vault || {}).filter(([k, v]) => k && typeof v === 'string' && v);
-  const trimmed = Object.fromEntries(entries.slice(-3));
+  const trimmed = Object.fromEntries(entries.slice(-10));
   const maxAgeSec = entries.length > 0 ? REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 : 0;
   const parts = [
     `${VAULT_COOKIE_NAME}=${encodeURIComponent(JSON.stringify(trimmed))}`,
