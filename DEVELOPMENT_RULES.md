@@ -26,3 +26,6 @@
 - **No broken, incomplete, badly sized, or misaligned UI/UX components anywhere in the app**: verify spacing, alignment, overflow/truncation, touch targets, and both Light & Dark modes visually before shipping.
 - Every new screen or component MUST work natively in both Light Mode and Dark Mode using Boo's CSS tokens.
 
+## 5. GitHub Commits & Pushes — Explicit Approval Only (Mandatory)
+- **Do NOT commit or push changes to GitHub (`git commit`, `git push`) unless the user explicitly says to save/commit/push to GitHub.**
+- Keep all completed work local, verified with lint/build/tests, and wait for the user's explicit instruction before saving to GitHub or triggering remote builds.

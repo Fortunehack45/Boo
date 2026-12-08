@@ -1,5 +1,6 @@
 import { getRegisteredAvatarShape } from '../avatarShapes';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   BarChart2,
@@ -17,7 +18,6 @@ import {
   Send,
   Share2,
   Smile,
-  Trash2,
   Video,
   Volume2,
   VolumeX,
@@ -1643,7 +1643,7 @@ export function ReelsView({
       )}
 
       {/* Native Theme-Aware Bottom-Sheet Comment Drawer */}
-      {activeCommentPost && (() => {
+      {activeCommentPost && createPortal((() => {
         const selectedCommentAcct = savedAccounts.find((a) => a.id === replyAsAccountId) || null;
         const activeCommentAuthorAlias = selectedCommentAcct?.display_alias || currentUser.display_alias;
         const activeCommentAuthorUsername = selectedCommentAcct?.username || currentUser.username;
@@ -1656,34 +1656,41 @@ export function ReelsView({
 
         return (
           <div
-            className="modal-backdrop"
             onClick={() => {
               setCommentAccountMenuOpen(false);
               setActiveCommentPost(null);
             }}
             style={{
-              position: 'absolute',
+              position: 'fixed',
               inset: 0,
-              background: 'rgba(0,0,0,0.45)',
+              background: 'rgba(0, 0, 0, 0.5)',
               display: 'flex',
               alignItems: 'flex-end',
-              zIndex: 25,
+              justifyContent: 'center',
+              padding: 0,
+              zIndex: 1200,
+              animation: 'fadeBackdrop 140ms ease-out',
             }}
           >
             <div
-              className="modal-sheet"
               onClick={(e) => e.stopPropagation()}
               style={{
                 width: '100%',
-                height: '72%',
+                maxWidth: 580,
+                height: '74dvh',
                 background: 'var(--bg-canvas)',
                 color: 'var(--ink-primary)',
                 borderTopLeftRadius: 20,
                 borderTopRightRadius: 20,
-                boxShadow: '0 -8px 32px rgba(0,0,0,0.18)',
+                borderBottomLeftRadius: 0,
+                borderBottomRightRadius: 0,
+                boxShadow: '0 -8px 32px rgba(0, 0, 0, 0.22)',
                 display: 'flex',
                 flexDirection: 'column',
                 overflow: 'hidden',
+                overscrollBehavior: 'contain',
+                animation: 'sheetSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                willChange: 'transform, opacity',
               }}
             >
               {/* Native Drag Handle + Header */}
@@ -1906,19 +1913,17 @@ export function ReelsView({
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteComment(c.id)}
-                                  aria-label="Delete comment"
                                   style={{
                                     background: 'none',
                                     border: 'none',
                                     padding: 0,
-                                    color: 'var(--sos-crimson)',
-                                    opacity: 0.85,
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
+                                    color: 'var(--ink-secondary)',
+                                    fontSize: 12,
+                                    fontWeight: 600,
                                     cursor: 'pointer',
                                   }}
                                 >
-                                  <Trash2 size={13} />
+                                  Delete
                                 </button>
                               )}
                             </div>
@@ -2514,7 +2519,7 @@ export function ReelsView({
             )}
           </div>
         );
-      })()}
+      })(), document.body)}
 
       <VideoStudioModal
         open={studioOpen}
