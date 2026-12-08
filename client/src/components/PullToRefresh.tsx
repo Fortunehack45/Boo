@@ -4,13 +4,14 @@ import { BooLogo } from './BooLogo';
 interface PullToRefreshProps {
   onRefresh: () => Promise<void> | void;
   safeTop?: boolean;
+  variant?: 'logo' | 'spinner';
   children: ReactNode;
 }
 
 const THRESHOLD = 68;
 const MAX_PULL = 112;
 
-export function PullToRefresh({ onRefresh, safeTop = false, children }: PullToRefreshProps) {
+export function PullToRefresh({ onRefresh, safeTop = false, variant = 'logo', children }: PullToRefreshProps) {
   const [pullDistance, setPullDistance] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [isPulling, setIsPulling] = useState(false);
@@ -89,36 +90,90 @@ export function PullToRefresh({ onRefresh, safeTop = false, children }: PullToRe
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={handleTouchEnd}
-      style={{ minHeight: '100%' }}
+      style={{ minHeight: '100%', position: 'relative' }}
     >
-      <div
-        aria-hidden="true"
-        style={{
-          height: heightCss,
-          paddingTop: active && safeTop ? 'var(--safe-top, 0px)' : 0,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          overflow: 'hidden',
-          opacity: refreshing ? 1 : active ? Math.min(1, progress * 1.15) : 0,
-          transition: isPulling
-            ? 'none'
-            : 'height 320ms cubic-bezier(0.22, 1, 0.36, 1), padding-top 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease',
-          willChange: 'height, opacity',
-        }}
-      >
+      {variant === 'spinner' ? (
         <div
+          aria-hidden="true"
           style={{
-            transform: `scale(${refreshing ? 1 : active ? 0.72 + progress * 0.28 : 0.6})`,
-            transition: isPulling ? 'none' : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
+            position: 'fixed',
+            top: safeTop ? 'calc(var(--safe-top, 0px) + 56px)' : '60px',
+            left: '50%',
+            zIndex: 40,
+            pointerEvents: 'none',
+            transform: `translate3d(-50%, ${active ? Math.min(36, pullDistance * 0.48) : -24}px, 0) scale(${refreshing ? 1 : active ? 0.75 + progress * 0.25 : 0.6})`,
+            opacity: refreshing ? 1 : active ? Math.min(1, progress * 1.25) : 0,
+            transition: isPulling
+              ? 'none'
+              : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease',
+            willChange: 'transform, opacity',
           }}
         >
-          <BooLogo height={22} loop={refreshing} />
+          <div
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: '50%',
+              background: 'var(--bg-canvas)',
+              border: '1px solid var(--border-hairline)',
+              boxShadow: '0 4px 14px rgba(0, 0, 0, 0.18)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              style={{
+                transform: refreshing ? undefined : `rotate(${Math.round(progress * 270)}deg)`,
+                animation: refreshing ? 'ptrSpin 720ms linear infinite' : undefined,
+              }}
+            >
+              <circle
+                cx="12"
+                cy="12"
+                r="8.5"
+                stroke="var(--ink-primary)"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeDasharray={refreshing ? '38 18' : `${Math.max(10, Math.round(progress * 42))} 54`}
+              />
+            </svg>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div
+          aria-hidden="true"
+          style={{
+            height: heightCss,
+            paddingTop: active && safeTop ? 'var(--safe-top, 0px)' : 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+            opacity: refreshing ? 1 : active ? Math.min(1, progress * 1.15) : 0,
+            transition: isPulling
+              ? 'none'
+              : 'height 320ms cubic-bezier(0.22, 1, 0.36, 1), padding-top 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease',
+            willChange: 'height, opacity',
+          }}
+        >
+          <div
+            style={{
+              transform: `scale(${refreshing ? 1 : active ? 0.72 + progress * 0.28 : 0.6})`,
+              transition: isPulling ? 'none' : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <BooLogo height={22} loop={refreshing} />
+          </div>
+        </div>
+      )}
       <div>
         {children}
       </div>

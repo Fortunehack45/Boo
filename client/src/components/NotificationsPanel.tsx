@@ -223,33 +223,34 @@ export function NotificationsPanel({
     return firstNode || <strong>Notification</strong>;
   };
 
+  const hasUnread = items.some((i) => i.is_read === 0);
+
   return (
     <div>
-      <div className="row-between" style={{ padding: '14px 16px 8px', gap: 8 }}>
-        <h1 className="page-title">Notifications</h1>
-        <div className="row" style={{ gap: 6 }}>
+      {(webPerm === 'default' || hasUnread) && (
+        <div className="row" style={{ justifyContent: 'flex-end', padding: '8px 16px 4px', gap: 8 }}>
           {webPerm === 'default' && (
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              style={{ borderRadius: 999, height: 30, fontSize: 12, fontWeight: 600 }}
+              style={{ borderRadius: 999, height: 28, fontSize: 12, fontWeight: 600 }}
               onClick={handleEnableWebAlerts}
             >
               <BellRing size={13} /> Enable alerts
             </button>
           )}
-          {items.some((i) => i.is_read === 0) && (
+          {hasUnread && (
             <button
               id="btn-read-all"
               className="btn btn-ghost btn-sm"
-              style={{ color: 'var(--safe-emerald)', fontWeight: 600 }}
+              style={{ color: 'var(--safe-emerald)', fontWeight: 600, height: 28 }}
               onClick={handleReadAll}
             >
               Mark read
             </button>
           )}
         </div>
-      </div>
+      )}
 
       {/* X-style All / Priority / Mentions tabs */}
       <div className="underline-tabs static-tabs" role="tablist" aria-label="Notification filter">

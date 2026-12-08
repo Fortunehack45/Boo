@@ -1550,7 +1550,7 @@ export default function App() {
           <span>{controlConfig.app.announcementText}</span>
         </div>
       )}
-      {!activePostId && !activeCommunityId && tab !== 'profile' && tab !== 'reels' && tab !== 'drafts' && (
+      {!activePostId && !activeCommunityId && tab !== 'profile' && tab !== 'reels' && tab !== 'drafts' && tab !== 'search' && (
       <header className="top-bar">
         <div className="header-left">
           <button
@@ -1581,23 +1581,41 @@ export default function App() {
         </div>
 
         <div className="header-center">
-          <button
-            id="btn-header-logo"
-            type="button"
-            className="header-logo-btn"
-            aria-label="Boo Home"
-            onClick={() => {
-              setViewingProfileId(null);
-              setTab('home');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          >
-            <BooLogo height={22} />
-          </button>
+          {tab === 'home' ? (
+            <button
+              id="btn-header-logo"
+              type="button"
+              className="header-logo-btn"
+              aria-label="Boo Home"
+              onClick={() => {
+                setViewingProfileId(null);
+                setTab('home');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            >
+              <BooLogo height={22} />
+            </button>
+          ) : (
+            <span style={{ fontWeight: 700, fontSize: 17, color: 'var(--ink-primary)' }}>
+              {tab === 'notifications'
+                ? 'Notifications'
+                : tab === 'messages'
+                  ? 'Messages'
+                  : tab === 'bookmarks'
+                    ? 'Bookmarks'
+                    : tab === 'wallet'
+                      ? 'Wallet'
+                      : tab === 'settings'
+                        ? 'Settings'
+                        : tab === 'safety'
+                          ? 'Safety & ID'
+                          : ''}
+            </span>
+          )}
         </div>
 
         <div className="header-right">
-          {activeSos && (
+          {activeSos ? (
             <button
               id="btn-header-sos"
               type="button"
@@ -1606,7 +1624,17 @@ export default function App() {
             >
               <ShieldAlert size={13} /> SOS
             </button>
-          )}
+          ) : (tab === 'notifications' || tab === 'messages') ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              aria-label="Settings"
+              onClick={() => setTab('settings')}
+              style={{ width: 34, height: 34, color: 'var(--ink-primary)' }}
+            >
+              <Settings size={19} />
+            </button>
+          ) : null}
         </div>
       </header>
       )}
@@ -1849,7 +1877,7 @@ export default function App() {
                   setTab('safety');
                 }}
               >
-                <span className="drawer-item-left"><ShieldCheck size={18} /> Verification (18+)</span>
+                <span className="drawer-item-left"><ShieldCheck size={18} /> ID verification</span>
                 {user.kyc_status === 'VERIFIED' && <span className="badge badge-safe">Verified</span>}
               </button>
 
@@ -2384,9 +2412,13 @@ export default function App() {
 
             {tab === 'home' && (
               <PullToRefresh
+                variant="logo"
                 onRefresh={async () => {
                   setSubRefreshKey((k) => k + 1);
-                  await new Promise((r) => setTimeout(r, 450));
+                  await Promise.all([
+                    refreshAll(),
+                    new Promise((r) => setTimeout(r, 350)),
+                  ]);
                 }}
               >
                 <HomeFeed
@@ -2410,31 +2442,58 @@ export default function App() {
             )}
 
             {tab === 'search' && (
-              <SearchPanel
-                initialQuery={searchInitialQuery}
-                currentUserId={user.id}
-                refreshKey={subRefreshKey}
-                onOpenProfile={openProfile}
-                onOpenPost={openPost}
-                onSharePost={setSharingPost}
-                onQuotePost={setQuotingPost}
-                onRequestSubscribe={setSubscribeTarget}
-                onReportUser={setReportTarget}
-                onToast={showToast}
-              />
+              <PullToRefresh
+                variant="spinner"
+                safeTop
+                onRefresh={async () => {
+                  setSubRefreshKey((k) => k + 1);
+                  await Promise.all([
+                    refreshAll(),
+                    new Promise((r) => setTimeout(r, 350)),
+                  ]);
+                }}
+              >
+                <SearchPanel
+                  initialQuery={searchInitialQuery}
+                  currentUserId={user.id}
+                  userAvatar={user.avatar_url}
+                  userAlias={user.display_alias}
+                  refreshKey={subRefreshKey}
+                  onOpenSidebar={() => setSidebarOpen(true)}
+                  onOpenSettings={() => setTab('settings')}
+                  onOpenProfile={openProfile}
+                  onOpenPost={openPost}
+                  onSharePost={setSharingPost}
+                  onQuotePost={setQuotingPost}
+                  onRequestSubscribe={setSubscribeTarget}
+                  onReportUser={setReportTarget}
+                  onToast={showToast}
+                />
+              </PullToRefresh>
             )}
 
             {tab === 'bookmarks' && (
-              <BookmarksPanel
-                onOpenProfile={openProfile}
-                onOpenPost={openPost}
-                onSharePost={setSharingPost}
-                onClickHashtag={(tag) => {
-                  setSearchInitialQuery(`#${tag}`);
-                  setTab('search');
+              <PullToRefresh
+                variant="spinner"
+                onRefresh={async () => {
+                  setSubRefreshKey((k) => k + 1);
+                  await Promise.all([
+                    refreshAll(),
+                    new Promise((r) => setTimeout(r, 350)),
+                  ]);
                 }}
-                onToast={showToast}
-              />
+              >
+                <BookmarksPanel
+                  onOpenProfile={openProfile}
+                  onOpenPost={openPost}
+                  onSharePost={setSharingPost}
+                  onClickHashtag={(tag) => {
+                    setSearchInitialQuery(`#${tag}`);
+                    setTab('search');
+                  }}
+                  onToast={showToast}
+                />
+              </PullToRefresh>
             )}
 
             {tab === 'drafts' && (
@@ -2452,42 +2511,63 @@ export default function App() {
             )}
 
             {tab === 'notifications' && (
-              <NotificationsPanel
-                items={notifications}
-                groupedItems={groupedNotifs}
-                onRefresh={refreshAll}
-                onOpenProfile={openProfile}
-                onOpenPost={openPost}
-                onOpenChat={openChatWith}
-                onOpenOrgSettings={openOrgSettings}
-              />
+              <PullToRefresh
+                variant="spinner"
+                onRefresh={async () => {
+                  await Promise.all([
+                    refreshAll(),
+                    new Promise((r) => setTimeout(r, 350)),
+                  ]);
+                }}
+              >
+                <NotificationsPanel
+                  items={notifications}
+                  groupedItems={groupedNotifs}
+                  onRefresh={refreshAll}
+                  onOpenProfile={openProfile}
+                  onOpenPost={openPost}
+                  onOpenChat={openChatWith}
+                  onOpenOrgSettings={openOrgSettings}
+                />
+              </PullToRefresh>
             )}
 
             {tab === 'messages' && (
-              <MessagesPanel
-                user={user}
-                profiles={profiles}
-                initialPeerId={chatPeerId}
-                initialGroupId={chatGroupId}
-                onClearInitialGroup={() => setChatGroupId(null)}
-                onActivePeerChange={setChatPeerId}
-                onOpenProfile={openProfile}
-                onOpenPost={(id) => openPost(id)}
-                onBookWithUser={openBookingWith}
-                onShareGroupLink={async (url, groupName) => {
-                  try {
-                    await apiRequest('/api/posts', {
-                      method: 'POST',
-                      body: { content: `Join ${groupName} on Boo: ${url}` },
-                    });
-                    showToast(`Posted ${groupName} invite link to your feed!`);
-                    setSubRefreshKey((k) => k + 1);
-                  } catch (err) {
-                    showToast(err instanceof Error ? err.message : 'Unable to post group link.', true);
-                  }
+              <PullToRefresh
+                variant="spinner"
+                onRefresh={async () => {
+                  setSubRefreshKey((k) => k + 1);
+                  await Promise.all([
+                    refreshAll(),
+                    new Promise((r) => setTimeout(r, 350)),
+                  ]);
                 }}
-                onToast={showToast}
-              />
+              >
+                <MessagesPanel
+                  user={user}
+                  profiles={profiles}
+                  initialPeerId={chatPeerId}
+                  initialGroupId={chatGroupId}
+                  onClearInitialGroup={() => setChatGroupId(null)}
+                  onActivePeerChange={setChatPeerId}
+                  onOpenProfile={openProfile}
+                  onOpenPost={(id) => openPost(id)}
+                  onBookWithUser={openBookingWith}
+                  onShareGroupLink={async (url, groupName) => {
+                    try {
+                      await apiRequest('/api/posts', {
+                        method: 'POST',
+                        body: { content: `Join ${groupName} on Boo: ${url}` },
+                      });
+                      showToast(`Posted ${groupName} invite link to your feed!`);
+                      setSubRefreshKey((k) => k + 1);
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Unable to post group link.', true);
+                    }
+                  }}
+                  onToast={showToast}
+                />
+              </PullToRefresh>
             )}
 
             {tab === 'wallet' && (

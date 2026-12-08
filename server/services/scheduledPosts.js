@@ -25,6 +25,118 @@ export async function publishDraftRow(db, draft) {
   const now = new Date().toISOString();
   const postId = generateId();
   const mediaItems = safeJsonParse(draft.media_items_json, []);
+
+  if (draft.reply_to_post_id) {
+    const targetPost = await db.get('SELECT id, author_id FROM posts WHERE id = ?', draft.reply_to_post_id);
+    if (!targetPost) {
+      await db.run(
+        `UPDATE post_drafts SET status = 'FAILED', updated_at = ? WHERE id = ?`,
+        now,
+        draft.id
+      );
+      return null;
+    }
+
+    const cleanMedia = Array.isArray(mediaItems)
+      ? mediaItems
+          .filter((m) => m && m.url)
+          .slice(0, 4)
+          .map((m) => ({ type: m.type === 'video' ? 'video' : 'image', url: String(m.url) }))
+      : [];
+    const cleanContent = String(draft.content || '').trim();
+    const pollData = safeJsonParse(draft.poll_json, null);
+    let cleanPollOptions = null;
+    if (pollData && Array.isArray(pollData.options)) {
+      const opts = pollData.options
+        .map((o, idx) => {
+          const label = typeof o === 'string' ? o.trim() : String(o?.label || '').trim();
+          const img = typeof o === 'object' && o?.imageUrl ? String(o.imageUrl).trim() : '';
+          return label
+            ? { id: `opt_${idx + 1}`, label, ...(img ? { image_url: img } : {}) }
+            : null;
+        })
+        .filter(Boolean)
+        .slice(0, 4);
+      if (opts.length >= 2) cleanPollOptions = opts;
+    }
+
+    await db.run(
+      `INSERT INTO post_comments (id, post_id, parent_comment_id, author_id, content, media_items, views_count, created_at)
+       VALUES (?, ?, NULL, ?, ?, ?, 1, ?)`,
+      postId,
+      targetPost.id,
+      draft.user_id,
+      cleanContent,
+      JSON.stringify(cleanMedia),
+      now
+    );
+
+    if (cleanPollOptions) {
+      const durationHours = Math.min(168, Math.max(1, Number(pollData?.durationHours || 24)));
+      const endsAt = new Date(Date.now() + durationHours * 3600 * 1000).toISOString();
+      await db.run(
+        'INSERT INTO comment_polls (comment_id, options_json, ends_at, created_at) VALUES (?, ?, ?, ?)',
+        postId,
+        JSON.stringify(cleanPollOptions),
+        endsAt,
+        now
+      );
+    }
+
+    if (targetPost.author_id && targetPost.author_id !== draft.user_id) {
+      const actor = await db.get('SELECT display_alias, username FROM users WHERE id = ?', draft.user_id);
+      const previewText = cleanContent ? cleanContent.slice(0, 70) : cleanPollOptions ? '[Poll]' : '[Media]';
+      await db.run(
+        `INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
+         VALUES (?, ?, ?, 'REPLY', 'New Reply', ?, ?, 0, ?)`,
+        generateId(),
+        targetPost.author_id,
+        draft.user_id,
+        `${actor?.display_alias || 'Someone'} (@${actor?.username || 'user'}) replied: ${previewText}`,
+        targetPost.id,
+        now
+      );
+    }
+
+    const repeatRule = String(draft.repeat_rule || 'once').toLowerCase();
+    const nextRunIso =
+      repeatRule !== 'once' && draft.scheduled_for
+        ? computeNextOccurrence(draft.scheduled_for, repeatRule)
+        : null;
+
+    if (nextRunIso) {
+      await db.run(
+        `UPDATE post_drafts
+         SET status = 'SCHEDULED', scheduled_for = ?, published_post_id = ?, reminder_upcoming_sent = 0, updated_at = ?
+         WHERE id = ?`,
+        nextRunIso,
+        targetPost.id,
+        now,
+        draft.id
+      );
+    } else {
+      await db.run(
+        `UPDATE post_drafts SET status = 'PUBLISHED', published_post_id = ?, updated_at = ? WHERE id = ?`,
+        targetPost.id,
+        now,
+        draft.id
+      );
+    }
+
+    await db.run(
+      `INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
+       VALUES (?, ?, ?, 'REPLY', ?, ?, ?, 0, ?)`,
+      generateId(),
+      draft.user_id,
+      draft.user_id,
+      repeatRule !== 'once' ? 'Recurring reply is now live' : 'Scheduled reply is now live',
+      `Published reply: "${snippet(draft.content || (cleanPollOptions ? '[Poll]' : '[Media]'))}"`,
+      targetPost.id,
+      now
+    );
+
+    return postId;
+  }
   const primaryMediaUrl =
     Array.isArray(mediaItems) && mediaItems.length > 0 && mediaItems[0]?.url
       ? String(mediaItems[0].url)

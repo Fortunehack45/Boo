@@ -5,6 +5,7 @@ import {
   Hash,
   MapPin,
   Search,
+  Settings,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -21,7 +22,11 @@ import { VerifiedBadge, AffiliateBadge } from './VerifiedBadge';
 interface SearchPanelProps {
   initialQuery?: string;
   currentUserId?: string;
+  userAvatar?: string;
+  userAlias?: string;
   refreshKey?: number;
+  onOpenSidebar?: () => void;
+  onOpenSettings?: () => void;
   onOpenProfile: (usernameOrId: string) => void;
   onOpenPost: (postId: string) => void;
   onSharePost: (post: FeedPost) => void;
@@ -126,7 +131,11 @@ function formatCompactCount(n: number): string {
 export function SearchPanel({
   initialQuery = '',
   currentUserId,
+  userAvatar = '',
+  userAlias = 'Boo',
   refreshKey = 0,
+  onOpenSidebar,
+  onOpenSettings,
   onOpenProfile,
   onOpenPost,
   onSharePost,
@@ -393,9 +402,32 @@ export function SearchPanel({
 
   return (
     <div>
-      {/* Sticky Search Header */}
-      <div className="section-pad" style={{ borderBottom: '1px solid var(--border-hairline)', gap: 10 }}>
-        <div className="row" style={{ gap: 10, width: '100%' }}>
+      {/* X-style Sticky Search Header */}
+      <div
+        className="section-pad"
+        style={{
+          position: 'sticky',
+          top: 0,
+          zIndex: 30,
+          background: 'var(--bg-canvas)',
+          paddingTop: 'calc(var(--safe-top, 0px) + 8px)',
+          paddingBottom: 10,
+          borderBottom: '1px solid var(--border-hairline)',
+          gap: 10,
+        }}
+      >
+        <div className="row" style={{ gap: 10, width: '100%', alignItems: 'center' }}>
+          {onOpenSidebar && !isSearchFocused && (
+            <button
+              type="button"
+              className="header-avatar-btn"
+              aria-label="Open menu"
+              onClick={onOpenSidebar}
+              style={{ flexShrink: 0 }}
+            >
+              <Avatar name={userAlias} avatarUrl={userAvatar} size={32} />
+            </button>
+          )}
           <div
             className="row"
             style={{
@@ -406,7 +438,7 @@ export function SearchPanel({
               border: `1px solid ${isSearchFocused ? 'var(--ink-primary)' : 'var(--border-hairline)'}`,
               borderRadius: 'var(--radius-pill)',
               padding: '0 10px 0 12px',
-              height: 42,
+              height: 38,
               transition: 'border-color 140ms ease',
             }}
           >
@@ -417,7 +449,7 @@ export function SearchPanel({
               type="text"
               autoComplete="off"
               enterKeyHint="search"
-              placeholder="Search @username, #hashtag, $ticker, or posts…"
+              placeholder="Search Boo"
               value={query}
               onFocus={() => setIsSearchFocused(true)}
               onChange={(e) => {
@@ -471,7 +503,7 @@ export function SearchPanel({
             )}
           </div>
 
-          {isSearchFocused && (
+          {isSearchFocused ? (
             <button
               type="button"
               onClick={() => {
@@ -491,7 +523,17 @@ export function SearchPanel({
             >
               Cancel
             </button>
-          )}
+          ) : onOpenSettings ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              aria-label="Settings"
+              onClick={onOpenSettings}
+              style={{ width: 34, height: 34, flexShrink: 0, color: 'var(--ink-primary)' }}
+            >
+              <Settings size={19} />
+            </button>
+          ) : null}
         </div>
 
         {/* Filters (shown when actively searching or filtering) */}

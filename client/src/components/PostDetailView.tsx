@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, AtSign, BarChart2, Bookmark, CheckCircle2, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Repeat2, Share2, Trash2, Users, Video, X } from 'lucide-react';
+import { ArrowLeft, AtSign, BarChart2, Bookmark, CalendarClock, CheckCircle2, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Plus, Repeat2, Share2, Smile, Trash2, Users, Video, X } from 'lucide-react';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import {
   apiRequest,
@@ -12,6 +12,7 @@ import {
   type FeedPost,
   type PostComment,
   type PostMediaItem,
+  type RepeatRule,
   type SavedAccount,
   type User,
 } from '../api';
@@ -22,12 +23,14 @@ import {
   MentionHashtagSuggest,
   type ActiveTrigger,
 } from './MentionHashtagSuggest';
+import { EmojiPickerModal } from './EmojiPickerModal';
 import { GifPickerModal } from './GifPickerModal';
 import { PollCard } from './PollCard';
 import { PostMediaGrid } from './PostMediaGrid';
 import { PostDisclosureBar, getReplyPolicyLabel } from './PostControlsSheets';
 import { QuotedPostEmbed } from './QuotedPostEmbed';
 import { RepostSheet } from './RepostSheet';
+import { SchedulePostSheet } from './SchedulePostSheet';
 import type { ReportTarget } from './ReportUserModal';
 import { RichPostText } from './RichPostText';
 import { CashtagInlineCard, extractFirstCashtag } from './CashtagInlineCard';
@@ -316,6 +319,15 @@ function XReplyRow({
               <PostMediaGrid items={node.media_items} />
             </div>
           )}
+          {node.poll && (
+            <div style={{ margin: '6px 0 6px' }} onClick={(e) => e.stopPropagation()}>
+              <PollCard
+                postId={node.id}
+                poll={node.poll}
+                voteUrl={`/api/comments/${encodeURIComponent(node.id)}/vote`}
+              />
+            </div>
+          )}
 
           {/* Full X/Twitter-style Action Bar: Reply · Like · Views · Bookmark · Share */}
           <div
@@ -497,6 +509,13 @@ export function PostDetailView({
   const [replyMedia, setReplyMedia] = useState<PostMediaItem[]>([]);
   const [scanningReplyMedia, setScanningReplyMedia] = useState(false);
   const [showGifPicker, setShowGifPicker] = useState(false);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [showReplyPollBuilder, setShowReplyPollBuilder] = useState(false);
+  const [replyPollOptions, setReplyPollOptions] = useState<string[]>(['', '']);
+  const [replyPollDuration, setReplyPollDuration] = useState<number>(24);
+  const [showReplyScheduleSheet, setShowReplyScheduleSheet] = useState(false);
+  const [replyScheduledFor, setReplyScheduledFor] = useState<string | null>(null);
+  const [replyRepeatRule, setReplyRepeatRule] = useState<RepeatRule>('once');
   const [replyTrigger, setReplyTrigger] = useState<ActiveTrigger | null>(null);
   const replyInputRef = useRef<HTMLTextAreaElement | null>(null);
   const replyPhotoRef = useRef<HTMLInputElement | null>(null);
@@ -694,59 +713,103 @@ export function PostDetailView({
   };
 
   const handleReplyFocal = async () => {
-    if ((!replyDraft.trim() && replyMedia.length === 0) || submitting || scanningReplyMedia) return;
+    const cleanPollOpts = showReplyPollBuilder ? replyPollOptions.map((o) => o.trim()).filter(Boolean) : [];
+    const hasValidPoll = showReplyPollBuilder && cleanPollOpts.length >= 2;
+    if ((!replyDraft.trim() && replyMedia.length === 0 && !hasValidPoll) || submitting || scanningReplyMedia) return;
     setSubmitting(true);
     try {
-      const payload = {
-        content: replyDraft.trim(),
-        parentCommentId: focusedNode ? focusedNode.id : null,
-        mediaItems: replyMedia,
-      };
-      if (replyAsAccount && replyAsAccount.id !== currentUser.id) {
-        let acctToken = await getAccountAccessToken(replyAsAccount.id);
-        if (!acctToken) {
-          throw new Error(`Session expired for @${replyAsAccount.username}. Switch to that account to sign in again.`);
-        }
-        const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-        let resp = await fetch(`${apiBase}/api/posts/${postId}/comments`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${acctToken}`,
-          },
-          body: JSON.stringify(payload),
-        });
-        if (resp.status === 401) {
-          acctToken = await refreshAccountAccessToken(replyAsAccount.id);
-          if (acctToken) {
-            resp = await fetch(`${apiBase}/api/posts/${postId}/comments`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${acctToken}`,
-              },
-              body: JSON.stringify(payload),
-            });
+      const sendAsAccount = async (url: string, bodyPayload: unknown) => {
+        if (replyAsAccount && replyAsAccount.id !== currentUser.id) {
+          let acctToken = await getAccountAccessToken(replyAsAccount.id);
+          if (!acctToken) {
+            throw new Error(`Session expired for @${replyAsAccount.username}. Switch to that account to sign in again.`);
           }
+          const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+          let resp = await fetch(`${apiBase}${url}`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${acctToken}`,
+            },
+            body: JSON.stringify(bodyPayload),
+          });
+          if (resp.status === 401) {
+            acctToken = await refreshAccountAccessToken(replyAsAccount.id);
+            if (acctToken) {
+              resp = await fetch(`${apiBase}${url}`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${acctToken}`,
+                },
+                body: JSON.stringify(bodyPayload),
+              });
+            }
+          }
+          if (!resp.ok) {
+            const errData = (await resp.json().catch(() => ({}))) as { error?: string };
+            throw new Error(errData.error || 'Failed to post reply.');
+          }
+          return true;
         }
-        if (!resp.ok) {
-          const errData = (await resp.json().catch(() => ({}))) as { error?: string };
-          throw new Error(errData.error || 'Failed to post reply.');
-        }
-        onToast(`Replied as @${replyAsAccount.username}`);
-      } else {
-        await apiRequest(`/api/posts/${postId}/comments`, {
-          method: 'POST',
-          body: payload,
+        await apiRequest(url, { method: 'POST', body: bodyPayload });
+        return false;
+      };
+
+      if (replyScheduledFor) {
+        const draftPayload = {
+          status: 'SCHEDULED',
+          content: replyDraft.trim(),
+          mediaItems: replyMedia,
+          poll: hasValidPoll ? { options: cleanPollOpts, durationHours: replyPollDuration } : null,
+          replyToPostId: postId,
+          replyToUsername: post?.author_username || null,
+          scheduledFor: replyScheduledFor,
+          repeatRule: replyRepeatRule,
+        };
+        await sendAsAccount('/api/drafts', draftPayload);
+        const whenStr = new Date(replyScheduledFor).toLocaleString([], {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
         });
+        onToast(
+          replyAsAccount && replyAsAccount.id !== currentUser.id
+            ? `Scheduled reply as @${replyAsAccount.username} for ${whenStr}`
+            : `Reply scheduled for ${whenStr}`
+        );
+      } else {
+        const payload = {
+          content: replyDraft.trim(),
+          parentCommentId: focusedNode ? focusedNode.id : null,
+          mediaItems: replyMedia,
+          ...(hasValidPoll
+            ? {
+                poll: {
+                  options: cleanPollOpts.map((label) => ({ label })),
+                  durationHours: replyPollDuration,
+                },
+              }
+            : {}),
+        };
+        const switched = await sendAsAccount(`/api/posts/${postId}/comments`, payload);
+        if (switched && replyAsAccount) {
+          onToast(`Replied as @${replyAsAccount.username}`);
+        }
+        const cRes = await apiRequest<{ comments: PostComment[] }>(`/api/posts/${postId}/comments`);
+        setComments(cRes.comments);
       }
       setReplyDraft('');
       setReplyMedia([]);
       setShowGifPicker(false);
+      setShowReplyPollBuilder(false);
+      setReplyPollOptions(['', '']);
+      setReplyPollDuration(24);
+      setReplyScheduledFor(null);
+      setReplyRepeatRule('once');
       setReplyExpanded(false);
       setReplyAccountMenuOpen(false);
-      const cRes = await apiRequest<{ comments: PostComment[] }>(`/api/posts/${postId}/comments`);
-      setComments(cRes.comments);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to post reply.', true);
     } finally {
@@ -1917,6 +1980,191 @@ export function PostDetailView({
             </div>
           )}
 
+          {replyScheduledFor && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+              <button
+                type="button"
+                onClick={() => setShowReplyScheduleSheet(true)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  border: '1px solid var(--border-hairline)',
+                  background: 'var(--safe-emerald-bg)',
+                  color: 'var(--safe-emerald)',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                <CalendarClock size={13} />
+                <span>
+                  Scheduled for{' '}
+                  {new Date(replyScheduledFor).toLocaleString([], {
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-label="Clear schedule"
+                onClick={() => {
+                  setReplyScheduledFor(null);
+                  setReplyRepeatRule('once');
+                }}
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: '50%',
+                  border: 'none',
+                  background: 'var(--bg-subtle)',
+                  color: 'var(--ink-secondary)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                <X size={12} />
+              </button>
+            </div>
+          )}
+
+          {showReplyPollBuilder && (
+            <div
+              style={{
+                background: 'var(--bg-subtle)',
+                border: '1px solid var(--border-hairline)',
+                borderRadius: 14,
+                padding: '10px 12px',
+                marginBottom: 8,
+              }}
+            >
+              <div className="row-between" style={{ marginBottom: 8 }}>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink-primary)' }}>
+                  Reply Poll
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowReplyPollBuilder(false);
+                    setReplyPollOptions(['', '']);
+                    setReplyPollDuration(24);
+                  }}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'var(--ink-secondary)',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Remove
+                </button>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {replyPollOptions.map((opt, idx) => (
+                  <div key={`reply-poll-opt-${idx}`} className="row" style={{ gap: 6 }}>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      placeholder={`Choice ${idx + 1}`}
+                      value={opt}
+                      onChange={(e) => {
+                        const next = [...replyPollOptions];
+                        next[idx] = e.target.value;
+                        setReplyPollOptions(next);
+                      }}
+                      style={{
+                        flex: 1,
+                        height: 34,
+                        borderRadius: 10,
+                        border: '1px solid var(--border-hairline)',
+                        background: 'var(--bg-canvas)',
+                        color: 'var(--ink-primary)',
+                        padding: '0 10px',
+                        fontSize: 13.5,
+                        outline: 'none',
+                      }}
+                    />
+                    {replyPollOptions.length > 2 && (
+                      <button
+                        type="button"
+                        aria-label={`Remove choice ${idx + 1}`}
+                        onClick={() => setReplyPollOptions((prev) => prev.filter((_, i) => i !== idx))}
+                        style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: '50%',
+                          border: 'none',
+                          background: 'transparent',
+                          color: 'var(--ink-secondary)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className="row-between" style={{ marginTop: 8 }}>
+                {replyPollOptions.length < 4 ? (
+                  <button
+                    type="button"
+                    onClick={() => setReplyPollOptions((prev) => [...prev, ''])}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--safe-emerald)',
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      padding: 0,
+                    }}
+                  >
+                    <Plus size={14} />
+                    <span>Add choice</span>
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <select
+                  aria-label="Poll duration"
+                  value={replyPollDuration}
+                  onChange={(e) => setReplyPollDuration(Number(e.target.value))}
+                  style={{
+                    height: 28,
+                    borderRadius: 8,
+                    border: '1px solid var(--border-hairline)',
+                    background: 'var(--bg-canvas)',
+                    color: 'var(--ink-primary)',
+                    fontSize: 12,
+                    padding: '0 8px',
+                  }}
+                >
+                  <option value={1}>1 hour</option>
+                  <option value={6}>6 hours</option>
+                  <option value={24}>1 day</option>
+                  <option value={72}>3 days</option>
+                  <option value={168}>7 days</option>
+                </select>
+              </div>
+            </div>
+          )}
+
           {(() => {
             const activeAuthor = replyAsAccount || {
               id: currentUser.id,
@@ -2237,6 +2485,51 @@ export function PostDetailView({
                         >
                           GIF
                         </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          style={{
+                            width: 30,
+                            height: 30,
+                            color: showEmojiPicker ? '#FFFFFF' : 'var(--safe-emerald)',
+                            background: showEmojiPicker ? 'var(--safe-emerald)' : 'transparent',
+                            borderRadius: 8,
+                          }}
+                          aria-label="Insert emoji"
+                          onClick={() => setShowEmojiPicker(true)}
+                        >
+                          <Smile size={17} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          style={{
+                            width: 30,
+                            height: 30,
+                            color: showReplyPollBuilder ? '#FFFFFF' : 'var(--safe-emerald)',
+                            background: showReplyPollBuilder ? 'var(--safe-emerald)' : 'transparent',
+                            borderRadius: 8,
+                          }}
+                          aria-label="Add poll"
+                          onClick={() => setShowReplyPollBuilder((v) => !v)}
+                        >
+                          <BarChart2 size={17} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          style={{
+                            width: 30,
+                            height: 30,
+                            color: replyScheduledFor ? '#FFFFFF' : 'var(--safe-emerald)',
+                            background: replyScheduledFor ? 'var(--safe-emerald)' : 'transparent',
+                            borderRadius: 8,
+                          }}
+                          aria-label="Schedule reply"
+                          onClick={() => setShowReplyScheduleSheet(true)}
+                        >
+                          <CalendarClock size={17} />
+                        </button>
                       </div>
 
                       <div className="row" style={{ gap: 8 }}>
@@ -2256,13 +2549,19 @@ export function PostDetailView({
                             fontWeight: 700,
                             fontSize: 13.5,
                           }}
-                          disabled={submitting || scanningReplyMedia || (!replyDraft.trim() && replyMedia.length === 0)}
+                          disabled={
+                            submitting ||
+                            scanningReplyMedia ||
+                            (!replyDraft.trim() &&
+                              replyMedia.length === 0 &&
+                              !(showReplyPollBuilder && replyPollOptions.filter((o) => o.trim()).length >= 2))
+                          }
                           onClick={() => {
                             setReplyTrigger(null);
                             handleReplyFocal();
                           }}
                         >
-                          {submitting ? '…' : 'Reply'}
+                          {submitting ? '…' : replyScheduledFor ? 'Schedule' : 'Reply'}
                         </button>
                       </div>
                     </div>
@@ -2273,6 +2572,36 @@ export function PostDetailView({
           })()}
         </div>
       )}
+
+      {showReplyScheduleSheet && (
+        <SchedulePostSheet
+          initialScheduledFor={replyScheduledFor}
+          initialRepeatRule={replyRepeatRule}
+          onConfirm={({ scheduledFor, repeatRule }) => {
+            setReplyScheduledFor(scheduledFor);
+            setReplyRepeatRule(repeatRule);
+            setShowReplyScheduleSheet(false);
+            setReplyExpanded(true);
+          }}
+          onClear={() => {
+            setReplyScheduledFor(null);
+            setReplyRepeatRule('once');
+            setShowReplyScheduleSheet(false);
+          }}
+          onClose={() => setShowReplyScheduleSheet(false)}
+        />
+      )}
+
+      <EmojiPickerModal
+        open={showEmojiPicker}
+        currentUserId={currentUser.id}
+        onClose={() => setShowEmojiPicker(false)}
+        onSelect={(token) => {
+          setReplyDraft((prev) => `${prev}${token}`);
+          setReplyExpanded(true);
+        }}
+        onToast={(msg) => onToast(msg, true)}
+      />
     </div>
   );
 }

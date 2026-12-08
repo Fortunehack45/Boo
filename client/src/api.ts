@@ -425,6 +425,7 @@ export interface PostComment {
   author_affiliated_org?: AffiliatedOrg | null;
   content: string;
   media_items?: PostMediaItem[];
+  poll?: PostPoll | null;
   views_count?: number;
   created_at: string;
   likes_count: number;

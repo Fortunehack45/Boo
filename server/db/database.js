@@ -145,6 +145,27 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!commentCols.includes('media_items')) {
     db.exec("ALTER TABLE post_comments ADD COLUMN media_items TEXT NOT NULL DEFAULT '[]'");
   }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS comment_polls (
+      comment_id TEXT PRIMARY KEY REFERENCES post_comments(id) ON DELETE CASCADE,
+      options_json TEXT NOT NULL,
+      ends_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS comment_poll_votes (
+      comment_id TEXT NOT NULL REFERENCES post_comments(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      option_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (comment_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS post_views (
+      post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (post_id, user_id)
+    );
+  `);
   const groupCols = db.prepare('PRAGMA table_info(group_chats)').all().map((c) => c.name);
   if (!groupCols.includes('rules_json')) {
     db.exec("ALTER TABLE group_chats ADD COLUMN rules_json TEXT NOT NULL DEFAULT '[]'");
@@ -425,7 +446,7 @@ export async function seedDemoData(db) {
     null,
     null,
     'Victoria Island, Eti-Osa, Lagos',
-    1248,
+    0,
     minsAgo(180)
   );
 
@@ -438,7 +459,7 @@ export async function seedDemoData(db) {
     null,
     null,
     'Wuse II, Abuja FCT',
-    842,
+    0,
     minsAgo(110)
   );
 
@@ -451,7 +472,7 @@ export async function seedDemoData(db) {
     null,
     zuriId,
     'Lekki Phase 1, Lagos',
-    519,
+    0,
     minsAgo(65)
   );
 
@@ -464,7 +485,7 @@ export async function seedDemoData(db) {
     null,
     null,
     'New GRA Phase 2, Port Harcourt, Rivers',
-    314,
+    0,
     minsAgo(35)
   );
 

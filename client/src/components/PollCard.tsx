@@ -17,11 +17,13 @@ function formatPollRemaining(endsAt: string, isEnded: boolean): string {
 export function PollCard({
   postId,
   poll: initialPoll,
+  voteUrl,
   onVoted,
   onToast,
 }: {
   postId: string;
   poll: PostPoll;
+  voteUrl?: string;
   onVoted?: (nextPoll: PostPoll) => void;
   onToast?: (msg: string, isError?: boolean) => void;
 }) {
@@ -37,7 +39,8 @@ export function PollCard({
     if (showResults || votingId) return;
     setVotingId(optionId);
     try {
-      const res = await apiRequest<{ poll: PostPoll }>(`/api/posts/${encodeURIComponent(postId)}/vote`, {
+      const targetUrl = voteUrl || `/api/posts/${encodeURIComponent(postId)}/vote`;
+      const res = await apiRequest<{ poll: PostPoll }>(targetUrl, {
         method: 'POST',
         body: { optionId },
       });

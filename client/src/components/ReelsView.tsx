@@ -2,9 +2,12 @@ import { getRegisteredAvatarShape } from '../avatarShapes';
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BarChart2,
   Bookmark,
+  CalendarClock,
   ExternalLink,
   Heart,
+  Image as ImageIcon,
   MessageCircle,
   Music,
   Pause,
@@ -13,16 +16,37 @@ import {
   Repeat2,
   Send,
   Share2,
+  Smile,
   Trash2,
+  Video,
   Volume2,
   VolumeX,
   X,
   Film,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
+import { EmojiPickerModal } from './EmojiPickerModal';
+import { GifPickerModal } from './GifPickerModal';
+import { PollCard } from './PollCard';
+import { PostMediaGrid } from './PostMediaGrid';
 import { RichPostText } from './RichPostText';
+import { SchedulePostSheet } from './SchedulePostSheet';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
-import { apiRequest, getPublicOrigin, type FeedPost, type PostComment, type User } from '../api';
+import {
+  apiRequest,
+  formatRelativeTime,
+  getAccountAccessToken,
+  getPublicOrigin,
+  getSavedAccounts,
+  refreshAccountAccessToken,
+  type FeedPost,
+  type PostComment,
+  type PostMediaItem,
+  type RepeatRule,
+  type SavedAccount,
+  type User,
+} from '../api';
+import { analyzeAndPrepareImage, analyzeAndPrepareVideo } from '../utils/mediaAuthenticity';
 import type { SubscribeTarget } from './SubscribeModal';
 import { VideoStudioModal, type MusicTrack, type VideoStudioResult } from './VideoStudioModal';
 import { ProfileComposeModal } from './ProfileComposeModal';
@@ -121,6 +145,21 @@ export function ReelsView({
   const [comments, setComments] = useState<PostComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
   const [commentText, setCommentText] = useState('');
+  const [savedAccounts] = useState<SavedAccount[]>(() => getSavedAccounts());
+  const [replyAsAccountId, setReplyAsAccountId] = useState<string>(currentUser.id);
+  const [commentAccountMenuOpen, setCommentAccountMenuOpen] = useState(false);
+  const [commentMedia, setCommentMedia] = useState<PostMediaItem[]>([]);
+  const [scanningCommentMedia, setScanningCommentMedia] = useState(false);
+  const [showCommentGifPicker, setShowCommentGifPicker] = useState(false);
+  const [showCommentEmojiPicker, setShowCommentEmojiPicker] = useState(false);
+  const [showCommentPollBuilder, setShowCommentPollBuilder] = useState(false);
+  const [commentPollOptions, setCommentPollOptions] = useState<string[]>(['', '']);
+  const [commentPollDuration, setCommentPollDuration] = useState<number>(24);
+  const [showCommentScheduleSheet, setShowCommentScheduleSheet] = useState(false);
+  const [commentScheduledFor, setCommentScheduledFor] = useState<string | null>(null);
+  const [commentRepeatRule, setCommentRepeatRule] = useState<RepeatRule>('once');
+  const commentImageInputRef = useRef<HTMLInputElement | null>(null);
+  const commentVideoInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!activeAudio || activeAudio.isOriginal) {
@@ -432,31 +471,143 @@ export function ReelsView({
     }
   }
 
+  async function handlePickCommentImages(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    const remaining = 4 - commentMedia.length;
+    if (remaining <= 0) return;
+    setScanningCommentMedia(true);
+    try {
+      const accepted: PostMediaItem[] = [];
+      for (const file of Array.from(files).slice(0, remaining)) {
+        const prepared = await analyzeAndPrepareImage(file, { requireFace: false });
+        if (!prepared.ok || !prepared.dataUrl) {
+          onToast(prepared.error || 'Unable to attach image.', true);
+          continue;
+        }
+        accepted.push({ type: 'image', url: prepared.dataUrl });
+      }
+      if (accepted.length > 0) {
+        setCommentMedia((prev) => [...prev, ...accepted].slice(0, 4));
+      }
+    } finally {
+      setScanningCommentMedia(false);
+    }
+  }
+
+  async function handlePickCommentVideo(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    const remaining = 4 - commentMedia.length;
+    if (remaining <= 0) return;
+    setScanningCommentMedia(true);
+    try {
+      const accepted: PostMediaItem[] = [];
+      for (const file of Array.from(files).slice(0, remaining)) {
+        const prepared = await analyzeAndPrepareVideo(file);
+        if (!prepared.ok || !prepared.dataUrl) {
+          onToast(prepared.error || 'Unable to attach video.', true);
+          continue;
+        }
+        accepted.push({ type: 'video', url: prepared.dataUrl });
+      }
+      if (accepted.length > 0) {
+        setCommentMedia((prev) => [...prev, ...accepted].slice(0, 4));
+      }
+    } finally {
+      setScanningCommentMedia(false);
+    }
+  }
+
   async function handleSubmitComment(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeCommentPost || !commentText.trim() || submitting) return;
+    const cleanPollOpts = showCommentPollBuilder
+      ? commentPollOptions.map((o) => o.trim()).filter(Boolean)
+      : [];
+    const hasValidPoll = showCommentPollBuilder && cleanPollOpts.length >= 2;
+    if (!activeCommentPost || (!commentText.trim() && commentMedia.length === 0 && !hasValidPoll) || submitting || scanningCommentMedia) return;
     setSubmitting(true);
     try {
-      await apiRequest(`/api/posts/${activeCommentPost.id}/comments`, {
-        method: 'POST',
-        body: {
-          content: commentText.trim(),
-          parentCommentId: replyTo?.id || null,
-        },
-      });
+      const targetUrl = commentScheduledFor
+        ? '/api/drafts'
+        : `/api/posts/${activeCommentPost.id}/comments`;
+      const payload = commentScheduledFor
+        ? {
+            status: 'SCHEDULED',
+            content: commentText.trim(),
+            mediaItems: commentMedia,
+            poll: hasValidPoll
+              ? { options: cleanPollOpts, durationHours: commentPollDuration }
+              : null,
+            replyToPostId: activeCommentPost.id,
+            replyToUsername: activeCommentPost.author_username || null,
+            scheduledFor: commentScheduledFor,
+            repeatRule: commentRepeatRule,
+          }
+        : {
+            content: commentText.trim(),
+            parentCommentId: replyTo?.id || null,
+            mediaItems: commentMedia,
+            ...(hasValidPoll
+              ? {
+                  poll: {
+                    options: cleanPollOpts.map((label) => ({ label })),
+                    durationHours: commentPollDuration,
+                  },
+                }
+              : {}),
+          };
+
+      const selectedAcct = savedAccounts.find((a) => a.id === replyAsAccountId) || null;
+      if (selectedAcct && selectedAcct.id !== currentUser.id) {
+        let acctToken = await getAccountAccessToken(selectedAcct.id);
+        if (!acctToken) acctToken = await refreshAccountAccessToken(selectedAcct.id);
+        if (!acctToken) throw new Error(`Session expired for @${selectedAcct.username}`);
+        const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+        const resp = await fetch(`${apiBase}${targetUrl}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${acctToken}`,
+          },
+          body: JSON.stringify(payload),
+        });
+        if (!resp.ok) {
+          const errData = (await resp.json().catch(() => ({}))) as { error?: string };
+          throw new Error(errData.error || 'Failed to post comment');
+        }
+      } else {
+        await apiRequest(targetUrl, {
+          method: 'POST',
+          body: payload,
+        });
+      }
+
+      const wasScheduled = Boolean(commentScheduledFor);
       setCommentText('');
+      setCommentMedia([]);
+      setShowCommentGifPicker(false);
+      setShowCommentEmojiPicker(false);
+      setShowCommentPollBuilder(false);
+      setCommentPollOptions(['', '']);
+      setCommentPollDuration(24);
+      setCommentScheduledFor(null);
+      setCommentRepeatRule('once');
+      setCommentAccountMenuOpen(false);
       const parentId = replyTo?.id || null;
       setReplyTo(null);
-      if (parentId) {
-        setExpandedReplies((prev) => ({ ...prev, [parentId]: true }));
+      if (wasScheduled) {
+        onToast('Reply scheduled');
+      } else {
+        if (parentId) {
+          setExpandedReplies((prev) => ({ ...prev, [parentId]: true }));
+        }
+        const res = await apiRequest<{ comments: PostComment[] }>(`/api/posts/${activeCommentPost.id}/comments`);
+        setComments(res.comments || []);
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.id === activeCommentPost.id ? { ...p, comments_count: (p.comments_count || 0) + 1 } : p
+          )
+        );
       }
-      const res = await apiRequest<{ comments: PostComment[] }>(`/api/posts/${activeCommentPost.id}/comments`);
-      setComments(res.comments || []);
-      setPosts((prev) =>
-        prev.map((p) =>
-          p.id === activeCommentPost.id ? { ...p, comments_count: (p.comments_count || 0) + 1 } : p
-        )
-      );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to post comment', true);
     } finally {
@@ -1491,337 +1642,879 @@ export function ReelsView({
         </div>
       )}
 
-      {/* TikTok / YouTube Shorts Bottom-Sheet Comment Drawer */}
-      {activeCommentPost && (
-        <div
-          onClick={() => setActiveCommentPost(null)}
-          style={{
-            position: 'absolute',
-            inset: 0,
-            background: 'rgba(0,0,0,0.5)',
-            display: 'flex',
-            alignItems: 'flex-end',
-            zIndex: 25,
-          }}
-        >
+      {/* Native Theme-Aware Bottom-Sheet Comment Drawer */}
+      {activeCommentPost && (() => {
+        const selectedCommentAcct = savedAccounts.find((a) => a.id === replyAsAccountId) || null;
+        const activeCommentAuthorAlias = selectedCommentAcct?.display_alias || currentUser.display_alias;
+        const activeCommentAuthorUsername = selectedCommentAcct?.username || currentUser.username;
+        const activeCommentAuthorAvatar = selectedCommentAcct ? selectedCommentAcct.avatar_url : currentUser.avatar_url;
+        const cleanPollOpts = showCommentPollBuilder
+          ? commentPollOptions.map((o) => o.trim()).filter(Boolean)
+          : [];
+        const hasValidPoll = showCommentPollBuilder && cleanPollOpts.length >= 2;
+        const canSubmitComment = Boolean(commentText.trim() || commentMedia.length > 0 || hasValidPoll) && !submitting && !scanningCommentMedia;
+
+        return (
           <div
-            onClick={(e) => e.stopPropagation()}
+            className="modal-backdrop"
+            onClick={() => {
+              setCommentAccountMenuOpen(false);
+              setActiveCommentPost(null);
+            }}
             style={{
-              width: '100%',
-              height: '68%',
-              background: '#111316',
-              color: '#fff',
-              borderTopLeftRadius: 18,
-              borderTopRightRadius: 18,
+              position: 'absolute',
+              inset: 0,
+              background: 'rgba(0,0,0,0.45)',
               display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden',
+              alignItems: 'flex-end',
+              zIndex: 25,
             }}
           >
             <div
+              className="modal-sheet"
+              onClick={(e) => e.stopPropagation()}
               style={{
-                padding: '12px 16px',
-                borderBottom: '1px solid rgba(255,255,255,0.1)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <span style={{ fontWeight: 700, fontSize: 14 }}>Comments ({comments.length})</span>
-              <button
-                type="button"
-                onClick={() => setActiveCommentPost(null)}
-                style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div
-              style={{
-                flex: 1,
-                overflowY: 'auto',
-                padding: '12px 16px',
+                width: '100%',
+                height: '72%',
+                background: 'var(--bg-canvas)',
+                color: 'var(--ink-primary)',
+                borderTopLeftRadius: 20,
+                borderTopRightRadius: 20,
+                boxShadow: '0 -8px 32px rgba(0,0,0,0.18)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 14,
+                overflow: 'hidden',
               }}
             >
-              {loadingComments ? (
-                <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.6)', textAlign: 'center', marginTop: 24 }}>
-                  Loading comments...
-                </p>
-              ) : comments.length === 0 ? (
-                <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.6)', textAlign: 'center', marginTop: 24 }}>
-                  No comments yet. Be the first to comment!
-                </p>
-              ) : (() => {
-                const byParent = new Map<string | null, PostComment[]>();
-                for (const c of comments) {
-                  const key = c.parent_comment_id || null;
-                  const arr = byParent.get(key) || [];
-                  arr.push(c);
-                  byParent.set(key, arr);
-                }
+              {/* Native Drag Handle + Header */}
+              <div
+                style={{
+                  padding: '8px 16px 10px',
+                  borderBottom: '1px solid var(--border-hairline)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 6,
+                  flexShrink: 0,
+                }}
+              >
+                <div
+                  style={{
+                    width: 36,
+                    height: 4,
+                    borderRadius: 999,
+                    background: 'var(--border-strong)',
+                  }}
+                />
+                <div
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <span style={{ width: 28 }} />
+                  <span style={{ fontWeight: 700, fontSize: 14.5, color: 'var(--ink-primary)' }}>
+                    {comments.length > 0 ? `${comments.length} ${comments.length === 1 ? 'comment' : 'comments'}` : 'Comments'}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Close comments"
+                    onClick={() => {
+                      setCommentAccountMenuOpen(false);
+                      setActiveCommentPost(null);
+                    }}
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: '50%',
+                      background: 'var(--bg-subtle)',
+                      border: 'none',
+                      color: 'var(--ink-secondary)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              </div>
 
-                const renderNode = (c: PostComment, depth: number) => {
-                  const children = byParent.get(c.id) || [];
-                  const isExpanded = !!expandedReplies[c.id];
-                  const isMine = c.author_id === currentUser.id;
-                  const indent = Math.min(depth, 3) * 18;
+              {/* Scrollable Comment List */}
+              <div
+                style={{
+                  flex: 1,
+                  overflowY: 'auto',
+                  overscrollBehavior: 'contain',
+                  padding: '12px 16px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 14,
+                }}
+              >
+                {loadingComments ? (
+                  <p style={{ fontSize: 13, color: 'var(--ink-muted)', textAlign: 'center', marginTop: 28 }}>
+                    Loading comments...
+                  </p>
+                ) : comments.length === 0 ? (
+                  <p style={{ fontSize: 13.5, color: 'var(--ink-muted)', textAlign: 'center', marginTop: 28 }}>
+                    No comments yet. Start the conversation!
+                  </p>
+                ) : (() => {
+                  const byParent = new Map<string | null, PostComment[]>();
+                  for (const c of comments) {
+                    const key = c.parent_comment_id || null;
+                    const arr = byParent.get(key) || [];
+                    arr.push(c);
+                    byParent.set(key, arr);
+                  }
 
-                  return (
-                    <div
-                      key={c.id}
-                      style={{
-                        marginLeft: indent,
-                        paddingLeft: depth > 0 ? 10 : 0,
-                        borderLeft: depth > 0 ? '2px solid rgba(16, 185, 129, 0.3)' : 'none',
-                      }}
-                    >
-                      <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveCommentPost(null);
-                            onOpenProfile(c.author_id);
-                          }}
-                          style={{
-                            padding: 0,
-                            borderRadius: getRegisteredAvatarShape(c.author_avatar) === 'square' ? '22%' : '50%',
-                            border: 'none',
-                            background: 'transparent',
-                            flexShrink: 0,
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            overflow: 'hidden',
-                          }}
-                        >
-                          <Avatar
-                            name={c.author_alias || c.author_username || 'Boo'}
-                            avatarUrl={c.author_avatar}
-                            size={depth > 0 ? 24 : 30}
-                          />
-                        </button>
+                  const renderNode = (c: PostComment, depth: number) => {
+                    const children = byParent.get(c.id) || [];
+                    const isExpanded = !!expandedReplies[c.id];
+                    const isMine = c.author_id === currentUser.id;
+                    const indent = Math.min(depth, 3) * 18;
 
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 2 }}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveCommentPost(null);
-                                onOpenProfile(c.author_id);
-                              }}
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                padding: 0,
-                                color: 'rgba(255,255,255,0.85)',
-                                fontSize: 12,
-                                fontWeight: 700,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 3,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              @{c.author_username}
-                              {(c.author_kyc === 'VERIFIED' || c.author_org_verified) && (
-                                <VerifiedBadge size={12} isOrg={Boolean(c.author_org_verified)} />
-                              )}
-                              {c.author_affiliated_org && (
-                                <AffiliateBadge org={c.author_affiliated_org} size={12} />
-                              )}
-                            </button>
-                            <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.45)' }}>
-                              · {new Date(c.created_at).toLocaleDateString()}
-                            </span>
-                          </div>
+                    return (
+                      <div
+                        key={c.id}
+                        style={{
+                          marginLeft: indent,
+                          paddingLeft: depth > 0 ? 10 : 0,
+                          borderLeft: depth > 0 ? '2px solid var(--border-hairline)' : 'none',
+                        }}
+                      >
+                        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveCommentPost(null);
+                              onOpenProfile(c.author_id);
+                            }}
+                            style={{
+                              padding: 0,
+                              borderRadius: getRegisteredAvatarShape(c.author_avatar) === 'square' ? '22%' : '50%',
+                              border: 'none',
+                              background: 'transparent',
+                              flexShrink: 0,
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            <Avatar
+                              name={c.author_alias || c.author_username || 'Boo'}
+                              avatarUrl={c.author_avatar}
+                              size={depth > 0 ? 26 : 32}
+                            />
+                          </button>
 
-                          <p style={{ fontSize: 13.5, margin: 0, color: 'rgba(255,255,255,0.95)', lineHeight: 1.38 }}>
-                            <RichPostText text={c.content} onOpenProfile={onOpenProfile} emojiSize={17} />
-                          </p>
-
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 6 }}>
-                            <button
-                              type="button"
-                              onClick={() => startReplyTo(c)}
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                padding: 0,
-                                color: '#10b981',
-                                fontSize: 11.5,
-                                fontWeight: 600,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              Reply
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleBookmarkComment(c.id)}
-                              aria-label="Bookmark comment"
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                padding: 0,
-                                color: c.bookmarked_by_me ? '#facc15' : 'rgba(255,255,255,0.5)',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Bookmark size={13} fill={c.bookmarked_by_me ? '#facc15' : 'none'} />
-                            </button>
-
-                            {isMine && (
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 2, flexWrap: 'wrap' }}>
                               <button
                                 type="button"
-                                onClick={() => handleDeleteComment(c.id)}
-                                aria-label="Delete comment"
+                                onClick={() => {
+                                  setActiveCommentPost(null);
+                                  onOpenProfile(c.author_id);
+                                }}
                                 style={{
                                   background: 'none',
                                   border: 'none',
                                   padding: 0,
-                                  color: 'rgba(248, 113, 113, 0.85)',
+                                  color: 'var(--ink-primary)',
+                                  fontSize: 13,
+                                  fontWeight: 700,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 3,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {c.author_alias || `@${c.author_username}`}
+                                {(c.author_kyc === 'VERIFIED' || c.author_org_verified) && (
+                                  <VerifiedBadge size={12} isOrg={Boolean(c.author_org_verified)} />
+                                )}
+                                {c.author_affiliated_org && (
+                                  <AffiliateBadge org={c.author_affiliated_org} size={12} />
+                                )}
+                              </button>
+                              <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+                                {formatRelativeTime(c.created_at)}
+                              </span>
+                            </div>
+
+                            {c.content && (
+                              <p style={{ fontSize: 14, margin: 0, color: 'var(--ink-primary)', lineHeight: 1.4 }}>
+                                <RichPostText text={c.content} onOpenProfile={onOpenProfile} emojiSize={17} />
+                              </p>
+                            )}
+
+                            {c.media_items && c.media_items.length > 0 && (
+                              <div style={{ marginTop: 6 }}>
+                                <PostMediaGrid items={c.media_items} />
+                              </div>
+                            )}
+
+                            {c.poll && (
+                              <div style={{ marginTop: 6 }}>
+                                <PollCard
+                                  postId={c.id}
+                                  poll={c.poll}
+                                  voteUrl={`/api/comments/${encodeURIComponent(c.id)}/vote`}
+                                />
+                              </div>
+                            )}
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 6 }}>
+                              <button
+                                type="button"
+                                onClick={() => startReplyTo(c)}
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  padding: 0,
+                                  color: 'var(--ink-secondary)',
+                                  fontSize: 12,
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                Reply
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleBookmarkComment(c.id)}
+                                aria-label="Bookmark comment"
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  padding: 0,
+                                  color: c.bookmarked_by_me ? '#eab308' : 'var(--ink-muted)',
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   cursor: 'pointer',
                                 }}
                               >
-                                <Trash2 size={13} />
+                                <Bookmark size={13} fill={c.bookmarked_by_me ? '#eab308' : 'none'} />
                               </button>
-                            )}
+
+                              {isMine && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteComment(c.id)}
+                                  aria-label="Delete comment"
+                                  style={{
+                                    background: 'none',
+                                    border: 'none',
+                                    padding: 0,
+                                    color: 'var(--sos-crimson)',
+                                    opacity: 0.85,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              )}
+                            </div>
                           </div>
-                        </div>
 
-                        {/* Right-side TikTok/YouTube-style Like heart + count */}
-                        <button
-                          type="button"
-                          onClick={() => handleLikeComment(c.id)}
-                          aria-label="Like comment"
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            padding: '2px 4px',
-                            color: c.liked_by_me ? '#10B981' : 'rgba(255,255,255,0.6)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            gap: 2,
-                            cursor: 'pointer',
-                            flexShrink: 0,
-                          }}
-                        >
-                          <Heart size={15} fill={c.liked_by_me ? '#10B981' : 'none'} />
-                          <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.65)' }}>
-                            {formatCompactCount(c.likes_count || 0)}
-                          </span>
-                        </button>
-                      </div>
-
-                      {children.length > 0 && (
-                        <div style={{ marginTop: 8 }}>
+                          {/* Right-side Like heart + count */}
                           <button
                             type="button"
-                            onClick={() =>
-                              setExpandedReplies((prev) => ({ ...prev, [c.id]: !prev[c.id] }))
-                            }
+                            onClick={() => handleLikeComment(c.id)}
+                            aria-label="Like comment"
                             style={{
                               background: 'none',
                               border: 'none',
-                              padding: '2px 0 6px 40px',
-                              color: 'rgba(255,255,255,0.58)',
-                              fontSize: 11.5,
-                              fontWeight: 600,
+                              padding: '2px 4px',
+                              color: c.liked_by_me ? 'var(--safe-emerald)' : 'var(--ink-muted)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              gap: 2,
                               cursor: 'pointer',
+                              flexShrink: 0,
                             }}
                           >
-                            {isExpanded
-                              ? '— Hide replies'
-                              : `— View ${children.length} ${children.length === 1 ? 'reply' : 'replies'}`}
+                            <Heart size={15} fill={c.liked_by_me ? 'var(--safe-emerald)' : 'none'} />
+                            <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+                              {formatCompactCount(c.likes_count || 0)}
+                            </span>
                           </button>
-                          {isExpanded && (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                              {children.map((child) => renderNode(child, depth + 1))}
-                            </div>
+                        </div>
+
+                        {children.length > 0 && (
+                          <div style={{ marginTop: 8 }}>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedReplies((prev) => ({ ...prev, [c.id]: !prev[c.id] }))
+                              }
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                padding: '2px 0 6px 42px',
+                                color: 'var(--ink-secondary)',
+                                fontSize: 12,
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {isExpanded
+                                ? 'Hide replies'
+                                : `View ${children.length} ${children.length === 1 ? 'reply' : 'replies'}`}
+                            </button>
+                            {isExpanded && (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                                {children.map((child) => renderNode(child, depth + 1))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  };
+
+                  return (byParent.get(null) || []).map((root) => renderNode(root, 0));
+                })()}
+              </div>
+
+              {/* Theme-Aware Native Bottom Composer */}
+              <form
+                onSubmit={handleSubmitComment}
+                style={{
+                  padding: '10px 14px calc(10px + var(--safe-bottom, 0px))',
+                  borderTop: '1px solid var(--border-hairline)',
+                  background: 'var(--bg-canvas)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  flexShrink: 0,
+                }}
+              >
+                {replyTo && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: 'var(--ink-secondary)' }}>
+                    <span>
+                      Replying to <strong style={{ color: 'var(--safe-emerald)' }}>@{replyTo.author_username}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setReplyTo(null)}
+                      style={{ background: 'none', border: 'none', color: 'var(--ink-secondary)', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+
+                {commentScheduledFor && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <button
+                      type="button"
+                      onClick={() => setShowCommentScheduleSheet(true)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '4px 10px',
+                        borderRadius: 999,
+                        border: '1px solid var(--border-hairline)',
+                        background: 'var(--safe-emerald-bg)',
+                        color: 'var(--safe-emerald)',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <CalendarClock size={13} />
+                      <span>
+                        Scheduled for{' '}
+                        {new Date(commentScheduledFor).toLocaleString([], {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Clear schedule"
+                      onClick={() => {
+                        setCommentScheduledFor(null);
+                        setCommentRepeatRule('once');
+                      }}
+                      style={{
+                        width: 22,
+                        height: 22,
+                        borderRadius: '50%',
+                        border: 'none',
+                        background: 'var(--bg-subtle)',
+                        color: 'var(--ink-secondary)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                )}
+
+                {showCommentPollBuilder && (
+                  <div
+                    style={{
+                      background: 'var(--bg-subtle)',
+                      border: '1px solid var(--border-hairline)',
+                      borderRadius: 14,
+                      padding: '10px 12px',
+                    }}
+                  >
+                    <div className="row-between" style={{ marginBottom: 6 }}>
+                      <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink-primary)' }}>
+                        Comment Poll
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowCommentPollBuilder(false);
+                          setCommentPollOptions(['', '']);
+                          setCommentPollDuration(24);
+                        }}
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          color: 'var(--ink-secondary)',
+                          fontSize: 12,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {commentPollOptions.map((opt, idx) => (
+                        <div key={`reel-poll-opt-${idx}`} className="row" style={{ gap: 6 }}>
+                          <input
+                            type="text"
+                            maxLength={80}
+                            placeholder={`Choice ${idx + 1}`}
+                            value={opt}
+                            onChange={(e) => {
+                              const next = [...commentPollOptions];
+                              next[idx] = e.target.value;
+                              setCommentPollOptions(next);
+                            }}
+                            style={{
+                              flex: 1,
+                              height: 34,
+                              borderRadius: 10,
+                              border: '1px solid var(--border-hairline)',
+                              background: 'var(--bg-canvas)',
+                              color: 'var(--ink-primary)',
+                              padding: '0 10px',
+                              fontSize: 13.5,
+                              outline: 'none',
+                            }}
+                          />
+                          {commentPollOptions.length > 2 && (
+                            <button
+                              type="button"
+                              aria-label={`Remove choice ${idx + 1}`}
+                              onClick={() => setCommentPollOptions((prev) => prev.filter((_, i) => i !== idx))}
+                              style={{
+                                width: 26,
+                                height: 26,
+                                borderRadius: '50%',
+                                border: 'none',
+                                background: 'transparent',
+                                color: 'var(--ink-secondary)',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <X size={14} />
+                            </button>
                           )}
                         </div>
-                      )}
+                      ))}
                     </div>
-                  );
-                };
+                    <div className="row-between" style={{ marginTop: 8 }}>
+                      {commentPollOptions.length < 4 ? (
+                        <button
+                          type="button"
+                          onClick={() => setCommentPollOptions((prev) => [...prev, ''])}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            border: 'none',
+                            background: 'transparent',
+                            color: 'var(--safe-emerald)',
+                            fontSize: 12.5,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            padding: 0,
+                          }}
+                        >
+                          <Plus size={14} />
+                          <span>Add choice</span>
+                        </button>
+                      ) : (
+                        <span />
+                      )}
+                      <select
+                        aria-label="Poll duration"
+                        value={commentPollDuration}
+                        onChange={(e) => setCommentPollDuration(Number(e.target.value))}
+                        style={{
+                          height: 28,
+                          borderRadius: 8,
+                          border: '1px solid var(--border-hairline)',
+                          background: 'var(--bg-canvas)',
+                          color: 'var(--ink-primary)',
+                          fontSize: 12,
+                          padding: '0 8px',
+                        }}
+                      >
+                        <option value={1}>1 hour</option>
+                        <option value={6}>6 hours</option>
+                        <option value={24}>1 day</option>
+                        <option value={72}>3 days</option>
+                        <option value={168}>7 days</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
 
-                return (byParent.get(null) || []).map((root) => renderNode(root, 0));
-              })()}
-            </div>
+                {commentMedia.length > 0 && (
+                  <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
+                    {commentMedia.map((m, idx) => (
+                      <div
+                        key={`reel-c-m-${idx}`}
+                        style={{
+                          position: 'relative',
+                          width: 58,
+                          height: 58,
+                          borderRadius: 10,
+                          overflow: 'hidden',
+                          border: '1px solid var(--border-hairline)',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {m.type === 'video' ? (
+                          <video src={m.url} muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : (
+                          <img src={m.url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        )}
+                        <button
+                          type="button"
+                          aria-label="Remove attachment"
+                          onClick={() => setCommentMedia((prev) => prev.filter((_, i) => i !== idx))}
+                          style={{
+                            position: 'absolute',
+                            top: 2,
+                            right: 2,
+                            width: 18,
+                            height: 18,
+                            borderRadius: '50%',
+                            border: 'none',
+                            background: 'rgba(0,0,0,0.7)',
+                            color: '#fff',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
-            <form
-              onSubmit={handleSubmitComment}
-              style={{
-                padding: '10px 14px',
-                borderTop: '1px solid rgba(255,255,255,0.1)',
-                background: '#181b20',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-              }}
-            >
-              {replyTo && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#9ca3af' }}>
-                  <span>Replying to @{replyTo.author_username}</span>
+                {/* Tonal Input Pill + Tappable Avatar Account Switcher */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ position: 'relative', flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      aria-label="Switch comment account"
+                      title={savedAccounts.length > 1 ? `Commenting as @${activeCommentAuthorUsername} · Tap to switch` : undefined}
+                      onClick={() => {
+                        if (savedAccounts.length > 1) setCommentAccountMenuOpen((v) => !v);
+                      }}
+                      style={{
+                        border: 'none',
+                        background: 'transparent',
+                        padding: 0,
+                        display: 'inline-flex',
+                        cursor: savedAccounts.length > 1 ? 'pointer' : 'default',
+                      }}
+                    >
+                      <Avatar name={activeCommentAuthorAlias} avatarUrl={activeCommentAuthorAvatar} size={32} />
+                    </button>
+                    {commentAccountMenuOpen && savedAccounts.length > 1 && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          bottom: 'calc(100% + 8px)',
+                          left: 0,
+                          zIndex: 60,
+                          minWidth: 210,
+                          borderRadius: 14,
+                          background: 'var(--bg-canvas)',
+                          border: '1px solid var(--border-strong, var(--border-hairline))',
+                          boxShadow: 'var(--shadow-popover)',
+                          padding: 6,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 2,
+                        }}
+                      >
+                        {savedAccounts.map((acct) => {
+                          const isSel = acct.id === replyAsAccountId;
+                          return (
+                            <button
+                              key={acct.id}
+                              type="button"
+                              onClick={() => {
+                                setReplyAsAccountId(acct.id);
+                                setCommentAccountMenuOpen(false);
+                              }}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 8,
+                                padding: '7px 9px',
+                                borderRadius: 10,
+                                border: 'none',
+                                background: isSel ? 'var(--safe-emerald-bg)' : 'transparent',
+                                color: 'var(--ink-primary)',
+                                cursor: 'pointer',
+                                textAlign: 'left',
+                              }}
+                            >
+                              <Avatar name={acct.display_alias} avatarUrl={acct.avatar_url} size={24} />
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink-primary)' }}>{acct.display_alias}</div>
+                                <div style={{ fontSize: 11.5, color: 'var(--ink-secondary)' }}>@{acct.username}</div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <input
+                    ref={commentInputRef}
+                    type="text"
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                    placeholder={replyTo ? `Reply to @${replyTo.author_username}...` : 'Add a comment...'}
+                    style={{
+                      flex: 1,
+                      height: 38,
+                      borderRadius: 999,
+                      border: 'none',
+                      outline: 'none',
+                      background: 'var(--bg-subtle)',
+                      color: 'var(--ink-primary)',
+                      padding: '0 14px',
+                      fontSize: 14,
+                    }}
+                  />
+
                   <button
-                    type="button"
-                    onClick={() => setReplyTo(null)}
-                    style={{ background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer' }}
+                    type="submit"
+                    aria-label={commentScheduledFor ? 'Schedule comment' : 'Post comment'}
+                    disabled={!canSubmitComment}
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: '50%',
+                      border: 'none',
+                      background: canSubmitComment ? 'var(--safe-emerald)' : 'var(--bg-subtle)',
+                      color: canSubmitComment ? '#fff' : 'var(--ink-muted)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: canSubmitComment ? 'pointer' : 'default',
+                      flexShrink: 0,
+                      transition: 'background-color 140ms ease, transform 110ms ease',
+                    }}
                   >
-                    Cancel
+                    <Send size={16} />
                   </button>
                 </div>
-              )}
-              <div style={{ display: 'flex', gap: 8 }}>
+
+                {/* Compact Media / GIF / Emoji / Poll / Schedule Bar */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingLeft: 40 }}>
+                  <button
+                    type="button"
+                    aria-label="Attach photo"
+                    disabled={scanningCommentMedia || commentMedia.length >= 4}
+                    onClick={() => commentImageInputRef.current?.click()}
+                    style={{ width: 28, height: 28, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: commentMedia.length >= 4 ? 0.4 : 1 }}
+                  >
+                    <ImageIcon size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Attach video"
+                    disabled={scanningCommentMedia || commentMedia.length >= 4}
+                    onClick={() => commentVideoInputRef.current?.click()}
+                    style={{ width: 28, height: 28, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: commentMedia.length >= 4 ? 0.4 : 1 }}
+                  >
+                    <Video size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Add GIF"
+                    disabled={commentMedia.length >= 4}
+                    onClick={() => setShowCommentGifPicker(true)}
+                    style={{
+                      height: 22,
+                      padding: '0 6px',
+                      borderRadius: 6,
+                      border: '1.5px solid var(--safe-emerald)',
+                      background: 'transparent',
+                      color: 'var(--safe-emerald)',
+                      fontSize: 10,
+                      fontWeight: 800,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      opacity: commentMedia.length >= 4 ? 0.4 : 1,
+                    }}
+                  >
+                    GIF
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Insert emoji"
+                    onClick={() => setShowCommentEmojiPicker(true)}
+                    style={{ width: 28, height: 28, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                  >
+                    <Smile size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Add poll"
+                    onClick={() => setShowCommentPollBuilder((v) => !v)}
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: 8,
+                      border: 'none',
+                      background: showCommentPollBuilder ? 'var(--safe-emerald)' : 'transparent',
+                      color: showCommentPollBuilder ? '#fff' : 'var(--safe-emerald)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <BarChart2 size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Schedule comment"
+                    onClick={() => setShowCommentScheduleSheet(true)}
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: 8,
+                      border: 'none',
+                      background: commentScheduledFor ? 'var(--safe-emerald)' : 'transparent',
+                      color: commentScheduledFor ? '#fff' : 'var(--safe-emerald)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <CalendarClock size={16} />
+                  </button>
+                </div>
+
                 <input
-                  ref={commentInputRef}
-                  type="text"
-                  value={commentText}
-                  onChange={(e) => setCommentText(e.target.value)}
-                  placeholder={replyTo ? `Reply to @${replyTo.author_username}...` : `Comment as @${currentUser.username}...`}
-                  style={{
-                    flex: 1,
-                    height: 38,
-                    borderRadius: 999,
-                    border: '1px solid rgba(255,255,255,0.15)',
-                    background: '#0d0f12',
-                    color: '#fff',
-                    padding: '0 14px',
-                    fontSize: 13.5,
+                  ref={commentImageInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    void handlePickCommentImages(e.target.files);
+                    e.target.value = '';
                   }}
                 />
-                <button
-                  type="submit"
-                  disabled={!commentText.trim() || submitting}
-                  style={{
-                    width: 38,
-                    height: 38,
-                    borderRadius: '50%',
-                    border: 'none',
-                    background: '#10b981',
-                    color: '#fff',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    cursor: 'pointer',
+                <input
+                  ref={commentVideoInputRef}
+                  type="file"
+                  accept="video/*"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    void handlePickCommentVideo(e.target.files);
+                    e.target.value = '';
                   }}
-                >
-                  <Send size={16} />
-                </button>
-              </div>
-            </form>
+                />
+              </form>
+            </div>
+
+            <GifPickerModal
+              open={showCommentGifPicker}
+              zIndex={2300}
+              onClose={() => setShowCommentGifPicker(false)}
+              onSelect={(choice) => {
+                if (commentMedia.length < 4) {
+                  setCommentMedia((prev) => [...prev, { type: choice.type, url: choice.url }].slice(0, 4));
+                }
+                setShowCommentGifPicker(false);
+              }}
+              onToast={(msg) => onToast(msg, true)}
+            />
+            <EmojiPickerModal
+              open={showCommentEmojiPicker}
+              zIndex={2300}
+              currentUserId={replyAsAccountId || currentUser.id}
+              onClose={() => setShowCommentEmojiPicker(false)}
+              onSelect={(token) => setCommentText((prev) => `${prev}${token}`)}
+              onToast={(msg) => onToast(msg, true)}
+            />
+            {showCommentScheduleSheet && (
+              <SchedulePostSheet
+                zIndex={2300}
+                initialScheduledFor={commentScheduledFor}
+                initialRepeatRule={commentRepeatRule}
+                onConfirm={({ scheduledFor, repeatRule }) => {
+                  setCommentScheduledFor(scheduledFor);
+                  setCommentRepeatRule(repeatRule);
+                  setShowCommentScheduleSheet(false);
+                }}
+                onClear={() => {
+                  setCommentScheduledFor(null);
+                  setCommentRepeatRule('once');
+                  setShowCommentScheduleSheet(false);
+                }}
+                onClose={() => setShowCommentScheduleSheet(false)}
+              />
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       <VideoStudioModal
         open={studioOpen}

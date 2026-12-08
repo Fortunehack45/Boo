@@ -1431,13 +1431,20 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.json({ deleted: true, id: post.id });
   });
 
-  // Single Post Detail (X-style thread view) + Impression/View Counter
+  // Single Post Detail (X-style thread view) + Organic Unique Impression/View Counter
   app.get('/api/posts/:id', requireAuth, async (req, res) => {
-    const raw = await db.get('SELECT id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
+    const raw = await db.get('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
     if (!raw) return res.status(404).json({ error: 'Post not found.' });
     const targetId = raw.post_type === 'REPOST' && raw.original_post_id ? raw.original_post_id : raw.id;
 
-    await db.run('UPDATE posts SET views_count = views_count + 1 WHERE id = ?', targetId);
+    const targetMeta = targetId === raw.id ? raw : await db.get('SELECT id, author_id FROM posts WHERE id = ?', targetId);
+    if (targetMeta && targetMeta.author_id !== req.user.id) {
+      const seen = await db.get('SELECT 1 FROM post_views WHERE post_id = ? AND user_id = ?', targetId, req.user.id).catch(() => null);
+      if (!seen) {
+        await db.run('INSERT INTO post_views (post_id, user_id, created_at) VALUES (?, ?, ?)', targetId, req.user.id, new Date().toISOString()).catch(() => {});
+        await db.run('UPDATE posts SET views_count = views_count + 1 WHERE id = ?', targetId);
+      }
+    }
 
     const row = await db.get(`
       SELECT
@@ -1458,10 +1465,17 @@ export function registerSocialRoutes(app, db, requireAuth) {
   });
 
   app.post('/api/posts/:id/view', requireAuth, async (req, res) => {
-    const raw = await db.get('SELECT id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
+    const raw = await db.get('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
     if (!raw) return res.status(404).json({ error: 'Post not found.' });
     const targetId = raw.post_type === 'REPOST' && raw.original_post_id ? raw.original_post_id : raw.id;
-    await db.run('UPDATE posts SET views_count = views_count + 1 WHERE id = ?', targetId);
+    const targetMeta = targetId === raw.id ? raw : await db.get('SELECT id, author_id FROM posts WHERE id = ?', targetId);
+    if (targetMeta && targetMeta.author_id !== req.user.id) {
+      const seen = await db.get('SELECT 1 FROM post_views WHERE post_id = ? AND user_id = ?', targetId, req.user.id).catch(() => null);
+      if (!seen) {
+        await db.run('INSERT INTO post_views (post_id, user_id, created_at) VALUES (?, ?, ?)', targetId, req.user.id, new Date().toISOString()).catch(() => {});
+        await db.run('UPDATE posts SET views_count = views_count + 1 WHERE id = ?', targetId);
+      }
+    }
     const updated = await db.get('SELECT views_count FROM posts WHERE id = ?', targetId);
     res.json({ views_count: updated.views_count });
   });
@@ -1581,11 +1595,64 @@ export function registerSocialRoutes(app, db, requireAuth) {
       }
     }
 
+    const commentIds = rows.map((r) => r.id).filter(Boolean);
+    const commentPollMap = new Map();
+    const commentPollVotesMap = new Map();
+    const myCommentPollVoteMap = new Map();
+    if (commentIds.length > 0) {
+      const cIn = commentIds.map(() => '?').join(', ');
+      const [cPolls, cVoteCounts, cMyVotes] = await Promise.all([
+        db.all(`SELECT comment_id, options_json, ends_at FROM comment_polls WHERE comment_id IN (${cIn})`, ...commentIds).catch(() => []),
+        db.all(`SELECT comment_id, option_id, COUNT(*) as c FROM comment_poll_votes WHERE comment_id IN (${cIn}) GROUP BY comment_id, option_id`, ...commentIds).catch(() => []),
+        db.all(`SELECT comment_id, option_id FROM comment_poll_votes WHERE user_id = ? AND comment_id IN (${cIn})`, req.user.id, ...commentIds).catch(() => []),
+      ]);
+      for (const p of cPolls) commentPollMap.set(p.comment_id, p);
+      for (const v of cVoteCounts) {
+        if (!commentPollVotesMap.has(v.comment_id)) commentPollVotesMap.set(v.comment_id, new Map());
+        commentPollVotesMap.get(v.comment_id).set(v.option_id, Number(v.c || 0));
+      }
+      for (const mv of cMyVotes) myCommentPollVoteMap.set(mv.comment_id, mv.option_id);
+    }
+
+    const buildCommentPoll = (commentId) => {
+      const rawPoll = commentPollMap.get(commentId);
+      if (!rawPoll) return null;
+      let opts = [];
+      try {
+        opts = JSON.parse(rawPoll.options_json || '[]');
+      } catch {
+        opts = [];
+      }
+      if (!Array.isArray(opts) || opts.length === 0) return null;
+      const counts = commentPollVotesMap.get(commentId) || new Map();
+      let totalVotes = 0;
+      for (const opt of opts) totalVotes += counts.get(opt.id) || 0;
+      const endsAtMs = new Date(rawPoll.ends_at).getTime();
+      const isEnded = Number.isFinite(endsAtMs) ? endsAtMs <= Date.now() : false;
+      return {
+        options: opts.map((opt) => {
+          const votes = counts.get(opt.id) || 0;
+          return {
+            id: opt.id,
+            label: opt.label,
+            ...(opt.image_url ? { image_url: opt.image_url } : {}),
+            votes,
+            pct: totalVotes > 0 ? Math.round((votes / totalVotes) * 100) : 0,
+          };
+        }),
+        total_votes: totalVotes,
+        my_vote: myCommentPollVoteMap.get(commentId) || null,
+        ends_at: rawPoll.ends_at,
+        is_ended: isEnded,
+      };
+    };
+
     const comments = rows.map((r) => ({
       ...r,
       author_org_verified: Boolean(r.author_org_verified),
       author_affiliated_org: affMap.get(r.author_id) || null,
       media_items: parseMediaItems(r.media_items, ''),
+      poll: buildCommentPoll(r.id),
       views_count: r.views_count ?? 1,
       bookmarks_count: r.bookmarks_count ?? 0,
       liked_by_me: Boolean(r.liked_by_me),
@@ -1603,6 +1670,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
     content: z.string().max(600).optional().default(''),
     parentCommentId: z.string().nullable().optional(),
     mediaItems: z.array(commentMediaItemSchema).max(4, 'You can attach up to 4 media items per reply.').optional().default([]),
+    poll: z.object({
+      options: z.array(pollOptionInputSchema).min(2, 'Polls need at least 2 options.').max(4, 'Polls support up to 4 options.'),
+      durationHours: z.number().int().min(1).max(168).optional().default(24),
+    }).nullable().optional(),
   });
 
   app.post('/api/posts/:id/comments', requireAuth, async (req, res) => {
@@ -1668,8 +1739,22 @@ export function registerSocialRoutes(app, db, requireAuth) {
 
     const cleanContent = (parsed.data.content || '').trim();
     const cleanMedia = (parsed.data.mediaItems || []).map((m) => ({ type: m.type, url: m.url }));
-    if (!cleanContent && cleanMedia.length === 0) {
-      return res.status(400).json({ error: 'Add text, a GIF, or a photo/video to reply.' });
+    const poll = parsed.data.poll || null;
+    let cleanPollOptions = null;
+    if (poll && Array.isArray(poll.options) && poll.options.length >= 2) {
+      cleanPollOptions = [];
+      for (let i = 0; i < poll.options.length; i += 1) {
+        const opt = poll.options[i];
+        const img = String(opt.imageUrl || '').trim();
+        cleanPollOptions.push({
+          id: `opt_${i + 1}`,
+          label: opt.label.trim(),
+          ...(img ? { image_url: img } : {}),
+        });
+      }
+    }
+    if (!cleanContent && cleanMedia.length === 0 && !cleanPollOptions) {
+      return res.status(400).json({ error: 'Add text, a poll, a GIF, or a photo/video to reply.' });
     }
 
     const parentId = parsed.data.parentCommentId || null;
@@ -1688,7 +1773,33 @@ export function registerSocialRoutes(app, db, requireAuth) {
       VALUES (?, ?, ?, ?, ?, ?, 1, ?)
     `, id, targetId, parentId, req.user.id, cleanContent, JSON.stringify(cleanMedia), now);
 
-    const previewText = cleanContent ? cleanContent.slice(0, 70) : '[Media]';
+    let createdPoll = null;
+    if (cleanPollOptions && cleanPollOptions.length >= 2) {
+      const durationHours = Number(poll?.durationHours || 24);
+      const endsAt = new Date(Date.now() + durationHours * 3600 * 1000).toISOString();
+      await db.run(
+        'INSERT INTO comment_polls (comment_id, options_json, ends_at, created_at) VALUES (?, ?, ?, ?)',
+        id,
+        JSON.stringify(cleanPollOptions),
+        endsAt,
+        now
+      );
+      createdPoll = {
+        options: cleanPollOptions.map((opt) => ({
+          id: opt.id,
+          label: opt.label,
+          ...(opt.image_url ? { image_url: opt.image_url } : {}),
+          votes: 0,
+          pct: 0,
+        })),
+        total_votes: 0,
+        my_vote: null,
+        ends_at: endsAt,
+        is_ended: false,
+      };
+    }
+
+    const previewText = cleanContent ? cleanContent.slice(0, 70) : cleanPollOptions ? '[Poll]' : '[Media]';
     if (parentComment) {
       await createNotification(db, {
         userId: parentComment.author_id,
@@ -1760,11 +1871,91 @@ export function registerSocialRoutes(app, db, requireAuth) {
       comment: {
         ...created,
         media_items: cleanMedia,
+        poll: createdPoll,
         views_count: 1,
         likes_count: 0,
         bookmarks_count: 0,
         liked_by_me: false,
         bookmarked_by_me: false,
+      },
+    });
+  });
+
+  app.post('/api/comments/:id/vote', requireAuth, async (req, res) => {
+    const commentId = req.params.id;
+    const optionId = String(req.body?.optionId || '').trim();
+    if (!optionId) return res.status(400).json({ error: 'optionId is required' });
+
+    const pollRow = await db.get('SELECT comment_id, options_json, ends_at FROM comment_polls WHERE comment_id = ?', commentId);
+    if (!pollRow) return res.status(404).json({ error: 'Poll not found' });
+
+    const endsAtMs = new Date(pollRow.ends_at).getTime();
+    if (Number.isFinite(endsAtMs) && endsAtMs <= Date.now()) {
+      return res.status(400).json({ error: 'This poll has ended.' });
+    }
+
+    let opts = [];
+    try {
+      opts = JSON.parse(pollRow.options_json || '[]');
+    } catch {
+      opts = [];
+    }
+    if (!opts.some((o) => o.id === optionId)) {
+      return res.status(400).json({ error: 'Invalid poll option' });
+    }
+
+    const existingVote = await db.get(
+      'SELECT option_id FROM comment_poll_votes WHERE comment_id = ? AND user_id = ?',
+      commentId,
+      req.user.id
+    );
+    const now = new Date().toISOString();
+    if (existingVote) {
+      await db.run(
+        'UPDATE comment_poll_votes SET option_id = ?, created_at = ? WHERE comment_id = ? AND user_id = ?',
+        optionId,
+        now,
+        commentId,
+        req.user.id
+      );
+    } else {
+      await db.run(
+        'INSERT INTO comment_poll_votes (comment_id, user_id, option_id, created_at) VALUES (?, ?, ?, ?)',
+        commentId,
+        req.user.id,
+        optionId,
+        now
+      );
+    }
+
+    const countsRows = await db.all(
+      'SELECT option_id, COUNT(*) as c FROM comment_poll_votes WHERE comment_id = ? GROUP BY option_id',
+      commentId
+    );
+    const counts = new Map();
+    let totalVotes = 0;
+    for (const r of countsRows) {
+      const c = Number(r.c || 0);
+      counts.set(r.option_id, c);
+      totalVotes += c;
+    }
+
+    res.json({
+      poll: {
+        options: opts.map((opt) => {
+          const votes = counts.get(opt.id) || 0;
+          return {
+            id: opt.id,
+            label: opt.label,
+            ...(opt.image_url ? { image_url: opt.image_url } : {}),
+            votes,
+            pct: totalVotes > 0 ? Math.round((votes / totalVotes) * 100) : 0,
+          };
+        }),
+        total_votes: totalVotes,
+        my_vote: optionId,
+        ends_at: pollRow.ends_at,
+        is_ended: false,
       },
     });
   });

@@ -135,6 +135,7 @@ html, body {
   line-height: 1.5;
   overflow-x: clip;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
   -webkit-touch-callout: none;
   -webkit-user-select: none;
@@ -2354,21 +2355,25 @@ body::before {
 }
 
 .post-card {
-  transition: background-color 140ms ease;
+  transition: background-color 120ms ease;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
 }
 
-.post-card:hover {
-  background: var(--bg-subtle);
+@media (hover: hover) {
+  .post-card:hover {
+    background: var(--bg-subtle);
+  }
 }
 
 @keyframes sheetSlideUp {
   from {
     opacity: 0;
-    transform: translateY(18px);
+    transform: translate3d(0, 26px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -2381,16 +2386,29 @@ body::before {
   }
 }
 
+@keyframes ptrSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .modal-backdrop {
-  animation: fadeBackdrop 160ms ease-out;
+  animation: fadeBackdrop 140ms ease-out;
+  will-change: opacity;
 }
 
 .modal-sheet {
-  animation: sheetSlideUp 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: sheetSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+  overscroll-behavior: contain;
 }
 
 .toast-float {
-  animation: sheetSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: sheetSlideUp 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
 }
 
 /* ============================================================================

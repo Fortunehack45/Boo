@@ -10,6 +10,7 @@ export interface ScheduleResult {
 interface SchedulePostSheetProps {
   initialScheduledFor?: string | null;
   initialRepeatRule?: RepeatRule;
+  zIndex?: number;
   onConfirm: (result: ScheduleResult) => void;
   onClear?: () => void;
   onClose: () => void;
@@ -68,6 +69,7 @@ export function formatScheduleSummary(iso: string, repeatRule: RepeatRule = 'onc
 export function SchedulePostSheet({
   initialScheduledFor,
   initialRepeatRule = 'once',
+  zIndex = 1400,
   onConfirm,
   onClear,
   onClose,
@@ -191,7 +193,7 @@ export function SchedulePostSheet({
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 1400,
+        zIndex,
         background: 'rgba(0, 0, 0, 0.56)',
         display: 'flex',
         alignItems: 'flex-end',

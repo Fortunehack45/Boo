@@ -102,18 +102,45 @@ export function PostCard({
 
   useEffect(() => {
     const el = cardRef.current;
-    if (!el || !targetId || sessionViewedPostIds.has(targetId) || typeof IntersectionObserver === 'undefined') {
-      return;
-    }
+    if (!el || !targetId || typeof IntersectionObserver === 'undefined') return;
+    if (currentUserId && display.author_id === currentUserId) return;
+    const storageKey = `boo_viewed_posts_${currentUserId || 'anon'}`;
+    const hasLocalViewed = () => {
+      if (sessionViewedPostIds.has(`${currentUserId || 'anon'}:${targetId}`)) return true;
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (!raw) return false;
+        const arr = JSON.parse(raw) as string[];
+        return Array.isArray(arr) && arr.includes(targetId);
+      } catch {
+        return false;
+      }
+    };
+    const markLocalViewed = () => {
+      sessionViewedPostIds.add(`${currentUserId || 'anon'}:${targetId}`);
+      try {
+        const raw = localStorage.getItem(storageKey);
+        const arr = raw ? (JSON.parse(raw) as string[]) : [];
+        const next = Array.isArray(arr) ? arr : [];
+        if (!next.includes(targetId)) {
+          next.push(targetId);
+          localStorage.setItem(storageKey, JSON.stringify(next.slice(-500)));
+        }
+      } catch {
+        // ignore storage quota errors
+      }
+    };
+    if (hasLocalViewed()) return;
+
     let timer: number | null = null;
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
         if (entry?.isIntersecting) {
-          if (timer === null && !sessionViewedPostIds.has(targetId)) {
+          if (timer === null && !hasLocalViewed()) {
             timer = window.setTimeout(() => {
-              if (sessionViewedPostIds.has(targetId)) return;
-              sessionViewedPostIds.add(targetId);
+              if (hasLocalViewed()) return;
+              markLocalViewed();
               apiRequest<{ views_count: number }>(`/api/posts/${encodeURIComponent(targetId)}/view`, {
                 method: 'POST',
               })
@@ -135,7 +162,7 @@ export function PostCard({
       if (timer !== null) window.clearTimeout(timer);
       observer.disconnect();
     };
-  }, [targetId]);
+  }, [targetId, currentUserId, display.author_id]);
 
   const [expandedBody, setExpandedBody] = useState(false);
   const canShowFeedLinkPreview =

@@ -3046,9 +3046,8 @@ export function MessagesPanel({
 
   return (
     <div>
-      <div className="row-between" style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
-        <h1 className="page-title">Messages</h1>
-        {isVerifiedUser && (
+      {isVerifiedUser && (
+        <div className="row" style={{ justifyContent: 'flex-end', padding: '8px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
           <button
             type="button"
             className="btn btn-primary btn-sm"
@@ -3057,8 +3056,8 @@ export function MessagesPanel({
           >
             <Plus size={14} /> New Group
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {groups.length > 0 && (
         <div>

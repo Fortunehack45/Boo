@@ -391,6 +391,28 @@ CREATE TABLE IF NOT EXISTS poll_votes (
   PRIMARY KEY (post_id, user_id)
 );
 
+CREATE TABLE IF NOT EXISTS comment_polls (
+  comment_id TEXT PRIMARY KEY REFERENCES post_comments(id) ON DELETE CASCADE,
+  options_json TEXT NOT NULL,
+  ends_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS comment_poll_votes (
+  comment_id TEXT NOT NULL REFERENCES post_comments(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  option_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (comment_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS post_views (
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (post_id, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS dm_thread_settings (
   thread_key TEXT PRIMARY KEY,
   disappearing_seconds INTEGER NOT NULL DEFAULT 0,

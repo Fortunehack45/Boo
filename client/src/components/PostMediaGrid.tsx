@@ -3,18 +3,19 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   Bookmark,
-  ChevronDown,
   ChevronLeft,
+  BarChart2,
+  CalendarClock,
   ChevronRight,
   Download,
   ExternalLink,
-  Film,
   Flag,
   Heart,
   Image as ImageIcon,
   Maximize2,
   MessageCircle,
   MoreVertical,
+  Plus,
   Repeat2,
   Share2,
   Smile,
@@ -30,12 +31,14 @@ import {
   refreshAccountAccessToken,
   type AffiliatedOrg,
   type PostMediaItem,
+  type RepeatRule,
 } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
 import { EmojiPickerModal } from './EmojiPickerModal';
 import { GifPickerModal } from './GifPickerModal';
 import { SensitiveMediaOverlay } from './PostControlsSheets';
+import { SchedulePostSheet } from './SchedulePostSheet';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { XVideoPlayer } from './XVideoPlayer';
 
@@ -122,6 +125,12 @@ export function PostMediaGrid({
   const [scanningReplyMedia, setScanningReplyMedia] = useState(false);
   const [showGifPicker, setShowGifPicker] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [showReplyPollBuilder, setShowReplyPollBuilder] = useState(false);
+  const [replyPollOptions, setReplyPollOptions] = useState<string[]>(['', '']);
+  const [replyPollDuration, setReplyPollDuration] = useState<number>(24);
+  const [showReplyScheduleSheet, setShowReplyScheduleSheet] = useState(false);
+  const [replyScheduledFor, setReplyScheduledFor] = useState<string | null>(null);
+  const [replyRepeatRule, setReplyRepeatRule] = useState<RepeatRule>('once');
   const [replyError, setReplyError] = useState<string | null>(null);
   const replyImageInputRef = useRef<HTMLInputElement | null>(null);
   const replyVideoInputRef = useRef<HTMLInputElement | null>(null);
@@ -627,21 +636,52 @@ export function PostMediaGrid({
             }
           };
 
-          const canSubmitReply = Boolean(replyText.trim() || replyMedia.length > 0) && !sendingReply && !scanningReplyMedia;
+          const cleanReplyPollOpts = showReplyPollBuilder
+            ? replyPollOptions.map((o) => o.trim()).filter(Boolean)
+            : [];
+          const hasValidReplyPoll = showReplyPollBuilder && cleanReplyPollOpts.length >= 2;
+          const canSubmitReply = Boolean(replyText.trim() || replyMedia.length > 0 || hasValidReplyPoll) && !sendingReply && !scanningReplyMedia;
 
           const handleSubmitQuickReply = async () => {
             if (!postMeta || !canSubmitReply) return;
             setSendingReply(true);
             setReplyError(null);
             try {
-              const payload = { content: replyText.trim(), mediaItems: replyMedia };
+              const targetUrl = replyScheduledFor
+                ? '/api/drafts'
+                : `/api/posts/${postMeta.id}/comments`;
+              const payload = replyScheduledFor
+                ? {
+                    status: 'SCHEDULED',
+                    content: replyText.trim(),
+                    mediaItems: replyMedia,
+                    poll: hasValidReplyPoll
+                      ? { options: cleanReplyPollOpts, durationHours: replyPollDuration }
+                      : null,
+                    replyToPostId: postMeta.id,
+                    replyToUsername: postMeta.author_username || null,
+                    scheduledFor: replyScheduledFor,
+                    repeatRule: replyRepeatRule,
+                  }
+                : {
+                    content: replyText.trim(),
+                    mediaItems: replyMedia,
+                    ...(hasValidReplyPoll
+                      ? {
+                          poll: {
+                            options: cleanReplyPollOpts.map((label) => ({ label })),
+                            durationHours: replyPollDuration,
+                          },
+                        }
+                      : {}),
+                  };
               const targetReplyId = selectedReplyAcct?.id;
               if (targetReplyId && authActiveId && targetReplyId !== authActiveId) {
                 let acctToken = await getAccountAccessToken(targetReplyId);
                 if (!acctToken) acctToken = await refreshAccountAccessToken(targetReplyId);
                 if (!acctToken) throw new Error('Account session unavailable');
                 const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-                const res = await fetch(`${apiBase}/api/posts/${postMeta.id}/comments`, {
+                const res = await fetch(`${apiBase}${targetUrl}`, {
                   method: 'POST',
                   headers: {
                     'Content-Type': 'application/json',
@@ -651,11 +691,12 @@ export function PostMediaGrid({
                 });
                 if (!res.ok) throw new Error('Reply failed');
               } else {
-                await apiRequest(`/api/posts/${postMeta.id}/comments`, {
+                await apiRequest(targetUrl, {
                   method: 'POST',
                   body: payload,
                 });
               }
+              const wasScheduled = Boolean(replyScheduledFor);
               setReplyText('');
               setReplyMedia([]);
               setReplyOpen(false);
@@ -663,10 +704,17 @@ export function PostMediaGrid({
               setReplyAccountMenuOpen(false);
               setShowGifPicker(false);
               setShowEmojiPicker(false);
-              setReplyDelta((d) => d + 1);
+              setShowReplyPollBuilder(false);
+              setReplyPollOptions(['', '']);
+              setReplyPollDuration(24);
+              setReplyScheduledFor(null);
+              setReplyRepeatRule('once');
+              if (!wasScheduled) {
+                setReplyDelta((d) => d + 1);
+                postMeta.onReplySubmitted?.();
+              }
               setReplySentNotice(true);
               window.setTimeout(() => setReplySentNotice(false), 2400);
-              postMeta.onReplySubmitted?.();
             } catch (err) {
               setReplyError(err instanceof Error ? err.message : 'Unable to post reply.');
             } finally {
@@ -1345,11 +1393,86 @@ export function PostMediaGrid({
                             }}
                           >
                             <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-                              <Avatar
-                                name={currentUserAlias}
-                                avatarUrl={currentUserAvatar}
-                                size={28}
-                              />
+                              <div style={{ position: 'relative', flexShrink: 0 }}>
+                                <button
+                                  type="button"
+                                  aria-label="Switch reply account"
+                                  title={savedAccounts.length > 1 ? `Replying as @${currentUserHandle || currentUserAlias} · Tap to switch` : undefined}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (savedAccounts.length > 1) setReplyAccountMenuOpen((v) => !v);
+                                  }}
+                                  style={{
+                                    border: 'none',
+                                    background: 'transparent',
+                                    padding: 0,
+                                    display: 'inline-flex',
+                                    cursor: savedAccounts.length > 1 ? 'pointer' : 'default',
+                                  }}
+                                >
+                                  <Avatar
+                                    name={currentUserAlias}
+                                    avatarUrl={currentUserAvatar}
+                                    size={28}
+                                  />
+                                </button>
+                                {replyAccountMenuOpen && savedAccounts.length > 1 && (
+                                  <div
+                                    onClick={(e) => e.stopPropagation()}
+                                    style={{
+                                      position: 'absolute',
+                                      bottom: 'calc(100% + 10px)',
+                                      left: 0,
+                                      zIndex: 60,
+                                      minWidth: 220,
+                                      borderRadius: 14,
+                                      background: 'var(--bg-canvas)',
+                                      border: '1px solid var(--border-strong, var(--border-hairline))',
+                                      boxShadow: '0 12px 30px rgba(0,0,0,0.32)',
+                                      padding: 6,
+                                      display: 'flex',
+                                      flexDirection: 'column',
+                                      gap: 2,
+                                    }}
+                                  >
+                                    {savedAccounts.map((acct) => {
+                                      const isSel = acct.id === selectedReplyAcct?.id;
+                                      return (
+                                        <button
+                                          key={acct.id}
+                                          type="button"
+                                          onClick={() => {
+                                            setReplyAsAccountId(acct.id);
+                                            setReplyAccountMenuOpen(false);
+                                          }}
+                                          style={{
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: 9,
+                                            padding: '8px 10px',
+                                            borderRadius: 10,
+                                            border: 'none',
+                                            background: isSel ? 'var(--safe-emerald-bg)' : 'transparent',
+                                            color: 'var(--ink-primary)',
+                                            cursor: 'pointer',
+                                            textAlign: 'left',
+                                          }}
+                                        >
+                                          <Avatar name={acct.display_alias} avatarUrl={acct.avatar_url} size={26} />
+                                          <div style={{ minWidth: 0, flex: 1 }}>
+                                            <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--ink-primary)' }}>
+                                              {acct.display_alias}
+                                            </div>
+                                            <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+                                              @{acct.username}
+                                            </div>
+                                          </div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
                               <textarea
                                 autoFocus
                                 rows={2}
@@ -1436,9 +1559,23 @@ export function PostMediaGrid({
                                   aria-label="Attach GIF"
                                   disabled={replyMedia.length >= 4}
                                   onClick={() => setShowGifPicker(true)}
-                                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: 'transparent', color: '#10B981', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
+                                  style={{
+                                    height: 24,
+                                    padding: '0 7px',
+                                    borderRadius: 6,
+                                    border: '1.5px solid #10B981',
+                                    background: 'transparent',
+                                    color: '#10B981',
+                                    fontSize: 10.5,
+                                    fontWeight: 800,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    cursor: 'pointer',
+                                    opacity: replyMedia.length >= 4 ? 0.4 : 1,
+                                  }}
                                 >
-                                  <Film size={16} />
+                                  GIF
                                 </button>
                                 <button
                                   type="button"
@@ -1684,8 +1821,8 @@ export function PostMediaGrid({
                     position: 'absolute',
                     inset: 0,
                     zIndex: 40,
-                    background: '#0E1116',
-                    color: '#FFFFFF',
+                    background: 'var(--bg-canvas)',
+                    color: 'var(--ink-primary)',
                     display: 'flex',
                     flexDirection: 'column',
                     paddingTop: 'var(--safe-top, 0px)',
@@ -1697,7 +1834,7 @@ export function PostMediaGrid({
                     className="row-between"
                     style={{
                       padding: '12px 16px',
-                      borderBottom: '1px solid rgba(255,255,255,0.08)',
+                      borderBottom: '1px solid var(--border-hairline)',
                     }}
                   >
                     <button
@@ -1711,9 +1848,9 @@ export function PostMediaGrid({
                         width: 34,
                         height: 34,
                         borderRadius: '50%',
-                        border: 'none',
-                        background: 'rgba(255,255,255,0.08)',
-                        color: '#FFFFFF',
+                        border: '1px solid var(--border-hairline)',
+                        background: 'var(--bg-subtle, var(--border-hairline))',
+                        color: 'var(--ink-primary)',
                         display: 'inline-flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -1732,14 +1869,23 @@ export function PostMediaGrid({
                         padding: '0 18px',
                         borderRadius: 999,
                         border: 'none',
-                        background: canSubmitReply ? '#10B981' : 'rgba(16,185,129,0.32)',
-                        color: '#04120C',
+                        background: 'var(--safe-emerald)',
+                        opacity: canSubmitReply ? 1 : 0.45,
+                        color: '#FFFFFF',
                         fontSize: 14,
                         fontWeight: 800,
                         cursor: canSubmitReply ? 'pointer' : 'default',
                       }}
                     >
-                      {sendingReply ? 'Replying...' : scanningReplyMedia ? 'Scanning...' : 'Reply'}
+                      {sendingReply
+                        ? replyScheduledFor
+                          ? 'Scheduling...'
+                          : 'Replying...'
+                        : scanningReplyMedia
+                          ? 'Scanning...'
+                          : replyScheduledFor
+                            ? 'Schedule'
+                            : 'Reply'}
                     </button>
                   </div>
 
@@ -1758,7 +1904,7 @@ export function PostMediaGrid({
                             width: 2,
                             flex: 1,
                             minHeight: 22,
-                            background: 'rgba(255,255,255,0.18)',
+                            background: 'var(--border-strong, var(--border-hairline))',
                             marginTop: 6,
                             borderRadius: 999,
                           }}
@@ -1769,11 +1915,11 @@ export function PostMediaGrid({
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
-                              <strong style={{ fontSize: 14.5, color: '#FFFFFF' }}>{postMeta.author_alias}</strong>
+                              <strong style={{ fontSize: 14.5, color: 'var(--ink-primary)' }}>{postMeta.author_alias}</strong>
                               {(postMeta.author_kyc === 'VERIFIED' || postMeta.author_org_verified) && (
                                 <VerifiedBadge isOrg={Boolean(postMeta.author_org_verified)} size={14} />
                               )}
-                              <span style={{ fontSize: 13.5, color: 'rgba(255,255,255,0.58)' }}>
+                              <span style={{ fontSize: 13.5, color: 'var(--ink-secondary)' }}>
                                 @{postMeta.author_username}
                               </span>
                             </div>
@@ -1783,7 +1929,7 @@ export function PostMediaGrid({
                                   margin: '4px 0 0',
                                   fontSize: 14,
                                   lineHeight: 1.45,
-                                  color: 'rgba(255,255,255,0.88)',
+                                  color: 'var(--ink-primary)',
                                   display: '-webkit-box',
                                   WebkitLineClamp: 3,
                                   WebkitBoxOrient: 'vertical',
@@ -1804,104 +1950,96 @@ export function PostMediaGrid({
                                 borderRadius: 10,
                                 objectFit: 'cover',
                                 flexShrink: 0,
-                                border: '1px solid rgba(255,255,255,0.14)',
+                                border: '1px solid var(--border-hairline)',
                               }}
                             />
                           )}
                         </div>
-                        <div style={{ marginTop: 10, fontSize: 13, color: 'rgba(255,255,255,0.58)' }}>
-                          Replying to <span style={{ color: '#10B981', fontWeight: 600 }}>@{postMeta.author_username}</span>
+                        <div style={{ marginTop: 10, fontSize: 13, color: 'var(--ink-secondary)' }}>
+                          Replying to <span style={{ color: 'var(--safe-emerald)', fontWeight: 600 }}>@{postMeta.author_username}</span>
                         </div>
                       </div>
                     </div>
 
                     {/* Reply Composer Row */}
                     <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', marginTop: 4 }}>
-                      <Avatar name={currentUserAlias} avatarUrl={currentUserAvatar} size={38} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        {savedAccounts.length > 1 && (
-                          <div style={{ position: 'relative', marginBottom: 8 }}>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setReplyAccountMenuOpen((v) => !v);
-                              }}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 5,
-                                padding: '4px 10px',
-                                borderRadius: 999,
-                                border: '1px solid rgba(16,185,129,0.35)',
-                                background: 'rgba(16,185,129,0.12)',
-                                color: '#10B981',
-                                fontSize: 12.5,
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <span>Replying as @{currentUserHandle || currentUserAlias}</span>
-                              <ChevronDown size={13} />
-                            </button>
-                            {replyAccountMenuOpen && (
-                              <div
-                                onClick={(e) => e.stopPropagation()}
-                                style={{
-                                  position: 'absolute',
-                                  top: 'calc(100% + 6px)',
-                                  left: 0,
-                                  zIndex: 45,
-                                  minWidth: 220,
-                                  borderRadius: 14,
-                                  background: '#161B22',
-                                  border: '1px solid rgba(255,255,255,0.14)',
-                                  boxShadow: '0 12px 30px rgba(0,0,0,0.55)',
-                                  padding: 6,
-                                  display: 'flex',
-                                  flexDirection: 'column',
-                                  gap: 2,
-                                }}
-                              >
-                                {savedAccounts.map((acct) => {
-                                  const isSel = acct.id === selectedReplyAcct?.id;
-                                  return (
-                                    <button
-                                      key={acct.id}
-                                      type="button"
-                                      onClick={() => {
-                                        setReplyAsAccountId(acct.id);
-                                        setReplyAccountMenuOpen(false);
-                                      }}
-                                      style={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: 9,
-                                        padding: '8px 10px',
-                                        borderRadius: 10,
-                                        border: 'none',
-                                        background: isSel ? 'rgba(16,185,129,0.14)' : 'transparent',
-                                        color: '#FFFFFF',
-                                        cursor: 'pointer',
-                                        textAlign: 'left',
-                                      }}
-                                    >
-                                      <Avatar name={acct.display_alias} avatarUrl={acct.avatar_url} size={26} />
-                                      <div style={{ minWidth: 0, flex: 1 }}>
-                                        <div style={{ fontSize: 13.5, fontWeight: 700, color: '#FFFFFF' }}>
-                                          {acct.display_alias}
-                                        </div>
-                                        <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.58)' }}>
-                                          @{acct.username}
-                                        </div>
-                                      </div>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
+                      <div style={{ position: 'relative', flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          aria-label="Switch reply account"
+                          title={savedAccounts.length > 1 ? `Replying as @${currentUserHandle || currentUserAlias} · Tap to switch` : undefined}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (savedAccounts.length > 1) setReplyAccountMenuOpen((v) => !v);
+                          }}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            padding: 0,
+                            display: 'inline-flex',
+                            cursor: savedAccounts.length > 1 ? 'pointer' : 'default',
+                          }}
+                        >
+                          <Avatar name={currentUserAlias} avatarUrl={currentUserAvatar} size={38} />
+                        </button>
+                        {replyAccountMenuOpen && savedAccounts.length > 1 && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            style={{
+                              position: 'absolute',
+                              top: 'calc(100% + 6px)',
+                              left: 0,
+                              zIndex: 45,
+                              minWidth: 220,
+                              borderRadius: 14,
+                              background: 'var(--bg-canvas)',
+                              border: '1px solid var(--border-strong, var(--border-hairline))',
+                              boxShadow: '0 12px 30px rgba(0,0,0,0.22)',
+                              padding: 6,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 2,
+                            }}
+                          >
+                            {savedAccounts.map((acct) => {
+                              const isSel = acct.id === selectedReplyAcct?.id;
+                              return (
+                                <button
+                                  key={acct.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setReplyAsAccountId(acct.id);
+                                    setReplyAccountMenuOpen(false);
+                                  }}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 9,
+                                    padding: '8px 10px',
+                                    borderRadius: 10,
+                                    border: 'none',
+                                    background: isSel ? 'var(--safe-emerald-bg)' : 'transparent',
+                                    color: 'var(--ink-primary)',
+                                    cursor: 'pointer',
+                                    textAlign: 'left',
+                                  }}
+                                >
+                                  <Avatar name={acct.display_alias} avatarUrl={acct.avatar_url} size={26} />
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--ink-primary)' }}>
+                                      {acct.display_alias}
+                                    </div>
+                                    <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+                                      @{acct.username}
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
                           </div>
                         )}
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
                         <textarea
                           autoFocus
                           rows={6}
@@ -1914,17 +2052,200 @@ export function PostMediaGrid({
                             background: 'transparent',
                             border: 'none',
                             outline: 'none',
-                            color: '#FFFFFF',
+                            color: 'var(--ink-primary)',
                             fontSize: 16,
                             lineHeight: 1.5,
                             resize: 'none',
                             fontFamily: 'inherit',
                           }}
                         />
+                        {replyScheduledFor && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10 }}>
+                            <button
+                              type="button"
+                              onClick={() => setShowReplyScheduleSheet(true)}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                padding: '5px 12px',
+                                borderRadius: 999,
+                                border: '1px solid var(--border-hairline)',
+                                background: 'var(--safe-emerald-bg)',
+                                color: 'var(--safe-emerald)',
+                                fontSize: 12.5,
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <CalendarClock size={14} />
+                              <span>
+                                Scheduled for{' '}
+                                {new Date(replyScheduledFor).toLocaleString([], {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Clear schedule"
+                              onClick={() => {
+                                setReplyScheduledFor(null);
+                                setReplyRepeatRule('once');
+                              }}
+                              style={{
+                                width: 24,
+                                height: 24,
+                                borderRadius: '50%',
+                                border: 'none',
+                                background: 'var(--bg-subtle)',
+                                color: 'var(--ink-secondary)',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <X size={13} />
+                            </button>
+                          </div>
+                        )}
+                        {showReplyPollBuilder && (
+                          <div
+                            style={{
+                              marginTop: 12,
+                              background: 'var(--bg-subtle)',
+                              border: '1px solid var(--border-hairline)',
+                              borderRadius: 14,
+                              padding: '10px 12px',
+                            }}
+                          >
+                            <div className="row-between" style={{ marginBottom: 8 }}>
+                              <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink-primary)' }}>
+                                Reply Poll
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowReplyPollBuilder(false);
+                                  setReplyPollOptions(['', '']);
+                                  setReplyPollDuration(24);
+                                }}
+                                style={{
+                                  border: 'none',
+                                  background: 'transparent',
+                                  color: 'var(--ink-secondary)',
+                                  fontSize: 12.5,
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                              {replyPollOptions.map((opt, idx) => (
+                                <div key={`fs-poll-opt-${idx}`} className="row" style={{ gap: 6 }}>
+                                  <input
+                                    type="text"
+                                    maxLength={80}
+                                    placeholder={`Choice ${idx + 1}`}
+                                    value={opt}
+                                    onChange={(e) => {
+                                      const next = [...replyPollOptions];
+                                      next[idx] = e.target.value;
+                                      setReplyPollOptions(next);
+                                    }}
+                                    style={{
+                                      flex: 1,
+                                      height: 36,
+                                      borderRadius: 10,
+                                      border: '1px solid var(--border-hairline)',
+                                      background: 'var(--bg-canvas)',
+                                      color: 'var(--ink-primary)',
+                                      padding: '0 10px',
+                                      fontSize: 14,
+                                      outline: 'none',
+                                    }}
+                                  />
+                                  {replyPollOptions.length > 2 && (
+                                    <button
+                                      type="button"
+                                      aria-label={`Remove choice ${idx + 1}`}
+                                      onClick={() => setReplyPollOptions((prev) => prev.filter((_, i) => i !== idx))}
+                                      style={{
+                                        width: 28,
+                                        height: 28,
+                                        borderRadius: '50%',
+                                        border: 'none',
+                                        background: 'transparent',
+                                        color: 'var(--ink-secondary)',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      <X size={14} />
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                            <div className="row-between" style={{ marginTop: 8 }}>
+                              {replyPollOptions.length < 4 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setReplyPollOptions((prev) => [...prev, ''])}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                    border: 'none',
+                                    background: 'transparent',
+                                    color: 'var(--safe-emerald)',
+                                    fontSize: 13,
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                    padding: 0,
+                                  }}
+                                >
+                                  <Plus size={14} />
+                                  <span>Add choice</span>
+                                </button>
+                              ) : (
+                                <span />
+                              )}
+                              <select
+                                aria-label="Poll duration"
+                                value={replyPollDuration}
+                                onChange={(e) => setReplyPollDuration(Number(e.target.value))}
+                                style={{
+                                  height: 30,
+                                  borderRadius: 8,
+                                  border: '1px solid var(--border-hairline)',
+                                  background: 'var(--bg-canvas)',
+                                  color: 'var(--ink-primary)',
+                                  fontSize: 12.5,
+                                  padding: '0 8px',
+                                }}
+                              >
+                                <option value={1}>1 hour</option>
+                                <option value={6}>6 hours</option>
+                                <option value={24}>1 day</option>
+                                <option value={72}>3 days</option>
+                                <option value={168}>7 days</option>
+                              </select>
+                            </div>
+                          </div>
+                        )}
                         {replyMedia.length > 0 && (
                           <div style={{ display: 'grid', gridTemplateColumns: replyMedia.length > 1 ? 'repeat(2, 1fr)' : '1fr', gap: 8, marginTop: 10 }}>
                             {replyMedia.map((m, mIdx) => (
-                              <div key={`fs-m-${mIdx}`} style={{ position: 'relative', borderRadius: 14, overflow: 'hidden', border: '1px solid rgba(255,255,255,0.14)', maxHeight: 200 }}>
+                              <div key={`fs-m-${mIdx}`} style={{ position: 'relative', borderRadius: 14, overflow: 'hidden', border: '1px solid var(--border-hairline)', maxHeight: 200 }}>
                                 {m.type === 'video' ? (
                                   <video src={m.url} muted playsInline controls style={{ width: '100%', maxHeight: 200, objectFit: 'cover', display: 'block' }} />
                                 ) : (
@@ -1943,7 +2264,7 @@ export function PostMediaGrid({
                           </div>
                         )}
                         {replyError && (
-                          <div style={{ marginTop: 8, fontSize: 12.5, color: '#F87171' }}>{replyError}</div>
+                          <div style={{ marginTop: 8, fontSize: 12.5, color: '#EF4444' }}>{replyError}</div>
                         )}
                       </div>
                     </div>
@@ -1954,7 +2275,7 @@ export function PostMediaGrid({
                     className="row-between"
                     style={{
                       padding: '8px 14px',
-                      borderTop: '1px solid rgba(255,255,255,0.08)',
+                      borderTop: '1px solid var(--border-hairline)',
                     }}
                   >
                     <div className="row" style={{ gap: 6 }}>
@@ -1963,7 +2284,7 @@ export function PostMediaGrid({
                         aria-label="Attach image"
                         disabled={scanningReplyMedia || replyMedia.length >= 4}
                         onClick={() => replyImageInputRef.current?.click()}
-                        style={{ width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'transparent', color: '#10B981', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
+                        style={{ width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
                       >
                         <ImageIcon size={20} />
                       </button>
@@ -1972,7 +2293,7 @@ export function PostMediaGrid({
                         aria-label="Attach video"
                         disabled={scanningReplyMedia || replyMedia.length >= 4}
                         onClick={() => replyVideoInputRef.current?.click()}
-                        style={{ width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'transparent', color: '#10B981', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
+                        style={{ width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
                       >
                         <Video size={20} />
                       </button>
@@ -1981,7 +2302,7 @@ export function PostMediaGrid({
                         aria-label="Attach GIF"
                         disabled={replyMedia.length >= 4}
                         onClick={() => setShowGifPicker(true)}
-                        style={{ height: 30, padding: '0 8px', borderRadius: 8, border: '1.5px solid #10B981', background: 'transparent', color: '#10B981', fontSize: 11, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
+                        style={{ height: 30, padding: '0 8px', borderRadius: 8, border: '1.5px solid var(--safe-emerald)', background: 'transparent', color: 'var(--safe-emerald)', fontSize: 11, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
                       >
                         GIF
                       </button>
@@ -1989,14 +2310,52 @@ export function PostMediaGrid({
                         type="button"
                         aria-label="Insert emoji"
                         onClick={() => setShowEmojiPicker(true)}
-                        style={{ width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'transparent', color: '#10B981', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                        style={{ width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
                       >
                         <Smile size={20} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Add poll"
+                        onClick={() => setShowReplyPollBuilder((v) => !v)}
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: '50%',
+                          border: 'none',
+                          background: showReplyPollBuilder ? 'var(--safe-emerald)' : 'transparent',
+                          color: showReplyPollBuilder ? '#FFFFFF' : 'var(--safe-emerald)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <BarChart2 size={20} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Schedule reply"
+                        onClick={() => setShowReplyScheduleSheet(true)}
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: '50%',
+                          border: 'none',
+                          background: replyScheduledFor ? 'var(--safe-emerald)' : 'transparent',
+                          color: replyScheduledFor ? '#FFFFFF' : 'var(--safe-emerald)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <CalendarClock size={20} />
                       </button>
                     </div>
 
                     <div className="row" style={{ gap: 10 }}>
-                      <span className="tabular" style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.5)' }}>
+                      <span className="tabular" style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
                         {replyText.length}/500
                       </span>
                       {postMeta.onReply && (
@@ -2010,7 +2369,7 @@ export function PostMediaGrid({
                           style={{
                             border: 'none',
                             background: 'transparent',
-                            color: '#10B981',
+                            color: 'var(--safe-emerald)',
                             fontSize: 12.5,
                             fontWeight: 700,
                             cursor: 'pointer',
@@ -2068,6 +2427,25 @@ export function PostMediaGrid({
                 }}
                 onToast={(msg) => setReplyError(msg)}
               />
+              {showReplyScheduleSheet && (
+                <SchedulePostSheet
+                  zIndex={2300}
+                  initialScheduledFor={replyScheduledFor}
+                  initialRepeatRule={replyRepeatRule}
+                  onConfirm={({ scheduledFor, repeatRule }) => {
+                    setReplyScheduledFor(scheduledFor);
+                    setReplyRepeatRule(repeatRule);
+                    setShowReplyScheduleSheet(false);
+                    setReplyFullScreen(true);
+                  }}
+                  onClear={() => {
+                    setReplyScheduledFor(null);
+                    setReplyRepeatRule('once');
+                    setShowReplyScheduleSheet(false);
+                  }}
+                  onClose={() => setShowReplyScheduleSheet(false)}
+                />
+              )}
             </div>
           );
         })(),
