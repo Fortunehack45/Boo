@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { type CustomEmoji } from '../api';
-import { getCachedCustomEmojis, subscribeCustomEmojis } from './EmojiPickerModal';
+import { areCustomEmojisLoaded, getCachedCustomEmojis, subscribeCustomEmojis } from './EmojiPickerModal';
 import { isInternalBooUrl, normalizeExternalUrl, openExternalLink } from '../utils/externalLinks';
 
 interface RichPostTextProps {
@@ -154,13 +154,13 @@ export function RichPostText({
         if (part.startsWith(':') && part.endsWith(':') && part.length >= 4) {
           const code = part.slice(1, -1).toLowerCase();
           const em = emojiMap.get(code);
+          const sz = emojiSize || 18;
           if (em) {
             return (
               <img
                 key={idx}
                 src={em.image_url}
-                alt={part}
-                title={part}
+                alt=""
                 className="inline-custom-emoji"
                 style={
                   emojiSize
@@ -174,9 +174,39 @@ export function RichPostText({
               />
             );
           }
+          if (/^[a-z0-9_+-]{2,32}$/.test(code)) {
+            if (!areCustomEmojisLoaded()) {
+              return (
+                <span
+                  key={idx}
+                  aria-hidden="true"
+                  style={{
+                    display: 'inline-block',
+                    width: sz,
+                    height: sz,
+                    verticalAlign: -Math.max(2, Math.round(sz * 0.2)),
+                  }}
+                />
+              );
+            }
+            return null;
+          }
         }
         return <span key={idx}>{part}</span>;
       })}
     </>
   );
+}
+
+export function RichDisplayName({
+  name,
+  emojiSize = 15,
+}: {
+  name?: string | null;
+  emojiSize?: number;
+}) {
+  const text = String(name || '');
+  if (!text) return null;
+  if (!text.includes(':')) return <>{text}</>;
+  return <RichPostText text={text} emojiSize={emojiSize} />;
 }

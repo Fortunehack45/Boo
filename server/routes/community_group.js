@@ -1358,6 +1358,7 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
        LIMIT 120`,
       communityId || ''
     );
+    res.set('Cache-Control', 'public, max-age=120, stale-while-revalidate=600');
     res.json({
       emojis: rows.map((e) => ({ ...e, is_animated: Boolean(e.is_animated) })),
     });

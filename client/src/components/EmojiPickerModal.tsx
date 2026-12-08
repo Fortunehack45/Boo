@@ -37,22 +37,44 @@ interface UnicodeEmojiGroup {
 
 const EMOJI_GROUPS = emojiGroupsRaw as UnicodeEmojiGroup[];
 const RECENT_KEY = 'boo_recent_emojis_v1';
+const CUSTOM_EMOJI_CACHE_KEY = 'boo_custom_emojis_v1';
 
-let cachedEmojis: CustomEmoji[] | null = null;
+let cachedEmojis: CustomEmoji[] | null = (() => {
+  try {
+    const raw = localStorage.getItem(CUSTOM_EMOJI_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+})();
+let emojisLoadedFromServer = false;
 const listeners = new Set<(list: CustomEmoji[]) => void>();
 
 export function getCachedCustomEmojis(): CustomEmoji[] {
   return cachedEmojis || [];
 }
 
+export function areCustomEmojisLoaded(): boolean {
+  return emojisLoadedFromServer || (Array.isArray(cachedEmojis) && cachedEmojis.length > 0);
+}
+
 export async function loadCustomEmojis(force = false): Promise<CustomEmoji[]> {
-  if (cachedEmojis && !force) return cachedEmojis;
+  if (emojisLoadedFromServer && cachedEmojis && !force) return cachedEmojis;
   try {
     const res = await apiRequest<{ emojis: CustomEmoji[] }>('/api/emojis');
     cachedEmojis = res.emojis || [];
+    emojisLoadedFromServer = true;
+    try {
+      localStorage.setItem(CUSTOM_EMOJI_CACHE_KEY, JSON.stringify(cachedEmojis));
+    } catch {
+      // ignore storage quota errors
+    }
     listeners.forEach((fn) => fn(cachedEmojis!));
     return cachedEmojis;
   } catch {
+    emojisLoadedFromServer = true;
     return cachedEmojis || [];
   }
 }

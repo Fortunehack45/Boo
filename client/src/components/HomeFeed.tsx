@@ -105,8 +105,12 @@ export function HomeFeed({
         ? `/api/feed?tab=community&communityId=${encodeURIComponent(tabKey.slice('community:'.length))}`
         : `/api/feed?tab=${tabKey}`;
       const res = await apiRequest<{ posts: FeedPost[] }>(url);
-      setPostsByTab((prev) => ({ ...prev, [tabKey]: res.posts || [] }));
-      setCached(`feed:${tabKey}`, res.posts || []);
+      const nextPosts = res.posts || [];
+      setPostsByTab((prev) => ({ ...prev, [tabKey]: nextPosts }));
+      setCached(
+        `feed:${tabKey}`,
+        nextPosts.filter((p) => !p.subscribers_only && !p.original_post?.subscribers_only)
+      );
     } catch (err) {
       if (!silent) onToast(err instanceof Error ? err.message : 'Unable to load feed.', true);
     } finally {

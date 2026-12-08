@@ -32,7 +32,7 @@ import { QuotedPostEmbed } from './QuotedPostEmbed';
 import { RepostSheet } from './RepostSheet';
 import { SchedulePostSheet } from './SchedulePostSheet';
 import type { ReportTarget } from './ReportUserModal';
-import { RichPostText } from './RichPostText';
+import { RichDisplayName, RichPostText } from './RichPostText';
 import { CashtagInlineCard, extractFirstCashtag } from './CashtagInlineCard';
 import { LinkPreviewCard, stripFirstExternalUrl, useLinkPreviewActive } from './LinkPreviewCard';
 import type { SubscribeTarget } from './SubscribeModal';
@@ -185,7 +185,7 @@ function XReplyRow({
                   onOpenProfile(node.author_username);
                 }}
               >
-                {node.author_alias}
+                <RichDisplayName name={node.author_alias} emojiSize={14} />
               </button>
               {(node.author_kyc === 'VERIFIED' || node.author_org_verified) && (
                 <span style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}>
@@ -985,7 +985,9 @@ export function PostDetailView({
             </div>
             <div style={{ flex: 1, minWidth: 0, paddingBottom: 12 }}>
               <div className="row" style={{ gap: 5, flexWrap: 'nowrap', minWidth: 0, overflow: 'hidden' }}>
-                <strong style={{ fontSize: 14.5, flexShrink: 0, whiteSpace: 'nowrap' }}>{post.author_alias}</strong>
+                <strong style={{ fontSize: 14.5, flexShrink: 0, whiteSpace: 'nowrap' }}>
+                  <RichDisplayName name={post.author_alias} emojiSize={15} />
+                </strong>
                 {(post.author_kyc === 'VERIFIED' || post.author_org_verified) && (
                   <span style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}>
                     <VerifiedBadge size={13} isOrg={Boolean(post.author_org_verified)} />
@@ -1340,7 +1342,7 @@ export function PostDetailView({
                 <div style={{ minWidth: 0 }}>
                   <div className="row" style={{ gap: 5 }}>
                     <button type="button" className="author-name-btn" style={{ fontSize: 15 }} onClick={() => onOpenProfile(post.author_username)}>
-                      {post.author_alias}
+                      <RichDisplayName name={post.author_alias} emojiSize={16} />
                     </button>
                     {(post.author_kyc === 'VERIFIED' || post.author_org_verified) && (
                       <VerifiedBadge size={14} isOrg={Boolean(post.author_org_verified)} />

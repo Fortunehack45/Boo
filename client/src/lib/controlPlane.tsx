@@ -1,4 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Preferences } from '@capacitor/preferences';
 import { getStoredToken } from '../api';
 
 export interface SduiComponentItem {
@@ -156,9 +158,7 @@ const CLIENT_APP_VERSION = (import.meta.env.VITE_APP_VERSION || '1.0.0').trim();
 
 async function getNativePrefs() {
   try {
-    const { Capacitor } = await import('@capacitor/core');
     if (!Capacitor.isNativePlatform()) return null;
-    const { Preferences } = await import('@capacitor/preferences');
     return Preferences;
   } catch {
     return null;
@@ -167,7 +167,6 @@ async function getNativePrefs() {
 
 async function detectPlatform(): Promise<'android' | 'web' | 'ios'> {
   try {
-    const { Capacitor } = await import('@capacitor/core');
     const p = Capacitor.getPlatform();
     if (p === 'android') return 'android';
     if (p === 'ios') return 'ios';

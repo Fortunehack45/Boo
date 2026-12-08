@@ -38,6 +38,7 @@ import { Avatar } from './Avatar';
 import { EmojiPickerModal } from './EmojiPickerModal';
 import { GifPickerModal } from './GifPickerModal';
 import { SensitiveMediaOverlay } from './PostControlsSheets';
+import { RichDisplayName } from './RichPostText';
 import { SchedulePostSheet } from './SchedulePostSheet';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { XVideoPlayer } from './XVideoPlayer';
@@ -1174,7 +1175,7 @@ export function PostMediaGrid({
                           <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
                             <div className="row" style={{ gap: 4 }}>
                               <strong style={{ fontSize: 14.5, color: '#FFFFFF', letterSpacing: '-0.01em' }}>
-                                {postMeta.author_alias}
+                                <RichDisplayName name={postMeta.author_alias} emojiSize={15} />
                               </strong>
                               {(postMeta.author_kyc === 'VERIFIED' || postMeta.author_org_verified) && (
                                 <VerifiedBadge
@@ -1921,7 +1922,9 @@ export function PostMediaGrid({
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
-                              <strong style={{ fontSize: 14.5, color: 'var(--ink-primary)' }}>{postMeta.author_alias}</strong>
+                              <strong style={{ fontSize: 14.5, color: 'var(--ink-primary)' }}>
+                                <RichDisplayName name={postMeta.author_alias} emojiSize={15} />
+                              </strong>
                               {(postMeta.author_kyc === 'VERIFIED' || postMeta.author_org_verified) && (
                                 <VerifiedBadge isOrg={Boolean(postMeta.author_org_verified)} size={14} />
                               )}

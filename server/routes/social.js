@@ -2420,7 +2420,15 @@ export function registerSocialRoutes(app, db, requireAuth) {
   }).optional();
 
   const updateProfileSchema = z.object({
-    displayAlias: z.string().trim().min(2, 'Display name must be 2–15 characters').max(15, 'Display name must be at most 15 characters').optional(),
+    displayAlias: z
+      .string()
+      .trim()
+      .max(80, 'Display name is too long')
+      .refine((v) => {
+        const visible = v.replace(/:[a-z0-9_+-]{2,32}:/gi, 'X');
+        return visible.length >= 2 && visible.length <= 20;
+      }, 'Display name must be 2–20 characters')
+      .optional(),
     username: z.string().regex(USERNAME_REGEX, 'Username must be 3-15 lowercase letters, numbers, or underscores').optional(),
     bio: z.string().max(300).optional(),
     location: z.string().max(80).optional(),
@@ -2579,7 +2587,6 @@ export function registerSocialRoutes(app, db, requireAuth) {
     'Mumbai, India', 'Bengaluru, India', 'Melbourne, Australia', 'Brisbane, Australia',
     'São Paulo, Brazil', 'Rio de Janeiro, Brazil', 'Mexico City, Mexico',
     'Buenos Aires, Argentina', 'Bogotá, Colombia', 'Kingston, Jamaica',
-    'Earth', 'Worldwide', 'Everywhere',
   ];
   const locSearchCache = new Map();
 

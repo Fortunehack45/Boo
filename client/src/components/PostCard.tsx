@@ -12,7 +12,7 @@ import { PostDisclosureBar } from './PostControlsSheets';
 import { QuotedPostEmbed } from './QuotedPostEmbed';
 import { RepostSheet } from './RepostSheet';
 import type { ReportTarget } from './ReportUserModal';
-import { RichPostText } from './RichPostText';
+import { RichDisplayName, RichPostText } from './RichPostText';
 import type { SubscribeTarget } from './SubscribeModal';
 import { XVideoPlayer } from './XVideoPlayer';
 
@@ -306,7 +306,7 @@ export function PostCard({
                   onOpenProfile(display.author_username);
                 }}
               >
-                {display.author_alias}
+                <RichDisplayName name={display.author_alias} emojiSize={15} />
               </button>
               {(display.author_kyc === 'VERIFIED' || display.author_org_verified) && (
                 <VerifiedBadge size={14} isOrg={Boolean(display.author_org_verified)} />

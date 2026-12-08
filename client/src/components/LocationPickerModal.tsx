@@ -65,8 +65,6 @@ const INSTANT_WORLD_LOCATIONS = [
   'Melbourne, Australia',
   'São Paulo, Brazil',
   'Mexico City, Mexico',
-  'Earth',
-  'Worldwide',
 ];
 
 export function LocationPickerModal({

@@ -1,3 +1,5 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Preferences } from '@capacitor/preferences';
 import { scanForOrgAvatars } from './avatarShapes';
 export interface User {
   id: string;
@@ -57,21 +59,27 @@ export interface AffiliateMember {
 
 const memoryCache = new Map<string, { data: unknown; ts: number }>();
 
+function scopedCacheKey(key: string): string {
+  const uid = getAuthState()?.activeUserId || 'anon';
+  return `${uid}:${key}`;
+}
+
 export function getCached<T>(key: string, maxAgeMs = 15 * 60_000): T | null {
-  const entry = memoryCache.get(key);
+  const fullKey = scopedCacheKey(key);
+  const entry = memoryCache.get(fullKey);
   if (entry) {
     if (Date.now() - entry.ts <= maxAgeMs) return entry.data as T;
-    memoryCache.delete(key);
+    memoryCache.delete(fullKey);
   }
   try {
-    const raw = localStorage.getItem(`boo_cache:${key}`);
+    const raw = localStorage.getItem(`boo_cache:${fullKey}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { data: T; ts: number };
     if (!parsed || Date.now() - parsed.ts > maxAgeMs) {
-      localStorage.removeItem(`boo_cache:${key}`);
+      localStorage.removeItem(`boo_cache:${fullKey}`);
       return null;
     }
-    memoryCache.set(key, parsed);
+    memoryCache.set(fullKey, parsed);
     return parsed.data;
   } catch {
     return null;
@@ -79,12 +87,13 @@ export function getCached<T>(key: string, maxAgeMs = 15 * 60_000): T | null {
 }
 
 export function setCached(key: string, data: unknown): void {
+  const fullKey = scopedCacheKey(key);
   const entry = { data, ts: Date.now() };
-  memoryCache.set(key, entry);
+  memoryCache.set(fullKey, entry);
   try {
     const json = JSON.stringify(entry);
     if (json.length <= 260_000) {
-      localStorage.setItem(`boo_cache:${key}`, json);
+      localStorage.setItem(`boo_cache:${fullKey}`, json);
     }
   } catch {
     // ignore quota errors
@@ -795,7 +804,6 @@ function getNativeSecureStorage(): Promise<BooSecureStoragePluginInterface | nul
   if (!cachedSecureStoragePromise) {
     cachedSecureStoragePromise = (async () => {
       try {
-        const { Capacitor, registerPlugin } = await import('@capacitor/core');
         if (!Capacitor.isNativePlatform()) return null;
         const raw = registerPlugin<BooSecureStoragePluginInterface>('BooSecureStorage');
         // Wrap the Capacitor Proxy in a plain object so Promise resolution never invokes raw.then()
@@ -817,9 +825,7 @@ function getNativeSecureStorage(): Promise<BooSecureStoragePluginInterface | nul
 
 async function getLegacyNativePrefs() {
   try {
-    const { Capacitor } = await import('@capacitor/core');
     if (!Capacitor.isNativePlatform()) return null;
-    const { Preferences } = await import('@capacitor/preferences');
     return {
       get: (opts: { key: string }) => Preferences.get(opts),
       remove: (opts: { key: string }) => Preferences.remove(opts),

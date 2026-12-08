@@ -85,7 +85,7 @@ function toPgPlaceholders(sql) {
 
 export function createPostgresAdapter(connectionString) {
   const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
-  const maxConns = Number(process.env.PG_POOL_MAX || (isServerless ? 2 : 10));
+  const maxConns = Number(process.env.PG_POOL_MAX || (isServerless ? 6 : 12));
 
   // Reuse a single pool per Node process to avoid leaking connections across module reloads
   const poolKey = '__booPgPool';
@@ -98,8 +98,8 @@ export function createPostgresAdapter(connectionString) {
         : { rejectUnauthorized: false },
       max: maxConns,
       min: 0,
-      idleTimeoutMillis: isServerless ? 5000 : 20000,
-      connectionTimeoutMillis: 8000,
+      idleTimeoutMillis: isServerless ? 15000 : 20000,
+      connectionTimeoutMillis: 5000,
       allowExitOnIdle: true,
     });
     pool.on('error', () => {

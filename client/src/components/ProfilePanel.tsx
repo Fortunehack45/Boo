@@ -33,6 +33,7 @@ import {
   Search,
   Share2,
   SlidersHorizontal,
+  Smile,
   UserCheck,
   UserPlus,
   Users,
@@ -45,12 +46,13 @@ import { apiRequest, formatCompactNumber, formatRelativeTime, getCached, getPubl
 import { analyzeAndPrepareImage, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar, BANNER_PRESETS, getBannerStyle } from './Avatar';
 import { Dropdown } from './Dropdown';
+import { EmojiPickerModal } from './EmojiPickerModal';
 import { ImageEditorModal } from './ImageEditorModal';
 import { PostCard } from './PostCard';
 import { ProfileComposeModal } from './ProfileComposeModal';
 import { PullToRefresh } from './PullToRefresh';
 import type { ReportTarget } from './ReportUserModal';
-import { RichPostText } from './RichPostText';
+import { RichDisplayName, RichPostText } from './RichPostText';
 import type { SubscribeTarget } from './SubscribeModal';
 import { SwipePager } from './SwipePager';
 import { UsernameHistoryPage } from './UsernameHistoryPage';
@@ -122,6 +124,7 @@ export function ProfilePanel({
 
   const [editing, setEditing] = useState(false);
   const [editAlias, setEditAlias] = useState('');
+  const [aliasEmojiOpen, setAliasEmojiOpen] = useState(false);
   const [editUsername, setEditUsername] = useState('');
   const [editBio, setEditBio] = useState('');
   const [editLocation, setEditLocation] = useState('');
@@ -235,7 +238,12 @@ export function ProfilePanel({
     try {
       const res = await apiRequest<FullProfileResponse>(`/api/users/${encodeURIComponent(profileIdentifier)}/profile`);
       setData(res);
-      setCached(`profile:${profileIdentifier}`, res);
+      setCached(`profile:${profileIdentifier}`, {
+        ...res,
+        posts: (res.posts || []).filter((p) => !p.subscribers_only && !p.original_post?.subscribers_only),
+        reposts: (res.reposts || []).filter((p) => !p.subscribers_only && !p.original_post?.subscribers_only),
+        collabs: (res.collabs || []).filter((p) => !p.subscribers_only && !p.original_post?.subscribers_only),
+      });
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to load profile.', true);
     } finally {
@@ -1158,7 +1166,7 @@ export function ProfilePanel({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {profile.display_alias?.trim() || profile.username}
+                <RichDisplayName name={profile.display_alias?.trim() || profile.username} emojiSize={15} />
               </span>
               {(profile.kyc_status === 'VERIFIED' || profile.org_verified) && (
                 <VerifiedBadge size={14} isOrg={Boolean(profile.org_verified)} />
@@ -1665,7 +1673,9 @@ export function ProfilePanel({
 
         {/* Name, @username & Verification */}
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-          <h1 ref={nameRef} style={{ fontSize: 21, fontWeight: 700 }}>{profile.display_alias}</h1>
+          <h1 ref={nameRef} style={{ fontSize: 21, fontWeight: 700 }}>
+            <RichDisplayName name={profile.display_alias} emojiSize={20} />
+          </h1>
           {profile.kyc_status === 'VERIFIED' || profile.org_verified ? (
             <button
               type="button"
@@ -2567,19 +2577,42 @@ export function ProfilePanel({
                         Name
                       </label>
                       <span className="muted tabular" style={{ fontSize: 12 }}>
-                        {editAlias.length}/15
+                        {editAlias.replace(/:[a-z0-9_+-]{2,32}:/gi, 'X').length}/20
                       </span>
                     </div>
-                    <input
-                      id="edit-alias"
-                      className="input"
-                      minLength={2}
-                      maxLength={15}
-                      style={{ height: 46, fontSize: 15.5, padding: '0 14px', borderRadius: 10 }}
-                      value={editAlias}
-                      onChange={(e) => setEditAlias(e.target.value.slice(0, 15))}
-                      required
-                    />
+                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                      <input
+                        id="edit-alias"
+                        className="input"
+                        minLength={2}
+                        maxLength={80}
+                        style={{ height: 46, fontSize: 15.5, padding: '0 44px 0 14px', borderRadius: 10, width: '100%' }}
+                        value={editAlias}
+                        onChange={(e) => setEditAlias(e.target.value.slice(0, 80))}
+                        required
+                      />
+                      <button
+                        type="button"
+                        aria-label="Add emoji to name"
+                        onClick={() => setAliasEmojiOpen(true)}
+                        style={{
+                          position: 'absolute',
+                          right: 8,
+                          width: 32,
+                          height: 32,
+                          borderRadius: '50%',
+                          border: 'none',
+                          background: 'transparent',
+                          color: 'var(--safe-emerald)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <Smile size={18} />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="field" style={{ gap: 6 }}>
@@ -2968,6 +3001,20 @@ export function ProfilePanel({
         </div>,
         document.body
       )}
+
+      <EmojiPickerModal
+        open={aliasEmojiOpen}
+        zIndex={2300}
+        currentUserId={currentUser.id}
+        onClose={() => setAliasEmojiOpen(false)}
+        onSelect={(token) => {
+          setEditAlias((prev) => {
+            const next = `${prev}${token}`;
+            return next.length <= 80 ? next : prev;
+          });
+        }}
+        onToast={(msg) => onToast(msg, true)}
+      />
     </div>
     </PullToRefresh>
   );

@@ -29,7 +29,7 @@ import { EmojiPickerModal } from './EmojiPickerModal';
 import { GifPickerModal } from './GifPickerModal';
 import { PollCard } from './PollCard';
 import { PostMediaGrid } from './PostMediaGrid';
-import { RichPostText } from './RichPostText';
+import { RichDisplayName, RichPostText } from './RichPostText';
 import { SchedulePostSheet } from './SchedulePostSheet';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import {
@@ -188,7 +188,7 @@ export function ReelsView({
   const [studioResult, setStudioResult] = useState<VideoStudioResult | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
-  const commentInputRef = useRef<HTMLInputElement | null>(null);
+  const commentInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -517,8 +517,8 @@ export function ReelsView({
     }
   }
 
-  async function handleSubmitComment(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleSubmitComment(e?: React.FormEvent) {
+    e?.preventDefault();
     const cleanPollOpts = showCommentPollBuilder
       ? commentPollOptions.map((o) => o.trim()).filter(Boolean)
       : [];
@@ -1840,7 +1840,7 @@ export function ReelsView({
                                   cursor: 'pointer',
                                 }}
                               >
-                                {c.author_alias || `@${c.author_username}`}
+                                <RichDisplayName name={c.author_alias || `@${c.author_username}`} emojiSize={13} />
                                 {(c.author_kyc === 'VERIFIED' || c.author_org_verified) && (
                                   <VerifiedBadge size={12} isOrg={Boolean(c.author_org_verified)} />
                                 )}
@@ -1991,8 +1991,7 @@ export function ReelsView({
               </div>
 
               {/* Theme-Aware Native Bottom Composer */}
-              <form
-                onSubmit={handleSubmitComment}
+              <div
                 style={{
                   padding: '10px 14px calc(10px + var(--safe-bottom, 0px))',
                   borderTop: '1px solid var(--border-hairline)',
@@ -2330,29 +2329,53 @@ export function ReelsView({
                     )}
                   </div>
 
-                  <input
+                  <textarea
                     ref={commentInputRef}
-                    type="text"
+                    rows={1}
+                    name="boo-reel-comment"
+                    autoComplete="off"
+                    autoCorrect="on"
+                    spellCheck
+                    data-form-type="other"
+                    data-lpignore="true"
+                    enterKeyHint="send"
                     value={commentText}
-                    onChange={(e) => setCommentText(e.target.value)}
+                    onChange={(e) => {
+                      const el = e.currentTarget;
+                      el.style.height = 'auto';
+                      el.style.height = `${Math.min(96, Math.max(38, el.scrollHeight))}px`;
+                      setCommentText(el.value);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void handleSubmitComment();
+                      }
+                    }}
                     placeholder={replyTo ? `Reply to @${replyTo.author_username}...` : 'Add a comment...'}
                     style={{
                       flex: 1,
-                      height: 38,
-                      borderRadius: 999,
+                      minHeight: 38,
+                      maxHeight: 96,
+                      borderRadius: 20,
                       border: 'none',
                       outline: 'none',
                       background: 'var(--bg-subtle)',
                       color: 'var(--ink-primary)',
-                      padding: '0 14px',
+                      padding: '9px 14px',
                       fontSize: 14,
+                      lineHeight: 1.35,
+                      resize: 'none',
+                      fontFamily: 'inherit',
+                      overflowY: 'auto',
                     }}
                   />
 
                   <button
-                    type="submit"
+                    type="button"
                     aria-label={commentScheduledFor ? 'Schedule comment' : 'Post comment'}
                     disabled={!canSubmitComment}
+                    onClick={() => void handleSubmitComment()}
                     style={{
                       width: 36,
                       height: 36,
@@ -2372,25 +2395,59 @@ export function ReelsView({
                   </button>
                 </div>
 
-                {/* Compact Media / GIF / Emoji / Poll / Schedule Bar */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingLeft: 40 }}>
+                {/* Clean, Evenly Spaced Action Toolbar */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingLeft: 40,
+                    paddingRight: 4,
+                    maxWidth: 280,
+                    gap: 4,
+                  }}
+                >
                   <button
                     type="button"
                     aria-label="Attach photo"
                     disabled={scanningCommentMedia || commentMedia.length >= 4}
                     onClick={() => commentImageInputRef.current?.click()}
-                    style={{ width: 28, height: 28, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: commentMedia.length >= 4 ? 0.4 : 1 }}
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: '50%',
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--safe-emerald)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      opacity: commentMedia.length >= 4 ? 0.4 : 1,
+                    }}
                   >
-                    <ImageIcon size={16} />
+                    <ImageIcon size={18} />
                   </button>
                   <button
                     type="button"
                     aria-label="Attach video"
                     disabled={scanningCommentMedia || commentMedia.length >= 4}
                     onClick={() => commentVideoInputRef.current?.click()}
-                    style={{ width: 28, height: 28, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: commentMedia.length >= 4 ? 0.4 : 1 }}
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: '50%',
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--safe-emerald)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      opacity: commentMedia.length >= 4 ? 0.4 : 1,
+                    }}
                   >
-                    <Video size={16} />
+                    <Video size={18} />
                   </button>
                   <button
                     type="button"
@@ -2398,13 +2455,13 @@ export function ReelsView({
                     disabled={commentMedia.length >= 4}
                     onClick={() => setShowCommentGifPicker(true)}
                     style={{
-                      height: 22,
-                      padding: '0 6px',
+                      height: 24,
+                      padding: '0 8px',
                       borderRadius: 6,
-                      border: '1.5px solid var(--safe-emerald)',
-                      background: 'transparent',
-                      color: 'var(--safe-emerald)',
-                      fontSize: 10,
+                      border: 'none',
+                      background: showCommentGifPicker ? 'var(--safe-emerald)' : 'var(--bg-subtle)',
+                      color: showCommentGifPicker ? '#fff' : 'var(--safe-emerald)',
+                      fontSize: 10.5,
                       fontWeight: 800,
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -2419,17 +2476,28 @@ export function ReelsView({
                     type="button"
                     aria-label="Insert emoji"
                     onClick={() => setShowCommentEmojiPicker(true)}
-                    style={{ width: 28, height: 28, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--safe-emerald)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: '50%',
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--safe-emerald)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                    }}
                   >
-                    <Smile size={16} />
+                    <Smile size={18} />
                   </button>
                   <button
                     type="button"
                     aria-label="Add poll"
                     onClick={() => setShowCommentPollBuilder((v) => !v)}
                     style={{
-                      width: 28,
-                      height: 28,
+                      width: 32,
+                      height: 32,
                       borderRadius: 8,
                       border: 'none',
                       background: showCommentPollBuilder ? 'var(--safe-emerald)' : 'transparent',
@@ -2440,15 +2508,15 @@ export function ReelsView({
                       cursor: 'pointer',
                     }}
                   >
-                    <BarChart2 size={16} />
+                    <BarChart2 size={18} />
                   </button>
                   <button
                     type="button"
                     aria-label="Schedule comment"
                     onClick={() => setShowCommentScheduleSheet(true)}
                     style={{
-                      width: 28,
-                      height: 28,
+                      width: 32,
+                      height: 32,
                       borderRadius: 8,
                       border: 'none',
                       background: commentScheduledFor ? 'var(--safe-emerald)' : 'transparent',
@@ -2459,7 +2527,7 @@ export function ReelsView({
                       cursor: 'pointer',
                     }}
                   >
-                    <CalendarClock size={16} />
+                    <CalendarClock size={18} />
                   </button>
                 </div>
 
@@ -2484,7 +2552,7 @@ export function ReelsView({
                     e.target.value = '';
                   }}
                 />
-              </form>
+              </div>
             </div>
 
             <GifPickerModal

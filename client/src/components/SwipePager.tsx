@@ -118,24 +118,31 @@ export function SwipePager({ activeIndex, onChangeIndex, children, disabled = fa
       <div
         style={{
           display: 'flex',
+          alignItems: 'flex-start',
           width: '100%',
           transform: trackTransform,
           transition: isDragging ? 'none' : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
           willChange: 'transform',
         }}
       >
-        {children.map((child, idx) => (
-          <div
-            key={idx}
-            style={{
-              flex: '0 0 100%',
-              width: '100%',
-              minWidth: 0,
-            }}
-          >
-            {child}
-          </div>
-        ))}
+        {children.map((child, idx) => {
+          const isActive = idx === safeIndex;
+          return (
+            <div
+              key={idx}
+              style={{
+                flex: '0 0 100%',
+                width: '100%',
+                minWidth: 0,
+                ...(!isActive && !isDragging
+                  ? { height: 0, overflow: 'hidden', pointerEvents: 'none' }
+                  : {}),
+              }}
+            >
+              {child}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

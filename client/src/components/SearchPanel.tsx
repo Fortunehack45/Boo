@@ -106,7 +106,6 @@ const NG_LOCATION_OPTIONS = [
   { value: 'Paris', label: 'Paris, France' },
   { value: 'Accra', label: 'Accra, Ghana' },
   { value: 'Nairobi', label: 'Nairobi, Kenya' },
-  { value: 'Earth', label: 'Earth' },
 ];
 
 interface TrendingHashtagItem {
