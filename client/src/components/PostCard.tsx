@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BarChart2, Bookmark, Edit3, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Pin, Repeat2, Share2, Trash2, Users, Video, X } from 'lucide-react';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
-import { apiRequest, formatCompactNumber, formatRelativeTime, type FeedPost, type PostMediaItem } from '../api';
+import { apiRequest, formatCompactNumber, formatRelativeTime, getSavedAccounts, type FeedPost, type PostMediaItem } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
 import { CashtagInlineCard, extractFirstCashtag } from './CashtagInlineCard';
@@ -944,7 +944,11 @@ export function PostCard({
                 })()
               )}
 
-              {!editing && (
+              {!editing && (() => {
+                const activeSaved = currentUserId
+                  ? getSavedAccounts().find((a) => a.id === currentUserId)
+                  : undefined;
+                return (
                 <PostMediaGrid
                   items={display.media_items}
                   fallbackUrl={display.media_url}
@@ -967,6 +971,8 @@ export function PostCard({
                     liked_by_me: post.liked_by_me,
                     reposted_by_me: post.reposted_by_me,
                     bookmarked_by_me: post.bookmarked_by_me,
+                    current_user_avatar: activeSaved?.avatar_url,
+                    current_user_alias: activeSaved?.display_alias,
                     onOpenProfile: () => onOpenProfile(display.author_username),
                     onOpenPost: () => onOpenPost(targetId),
                     onReply: () => onOpenPost(targetId),
@@ -986,7 +992,8 @@ export function PostCard({
                       : undefined,
                   }}
                 />
-              )}
+                );
+              })()}
 
               {!editing && display.poll && (
                 <PollCard postId={targetId} poll={display.poll} />
