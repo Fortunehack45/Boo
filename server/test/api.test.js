@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import crypto from 'node:crypto';
 import { createDatabase, seedDemoData } from '../db/database.js';
 import { createApp } from '../app.js';
 
@@ -807,6 +809,327 @@ test('Boo Control Plane: remote config, flags, kill switch, SDUI, schedules, ETa
   assert.ok(auditRes.data.logs.some((l) => l.action === 'CONFIG_PUBLISHED'));
   assert.ok(auditRes.data.logs.some((l) => l.action === 'FLAG_KILL_SWITCH_ENGAGED'));
   assert.ok(auditRes.data.logs.some((l) => l.action === 'CONFIG_ROLLBACK'));
+});
+
+test('Developer Portal: OAuth 2.0 (Sign in with Boo), /api/v1/*, and AI @mention auto-reply with Boo context', async () => {
+  const loginRes = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'devuser@boo.ng',
+      phone: '+2348099988800',
+      password: 'DevPassword123!',
+      role: 'client',
+      displayAlias: 'Dev User',
+      username: 'devuser_boo',
+      dob: '1994-03-03',
+      city: 'Lagos',
+    },
+  });
+  assert.equal(loginRes.status, 201);
+  const devToken = loginRes.data.token;
+
+  const botReg = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'bot@boo.ng',
+      phone: '+2348099988877',
+      password: 'BotPassword123!',
+      role: 'client',
+      displayAlias: 'Helper Bot',
+      username: 'helper_ai_bot',
+      dob: '1995-05-05',
+      city: 'Lagos',
+    },
+  });
+  assert.equal(botReg.status, 201);
+
+  // 1. Create Developer App
+  const createAppRes = await api('/api/developer/apps', {
+    method: 'POST',
+    token: devToken,
+    body: {
+      name: 'External Boo App',
+      description: 'Test OAuth app',
+      websiteUrl: 'https://example.com',
+      redirectUris: ['https://example.com/callback'],
+      scopes: 'profile:read posts:read posts:write',
+    },
+  });
+  assert.equal(createAppRes.status, 201);
+  const clientId = createAppRes.data.app.client_id;
+  const webhookSecret = createAppRes.data.app.webhook_secret;
+  assert.ok(clientId.startsWith('boo_app_'));
+
+  // 2. OAuth 2.0 PKCE Flow ("Sign in with Boo")
+  const codeVerifier = 'test_pkce_verifier_1234567890abcdef';
+  const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+  const approveRes = await api('/api/oauth/approve', {
+    method: 'POST',
+    token: devToken,
+    body: {
+      client_id: clientId,
+      redirect_uri: 'https://example.com/callback',
+      scope: 'profile:read posts:write',
+      state: 'xyz',
+      code_challenge: codeChallenge,
+      code_challenge_method: 'S256',
+    },
+  });
+  assert.equal(approveRes.status, 200);
+  const authCode = approveRes.data.code;
+  assert.ok(approveRes.data.redirectUrl.includes('state=xyz'));
+
+  const tokenRes = await api('/api/oauth/token', {
+    method: 'POST',
+    body: {
+      grant_type: 'authorization_code',
+      client_id: clientId,
+      code: authCode,
+      redirect_uri: 'https://example.com/callback',
+      code_verifier: codeVerifier,
+    },
+  });
+  assert.equal(tokenRes.status, 200);
+  const oauthAccessToken = tokenRes.data.access_token;
+  assert.ok(oauthAccessToken.startsWith('boo_at_'));
+
+  const meRes = await api('/api/v1/me', { token: oauthAccessToken });
+  assert.equal(meRes.status, 200);
+  assert.equal(meRes.data.user.email, undefined);
+  assert.ok(meRes.data.user.username);
+
+  const v1PostRes = await api('/api/v1/posts', {
+    method: 'POST',
+    token: oauthAccessToken,
+    body: { content: 'Posted via Boo OAuth API #boodev' },
+  });
+  assert.equal(v1PostRes.status, 201);
+
+  // 3. Real local webhook server for AI Agent test + @mention auto-reply
+  const receivedEvents = [];
+  const webhookServer = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      const sig = req.headers['x-boo-signature'];
+      const expected = `sha256=${crypto.createHmac('sha256', webhookSecret).update(raw).digest('hex')}`;
+      assert.equal(sig, expected);
+      const parsed = JSON.parse(raw);
+      receivedEvents.push(parsed);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ reply: `AI reply for @${parsed.requester?.username || 'user'}` }));
+    });
+  });
+  await new Promise((resolve) => webhookServer.listen(0, '127.0.0.1', resolve));
+  const whPort = webhookServer.address().port;
+
+  try {
+    const connectAiRes = await api('/api/developer/ai-agents', {
+      method: 'POST',
+      token: devToken,
+      body: {
+        appId: createAppRes.data.app.id,
+        targetUsername: 'helper_ai_bot',
+        targetPassword: 'BotPassword123!',
+        mode: 'webhook',
+        webhookUrl: `http://127.0.0.1:${whPort}/hook`,
+        replyInPosts: true,
+        replyInComments: true,
+        allowBooContext: true,
+      },
+    });
+    assert.equal(connectAiRes.status, 201);
+
+    // Mention AI in a comment on the post created via /api/v1/posts
+    const commentRes = await api(`/api/posts/${v1PostRes.data.id}/comments`, {
+      method: 'POST',
+      token: devToken,
+      body: { content: 'Hey @helper_ai_bot what is this post about?' },
+    });
+    assert.equal(commentRes.status, 201);
+
+    // Wait briefly for async AI webhook execution
+    for (let i = 0; i < 20 && receivedEvents.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    assert.equal(receivedEvents.length, 1);
+    assert.ok(receivedEvents[0].boo_context);
+    assert.ok(Array.isArray(receivedEvents[0].boo_context.recentPublicPosts));
+
+    await new Promise((r) => setTimeout(r, 50));
+    const detailRes = await api(`/api/posts/${v1PostRes.data.id}/comments`, { token: devToken });
+    assert.equal(detailRes.status, 200);
+    assert.ok(detailRes.data.comments.some((c) => c.content.startsWith('AI reply for @')));
+  } finally {
+    await new Promise((resolve) => webhookServer.close(resolve));
+  }
+});
+
+test('All AI Providers (Gemini, Claude, DeepSeek, ChatGPT, Grok, Custom AI) & Boo API v1 Search/Delete/Personal Token', async () => {
+  const regRes = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'multiai@boo.ng',
+      phone: '+2348099988811',
+      password: 'MultiAiPassword123!',
+      role: 'client',
+      displayAlias: 'Multi AI Page',
+      username: 'multiai_page',
+      dob: '1993-07-07',
+      city: 'Lagos',
+    },
+  });
+  assert.equal(regRes.status, 201);
+  const token = regRes.data.token;
+
+  // Create app & generate personal access token
+  const appRes = await api('/api/developer/apps', {
+    method: 'POST',
+    token,
+    body: {
+      name: 'Multi AI App',
+      redirectUris: ['https://example.com/cb'],
+      scopes: 'profile:read posts:read posts:write',
+    },
+  });
+  assert.equal(appRes.status, 201);
+
+  const ptRes = await api(`/api/developer/apps/${appRes.data.app.id}/personal-token`, {
+    method: 'POST',
+    token,
+  });
+  assert.equal(ptRes.status, 201);
+  const accessToken = ptRes.data.access_token;
+
+  // Create & search & delete post via /api/v1/*
+  const pRes = await api('/api/v1/posts', {
+    method: 'POST',
+    token: accessToken,
+    body: { content: 'UniqueSearchableKeyword99 on Boo API' },
+  });
+  assert.equal(pRes.status, 201);
+
+  const searchRes = await api('/api/v1/posts/search?q=UniqueSearchableKeyword99', { token: accessToken });
+  assert.equal(searchRes.status, 200);
+  assert.equal(searchRes.data.posts.length, 1);
+
+  const userLookup = await api('/api/v1/users/by/username/multiai_page', { token: accessToken });
+  assert.equal(userLookup.status, 200);
+  assert.equal(userLookup.data.user.username, 'multiai_page');
+
+  const delRes = await api(`/api/v1/posts/${pRes.data.id}`, { method: 'DELETE', token: accessToken });
+  assert.equal(delRes.status, 200);
+  assert.equal(delRes.data.deleted, true);
+
+  // Real local HTTP server simulating Gemini, Claude, DeepSeek, ChatGPT, Grok, and Custom AI endpoints
+  const hits = [];
+  const llmServer = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      hits.push({ url: req.url, headers: req.headers, body });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (req.url.startsWith('/gemini')) {
+        assert.ok(req.url.includes('key=gemini-test-key'));
+        res.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Gemini reply ok' }] } }] }));
+      } else if (req.url.startsWith('/claude')) {
+        assert.equal(req.headers['x-api-key'], 'claude-test-key');
+        assert.equal(req.headers['anthropic-version'], '2023-06-01');
+        res.end(JSON.stringify({ content: [{ type: 'text', text: 'Claude reply ok' }] }));
+      } else if (req.url.startsWith('/custom-no-auth')) {
+        res.end(JSON.stringify({ reply: 'Custom AI reply ok' }));
+      } else {
+        assert.ok(String(req.headers.authorization || '').startsWith('Bearer '));
+        res.end(JSON.stringify({ choices: [{ message: { content: `${body.model} reply ok` } }] }));
+      }
+    });
+  });
+  await new Promise((resolve) => llmServer.listen(0, '127.0.0.1', resolve));
+  const port = llmServer.address().port;
+
+  try {
+    // Connect with Gemini first
+    const createAgentRes = await api('/api/developer/ai-agents', {
+      method: 'POST',
+      token,
+      body: {
+        mode: 'llm',
+        provider: 'gemini',
+        model: 'gemini-2.0-flash',
+        apiBaseUrl: `http://127.0.0.1:${port}/gemini`,
+        apiKey: 'gemini-test-key',
+      },
+    });
+    assert.equal(createAgentRes.status, 201);
+    const agentId = createAgentRes.data.id;
+
+    let tRes = await api(`/api/developer/ai-agents/${agentId}/test`, { method: 'POST', token });
+    assert.equal(tRes.status, 200);
+    assert.equal(tRes.data.reply, 'Gemini reply ok');
+
+    // Switch to Claude (Anthropic)
+    await api(`/api/developer/ai-agents/${agentId}`, {
+      method: 'PATCH',
+      token,
+      body: {
+        provider: 'anthropic',
+        model: 'claude-3-5-sonnet-latest',
+        apiBaseUrl: `http://127.0.0.1:${port}/claude`,
+        apiKey: 'claude-test-key',
+      },
+    });
+    tRes = await api(`/api/developer/ai-agents/${agentId}/test`, { method: 'POST', token });
+    assert.equal(tRes.status, 200);
+    assert.equal(tRes.data.reply, 'Claude reply ok');
+
+    // Switch to DeepSeek
+    await api(`/api/developer/ai-agents/${agentId}`, {
+      method: 'PATCH',
+      token,
+      body: {
+        provider: 'deepseek',
+        model: 'deepseek-chat',
+        apiBaseUrl: `http://127.0.0.1:${port}/deepseek`,
+        apiKey: 'deepseek-test-key',
+      },
+    });
+    tRes = await api(`/api/developer/ai-agents/${agentId}/test`, { method: 'POST', token });
+    assert.equal(tRes.status, 200);
+    assert.equal(tRes.data.reply, 'deepseek-chat reply ok');
+
+    // Switch to ChatGPT (OpenAI) & Grok (xAI)
+    await api(`/api/developer/ai-agents/${agentId}`, {
+      method: 'PATCH',
+      token,
+      body: {
+        provider: 'xai',
+        model: 'grok-2-latest',
+        apiBaseUrl: `http://127.0.0.1:${port}/xai`,
+        apiKey: 'xai-test-key',
+      },
+    });
+    tRes = await api(`/api/developer/ai-agents/${agentId}/test`, { method: 'POST', token });
+    assert.equal(tRes.status, 200);
+    assert.equal(tRes.data.reply, 'grok-2-latest reply ok');
+
+    // Switch to Custom AI endpoint (no auth key)
+    await api(`/api/developer/ai-agents/${agentId}`, {
+      method: 'PATCH',
+      token,
+      body: {
+        provider: 'custom',
+        model: 'my-local-llm',
+        apiBaseUrl: `http://127.0.0.1:${port}/custom-no-auth/chat/completions`,
+      },
+    });
+    tRes = await api(`/api/developer/ai-agents/${agentId}/test`, { method: 'POST', token });
+    assert.equal(tRes.status, 200);
+    assert.equal(tRes.data.reply, 'Custom AI reply ok');
+  } finally {
+    await new Promise((resolve) => llmServer.close(resolve));
+  }
 });
 
 

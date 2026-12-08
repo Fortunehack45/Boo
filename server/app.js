@@ -37,6 +37,7 @@ import { registerAdminRoutes } from './routes/admin.js';
 import { registerControlRoutes } from './routes/control.js';
 import { registerMarketRoutes } from './routes/markets.js';
 import { registerDraftsRoutes } from './routes/drafts.js';
+import { registerDeveloperRoutes } from './routes/developer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -120,11 +121,13 @@ export function createApp(db, options = {}) {
 
   const allowedOrigins = new Set([
     'http://localhost:5173',
+    'http://localhost:5174',
     'http://localhost:4173',
     'http://localhost',
     'https://localhost',
     'capacitor://localhost',
     'https://admin-five-tan-21.vercel.app',
+    ...(process.env.DEVELOPER_PORTAL_URL ? [process.env.DEVELOPER_PORTAL_URL] : []),
     ...(process.env.CLIENT_URL ? [process.env.CLIENT_URL] : []),
     ...(renderUrl ? [renderUrl] : []),
     ...(vercelUrl ? [`https://${vercelUrl}`] : []),
@@ -1256,6 +1259,9 @@ export function createApp(db, options = {}) {
 
   // Mount Drafts & Scheduled Posts API
   registerDraftsRoutes(app, db, requireAuth);
+
+  // Mount Boo Developer Portal, AI Agents, OAuth 2.0 & Public /api/v1/* API
+  registerDeveloperRoutes(app, db, { requireAuth });
 
   // Serve built React PWA directly when running on a unified Node host (e.g. Render, Railway, Fly.io)
   if (!process.env.VERCEL) {

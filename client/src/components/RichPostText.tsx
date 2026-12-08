@@ -161,6 +161,7 @@ export function RichPostText({
                 key={idx}
                 src={em.image_url}
                 alt=""
+                draggable={false}
                 className="inline-custom-emoji"
                 style={
                   emojiSize

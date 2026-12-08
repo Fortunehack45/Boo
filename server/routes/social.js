@@ -16,6 +16,7 @@ import { loadMessageReactionDetails, loadMessageReactionsMap, toggleMessageReact
 import { extractExternalLinkPreview, fetchExternalLinkPreview, fetchReaderArticle } from '../services/linkPreview.js';
 import { isPeerDmTyping, setDmTyping } from '../services/typing.js';
 import { logSecurityEvent } from '../services/securityLogger.js';
+import { processAiMentions } from '../services/aiAgentService.js';
 
 const USERNAME_REGEX = /^[a-z0-9_]{3,15}$/;
 
@@ -1050,6 +1051,15 @@ export function registerSocialRoutes(app, db, requireAuth) {
       });
     }
 
+    if (trimmedContent.includes('@')) {
+      processAiMentions(db, {
+        postId: id,
+        commentId: null,
+        content: trimmedContent,
+        requester: req.user,
+      }).catch(() => {});
+    }
+
     // Dispatch post notifications to users who turned on the bell for this author
     const postNotifSubs = await db.all(
       "SELECT subscriber_id FROM post_notification_prefs WHERE target_user_id = ? AND mode IN ('all_posts', 'posts_and_replies')",
@@ -1839,6 +1849,15 @@ export function registerSocialRoutes(app, db, requireAuth) {
           targetId: targetId,
         });
       }
+    }
+
+    if (cleanContent.includes('@')) {
+      processAiMentions(db, {
+        postId: targetId,
+        commentId: id,
+        content: cleanContent,
+        requester: req.user,
+      }).catch(() => {});
     }
 
     const created = await db.get(`

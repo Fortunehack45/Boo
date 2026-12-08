@@ -1358,13 +1358,23 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
        LIMIT 120`,
       communityId || ''
     );
-    res.set('Cache-Control', 'public, max-age=120, stale-while-revalidate=600');
+    const isPremium = isVerifiedUser(req.user);
+    const mapped = rows.map((e) => ({ ...e, is_animated: Boolean(e.is_animated) }));
+    const myEmojis = isPremium
+      ? mapped.filter((e) => e.creator_id === req.user.id)
+      : [];
+    res.set('Cache-Control', 'private, max-age=60');
     res.json({
-      emojis: rows.map((e) => ({ ...e, is_animated: Boolean(e.is_animated) })),
+      emojis: mapped,
+      myEmojis,
+      isPremium,
     });
   });
 
   app.post('/api/emojis', requireAuth, async (req, res) => {
+    if (!isVerifiedUser(req.user)) {
+      return res.status(403).json({ error: 'Custom emojis are a Verified (Premium) feature.' });
+    }
     const rawCode = String(req.body?.shortcode || '').trim().toLowerCase().replace(/^:+|:+$/g, '');
     if (!/^[a-z0-9_]{2,24}$/.test(rawCode)) {
       return res.status(400).json({ error: 'Emoji name must be 2-24 lowercase letters, numbers, or underscores.' });

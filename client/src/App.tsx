@@ -83,6 +83,7 @@ import { DraftsPanel } from './components/DraftsPanel';
 import { Dropdown } from './components/Dropdown';
 import { HoldSosButton } from './components/HoldSosButton';
 import { HomeFeed } from './components/HomeFeed';
+import { OAuthAuthorizeView } from './components/OAuthAuthorizeView';
 import { ReelsView } from './components/ReelsView';
 import { KycPanel } from './components/KycPanel';
 import { LiveTrackView } from './components/LiveTrackView';
@@ -132,6 +133,8 @@ export default function App() {
     const match = window.location.pathname.match(/^\/track\/([A-Za-z0-9_-]+)/);
     return match ? match[1] : null;
   });
+  const isOAuthAuthorize = window.location.pathname === '/oauth/authorize';
+  const [oauthForceLogin, setOauthForceLogin] = useState(false);
 
   const [authLifecycle, setAuthLifecycle] = useState<AuthLifecycleSnapshot>(() => getAuthState());
   useEffect(() => subscribeAuthState(setAuthLifecycle), []);
@@ -447,7 +450,7 @@ export default function App() {
 
   // Sync navigation state to in-app stack & browser history so phone/browser Back button navigates in-app
   useEffect(() => {
-    if (trackToken) return;
+    if (trackToken || isOAuthAuthorize) return;
     const current: NavEntry = {
       tab,
       safetySubTab,
@@ -1165,6 +1168,18 @@ export default function App() {
         </div>
       );
     }
+    if (isOAuthAuthorize && !oauthForceLogin) {
+      return (
+        <OAuthAuthorizeView
+          user={user}
+          onRequireLogin={() => {
+            setAuthScreen('login');
+            setOauthForceLogin(true);
+          }}
+        />
+      );
+    }
+
     if (authScreen === 'welcome') {
       return (
         <WelcomeSplash
@@ -1179,7 +1194,20 @@ export default function App() {
         onBackToWelcome={() => setAuthScreen('welcome')}
         onAuthenticated={async (loggedInUser) => {
           setUser(loggedInUser);
+          setOauthForceLogin(false);
           await refreshAll();
+        }}
+      />
+    );
+  }
+
+  if (isOAuthAuthorize) {
+    return (
+      <OAuthAuthorizeView
+        user={user}
+        onRequireLogin={() => {
+          setAuthScreen('login');
+          setOauthForceLogin(true);
         }}
       />
     );

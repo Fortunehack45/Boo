@@ -1,6 +1,7 @@
 node_modules/
 client/dist/
 admin/dist/
+developer-portal/dist/
 server/db/*.sqlite
 server/db/*.sqlite-*
 .vercel/

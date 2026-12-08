@@ -20,7 +20,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { apiRequest, type CustomEmoji } from '../api';
+import { apiRequest, getAuthState, type CustomEmoji } from '../api';
 import { convertShortVideoToGifEmoji, isVideoUploadFile } from '../utils/videoToGifEmoji';
 
 interface UnicodeEmojiEntry {
@@ -49,8 +49,10 @@ let cachedEmojis: CustomEmoji[] | null = (() => {
     return null;
   }
 })();
+let cachedIsPremium = false;
 let emojisLoadedFromServer = false;
 const listeners = new Set<(list: CustomEmoji[]) => void>();
+const premiumListeners = new Set<(val: boolean) => void>();
 
 export function getCachedCustomEmojis(): CustomEmoji[] {
   return cachedEmojis || [];
@@ -63,8 +65,9 @@ export function areCustomEmojisLoaded(): boolean {
 export async function loadCustomEmojis(force = false): Promise<CustomEmoji[]> {
   if (emojisLoadedFromServer && cachedEmojis && !force) return cachedEmojis;
   try {
-    const res = await apiRequest<{ emojis: CustomEmoji[] }>('/api/emojis');
+    const res = await apiRequest<{ emojis: CustomEmoji[]; isPremium?: boolean }>('/api/emojis');
     cachedEmojis = res.emojis || [];
+    cachedIsPremium = Boolean(res.isPremium);
     emojisLoadedFromServer = true;
     try {
       localStorage.setItem(CUSTOM_EMOJI_CACHE_KEY, JSON.stringify(cachedEmojis));
@@ -72,6 +75,7 @@ export async function loadCustomEmojis(force = false): Promise<CustomEmoji[]> {
       // ignore storage quota errors
     }
     listeners.forEach((fn) => fn(cachedEmojis!));
+    premiumListeners.forEach((fn) => fn(cachedIsPremium));
     return cachedEmojis;
   } catch {
     emojisLoadedFromServer = true;
@@ -154,6 +158,7 @@ export function EmojiPickerModal({
   const [activeCategory, setActiveCategory] = useState<string>('custom');
   const [query, setQuery] = useState('');
   const [customEmojis, setCustomEmojis] = useState<CustomEmoji[]>(() => getCachedCustomEmojis());
+  const [isPremium, setIsPremium] = useState<boolean>(() => cachedIsPremium);
   const [recentTokens, setRecentTokens] = useState<string[]>(() => getRecentEmojis());
   const [creating, setCreating] = useState(false);
   const [shortcode, setShortcode] = useState('');
@@ -166,17 +171,34 @@ export function EmojiPickerModal({
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
+    const onPremium = (val: boolean) => setIsPremium(val);
+    premiumListeners.add(onPremium);
+    return () => {
+      premiumListeners.delete(onPremium);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!open) return;
     setRecentTokens(getRecentEmojis());
-    loadCustomEmojis(true).then(setCustomEmojis);
+    loadCustomEmojis(true).then((list) => {
+      setCustomEmojis(list);
+      setIsPremium(cachedIsPremium);
+    });
   }, [open]);
 
   const trimmedQuery = query.trim().toLowerCase();
+  const ownerId = currentUserId || getAuthState()?.activeUserId || '';
+
+  const myCustomEmojis = useMemo(() => {
+    if (!isPremium || !ownerId) return [];
+    return customEmojis.filter((em) => em.creator_id === ownerId);
+  }, [customEmojis, isPremium, ownerId]);
 
   const filteredCustom = useMemo(() => {
-    if (!trimmedQuery) return customEmojis;
-    return customEmojis.filter((em) => em.shortcode.toLowerCase().includes(trimmedQuery));
-  }, [customEmojis, trimmedQuery]);
+    if (!trimmedQuery) return myCustomEmojis;
+    return myCustomEmojis.filter((em) => em.shortcode.toLowerCase().includes(trimmedQuery));
+  }, [myCustomEmojis, trimmedQuery]);
 
   const filteredGroups = useMemo(() => {
     if (!trimmedQuery) return EMOJI_GROUPS;
@@ -369,30 +391,32 @@ export function EmojiPickerModal({
               </button>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => setCreating((v) => !v)}
-            title="Create custom emoji"
-            style={{
-              height: 36,
-              padding: '0 10px',
-              borderRadius: 10,
-              border: '1px solid var(--border-hairline)',
-              background: creating ? 'var(--safe-emerald)' : 'var(--bg-subtle)',
-              color: creating ? '#fff' : 'var(--ink-primary)',
-              fontSize: 12.5,
-              fontWeight: 600,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              cursor: 'pointer',
-              flexShrink: 0,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            <Plus size={14} />
-            Custom
-          </button>
+          {isPremium && (
+            <button
+              type="button"
+              onClick={() => setCreating((v) => !v)}
+              title="Create custom emoji"
+              style={{
+                height: 36,
+                padding: '0 10px',
+                borderRadius: 10,
+                border: '1px solid var(--border-hairline)',
+                background: creating ? 'var(--safe-emerald)' : 'var(--bg-subtle)',
+                color: creating ? '#fff' : 'var(--ink-primary)',
+                fontSize: 12.5,
+                fontWeight: 600,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                cursor: 'pointer',
+                flexShrink: 0,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <Plus size={14} />
+              Custom
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -415,7 +439,7 @@ export function EmojiPickerModal({
         </div>
 
         {/* Custom Emoji Upload Drawer */}
-        {creating && (
+        {isPremium && creating && (
           <div
             style={{
               padding: '12px 14px',
@@ -588,7 +612,7 @@ export function EmojiPickerModal({
                   if (typeof tok !== 'string') return null;
                   const isCustomToken = tok.startsWith(':') && tok.endsWith(':');
                   const custom = isCustomToken
-                    ? customEmojis.find((c) => c && `:${c.shortcode}:` === tok)
+                    ? myCustomEmojis.find((c) => c && `:${c.shortcode}:` === tok)
                     : null;
                   if (isCustomToken && !custom) return null;
                   return (
@@ -608,7 +632,20 @@ export function EmojiPickerModal({
                       }}
                     >
                       {custom ? (
-                        <img src={custom.image_url} alt={custom.shortcode} style={{ width: 26, height: 26, objectFit: 'contain' }} />
+                        <img
+                          src={custom.image_url}
+                          alt=""
+                          draggable={false}
+                          style={{
+                            width: 26,
+                            height: 26,
+                            objectFit: 'contain',
+                            userSelect: 'none',
+                            WebkitUserSelect: 'none',
+                            WebkitTouchCallout: 'none',
+                            pointerEvents: 'none',
+                          }}
+                        />
                       ) : (
                         tok
                       )}
@@ -625,7 +662,11 @@ export function EmojiPickerModal({
               <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 6 }}>
                 Boo Custom Emojis ({filteredCustom.length})
               </div>
-              {filteredCustom.length === 0 ? (
+              {!isPremium ? (
+                <div className="muted" style={{ fontSize: 12.5, padding: '8px 2px' }}>
+                  Custom emojis are exclusive to Verified (Premium) accounts.
+                </div>
+              ) : filteredCustom.length === 0 ? (
                 <div className="muted" style={{ fontSize: 12.5, padding: '8px 2px' }}>
                   No custom emojis yet. Tap + Custom above to upload a PNG or animated GIF.
                 </div>
@@ -635,7 +676,6 @@ export function EmojiPickerModal({
                     <div key={em.id} style={{ position: 'relative' }}>
                       <button
                         type="button"
-                        title={`:${em.shortcode}:`}
                         onClick={() => handleSelectToken(`:${em.shortcode}:`)}
                         style={{
                           width: '100%',
@@ -648,7 +688,20 @@ export function EmojiPickerModal({
                           cursor: 'pointer',
                         }}
                       >
-                        <img src={em.image_url} alt={em.shortcode} style={{ width: 28, height: 28, objectFit: 'contain' }} />
+                        <img
+                          src={em.image_url}
+                          alt=""
+                          draggable={false}
+                          style={{
+                            width: 28,
+                            height: 28,
+                            objectFit: 'contain',
+                            userSelect: 'none',
+                            WebkitUserSelect: 'none',
+                            WebkitTouchCallout: 'none',
+                            pointerEvents: 'none',
+                          }}
+                        />
                       </button>
                       {currentUserId && em.creator_id === currentUserId && (
                         <button

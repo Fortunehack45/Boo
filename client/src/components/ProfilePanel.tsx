@@ -52,6 +52,7 @@ import { PostCard } from './PostCard';
 import { ProfileComposeModal } from './ProfileComposeModal';
 import { PullToRefresh } from './PullToRefresh';
 import type { ReportTarget } from './ReportUserModal';
+import { RichEmojiComposer } from './RichEmojiComposer';
 import { RichDisplayName, RichPostText } from './RichPostText';
 import type { SubscribeTarget } from './SubscribeModal';
 import { SwipePager } from './SwipePager';
@@ -2581,15 +2582,24 @@ export function ProfilePanel({
                       </span>
                     </div>
                     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                      <input
+                      <RichEmojiComposer
                         id="edit-alias"
+                        singleLine
                         className="input"
-                        minLength={2}
                         maxLength={80}
-                        style={{ height: 46, fontSize: 15.5, padding: '0 44px 0 14px', borderRadius: 10, width: '100%' }}
+                        placeholder="Your display name"
+                        style={{
+                          height: 46,
+                          minHeight: 46,
+                          fontSize: 15.5,
+                          lineHeight: '24px',
+                          padding: '10px 44px 10px 14px',
+                          borderRadius: 10,
+                          width: '100%',
+                          display: 'block',
+                        }}
                         value={editAlias}
-                        onChange={(e) => setEditAlias(e.target.value.slice(0, 80))}
-                        required
+                        onChange={(next) => setEditAlias(next.slice(0, 80))}
                       />
                       <button
                         type="button"

@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS users (
   verified_at TEXT,
   allow_tags INTEGER NOT NULL DEFAULT 1,
   message_privacy TEXT NOT NULL DEFAULT 'everyone',
+  is_ai_agent INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
 
@@ -510,6 +511,9 @@ CREATE TABLE IF NOT EXISTS custom_emojis (
   community_id TEXT,
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_custom_emojis_creator_created ON custom_emojis(creator_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_custom_emojis_community_created ON custom_emojis(community_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_custom_emojis_shortcode_lower ON custom_emojis(LOWER(shortcode));
 
 CREATE INDEX IF NOT EXISTS idx_community_members_user ON community_members(user_id, status);
 CREATE INDEX IF NOT EXISTS idx_group_chat_members_user ON group_chat_members(user_id);
@@ -722,5 +726,84 @@ CREATE TABLE IF NOT EXISTS security_events (
 
 CREATE INDEX IF NOT EXISTS idx_security_events_type_time ON security_events(event_type, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_security_events_user_time ON security_events(user_id, created_at DESC);
+
+-- Boo Developer Portal, AI Account Agents & OAuth 2.0 ("Sign in with Boo")
+CREATE TABLE IF NOT EXISTS developer_apps (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  website_url TEXT NOT NULL DEFAULT '',
+  client_id TEXT UNIQUE NOT NULL,
+  client_secret_hash TEXT NOT NULL,
+  redirect_uris TEXT NOT NULL DEFAULT '[]',
+  scopes TEXT NOT NULL DEFAULT 'profile:read',
+  webhook_url TEXT NOT NULL DEFAULT '',
+  webhook_secret TEXT NOT NULL DEFAULT '',
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_developer_apps_owner ON developer_apps(owner_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_agents (
+  id TEXT PRIMARY KEY,
+  app_id TEXT REFERENCES developer_apps(id) ON DELETE SET NULL,
+  bot_user_id TEXT UNIQUE NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mode TEXT NOT NULL DEFAULT 'llm',
+  provider TEXT NOT NULL DEFAULT 'openai',
+  model TEXT NOT NULL DEFAULT 'gpt-4o-mini',
+  api_base_url TEXT NOT NULL DEFAULT '',
+  api_key_encrypted TEXT NOT NULL DEFAULT '',
+  system_prompt TEXT NOT NULL DEFAULT 'You are a helpful AI assistant on Boo. Answer clearly and concisely based on the post or thread context.',
+  webhook_url TEXT NOT NULL DEFAULT '',
+  is_active INTEGER NOT NULL DEFAULT 1,
+  reply_in_posts INTEGER NOT NULL DEFAULT 1,
+  reply_in_comments INTEGER NOT NULL DEFAULT 1,
+  allow_boo_context INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_agents_owner ON ai_agents(owner_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ai_agents_bot_active ON ai_agents(bot_user_id, is_active);
+
+CREATE TABLE IF NOT EXISTS ai_invocation_logs (
+  id TEXT PRIMARY KEY,
+  agent_id TEXT NOT NULL REFERENCES ai_agents(id) ON DELETE CASCADE,
+  trigger_post_id TEXT,
+  trigger_comment_id TEXT,
+  requester_id TEXT,
+  reply_comment_id TEXT,
+  status TEXT NOT NULL DEFAULT 'success',
+  error_message TEXT NOT NULL DEFAULT '',
+  latency_ms INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_logs_agent_time ON ai_invocation_logs(agent_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS oauth_authorization_codes (
+  code TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL REFERENCES developer_apps(client_id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  redirect_uri TEXT NOT NULL,
+  scope TEXT NOT NULL DEFAULT 'profile:read',
+  code_challenge TEXT NOT NULL DEFAULT '',
+  code_challenge_method TEXT NOT NULL DEFAULT '',
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL REFERENCES developer_apps(client_id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  access_token_hash TEXT UNIQUE NOT NULL,
+  refresh_token_hash TEXT UNIQUE NOT NULL,
+  scope TEXT NOT NULL DEFAULT 'profile:read',
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user ON oauth_tokens(user_id, revoked_at);
 
 

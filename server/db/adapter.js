@@ -4,6 +4,8 @@ const { Pool } = pg;
 
 const BOO_TABLES = [
   'accredited_labs',
+  'ai_agents',
+  'ai_invocation_logs',
   'appointments',
   'comment_bookmarks',
   'comment_likes',
@@ -15,6 +17,7 @@ const BOO_TABLES = [
   'control_experiments',
   'control_scheduled_releases',
   'custom_emojis',
+  'developer_apps',
   'dm_thread_settings',
   'escrow_payments',
   'comment_poll_votes',
@@ -32,6 +35,8 @@ const BOO_TABLES = [
   'messages',
   'notification_logs',
   'notifications',
+  'oauth_authorization_codes',
+  'oauth_tokens',
   'organization_affiliations',
   'poll_votes',
   'polls',

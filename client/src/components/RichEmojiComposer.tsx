@@ -14,6 +14,9 @@ interface RichEmojiComposerProps {
   placeholder?: string;
   maxLength?: number;
   autoFocus?: boolean;
+  singleLine?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
   onChange: (nextValue: string, caretOffset: number) => void;
   onCaretChange?: (value: string, caretOffset: number) => void;
   onBlur?: () => void;
@@ -66,7 +69,7 @@ function getCaretOffset(root: HTMLElement): number {
 function createEmojiImg(emoji: CustomEmoji): HTMLImageElement {
   const img = document.createElement('img');
   img.src = emoji.image_url;
-  img.alt = `:${emoji.shortcode}:`;
+  img.alt = '';
   img.setAttribute('data-shortcode', `:${emoji.shortcode}:`);
   img.draggable = false;
   img.style.width = '20px';
@@ -75,6 +78,9 @@ function createEmojiImg(emoji: CustomEmoji): HTMLImageElement {
   img.style.verticalAlign = 'text-bottom';
   img.style.display = 'inline-block';
   img.style.margin = '0 2px';
+  img.style.userSelect = 'none';
+  img.style.webkitUserSelect = 'none';
+  (img.style as unknown as Record<string, string>).webkitTouchCallout = 'none';
   return img;
 }
 
@@ -161,7 +167,7 @@ function setCaretAtOffset(root: HTMLElement, targetOffset: number) {
 }
 
 export const RichEmojiComposer = forwardRef<RichEmojiComposerHandle, RichEmojiComposerProps>(
-  ({ id, value, placeholder = "What's happening?", maxLength = 500, autoFocus = false, onChange, onCaretChange, onBlur, onEscape }, ref) => {
+  ({ id, value, placeholder = "What's happening?", maxLength = 500, autoFocus = false, singleLine = false, className, style, onChange, onCaretChange, onBlur, onEscape }, ref) => {
     const editorRef = useRef<HTMLDivElement | null>(null);
     const [customEmojis, setCustomEmojis] = useState<CustomEmoji[]>(() => getCachedCustomEmojis());
     const lastSerializedRef = useRef<string>(value);
@@ -202,6 +208,12 @@ export const RichEmojiComposer = forwardRef<RichEmojiComposerHandle, RichEmojiCo
       const el = editorRef.current;
       if (!el) return;
       let serialized = serializeNodes(el);
+      if (singleLine && /[\r\n]/.test(serialized)) {
+        serialized = serialized.replace(/[\r\n]+/g, ' ');
+        const caret = Math.min(getCaretOffset(el), serialized.length);
+        renderValueIntoElement(el, serialized, emojiMap);
+        setCaretAtOffset(el, caret);
+      }
       if (serialized.length > maxLength) {
         serialized = serialized.slice(0, maxLength);
         const caret = Math.min(getCaretOffset(el), maxLength);
@@ -265,20 +277,28 @@ export const RichEmojiComposer = forwardRef<RichEmojiComposerHandle, RichEmojiCo
         id={id}
         contentEditable
         role="textbox"
-        aria-multiline="true"
+        aria-multiline={singleLine ? 'false' : 'true'}
         data-placeholder={placeholder}
-        className="composer-textarea boo-rich-composer"
+        className={className || 'composer-textarea boo-rich-composer'}
         style={{
           fontSize: 17,
           lineHeight: 1.45,
-          minHeight: 34,
+          minHeight: singleLine ? 46 : 34,
           width: '100%',
           padding: 0,
           outline: 'none',
-          whiteSpace: 'pre-wrap',
-          wordBreak: 'break-word',
+          whiteSpace: singleLine ? 'nowrap' : 'pre-wrap',
+          overflowX: singleLine ? 'auto' : undefined,
+          overflowY: singleLine ? 'hidden' : undefined,
+          wordBreak: singleLine ? 'normal' : 'break-word',
+          ...style,
         }}
         onInput={() => syncFromDom(true)}
+        onKeyDown={(e) => {
+          if (singleLine && e.key === 'Enter') {
+            e.preventDefault();
+          }
+        }}
         onClick={() => {
           const el = editorRef.current;
           if (el) onCaretChange?.(serializeNodes(el), getCaretOffset(el));
@@ -291,9 +311,22 @@ export const RichEmojiComposer = forwardRef<RichEmojiComposerHandle, RichEmojiCo
           const el = editorRef.current;
           if (el) onCaretChange?.(serializeNodes(el), getCaretOffset(el));
         }}
+        onCopy={(e) => {
+          const sel = window.getSelection();
+          if (!sel || sel.rangeCount === 0) return;
+          const frag = sel.getRangeAt(0).cloneContents();
+          const temp = document.createElement('div');
+          temp.appendChild(frag);
+          if (temp.querySelector('img[data-shortcode]')) {
+            temp.querySelectorAll('img[data-shortcode]').forEach((img) => img.remove());
+            e.preventDefault();
+            e.clipboardData.setData('text/plain', temp.textContent || '');
+          }
+        }}
         onPaste={(e) => {
           e.preventDefault();
-          const text = e.clipboardData.getData('text/plain');
+          const raw = e.clipboardData.getData('text/plain');
+          const text = singleLine ? raw.replace(/[\r\n]+/g, ' ') : raw;
           document.execCommand('insertText', false, text);
         }}
         onBlur={() => onBlur?.()}

@@ -77,6 +77,9 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!cols.includes('interests')) {
     db.exec("ALTER TABLE users ADD COLUMN interests TEXT NOT NULL DEFAULT '[]'");
   }
+  if (!cols.includes('is_ai_agent')) {
+    db.exec('ALTER TABLE users ADD COLUMN is_ai_agent INTEGER NOT NULL DEFAULT 0');
+  }
   const subCols = db.prepare('PRAGMA table_info(subscriptions)').all().map((c) => c.name);
   if (!subCols.includes('amount_paid_ngn')) {
     db.exec('ALTER TABLE subscriptions ADD COLUMN amount_paid_ngn INTEGER NOT NULL DEFAULT 0');

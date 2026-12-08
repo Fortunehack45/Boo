@@ -1,0 +1,122 @@
+:root {
+  --bg-canvas: #ffffff;
+  --bg-subtle: #f7f9f9;
+  --ink-primary: #0f1419;
+  --ink-secondary: #536471;
+  --border-hairline: #eff3f4;
+  --safe-emerald: #10b981;
+  --danger-red: #d92d20;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-canvas: #000000;
+    --bg-subtle: #16181c;
+    --ink-primary: #e7e9ea;
+    --ink-secondary: #71767b;
+    --border-hairline: #2f3336;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  -webkit-font-smoothing: antialiased;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.dp-input,
+.dp-select,
+.dp-textarea {
+  width: 100%;
+  min-width: 0;
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 16px;
+  outline: none;
+}
+
+@media (min-width: 641px) {
+  .dp-input,
+  .dp-select,
+  .dp-textarea {
+    font-size: 14px;
+  }
+}
+
+.dp-input:focus,
+.dp-select:focus,
+.dp-textarea:focus {
+  border-color: var(--safe-emerald);
+}
+
+.dp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dp-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.dp-btn-primary {
+  background: var(--ink-primary);
+  color: var(--bg-canvas);
+}
+
+.dp-btn-emerald {
+  background: var(--safe-emerald);
+  color: #ffffff;
+}
+
+.dp-btn-secondary {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  border-color: var(--border-hairline);
+}
+
+.dp-card {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: 16px;
+  padding: 16px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dp-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  padding: 12px;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
