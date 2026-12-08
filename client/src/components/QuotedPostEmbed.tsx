@@ -143,6 +143,25 @@ export function QuotedPostEmbed({
                 items={quoted.media_items}
                 fallbackUrl={quoted.media_url}
                 protectedMedia={Boolean(quoted.subscribers_only)}
+                sensitivity={quoted.media_sensitivity}
+                postMeta={{
+                  id: quoted.id,
+                  author_alias: quoted.author_alias,
+                  author_username: quoted.author_username,
+                  author_avatar: quoted.author_avatar,
+                  author_kyc: quoted.author_kyc,
+                  author_org_verified: quoted.author_org_verified,
+                  author_affiliated_org: quoted.author_affiliated_org,
+                  content: quoted.content,
+                  comments_count: 0,
+                  reposts_count: 0,
+                  likes_count: 0,
+                  liked_by_me: false,
+                  reposted_by_me: false,
+                  onOpenProfile: onOpenProfile ? () => onOpenProfile(quoted.author_username) : undefined,
+                  onOpenPost: onOpenPost ? () => onOpenPost(quoted.id) : undefined,
+                  onReply: onOpenPost ? () => onOpenPost(quoted.id) : undefined,
+                }}
               />
             </div>
           )}

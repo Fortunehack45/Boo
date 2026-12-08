@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   Bookmark,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -14,8 +15,18 @@ import {
   MoreVertical,
   Repeat2,
   Share2,
+  X,
 } from 'lucide-react';
-import { apiRequest, formatCompactNumber, type AffiliatedOrg, type PostMediaItem } from '../api';
+import {
+  apiRequest,
+  formatCompactNumber,
+  getAccountAccessToken,
+  getAuthState,
+  getSavedAccounts,
+  refreshAccountAccessToken,
+  type AffiliatedOrg,
+  type PostMediaItem,
+} from '../api';
 import { Avatar } from './Avatar';
 import { SensitiveMediaOverlay } from './PostControlsSheets';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
@@ -96,6 +107,9 @@ export function PostMediaGrid({
   const [menuOpen, setMenuOpen] = useState(false);
   const [videoSpeed, setVideoSpeed] = useState(1);
   const [replyOpen, setReplyOpen] = useState(false);
+  const [replyFullScreen, setReplyFullScreen] = useState(false);
+  const [replyAsAccountId, setReplyAsAccountId] = useState<string | null>(null);
+  const [replyAccountMenuOpen, setReplyAccountMenuOpen] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
   const [replyDelta, setReplyDelta] = useState(0);
@@ -110,6 +124,8 @@ export function PostMediaGrid({
     if (viewerIndex === null) {
       setMenuOpen(false);
       setReplyOpen(false);
+      setReplyFullScreen(false);
+      setReplyAccountMenuOpen(false);
       setCaptionExpanded(false);
       return;
     }
@@ -532,22 +548,52 @@ export function PostMediaGrid({
             setMenuOpen(false);
           };
 
+          const savedAccounts = getSavedAccounts();
+          const authActiveId = getAuthState().activeUserId;
+          const activeSavedAcct =
+            (authActiveId ? savedAccounts.find((a) => a.id === authActiveId) : undefined) || savedAccounts[0];
+          const selectedReplyAcct =
+            (replyAsAccountId ? savedAccounts.find((a) => a.id === replyAsAccountId) : undefined) || activeSavedAcct;
+          const currentUserAvatar = selectedReplyAcct?.avatar_url || postMeta?.current_user_avatar;
+          const currentUserAlias = selectedReplyAcct?.display_alias || postMeta?.current_user_alias || 'You';
+          const currentUserHandle = selectedReplyAcct?.username;
+
           const handleSubmitQuickReply = async () => {
             if (!postMeta || !replyText.trim() || sendingReply) return;
             setSendingReply(true);
             try {
-              await apiRequest(`/api/posts/${postMeta.id}/comments`, {
-                method: 'POST',
-                body: { content: replyText.trim() },
-              });
+              const targetReplyId = selectedReplyAcct?.id;
+              if (targetReplyId && authActiveId && targetReplyId !== authActiveId) {
+                let acctToken = await getAccountAccessToken(targetReplyId);
+                if (!acctToken) acctToken = await refreshAccountAccessToken(targetReplyId);
+                if (!acctToken) throw new Error('Account session unavailable');
+                const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+                const res = await fetch(`${apiBase}/api/posts/${postMeta.id}/comments`, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${acctToken}`,
+                  },
+                  body: JSON.stringify({ content: replyText.trim() }),
+                });
+                if (!res.ok) throw new Error('Reply failed');
+              } else {
+                await apiRequest(`/api/posts/${postMeta.id}/comments`, {
+                  method: 'POST',
+                  body: { content: replyText.trim() },
+                });
+              }
               setReplyText('');
               setReplyOpen(false);
+              setReplyFullScreen(false);
+              setReplyAccountMenuOpen(false);
               setReplyDelta((d) => d + 1);
               setReplySentNotice(true);
               window.setTimeout(() => setReplySentNotice(false), 2400);
               postMeta.onReplySubmitted?.();
             } catch {
               // Fall back to full post reply view if quick reply fails (e.g. auth/network)
+              setReplyFullScreen(false);
               setViewerIndex(null);
               postMeta.onReply?.();
             } finally {
@@ -1183,36 +1229,33 @@ export function PostMediaGrid({
                             onClick={() => setReplyOpen(true)}
                           >
                             <Avatar
-                              name={postMeta.current_user_alias || 'You'}
-                              avatarUrl={postMeta.current_user_avatar}
+                              name={currentUserAlias}
+                              avatarUrl={currentUserAvatar}
                               size={26}
                             />
                             <span style={{ flex: 1, fontSize: 14, color: 'rgba(255,255,255,0.62)' }}>
                               Post your reply
                             </span>
-                            {postMeta.onReply && (
-                              <button
-                                type="button"
-                                aria-label="Expand reply composer"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setViewerIndex(null);
-                                  postMeta.onReply?.();
-                                }}
-                                style={{
-                                  border: 'none',
-                                  background: 'transparent',
-                                  color: 'rgba(255,255,255,0.72)',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  padding: 4,
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                <Maximize2 size={15} />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              aria-label="Expand reply composer"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReplyFullScreen(true);
+                              }}
+                              style={{
+                                border: 'none',
+                                background: 'transparent',
+                                color: 'rgba(255,255,255,0.72)',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                padding: 4,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <Maximize2 size={15} />
+                            </button>
                           </div>
                         ) : (
                           <div
@@ -1230,8 +1273,8 @@ export function PostMediaGrid({
                           >
                             <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
                               <Avatar
-                                name={postMeta.current_user_alias || 'You'}
-                                avatarUrl={postMeta.current_user_avatar}
+                                name={currentUserAlias}
+                                avatarUrl={currentUserAvatar}
                                 size={28}
                               />
                               <textarea
@@ -1252,26 +1295,24 @@ export function PostMediaGrid({
                                   fontFamily: 'inherit',
                                 }}
                               />
-                              {postMeta.onReply && (
-                                <button
-                                  type="button"
-                                  aria-label="Open full reply screen"
-                                  onClick={() => {
-                                    setReplyOpen(false);
-                                    setViewerIndex(null);
-                                    postMeta.onReply?.();
-                                  }}
-                                  style={{
-                                    border: 'none',
-                                    background: 'transparent',
-                                    color: 'rgba(255,255,255,0.72)',
-                                    padding: 4,
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  <Maximize2 size={15} />
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                aria-label="Expand reply composer"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setReplyOpen(false);
+                                  setReplyFullScreen(true);
+                                }}
+                                style={{
+                                  border: 'none',
+                                  background: 'transparent',
+                                  color: 'rgba(255,255,255,0.72)',
+                                  padding: 4,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <Maximize2 size={15} />
+                              </button>
                             </div>
                             <div className="row-between" style={{ gap: 10 }}>
                               <button
@@ -1493,6 +1534,292 @@ export function PostMediaGrid({
                         </button>
                       )}
                     </div>
+                  </div>
+                </div>
+              )}
+              {/* Full-Screen X-Style Boo Reply Composer (opened via Expand icon) */}
+              {replyFullScreen && postMeta && (
+                <div
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (replyAccountMenuOpen) setReplyAccountMenuOpen(false);
+                  }}
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    zIndex: 40,
+                    background: '#0E1116',
+                    color: '#FFFFFF',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    paddingTop: 'var(--safe-top, 0px)',
+                    paddingBottom: 'var(--safe-bottom, env(safe-area-inset-bottom, 0px))',
+                  }}
+                >
+                  {/* Top Bar: Close + Boo Emerald Reply Button */}
+                  <div
+                    className="row-between"
+                    style={{
+                      padding: '12px 16px',
+                      borderBottom: '1px solid rgba(255,255,255,0.08)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      aria-label="Close reply composer"
+                      onClick={() => {
+                        setReplyFullScreen(false);
+                        setReplyAccountMenuOpen(false);
+                      }}
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: '50%',
+                        border: 'none',
+                        background: 'rgba(255,255,255,0.08)',
+                        color: '#FFFFFF',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <X size={19} />
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={!replyText.trim() || sendingReply}
+                      onClick={() => void handleSubmitQuickReply()}
+                      style={{
+                        height: 34,
+                        padding: '0 18px',
+                        borderRadius: 999,
+                        border: 'none',
+                        background: replyText.trim() ? '#10B981' : 'rgba(16,185,129,0.32)',
+                        color: '#04120C',
+                        fontSize: 14,
+                        fontWeight: 800,
+                        cursor: replyText.trim() ? 'pointer' : 'default',
+                      }}
+                    >
+                      {sendingReply ? 'Replying...' : 'Reply'}
+                    </button>
+                  </div>
+
+                  {/* Body: Parent Post Preview with Thread Line + Replying-To + Account Switcher + Composer */}
+                  <div style={{ flex: 1, overflowY: 'auto', padding: '16px', maxWidth: 600, width: '100%', margin: '0 auto' }}>
+                    {/* Parent Post Row */}
+                    <div style={{ display: 'flex', gap: 12, alignItems: 'stretch' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: 38, flexShrink: 0 }}>
+                        <Avatar
+                          name={postMeta.author_alias}
+                          avatarUrl={postMeta.author_avatar}
+                          size={38}
+                        />
+                        <div
+                          style={{
+                            width: 2,
+                            flex: 1,
+                            minHeight: 22,
+                            background: 'rgba(255,255,255,0.18)',
+                            marginTop: 6,
+                            borderRadius: 999,
+                          }}
+                        />
+                      </div>
+
+                      <div style={{ flex: 1, minWidth: 0, paddingBottom: 14 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
+                              <strong style={{ fontSize: 14.5, color: '#FFFFFF' }}>{postMeta.author_alias}</strong>
+                              {(postMeta.author_kyc === 'VERIFIED' || postMeta.author_org_verified) && (
+                                <VerifiedBadge isOrg={Boolean(postMeta.author_org_verified)} size={14} />
+                              )}
+                              <span style={{ fontSize: 13.5, color: 'rgba(255,255,255,0.58)' }}>
+                                @{postMeta.author_username}
+                              </span>
+                            </div>
+                            {postMeta.content && (
+                              <p
+                                style={{
+                                  margin: '4px 0 0',
+                                  fontSize: 14,
+                                  lineHeight: 1.45,
+                                  color: 'rgba(255,255,255,0.88)',
+                                  display: '-webkit-box',
+                                  WebkitLineClamp: 3,
+                                  WebkitBoxOrient: 'vertical',
+                                  overflow: 'hidden',
+                                }}
+                              >
+                                {postMeta.content}
+                              </p>
+                            )}
+                          </div>
+                          {currentItem?.url && !isCurrentVideo && (
+                            <img
+                              src={currentItem.url}
+                              alt=""
+                              style={{
+                                width: 54,
+                                height: 54,
+                                borderRadius: 10,
+                                objectFit: 'cover',
+                                flexShrink: 0,
+                                border: '1px solid rgba(255,255,255,0.14)',
+                              }}
+                            />
+                          )}
+                        </div>
+                        <div style={{ marginTop: 10, fontSize: 13, color: 'rgba(255,255,255,0.58)' }}>
+                          Replying to <span style={{ color: '#10B981', fontWeight: 600 }}>@{postMeta.author_username}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Reply Composer Row */}
+                    <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', marginTop: 4 }}>
+                      <Avatar name={currentUserAlias} avatarUrl={currentUserAvatar} size={38} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        {savedAccounts.length > 1 && (
+                          <div style={{ position: 'relative', marginBottom: 8 }}>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReplyAccountMenuOpen((v) => !v);
+                              }}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 5,
+                                padding: '4px 10px',
+                                borderRadius: 999,
+                                border: '1px solid rgba(16,185,129,0.35)',
+                                background: 'rgba(16,185,129,0.12)',
+                                color: '#10B981',
+                                fontSize: 12.5,
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <span>Replying as @{currentUserHandle || currentUserAlias}</span>
+                              <ChevronDown size={13} />
+                            </button>
+                            {replyAccountMenuOpen && (
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                style={{
+                                  position: 'absolute',
+                                  top: 'calc(100% + 6px)',
+                                  left: 0,
+                                  zIndex: 45,
+                                  minWidth: 220,
+                                  borderRadius: 14,
+                                  background: '#161B22',
+                                  border: '1px solid rgba(255,255,255,0.14)',
+                                  boxShadow: '0 12px 30px rgba(0,0,0,0.55)',
+                                  padding: 6,
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: 2,
+                                }}
+                              >
+                                {savedAccounts.map((acct) => {
+                                  const isSel = acct.id === selectedReplyAcct?.id;
+                                  return (
+                                    <button
+                                      key={acct.id}
+                                      type="button"
+                                      onClick={() => {
+                                        setReplyAsAccountId(acct.id);
+                                        setReplyAccountMenuOpen(false);
+                                      }}
+                                      style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 9,
+                                        padding: '8px 10px',
+                                        borderRadius: 10,
+                                        border: 'none',
+                                        background: isSel ? 'rgba(16,185,129,0.14)' : 'transparent',
+                                        color: '#FFFFFF',
+                                        cursor: 'pointer',
+                                        textAlign: 'left',
+                                      }}
+                                    >
+                                      <Avatar name={acct.display_alias} avatarUrl={acct.avatar_url} size={26} />
+                                      <div style={{ minWidth: 0, flex: 1 }}>
+                                        <div style={{ fontSize: 13.5, fontWeight: 700, color: '#FFFFFF' }}>
+                                          {acct.display_alias}
+                                        </div>
+                                        <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.58)' }}>
+                                          @{acct.username}
+                                        </div>
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        <textarea
+                          autoFocus
+                          rows={6}
+                          maxLength={500}
+                          value={replyText}
+                          onChange={(e) => setReplyText(e.target.value)}
+                          placeholder="Post your reply"
+                          style={{
+                            width: '100%',
+                            background: 'transparent',
+                            border: 'none',
+                            outline: 'none',
+                            color: '#FFFFFF',
+                            fontSize: 16,
+                            lineHeight: 1.5,
+                            resize: 'none',
+                            fontFamily: 'inherit',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Bottom Toolbar */}
+                  <div
+                    className="row-between"
+                    style={{
+                      padding: '10px 16px',
+                      borderTop: '1px solid rgba(255,255,255,0.08)',
+                    }}
+                  >
+                    <span className="tabular" style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.5)' }}>
+                      {replyText.length} / 500
+                    </span>
+                    {postMeta.onReply && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReplyFullScreen(false);
+                          setViewerIndex(null);
+                          postMeta.onReply?.();
+                        }}
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          color: '#10B981',
+                          fontSize: 13,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Open full post thread
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
