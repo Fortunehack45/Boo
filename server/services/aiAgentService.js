@@ -286,15 +286,17 @@ export async function fetchLiveWebContext(queryText) {
 function formatPromptMessages({ agent, threadContext, booContext, liveWebContext, triggerText }) {
   const lines = [];
   lines.push(`Current UTC Date/Time: ${new Date().toISOString()}`);
+  lines.push(`Your Boo account: @${agent.bot_username}`);
   if (threadContext?.post) {
     const p = threadContext.post;
-    lines.push(`Post by ${p.author_alias} (@${p.author_username}):`);
+    lines.push('');
+    lines.push(`=== TARGET POST YOU ARE REPLYING TO (Post ID: ${p.id}, by ${p.author_alias} @${p.author_username}) ===`);
     lines.push(p.subscribers_only ? '[Subscriber-only post]' : (p.content || '[Media post]'));
   }
   if (threadContext?.quotedPost) {
     const q = threadContext.quotedPost;
     lines.push('');
-    lines.push(`Quoted post by ${q.author_alias} (@${q.author_username}):`);
+    lines.push(`=== QUOTED POST (the user above quoted this post by ${q.author_alias} @${q.author_username}) ===`);
     lines.push(q.subscribers_only ? '[Subscriber-only post]' : (q.content || '[Media post]'));
     if (threadContext?.quotedPostComments?.length) {
       lines.push('Comments on the quoted post:');
@@ -306,21 +308,22 @@ function formatPromptMessages({ agent, threadContext, booContext, liveWebContext
   if (threadContext?.quotedComment) {
     const qc = threadContext.quotedComment;
     lines.push('');
-    lines.push(`Quoted comment/reply by ${qc.author_alias} (@${qc.author_username}): ${qc.content || '[Media]'}`);
+    lines.push(`=== QUOTED COMMENT/REPLY (the user above quoted this reply by ${qc.author_alias} @${qc.author_username}) ===`);
+    lines.push(qc.content || '[Media]');
     if (threadContext?.quotedCommentPost && !threadContext.quotedCommentPost.subscribers_only) {
-      lines.push(`(On post by @${threadContext.quotedCommentPost.author_username}: ${threadContext.quotedCommentPost.content || '[Media post]'})`);
+      lines.push(`(Original post by @${threadContext.quotedCommentPost.author_username}: ${threadContext.quotedCommentPost.content || '[Media post]'})`);
     }
   }
   if (threadContext?.allComments?.length) {
     lines.push('');
-    lines.push('Full comment section on this post:');
+    lines.push('=== FULL COMMENT SECTION ON TARGET POST ===');
     for (const c of threadContext.allComments) {
       lines.push(`- ${c.author_alias} (@${c.author_username}): ${c.content || '[Media]'}`);
     }
   }
   if (threadContext?.commentChain?.length) {
     lines.push('');
-    lines.push('Direct reply chain leading to this tag:');
+    lines.push('=== DIRECT REPLY CHAIN LEADING TO THIS TRIGGER ===');
     for (const c of threadContext.commentChain) {
       lines.push(`- ${c.author_alias} (@${c.author_username}): ${c.content || '[Media]'}`);
     }
@@ -353,8 +356,8 @@ function formatPromptMessages({ agent, threadContext, booContext, liveWebContext
     }
   }
   lines.push('');
-  lines.push(`Current message tagging you: ${triggerText}`);
-  lines.push('Reply naturally and conversationally like a real person commenting on Boo (under 800 characters, no robotic disclaimers).');
+  lines.push(`Trigger message: ${triggerText}`);
+  lines.push('Reply naturally and conversationally to the TARGET POST/COMMENT above (under 800 characters). If the message is not meaningful and does not warrant a reply, respond with exactly [NO_REPLY].');
 
   const systemPrompt =
     agent.system_prompt?.trim() ||
@@ -524,25 +527,57 @@ export async function invokeAiAgent(agent, { threadContext, booContext, liveWebC
   return { replyText: text.slice(0, 1000), latencyMs: Date.now() - start };
 }
 
-export async function processAiMentions(db, { postId, commentId = null, content, requester }) {
+export async function processAiMentions(db, { postId, commentId = null, content, requester, quotedPostId = null, quotedCommentId = null }) {
   const mentions = extractMentions(content);
-  if (mentions.length === 0 || !requester) return [];
+  if (!requester) return [];
   if (Number(requester.is_ai_agent) === 1) return [];
-
-  const placeholders = mentions.map(() => '?').join(', ');
-  const agents = await db.all(
-    `SELECT a.*, u.username as bot_username, u.display_alias as bot_alias,
-            app.webhook_secret as app_webhook_secret
-     FROM ai_agents a
-     JOIN users u ON u.id = a.bot_user_id
-     LEFT JOIN developer_apps app ON app.id = a.app_id
-     WHERE a.is_active = 1 AND LOWER(u.username) IN (${placeholders})`,
-    ...mentions
-  );
-  if (agents.length === 0) return [];
 
   const threadContext = await buildThreadContext(db, { postId, commentId });
   if (!threadContext) return [];
+
+  const quotedAuthorIds = new Set();
+  if (quotedPostId && threadContext.quotedPost?.id === quotedPostId) {
+    const qpRow = await db.get('SELECT author_id FROM posts WHERE id = ?', quotedPostId);
+    if (qpRow?.author_id) quotedAuthorIds.add(qpRow.author_id);
+  }
+  if (quotedCommentId) {
+    const qcRow = await db.get('SELECT author_id FROM post_comments WHERE id = ?', quotedCommentId);
+    if (qcRow?.author_id) quotedAuthorIds.add(qcRow.author_id);
+  }
+
+  if (mentions.length === 0 && quotedAuthorIds.size === 0) return [];
+
+  const agentMap = new Map();
+  if (mentions.length > 0) {
+    const placeholders = mentions.map(() => '?').join(', ');
+    const mentionedAgents = await db.all(
+      `SELECT a.*, u.username as bot_username, u.display_alias as bot_alias,
+              app.webhook_secret as app_webhook_secret
+       FROM ai_agents a
+       JOIN users u ON u.id = a.bot_user_id
+       LEFT JOIN developer_apps app ON app.id = a.app_id
+       WHERE a.is_active = 1 AND LOWER(u.username) IN (${placeholders})`,
+      ...mentions
+    );
+    for (const a of mentionedAgents) agentMap.set(a.id, a);
+  }
+  if (quotedAuthorIds.size > 0) {
+    const qIds = [...quotedAuthorIds];
+    const qPh = qIds.map(() => '?').join(', ');
+    const quotedAgents = await db.all(
+      `SELECT a.*, u.username as bot_username, u.display_alias as bot_alias,
+              app.webhook_secret as app_webhook_secret
+       FROM ai_agents a
+       JOIN users u ON u.id = a.bot_user_id
+       LEFT JOIN developer_apps app ON app.id = a.app_id
+       WHERE a.is_active = 1 AND a.bot_user_id IN (${qPh})`,
+      ...qIds
+    );
+    for (const a of quotedAgents) agentMap.set(a.id, a);
+  }
+
+  const agents = [...agentMap.values()];
+  if (agents.length === 0) return [];
 
   const results = [];
   for (const agent of agents) {
@@ -553,22 +588,27 @@ export async function processAiMentions(db, { postId, commentId = null, content,
     const logId = generateId();
     const now = new Date().toISOString();
     try {
+      const webQuery =
+        content ||
+        threadContext.quotedComment?.content ||
+        threadContext.quotedPost?.content ||
+        '';
       const [booContext, liveWebContext] = await Promise.all([
         Number(agent.allow_boo_context) === 1
           ? buildBooPlatformContext(db, {
-              queryText: content,
+              queryText: webQuery,
               postAuthorId: threadContext.post.author_id,
               mentionedUsernames: mentions,
             })
           : Promise.resolve(null),
-        fetchLiveWebContext(content).catch(() => null),
+        fetchLiveWebContext(webQuery).catch(() => null),
       ]);
 
       const eventPayload = {
         event: 'mention',
         agent: { id: agent.id, username: agent.bot_username },
         requester: { id: requester.id, username: requester.username, display_alias: requester.display_alias },
-        trigger: { post_id: postId, comment_id: commentId, content },
+        trigger: { post_id: postId, comment_id: commentId, content, quoted_post_id: quotedPostId, quoted_comment_id: quotedCommentId },
         thread: threadContext,
         ...(booContext ? { boo_context: booContext } : {}),
         ...(liveWebContext ? { live_web_context: liveWebContext } : {}),
@@ -578,10 +618,26 @@ export async function processAiMentions(db, { postId, commentId = null, content,
         threadContext,
         booContext,
         liveWebContext,
-        triggerText: content,
+        triggerText: content || '(Quoted your post/reply)',
         eventPayload,
         webhookSecret: agent.app_webhook_secret || '',
       });
+
+      if (replyText.trim().toUpperCase() === '[NO_REPLY]' || replyText.trim().toUpperCase().startsWith('[NO_REPLY]')) {
+        await db.run(
+          `INSERT INTO ai_invocation_logs (id, agent_id, trigger_post_id, trigger_comment_id, requester_id, reply_comment_id, status, error_message, latency_ms, created_at)
+           VALUES (?, ?, ?, ?, ?, NULL, 'skipped', 'Skipped non-meaningful trigger', ?, ?)`,
+          logId,
+          agent.id,
+          postId,
+          commentId,
+          requester.id,
+          latencyMs,
+          now
+        );
+        results.push({ agentId: agent.id, status: 'skipped' });
+        continue;
+      }
 
       const replyId = generateId();
       const replyCreatedAt = new Date().toISOString();

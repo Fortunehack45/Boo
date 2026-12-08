@@ -1761,6 +1761,40 @@ export function PostDetailView({
                       onClickHashtag={onClickHashtag}
                     />
                   )}
+                  {(post.quoted_comment || post.original_comment) && (() => {
+                    const qc = post.quoted_comment || post.original_comment!;
+                    return (
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => onOpenPost?.(qc.post_id)}
+                        style={{
+                          marginTop: 10,
+                          border: '1px solid var(--border-hairline)',
+                          borderRadius: 12,
+                          padding: '10px 12px',
+                          background: 'var(--bg-subtle)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <div className="row" style={{ gap: 6, marginBottom: 4 }}>
+                          <Avatar name={qc.author_alias} avatarUrl={qc.author_avatar} size={18} />
+                          <strong style={{ fontSize: 13 }}>
+                            <RichDisplayName name={qc.author_alias} emojiSize={13} />
+                          </strong>
+                          <span className="muted" style={{ fontSize: 12.5 }}>@{qc.author_username}</span>
+                          <span className="muted" style={{ fontSize: 11.5 }}>· Reply</span>
+                        </div>
+                        <div style={{ fontSize: 14, color: 'var(--ink-primary)', lineHeight: 1.45 }}>
+                          <RichPostText
+                            text={qc.content || '[Media reply]'}
+                            onOpenProfile={onOpenProfile}
+                            onClickHashtag={onClickHashtag}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </>
             )}

@@ -1102,12 +1102,14 @@ export function registerSocialRoutes(app, db, requireAuth) {
       });
     }
 
-    if (trimmedContent.includes('@')) {
+    if (trimmedContent.includes('@') || resolvedQuotedId || resolvedQuotedCommentId) {
       const bgTask = processAiMentions(db, {
         postId: id,
         commentId: null,
         content: trimmedContent,
         requester: req.user,
+        quotedPostId: resolvedQuotedId,
+        quotedCommentId: resolvedQuotedCommentId,
       }).catch(() => {});
       const vCtx = globalThis[Symbol.for('@vercel/request-context')]?.get?.();
       if (vCtx && typeof vCtx.waitUntil === 'function') {
