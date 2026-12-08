@@ -34,10 +34,10 @@ export function registerAdminRoutes(app, db, requireAuth) {
   async function logAdminAction(actor, action, entityType, entityId, afterObj = null) {
     try {
       await db.run(
-        `INSERT INTO control_audit_logs (id, actor_user_id, actor_email, action, entity_type, entity_id, before_json, after_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+        `INSERT INTO control_audit_logs (id, actor_id, actor_email, action, resource_type, resource_id, previous_json, new_json, ip_address, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, '', ?)`,
         generateId(),
-        actor?.id || 'admin',
+        actor?.id || null,
         actor?.email || '',
         action,
         entityType,
@@ -322,20 +322,18 @@ export function registerAdminRoutes(app, db, requireAuth) {
       const nextBal = Math.max(0, Number(wallet.available_balance_ngn || 0) + amount);
       await db.run('UPDATE wallets SET available_balance_ngn = ?, updated_at = ? WHERE user_id = ?', nextBal, now, target.id);
     }
-    try {
-      await db.run(
-        `INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, description, status, created_at)
-         VALUES (?, ?, ?, ?, ?, 'COMPLETED', ?)`,
-        generateId(),
-        target.id,
-        amount > 0 ? 'CREDIT' : 'DEBIT',
-        Math.abs(amount),
-        reason,
-        now
-      );
-    } catch {
-      // schema fallback
-    }
+    const txId = generateId();
+    await db.run(
+      `INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+       VALUES (?, ?, ?, ?, 'COMPLETED', ?, ?, 'ADMIN_ADJUST', ?)`,
+      txId,
+      target.id,
+      amount > 0 ? 'CREDIT' : 'DEBIT',
+      Math.abs(amount),
+      `ADM-${txId.slice(0, 12).toUpperCase()}`,
+      reason,
+      now
+    );
     await db.run(
       `INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
        VALUES (?, ?, ?, 'PAYMENT', ?, ?, ?, 0, ?)`,
@@ -377,7 +375,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
   app.post('/api/admin/users/:userId/reset-pins', requireAdmin, async (req, res) => {
     const target = await db.get('SELECT id, username FROM users WHERE id = ?', req.params.userId);
     if (!target) return res.status(404).json({ error: 'User not found.' });
-    await db.run("UPDATE users SET safe_pin = '2468', duress_pin = '9110' WHERE id = ?", target.id);
+    await db.run('UPDATE users SET safe_pin_hash = NULL, duress_pin_hash = NULL, safety_pins_configured = 0 WHERE id = ?', target.id);
     await logAdminAction(req.user, 'RESET_PINS', 'user', target.id, { username: target.username });
     res.json({ ok: true });
   });
@@ -414,7 +412,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
     `);
 
     const allAffs = await db.all(`
-      SELECT oa.org_user_id, oa.role_label, u.id, u.display_alias, u.username, u.avatar_url
+      SELECT oa.org_user_id, oa.role_label, oa.role_label as role_title, u.id, u.id as user_id, u.display_alias, u.username, u.avatar_url
       FROM organization_affiliations oa
       JOIN users u ON u.id = oa.affiliate_user_id
       ORDER BY oa.created_at DESC
@@ -436,7 +434,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
   });
 
   app.post('/api/admin/organizations/:userId/review', requireAdmin, async (req, res) => {
-    const action = String(req.body?.action || '').toLowerCase();
+    const action = String(req.body?.action || req.body?.decision || '').toLowerCase();
     if (!['approve', 'reject', 'revoke'].includes(action)) {
       return res.status(400).json({ error: 'Action must be approve, reject, or revoke.' });
     }
@@ -488,7 +486,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
 
   app.post('/api/admin/organizations/:orgId/affiliates', requireAdmin, async (req, res) => {
     const rawHandle = String(req.body?.username || '').trim().replace(/^@/, '').toLowerCase();
-    const roleLabel = String(req.body?.roleLabel || '').trim().slice(0, 60);
+    const roleLabel = String(req.body?.roleLabel || req.body?.roleTitle || '').trim().slice(0, 60);
     if (!rawHandle) return res.status(400).json({ error: 'Username is required.' });
     const target = await db.get('SELECT id, display_alias, username, avatar_url FROM users WHERE lower(username) = ?', rawHandle);
     if (!target) return res.status(404).json({ error: `No user found with @${rawHandle}.` });
@@ -503,7 +501,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
       now
     );
     await logAdminAction(req.user, 'ADMIN_ADD_AFFILIATE', 'organization', req.params.orgId, { username: target.username, roleLabel });
-    res.status(201).json({ ok: true, affiliate: { ...target, role_label: roleLabel } });
+    res.status(201).json({ ok: true, affiliate: { ...target, user_id: target.id, role_label: roleLabel, role_title: roleLabel } });
   });
 
   app.delete('/api/admin/organizations/:orgId/affiliates/:userId', requireAdmin, async (req, res) => {
@@ -575,7 +573,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
   // 5. MESSAGES, REPORTS, SOS & BLOCKS
   // ---------------------------------------------------------------------------
   app.get('/api/admin/messages', requireAdmin, async (req, res) => {
-    const decryptKey = String(req.query.decryptKey || '').trim();
+    const decryptKey = String(req.query.decryptKey || req.query.passphrase || '').trim();
     const rows = await db.all(`
       SELECT
         m.id, m.sender_id, m.recipient_id, m.body, m.media_type, m.created_at, m.edited_at,
@@ -638,7 +636,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
   app.post('/api/admin/sos/:alertId/resolve', requireAdmin, async (req, res) => {
     const existing = await db.get('SELECT id, status FROM sos_alerts WHERE id = ?', req.params.alertId);
     if (!existing) return res.status(404).json({ error: 'SOS alert not found.' });
-    const reopen = Boolean(req.body?.reopen);
+    const reopen = Boolean(req.body?.reopen || String(req.body?.status || '').toUpperCase() === 'ACTIVE');
     await db.run(
       'UPDATE sos_alerts SET status = ?, resolved_at = ? WHERE id = ?',
       reopen ? 'ACTIVE' : 'RESOLVED',
@@ -735,7 +733,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
 
     let sql = "SELECT id FROM users WHERE role != 'admin'";
     if (audience === 'verified') sql = "SELECT id FROM users WHERE kyc_status = 'VERIFIED'";
-    else if (audience === 'organizations') sql = 'SELECT id FROM users WHERE org_verified = 1';
+    else if (audience === 'organizations' || audience === 'orgs') sql = 'SELECT id FROM users WHERE org_verified = 1';
     else if (audience === 'providers') sql = "SELECT id FROM users WHERE role = 'provider'";
 
     const recipients = await db.all(sql);
@@ -781,7 +779,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
   app.get('/api/admin/audit-logs', requireAdmin, async (_req, res) => {
     const logs = await db
       .all(`
-        SELECT id, actor_email, action, entity_type, entity_id, after_json, created_at
+        SELECT id, actor_email, action, resource_type as entity_type, resource_id as entity_id, new_json as after_json, created_at
         FROM control_audit_logs
         ORDER BY created_at DESC
         LIMIT 150

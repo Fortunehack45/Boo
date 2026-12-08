@@ -1349,14 +1349,23 @@ export default function App() {
                   className="btn btn-sm btn-primary"
                   onClick={async () => {
                     const amt = Number(walletDelta);
-                    if (!amt) return;
-                    await apiRequest(`/api/admin/users/${selectedUser.id}/wallet`, {
-                      method: 'POST',
-                      body: { amountNgn: amt, reason: walletReason || 'Staff adjustment' },
-                    });
-                    showToast('Wallet adjusted');
-                    setSelectedUser(null);
-                    void loadAll();
+                    if (!Number.isFinite(amt) || amt === 0) {
+                      showToast('Enter a non-zero NGN amount (+ to credit, - to debit)', true);
+                      return;
+                    }
+                    try {
+                      await apiRequest(`/api/admin/users/${selectedUser.id}/wallet`, {
+                        method: 'POST',
+                        body: { amountNgn: amt, reason: walletReason || 'Staff adjustment' },
+                      });
+                      setWalletDelta('');
+                      setWalletReason('');
+                      showToast('Wallet adjusted');
+                      setSelectedUser(null);
+                      void loadAll();
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Wallet adjustment failed', true);
+                    }
                   }}
                 >
                   Apply Wallet Adjustment
@@ -1372,13 +1381,17 @@ export default function App() {
                   className="btn btn-sm"
                   onClick={async () => {
                     if (!notifyTitle.trim() || !notifyBody.trim()) return;
-                    await apiRequest(`/api/admin/users/${selectedUser.id}/notify`, {
-                      method: 'POST',
-                      body: { title: notifyTitle.trim(), body: notifyBody.trim() },
-                    });
-                    showToast('Notification sent');
-                    setNotifyTitle('');
-                    setNotifyBody('');
+                    try {
+                      await apiRequest(`/api/admin/users/${selectedUser.id}/notify`, {
+                        method: 'POST',
+                        body: { title: notifyTitle.trim(), body: notifyBody.trim() },
+                      });
+                      showToast('Notification sent');
+                      setNotifyTitle('');
+                      setNotifyBody('');
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Failed to send notification', true);
+                    }
                   }}
                 >
                   Send Notice
@@ -1390,8 +1403,12 @@ export default function App() {
                   type="button"
                   className="btn btn-sm"
                   onClick={async () => {
-                    await apiRequest(`/api/admin/users/${selectedUser.id}/reset-pins`, { method: 'POST' });
-                    showToast('Safety PINs reset');
+                    try {
+                      await apiRequest(`/api/admin/users/${selectedUser.id}/reset-pins`, { method: 'POST' });
+                      showToast('Safety PINs reset');
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Failed to reset PINs', true);
+                    }
                   }}
                 >
                   Reset Safety PINs
@@ -1400,10 +1417,14 @@ export default function App() {
                   type="button"
                   className="btn btn-sm btn-danger"
                   onClick={async () => {
-                    await apiRequest(`/api/admin/users/${selectedUser.id}`, { method: 'DELETE' });
-                    showToast('Member deleted');
-                    setSelectedUser(null);
-                    void loadAll();
+                    try {
+                      await apiRequest(`/api/admin/users/${selectedUser.id}`, { method: 'DELETE' });
+                      showToast('Member deleted');
+                      setSelectedUser(null);
+                      void loadAll();
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Failed to delete member', true);
+                    }
                   }}
                 >
                   <Trash2 size={13} /> Delete Account
