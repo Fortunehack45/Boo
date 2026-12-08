@@ -32,11 +32,13 @@ export function GifPickerModal({
   onClose,
   onSelect,
   onToast,
+  zIndex = 95,
 }: {
   open: boolean;
   onClose: () => void;
   onSelect: (choice: GifChoice) => void;
   onToast?: (msg: string, isError?: boolean) => void;
+  zIndex?: number;
 }) {
   const [query, setQuery] = useState('');
   const [gifs, setGifs] = useState<GifItem[]>([]);
@@ -100,7 +102,7 @@ export function GifPickerModal({
   return (
     <div
       className="modal-backdrop"
-      style={{ zIndex: 95, alignItems: 'flex-end', background: 'rgba(0,0,0,0.52)' }}
+      style={{ zIndex, alignItems: 'flex-end', background: 'rgba(0,0,0,0.52)' }}
       onClick={onClose}
     >
       <div

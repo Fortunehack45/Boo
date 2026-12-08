@@ -8,13 +8,17 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
+  Film,
   Flag,
   Heart,
+  Image as ImageIcon,
   Maximize2,
   MessageCircle,
   MoreVertical,
   Repeat2,
   Share2,
+  Smile,
+  Video,
   X,
 } from 'lucide-react';
 import {
@@ -27,7 +31,10 @@ import {
   type AffiliatedOrg,
   type PostMediaItem,
 } from '../api';
+import { analyzeAndPrepareImage, analyzeAndPrepareVideo } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
+import { EmojiPickerModal } from './EmojiPickerModal';
+import { GifPickerModal } from './GifPickerModal';
 import { SensitiveMediaOverlay } from './PostControlsSheets';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { XVideoPlayer } from './XVideoPlayer';
@@ -111,6 +118,13 @@ export function PostMediaGrid({
   const [replyAsAccountId, setReplyAsAccountId] = useState<string | null>(null);
   const [replyAccountMenuOpen, setReplyAccountMenuOpen] = useState(false);
   const [replyText, setReplyText] = useState('');
+  const [replyMedia, setReplyMedia] = useState<PostMediaItem[]>([]);
+  const [scanningReplyMedia, setScanningReplyMedia] = useState(false);
+  const [showGifPicker, setShowGifPicker] = useState(false);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [replyError, setReplyError] = useState<string | null>(null);
+  const replyImageInputRef = useRef<HTMLInputElement | null>(null);
+  const replyVideoInputRef = useRef<HTMLInputElement | null>(null);
   const [sendingReply, setSendingReply] = useState(false);
   const [replyDelta, setReplyDelta] = useState(0);
   const [replySentNotice, setReplySentNotice] = useState(false);
@@ -126,6 +140,9 @@ export function PostMediaGrid({
       setReplyOpen(false);
       setReplyFullScreen(false);
       setReplyAccountMenuOpen(false);
+      setShowGifPicker(false);
+      setShowEmojiPicker(false);
+      setReplyError(null);
       setCaptionExpanded(false);
       return;
     }
@@ -558,10 +575,66 @@ export function PostMediaGrid({
           const currentUserAlias = selectedReplyAcct?.display_alias || postMeta?.current_user_alias || 'You';
           const currentUserHandle = selectedReplyAcct?.username;
 
-          const handleSubmitQuickReply = async () => {
-            if (!postMeta || !replyText.trim() || sendingReply) return;
-            setSendingReply(true);
+          const handlePickReplyImages = async (files: FileList | null) => {
+            if (!files || files.length === 0) return;
+            const remaining = 4 - replyMedia.length;
+            if (remaining <= 0) {
+              setReplyError('You can attach up to 4 media items.');
+              return;
+            }
+            setReplyError(null);
+            setScanningReplyMedia(true);
             try {
+              const picked = Array.from(files).slice(0, remaining);
+              const next: PostMediaItem[] = [];
+              for (const file of picked) {
+                const res = await analyzeAndPrepareImage(file, { requireFace: false, maxDim: 1280 });
+                if (!res.ok || !res.dataUrl) {
+                  setReplyError(res.error || 'Image blocked by media check.');
+                  continue;
+                }
+                next.push({ type: 'image', url: res.dataUrl });
+              }
+              if (next.length > 0) {
+                setReplyMedia((prev) => [...prev, ...next].slice(0, 4));
+              }
+            } catch (err) {
+              setReplyError(err instanceof Error ? err.message : 'Unable to attach image.');
+            } finally {
+              setScanningReplyMedia(false);
+            }
+          };
+
+          const handlePickReplyVideo = async (files: FileList | null) => {
+            if (!files || files.length === 0) return;
+            if (replyMedia.length >= 4) {
+              setReplyError('You can attach up to 4 media items.');
+              return;
+            }
+            setReplyError(null);
+            setScanningReplyMedia(true);
+            try {
+              const res = await analyzeAndPrepareVideo(files[0]);
+              if (!res.ok || !res.dataUrl) {
+                setReplyError(res.error || 'Video blocked by media check.');
+                return;
+              }
+              setReplyMedia((prev) => [...prev, { type: 'video' as const, url: res.dataUrl! }].slice(0, 4));
+            } catch (err) {
+              setReplyError(err instanceof Error ? err.message : 'Unable to attach video.');
+            } finally {
+              setScanningReplyMedia(false);
+            }
+          };
+
+          const canSubmitReply = Boolean(replyText.trim() || replyMedia.length > 0) && !sendingReply && !scanningReplyMedia;
+
+          const handleSubmitQuickReply = async () => {
+            if (!postMeta || !canSubmitReply) return;
+            setSendingReply(true);
+            setReplyError(null);
+            try {
+              const payload = { content: replyText.trim(), mediaItems: replyMedia };
               const targetReplyId = selectedReplyAcct?.id;
               if (targetReplyId && authActiveId && targetReplyId !== authActiveId) {
                 let acctToken = await getAccountAccessToken(targetReplyId);
@@ -574,28 +647,28 @@ export function PostMediaGrid({
                     'Content-Type': 'application/json',
                     Authorization: `Bearer ${acctToken}`,
                   },
-                  body: JSON.stringify({ content: replyText.trim() }),
+                  body: JSON.stringify(payload),
                 });
                 if (!res.ok) throw new Error('Reply failed');
               } else {
                 await apiRequest(`/api/posts/${postMeta.id}/comments`, {
                   method: 'POST',
-                  body: { content: replyText.trim() },
+                  body: payload,
                 });
               }
               setReplyText('');
+              setReplyMedia([]);
               setReplyOpen(false);
               setReplyFullScreen(false);
               setReplyAccountMenuOpen(false);
+              setShowGifPicker(false);
+              setShowEmojiPicker(false);
               setReplyDelta((d) => d + 1);
               setReplySentNotice(true);
               window.setTimeout(() => setReplySentNotice(false), 2400);
               postMeta.onReplySubmitted?.();
-            } catch {
-              // Fall back to full post reply view if quick reply fails (e.g. auth/network)
-              setReplyFullScreen(false);
-              setViewerIndex(null);
-              postMeta.onReply?.();
+            } catch (err) {
+              setReplyError(err instanceof Error ? err.message : 'Unable to post reply.');
             } finally {
               setSendingReply(false);
             }
@@ -1314,39 +1387,102 @@ export function PostMediaGrid({
                                 <Maximize2 size={15} />
                               </button>
                             </div>
-                            <div className="row-between" style={{ gap: 10 }}>
-                              <button
-                                type="button"
-                                onClick={() => setReplyOpen(false)}
-                                style={{
-                                  border: 'none',
-                                  background: 'transparent',
-                                  color: 'rgba(255,255,255,0.68)',
-                                  fontSize: 13,
-                                  fontWeight: 600,
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                disabled={!replyText.trim() || sendingReply}
-                                onClick={() => void handleSubmitQuickReply()}
-                                style={{
-                                  height: 32,
-                                  padding: '0 16px',
-                                  borderRadius: 999,
-                                  border: 'none',
-                                  background: replyText.trim() ? '#10B981' : 'rgba(16,185,129,0.35)',
-                                  color: '#04120C',
-                                  fontSize: 13.5,
-                                  fontWeight: 800,
-                                  cursor: replyText.trim() ? 'pointer' : 'default',
-                                }}
-                              >
-                                {sendingReply ? 'Sending...' : 'Reply'}
-                              </button>
+                            {replyMedia.length > 0 && (
+                              <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
+                                {replyMedia.map((m, mIdx) => (
+                                  <div key={`inline-m-${mIdx}`} style={{ position: 'relative', width: 64, height: 64, flexShrink: 0, borderRadius: 10, overflow: 'hidden', border: '1px solid rgba(255,255,255,0.16)' }}>
+                                    {m.type === 'video' ? (
+                                      <video src={m.url} muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                    ) : (
+                                      <img src={m.url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                    )}
+                                    <button
+                                      type="button"
+                                      aria-label="Remove attachment"
+                                      onClick={() => setReplyMedia((prev) => prev.filter((_, i) => i !== mIdx))}
+                                      style={{ position: 'absolute', top: 3, right: 3, width: 20, height: 20, borderRadius: '50%', border: 'none', background: 'rgba(0,0,0,0.72)', color: '#FFFFFF', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                                    >
+                                      <X size={12} />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            {replyError && (
+                              <div style={{ fontSize: 12, color: '#F87171' }}>{replyError}</div>
+                            )}
+                            <div className="row-between" style={{ gap: 8 }}>
+                              <div className="row" style={{ gap: 4 }}>
+                                <button
+                                  type="button"
+                                  aria-label="Attach image"
+                                  disabled={scanningReplyMedia || replyMedia.length >= 4}
+                                  onClick={() => replyImageInputRef.current?.click()}
+                                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: 'transparent', color: '#10B981', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
+                                >
+                                  <ImageIcon size={17} />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="Attach video"
+                                  disabled={scanningReplyMedia || replyMedia.length >= 4}
+                                  onClick={() => replyVideoInputRef.current?.click()}
+                                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: 'transparent', color: '#10B981', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
+                                >
+                                  <Video size={17} />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="Attach GIF"
+                                  disabled={replyMedia.length >= 4}
+                                  onClick={() => setShowGifPicker(true)}
+                                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: 'transparent', color: '#10B981', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
+                                >
+                                  <Film size={16} />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="Insert emoji"
+                                  onClick={() => setShowEmojiPicker(true)}
+                                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: 'transparent', color: '#10B981', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                                >
+                                  <Smile size={17} />
+                                </button>
+                              </div>
+                              <div className="row" style={{ gap: 8 }}>
+                                <button
+                                  type="button"
+                                  onClick={() => setReplyOpen(false)}
+                                  style={{
+                                    border: 'none',
+                                    background: 'transparent',
+                                    color: 'rgba(255,255,255,0.68)',
+                                    fontSize: 13,
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!canSubmitReply}
+                                  onClick={() => void handleSubmitQuickReply()}
+                                  style={{
+                                    height: 32,
+                                    padding: '0 16px',
+                                    borderRadius: 999,
+                                    border: 'none',
+                                    background: canSubmitReply ? '#10B981' : 'rgba(16,185,129,0.35)',
+                                    color: '#04120C',
+                                    fontSize: 13.5,
+                                    fontWeight: 800,
+                                    cursor: canSubmitReply ? 'pointer' : 'default',
+                                  }}
+                                >
+                                  {sendingReply ? 'Sending...' : scanningReplyMedia ? 'Scanning...' : 'Reply'}
+                                </button>
+                              </div>
                             </div>
                           </div>
                         )}
@@ -1589,21 +1725,21 @@ export function PostMediaGrid({
 
                     <button
                       type="button"
-                      disabled={!replyText.trim() || sendingReply}
+                      disabled={!canSubmitReply}
                       onClick={() => void handleSubmitQuickReply()}
                       style={{
                         height: 34,
                         padding: '0 18px',
                         borderRadius: 999,
                         border: 'none',
-                        background: replyText.trim() ? '#10B981' : 'rgba(16,185,129,0.32)',
+                        background: canSubmitReply ? '#10B981' : 'rgba(16,185,129,0.32)',
                         color: '#04120C',
                         fontSize: 14,
                         fontWeight: 800,
-                        cursor: replyText.trim() ? 'pointer' : 'default',
+                        cursor: canSubmitReply ? 'pointer' : 'default',
                       }}
                     >
-                      {sendingReply ? 'Replying...' : 'Reply'}
+                      {sendingReply ? 'Replying...' : scanningReplyMedia ? 'Scanning...' : 'Reply'}
                     </button>
                   </div>
 
@@ -1785,44 +1921,153 @@ export function PostMediaGrid({
                             fontFamily: 'inherit',
                           }}
                         />
+                        {replyMedia.length > 0 && (
+                          <div style={{ display: 'grid', gridTemplateColumns: replyMedia.length > 1 ? 'repeat(2, 1fr)' : '1fr', gap: 8, marginTop: 10 }}>
+                            {replyMedia.map((m, mIdx) => (
+                              <div key={`fs-m-${mIdx}`} style={{ position: 'relative', borderRadius: 14, overflow: 'hidden', border: '1px solid rgba(255,255,255,0.14)', maxHeight: 200 }}>
+                                {m.type === 'video' ? (
+                                  <video src={m.url} muted playsInline controls style={{ width: '100%', maxHeight: 200, objectFit: 'cover', display: 'block' }} />
+                                ) : (
+                                  <img src={m.url} alt="" style={{ width: '100%', maxHeight: 200, objectFit: 'cover', display: 'block' }} />
+                                )}
+                                <button
+                                  type="button"
+                                  aria-label="Remove attachment"
+                                  onClick={() => setReplyMedia((prev) => prev.filter((_, i) => i !== mIdx))}
+                                  style={{ position: 'absolute', top: 6, right: 6, width: 26, height: 26, borderRadius: '50%', border: 'none', background: 'rgba(0,0,0,0.75)', color: '#FFFFFF', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                                >
+                                  <X size={14} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {replyError && (
+                          <div style={{ marginTop: 8, fontSize: 12.5, color: '#F87171' }}>{replyError}</div>
+                        )}
                       </div>
                     </div>
                   </div>
 
-                  {/* Bottom Toolbar */}
+                  {/* Bottom Toolbar: Image · Video · GIF · Emoji · Character Count */}
                   <div
                     className="row-between"
                     style={{
-                      padding: '10px 16px',
+                      padding: '8px 14px',
                       borderTop: '1px solid rgba(255,255,255,0.08)',
                     }}
                   >
-                    <span className="tabular" style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.5)' }}>
-                      {replyText.length} / 500
-                    </span>
-                    {postMeta.onReply && (
+                    <div className="row" style={{ gap: 6 }}>
                       <button
                         type="button"
-                        onClick={() => {
-                          setReplyFullScreen(false);
-                          setViewerIndex(null);
-                          postMeta.onReply?.();
-                        }}
-                        style={{
-                          border: 'none',
-                          background: 'transparent',
-                          color: '#10B981',
-                          fontSize: 13,
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
+                        aria-label="Attach image"
+                        disabled={scanningReplyMedia || replyMedia.length >= 4}
+                        onClick={() => replyImageInputRef.current?.click()}
+                        style={{ width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'transparent', color: '#10B981', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
                       >
-                        Open full post thread
+                        <ImageIcon size={20} />
                       </button>
-                    )}
+                      <button
+                        type="button"
+                        aria-label="Attach video"
+                        disabled={scanningReplyMedia || replyMedia.length >= 4}
+                        onClick={() => replyVideoInputRef.current?.click()}
+                        style={{ width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'transparent', color: '#10B981', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
+                      >
+                        <Video size={20} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Attach GIF"
+                        disabled={replyMedia.length >= 4}
+                        onClick={() => setShowGifPicker(true)}
+                        style={{ height: 30, padding: '0 8px', borderRadius: 8, border: '1.5px solid #10B981', background: 'transparent', color: '#10B981', fontSize: 11, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: replyMedia.length >= 4 ? 0.4 : 1 }}
+                      >
+                        GIF
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Insert emoji"
+                        onClick={() => setShowEmojiPicker(true)}
+                        style={{ width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'transparent', color: '#10B981', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                      >
+                        <Smile size={20} />
+                      </button>
+                    </div>
+
+                    <div className="row" style={{ gap: 10 }}>
+                      <span className="tabular" style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.5)' }}>
+                        {replyText.length}/500
+                      </span>
+                      {postMeta.onReply && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplyFullScreen(false);
+                            setViewerIndex(null);
+                            postMeta.onReply?.();
+                          }}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            color: '#10B981',
+                            fontSize: 12.5,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          View thread
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}
+
+              {/* Hidden Media File Inputs & Pickers for Comments */}
+              <input
+                ref={replyImageInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  void handlePickReplyImages(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <input
+                ref={replyVideoInputRef}
+                type="file"
+                accept="video/*"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  void handlePickReplyVideo(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <GifPickerModal
+                open={showGifPicker}
+                zIndex={2300}
+                onClose={() => setShowGifPicker(false)}
+                onSelect={(choice) => {
+                  if (replyMedia.length < 4) {
+                    setReplyMedia((prev) => [...prev, { type: choice.type, url: choice.url }].slice(0, 4));
+                  }
+                  setShowGifPicker(false);
+                }}
+                onToast={(msg) => setReplyError(msg)}
+              />
+              <EmojiPickerModal
+                open={showEmojiPicker}
+                zIndex={2300}
+                currentUserId={authActiveId || undefined}
+                onClose={() => setShowEmojiPicker(false)}
+                onSelect={(token) => {
+                  setReplyText((prev) => `${prev}${token}`);
+                }}
+                onToast={(msg) => setReplyError(msg)}
+              />
             </div>
           );
         })(),

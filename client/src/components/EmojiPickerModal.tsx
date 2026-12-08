@@ -120,12 +120,14 @@ export function EmojiPickerModal({
   onClose,
   onSelect,
   onToast,
+  zIndex = 95,
 }: {
   open: boolean;
   currentUserId?: string;
   onClose: () => void;
   onSelect: (token: string) => void;
   onToast?: (msg: string, isError?: boolean) => void;
+  zIndex?: number;
 }) {
   const [activeCategory, setActiveCategory] = useState<string>('custom');
   const [query, setQuery] = useState('');
@@ -275,7 +277,7 @@ export function EmojiPickerModal({
   return (
     <div
       className="modal-backdrop"
-      style={{ zIndex: 95, alignItems: 'flex-end', background: 'rgba(0,0,0,0.52)' }}
+      style={{ zIndex, alignItems: 'flex-end', background: 'rgba(0,0,0,0.52)' }}
       onClick={onClose}
     >
       <div
