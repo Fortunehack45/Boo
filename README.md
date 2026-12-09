@@ -258,3 +258,4 @@ Unified Node 22 Web Service (`boo-app`) that builds `client/dist` and serves bot
 > **Compliance Note (NDPA 2023):** Complete a Data Protection Impact Assessment (DPIA) with the Nigeria Data Protection Commission (NDPC) prior to live NIN/biometric KYC verification. Never enable `ALLOW_SANDBOX_WALLET` in production.
 
 
+
