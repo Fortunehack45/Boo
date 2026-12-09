@@ -195,6 +195,12 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-08 — Apply Multi-Collab Supabase Postgres Migration & Fix `/api/notifications` JOIN
+- **Commit:** *(pending commit)*
+- **What:** Applied `add_multi_collab_invites` migration to Supabase Postgres (`boo.collab_invites` with RLS, `boo.posts.collab_user_ids_json`, `boo.post_drafts.collab_user_ids_json`, `boo.post_drafts.collab_hold_notified`) and fixed `GET /api/notifications` in `server/routes/social.js` to join `collab_invites` / `post_drafts` on `n.type = 'COLLAB'`.
+- **Why:** Production runs on Supabase PostgreSQL (bypassing SQLite-only `database.js` `PRAGMA` migrations), so `GET /api/notifications` and collab endpoints failed until the Postgres table/columns existed and the `COLLAB` join matched.
+- **How:** Applied Supabase migration via MCP and updated lines 3614–3615 of `server/routes/social.js`.
+
 ### 2026-12-08 — Connection Paused Resilience/Buttons & Multi-Collaborator Approval Flow (`e1363ae`)
 - **Commit:** [`e1363ae`](https://github.com/Fortunehack45/OS/commit/e1363ae)
 - **What:**

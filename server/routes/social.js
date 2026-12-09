@@ -3611,8 +3611,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
         pd.scheduled_for as collab_draft_scheduled_for
       FROM notifications n
       LEFT JOIN users a ON a.id = n.actor_id
-      LEFT JOIN collab_invites ci ON n.type = 'COLLAB_INVITE' AND ci.draft_id = n.target_id AND ci.collaborator_id = n.user_id
-      LEFT JOIN post_drafts pd ON n.type = 'COLLAB_INVITE' AND pd.id = n.target_id
+      LEFT JOIN collab_invites ci ON n.type = 'COLLAB' AND ci.draft_id = n.target_id AND ci.collaborator_id = n.user_id
+      LEFT JOIN post_drafts pd ON n.type = 'COLLAB' AND pd.id = n.target_id
       WHERE n.user_id = ?
       ORDER BY n.created_at DESC
       LIMIT 100
