@@ -195,6 +195,12 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-08 — Fix `followingSet` Initialization Order & Portal Collab Sheet to `document.body`
+- **Commit:** *(pending commit)*
+- **What:** Moved `const followingSet = new Set(...)` in `hydratePosts()` (`server/routes/social.js`) above the `extraCollabOnlyIds` block so collaborator follow status never hits a Temporal Dead Zone `ReferenceError`, and wrapped `CollabParticipantsSheet` in `createPortal(..., document.body)` (`client/src/components/CollabParticipantsSheet.tsx`) so tapping a collab avatar on the main feed opens the slide-up sheet above all feed/navigation layers.
+- **Why:** Accessing `followingSet` before its `const` declaration crashed single-post and profile endpoints whenever a collab post had an external collaborator, and rendering `CollabParticipantsSheet` inline inside `PostCard` trapped its `position: fixed` layer inside the feed card's stacking context behind the bottom navigation bar.
+- **How:** Reordered `followingSet` declaration in `server/routes/social.js` and added `createPortal(sheet, document.body)` in `client/src/components/CollabParticipantsSheet.tsx`.
+
 ### 2026-12-08 — AI Auto-Response on Collab & Scheduled Posts (`cdfe197`)
 - **Commit:** [`cdfe197`](https://github.com/Fortunehack45/OS/commit/cdfe197)
 - **What:** Extended `processAiMentions()` in `server/services/aiAgentService.js` to include active AI agents that are collaborators on `COLLAB` posts (`collab_user_id` / `collab_user_ids_json`), and wired `publishDraftRow()` in `server/services/scheduledPosts.js` to trigger `processAiMentions()` when a collab or scheduled post goes live.

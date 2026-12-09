@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { apiRequest } from '../api';
 import { Avatar } from './Avatar';
@@ -52,7 +53,7 @@ export function CollabParticipantsSheet({
     }
   };
 
-  return (
+  const sheet = (
     <div
       role="dialog"
       aria-modal="true"
@@ -200,4 +201,6 @@ export function CollabParticipantsSheet({
       </div>
     </div>
   );
+
+  return createPortal(sheet, document.body);
 }

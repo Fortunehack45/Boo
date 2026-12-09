@@ -228,6 +228,7 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
       ).catch(() => [])
     : [];
   const collabUserMap = new Map(collabUserRows.map((u) => [u.id, u]));
+  const followingSet = new Set(viewerFollowingRows.map((r) => r.target_user_id));
   const extraCollabOnlyIds = allCollabIds.filter((id) => !allAuthorIds.includes(id));
   if (extraCollabOnlyIds.length > 0) {
     const [extraAffil, extraFollowing] = await Promise.all([
@@ -272,7 +273,6 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
   const repostedSet = new Set(viewerReposts.map((r) => r.post_id));
   const bookmarkedSet = new Set(viewerBookmarks.map((r) => r.post_id));
   const subscribedSet = new Set(viewerSubs.map((r) => r.target_user_id));
-  const followingSet = new Set(viewerFollowingRows.map((r) => r.target_user_id));
   const followsMeSet = new Set(followsMeRows.map((r) => r.follower_id));
 
   const priceMap = new Map();
