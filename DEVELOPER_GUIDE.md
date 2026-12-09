@@ -195,8 +195,8 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
-### 2026-12-08 — Connection Paused Resilience/Buttons & Multi-Collaborator Approval Flow
-- **Commit:** *(pending commit)*
+### 2026-12-08 — Connection Paused Resilience/Buttons & Multi-Collaborator Approval Flow (`e1363ae`)
+- **Commit:** [`e1363ae`](https://github.com/Fortunehack45/OS/commit/e1363ae)
 - **What:**
   1. Fixed the `"Connection Paused"` screen (`App.tsx`) to use Boo's `.btn btn-primary` / `.btn btn-secondary` pill buttons, added auto-recovery on `online` / `visibilitychange`, and added 3-attempt retry-with-backoff (`18s` timeout) on `/api/auth/refresh` in `client/src/api.ts`.
   2. Implemented **Multi-Collaborator Posts (up to 5 invitees + 1 author = 6 total)** with an approval gate (`collab_invites`, `PENDING_COLLAB` in `post_drafts`), inline **Accept / Decline** actions in `NotificationsPanel.tsx`, scheduled-post hold notifications (`COLLAB_HOLD`) when scheduled time arrives before all collaborators accept, and `<CollabAvatarStack />` diagonally overlapping avatars supporting `circle` and `square` avatar shapes in all combinations.
