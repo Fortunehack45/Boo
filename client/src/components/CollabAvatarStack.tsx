@@ -1,4 +1,5 @@
 import { getRegisteredAvatarShape } from '../avatarShapes';
+import { type AffiliatedOrg } from '../api';
 import { AVATAR_PRESETS } from './Avatar';
 
 export interface CollabAvatarUser {
@@ -7,18 +8,28 @@ export interface CollabAvatarUser {
   display_alias: string;
   avatar_url?: string;
   avatar_shape?: 'circle' | 'square';
+  kyc_status?: string;
+  org_verified?: boolean;
+  affiliated_org?: AffiliatedOrg | null;
+  is_following?: boolean;
+}
+
+export function resolveParticipantShape(user: CollabAvatarUser): 'circle' | 'square' {
+  if (user.avatar_shape === 'square' || user.avatar_shape === 'circle') return user.avatar_shape;
+  const reg = getRegisteredAvatarShape(user.avatar_url);
+  if (reg) return reg;
+  if (user.org_verified) return 'square';
+  return 'circle';
 }
 
 function SingleMiniAvatar({
   user,
   size,
-  onClick,
 }: {
   user: CollabAvatarUser;
   size: number;
-  onClick?: () => void;
 }) {
-  const shape = user.avatar_shape ?? getRegisteredAvatarShape(user.avatar_url) ?? 'circle';
+  const shape = resolveParticipantShape(user);
   const borderRadius = shape === 'square' ? '22%' : '50%';
   const isImg =
     Boolean(user.avatar_url) &&
@@ -34,13 +45,6 @@ function SingleMiniAvatar({
       .map((s) => s[0].toUpperCase())
       .join('') || 'B';
 
-  const handleClick = onClick
-    ? (e: React.MouseEvent) => {
-        e.stopPropagation();
-        onClick();
-      }
-    : undefined;
-
   if (isImg) {
     return (
       <img
@@ -48,14 +52,12 @@ function SingleMiniAvatar({
         alt={user.display_alias}
         loading="lazy"
         decoding="async"
-        onClick={handleClick}
         style={{
           width: size,
           height: size,
           borderRadius,
           objectFit: 'cover',
           display: 'block',
-          cursor: onClick ? 'pointer' : 'default',
         }}
       />
     );
@@ -63,7 +65,6 @@ function SingleMiniAvatar({
 
   return (
     <div
-      onClick={handleClick}
       aria-label={user.display_alias}
       style={{
         width: size,
@@ -77,7 +78,6 @@ function SingleMiniAvatar({
         fontWeight: 800,
         fontSize: Math.max(9, Math.round(size * 0.38)),
         letterSpacing: '-0.02em',
-        cursor: onClick ? 'pointer' : 'default',
       }}
     >
       {initials}
@@ -87,43 +87,73 @@ function SingleMiniAvatar({
 
 /**
  * Overlapping Instagram-style collab avatar stack.
- * Supports 2–6 participants and preserves each user's circle/square avatar shape.
+ * Shows only the first two participants and supports every shape pair:
+ * square/circle, square/square, circle/square, and circle/circle.
  */
 export function CollabAvatarStack({
   participants,
-  size = 40,
-  onOpenProfile,
+  size = 42,
+  onClick,
 }: {
   participants: CollabAvatarUser[];
   size?: number;
-  onOpenProfile?: (usernameOrId: string) => void;
+  onClick?: () => void;
 }) {
   if (!participants || participants.length === 0) return null;
   if (participants.length === 1) {
-    const p = participants[0];
     return (
-      <SingleMiniAvatar
-        user={p}
-        size={size}
-        onClick={onOpenProfile ? () => onOpenProfile(p.username || p.id) : undefined}
-      />
+      <div
+        onClick={
+          onClick
+            ? (e) => {
+                e.stopPropagation();
+                onClick();
+              }
+            : undefined
+        }
+        style={{ display: 'inline-flex', cursor: onClick ? 'pointer' : 'default', flexShrink: 0 }}
+      >
+        <SingleMiniAvatar user={participants[0]} size={size} />
+      </div>
     );
   }
 
   const front = participants[0];
   const back = participants[1];
-  const extraCount = Math.max(0, participants.length - 2);
-  const subSize = Math.round(size * 0.68);
-  const frontShape = front.avatar_shape ?? getRegisteredAvatarShape(front.avatar_url) ?? 'circle';
-  const backShape = back.avatar_shape ?? getRegisteredAvatarShape(back.avatar_url) ?? 'circle';
+  const subSize = Math.round(size * 0.64);
+  const frontShape = resolveParticipantShape(front);
+  const backShape = resolveParticipantShape(back);
 
   return (
     <div
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      aria-label={`Collaborators: ${front.display_alias} and ${back.display_alias}`}
+      onClick={
+        onClick
+          ? (e) => {
+              e.stopPropagation();
+              onClick();
+            }
+          : undefined
+      }
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                onClick();
+              }
+            }
+          : undefined
+      }
       style={{
         position: 'relative',
         width: size,
         height: size,
         flexShrink: 0,
+        cursor: onClick ? 'pointer' : 'default',
       }}
     >
       {/* Back avatar (top-right) */}
@@ -140,11 +170,7 @@ export function CollabAvatarStack({
           zIndex: 1,
         }}
       >
-        <SingleMiniAvatar
-          user={back}
-          size={subSize}
-          onClick={onOpenProfile ? () => onOpenProfile(back.username || back.id) : undefined}
-        />
+        <SingleMiniAvatar user={back} size={subSize} />
       </div>
 
       {/* Front avatar (bottom-left) with crisp cutout ring matching canvas */}
@@ -153,46 +179,17 @@ export function CollabAvatarStack({
           position: 'absolute',
           bottom: 0,
           left: 0,
-          width: subSize + 4,
-          height: subSize + 4,
-          padding: 2,
-          borderRadius: frontShape === 'square' ? '24%' : '50%',
+          width: subSize + 5,
+          height: subSize + 5,
+          padding: 2.5,
+          borderRadius: frontShape === 'square' ? '26%' : '50%',
           background: 'var(--bg-canvas)',
           zIndex: 2,
           boxSizing: 'border-box',
         }}
       >
-        <SingleMiniAvatar
-          user={front}
-          size={subSize}
-          onClick={onOpenProfile ? () => onOpenProfile(front.username || front.id) : undefined}
-        />
+        <SingleMiniAvatar user={front} size={subSize} />
       </div>
-
-      {extraCount > 0 && (
-        <span
-          style={{
-            position: 'absolute',
-            bottom: -2,
-            right: -2,
-            zIndex: 3,
-            minWidth: 16,
-            height: 16,
-            padding: '0 4px',
-            borderRadius: 999,
-            background: 'var(--bg-canvas)',
-            color: 'var(--ink-primary)',
-            border: '1px solid var(--border-hairline)',
-            fontSize: 10,
-            fontWeight: 800,
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          +{extraCount}
-        </span>
-      )}
     </div>
   );
 }

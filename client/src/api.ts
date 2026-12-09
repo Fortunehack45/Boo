@@ -202,6 +202,8 @@ export interface FeedPost {
     avatar_shape?: 'circle' | 'square';
     kyc_status?: string;
     org_verified?: boolean;
+    affiliated_org?: AffiliatedOrg | null;
+    is_following?: boolean;
   }>;
   location_tag: string;
   views_count: number;

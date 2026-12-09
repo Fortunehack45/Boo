@@ -18,7 +18,8 @@ import {
 } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
-import { CollabAvatarStack } from './CollabAvatarStack';
+import { CollabAvatarStack, type CollabAvatarUser } from './CollabAvatarStack';
+import { CollabParticipantsSheet } from './CollabParticipantsSheet';
 import {
   detectTriggerToken,
   MentionHashtagSuggest,
@@ -525,6 +526,7 @@ export function PostDetailView({
   const [loading, setLoading] = useState(true);
   const [confirmDeletePost, setConfirmDeletePost] = useState(false);
   const [postMenuOpen, setPostMenuOpen] = useState(false);
+  const [collabSheetOpen, setCollabSheetOpen] = useState(false);
   const postMenuRef = useRef<HTMLDivElement | null>(null);
   const [repostMenuOpen, setRepostMenuOpen] = useState(false);
   const [replyDraft, setReplyDraft] = useState('');
@@ -1373,35 +1375,55 @@ export function PostDetailView({
           <article style={{ padding: '16px 16px 12px', borderBottom: '1px solid var(--border-hairline)' }}>
             <div className="row-between" style={{ gap: 10 }}>
               <div className="row" style={{ gap: 11, minWidth: 0 }}>
-                {post.post_type === 'COLLAB' && (post.collaborators?.length || post.collab_user_id) ? (
-                  <CollabAvatarStack
-                    size={44}
-                    onOpenProfile={onOpenProfile}
-                    participants={[
-                      {
-                        id: post.author_id,
-                        username: post.author_username,
-                        display_alias: post.author_alias,
-                        avatar_url: post.author_avatar,
-                        avatar_shape: post.author_avatar_shape,
-                      },
-                      ...(post.collaborators && post.collaborators.length > 0
-                        ? post.collaborators
-                        : post.collab_user_id
-                          ? [
-                              {
-                                id: post.collab_user_id,
-                                username: post.collab_username || '',
-                                display_alias: post.collab_alias || '',
-                                avatar_url: post.collab_avatar || undefined,
-                              },
-                            ]
-                          : []),
-                    ]}
-                  />
-                ) : (
-                  <Avatar name={post.author_alias} avatarUrl={post.author_avatar} size={44} onClick={() => onOpenProfile(post.author_username)} />
-                )}
+                {(() => {
+                  const detailParticipants: CollabAvatarUser[] =
+                    post.post_type === 'COLLAB' && (post.collaborators?.length || post.collab_user_id)
+                      ? [
+                          {
+                            id: post.author_id,
+                            username: post.author_username,
+                            display_alias: post.author_alias,
+                            avatar_url: post.author_avatar,
+                            avatar_shape: post.author_avatar_shape,
+                            kyc_status: post.author_kyc,
+                            org_verified: Boolean(post.author_org_verified),
+                            affiliated_org: post.author_affiliated_org || null,
+                            is_following: Boolean(post.author_is_following),
+                          },
+                          ...(post.collaborators && post.collaborators.length > 0
+                            ? post.collaborators
+                            : post.collab_user_id
+                              ? [
+                                  {
+                                    id: post.collab_user_id,
+                                    username: post.collab_username || '',
+                                    display_alias: post.collab_alias || '',
+                                    avatar_url: post.collab_avatar || undefined,
+                                    kyc_status: post.collab_kyc || undefined,
+                                  },
+                                ]
+                              : []),
+                        ]
+                      : [];
+                  return detailParticipants.length > 1 ? (
+                    <>
+                      <CollabAvatarStack
+                        size={44}
+                        participants={detailParticipants}
+                        onClick={() => setCollabSheetOpen(true)}
+                      />
+                      <CollabParticipantsSheet
+                        open={collabSheetOpen}
+                        participants={detailParticipants}
+                        currentUserId={currentUser.id}
+                        onClose={() => setCollabSheetOpen(false)}
+                        onOpenProfile={onOpenProfile}
+                      />
+                    </>
+                  ) : (
+                    <Avatar name={post.author_alias} avatarUrl={post.author_avatar} size={44} onClick={() => onOpenProfile(post.author_username)} />
+                  );
+                })()}
                 <div style={{ minWidth: 0 }}>
                   <div className="row" style={{ gap: 5 }}>
                     <button type="button" className="author-name-btn" style={{ fontSize: 15 }} onClick={() => onOpenProfile(post.author_username)}>
@@ -1582,27 +1604,50 @@ export function PostDetailView({
               </div>
             </div>
 
-            {post.post_type === 'COLLAB' && (post.collaborators?.length || post.collab_alias) && (
-              <div className="collab-strip" style={{ marginTop: 10 }}>
-                <Users size={12} />
-                <span>
-                  Collab with{' '}
-                  {(post.collaborators && post.collaborators.length > 0
-                    ? post.collaborators
-                    : post.collab_user_id
-                      ? [{ id: post.collab_user_id, username: post.collab_username || '' }]
-                      : []
-                  ).map((c, idx, arr) => (
-                    <span key={c.id}>
-                      <button type="button" className="link-inline" onClick={() => onOpenProfile(c.username || c.id)}>
-                        @{c.username}
+            {post.post_type === 'COLLAB' && (post.collaborators?.length || post.collab_user_id) && (() => {
+              const extraCollabs =
+                post.collaborators && post.collaborators.length > 0
+                  ? post.collaborators
+                  : post.collab_user_id
+                    ? [{ id: post.collab_user_id, username: post.collab_username || '' }]
+                    : [];
+              if (extraCollabs.length === 0) return null;
+              return (
+                <div className="collab-strip" style={{ marginTop: 10 }}>
+                  <Users size={12} />
+                  <span>
+                    <button
+                      type="button"
+                      className="link-inline"
+                      style={{ color: 'inherit' }}
+                      onClick={() => onOpenProfile(post.author_username || post.author_id)}
+                    >
+                      @{post.author_username}
+                    </button>
+                    {' and '}
+                    {extraCollabs.length === 1 ? (
+                      <button
+                        type="button"
+                        className="link-inline"
+                        style={{ color: 'inherit' }}
+                        onClick={() => onOpenProfile(extraCollabs[0].username || extraCollabs[0].id)}
+                      >
+                        @{extraCollabs[0].username}
                       </button>
-                      {idx < arr.length - 1 ? ', ' : ''}
-                    </span>
-                  ))}
-                </span>
-              </div>
-            )}
+                    ) : (
+                      <button
+                        type="button"
+                        className="link-inline"
+                        style={{ color: 'inherit' }}
+                        onClick={() => setCollabSheetOpen(true)}
+                      >
+                        {extraCollabs.length} others
+                      </button>
+                    )}
+                  </span>
+                </div>
+              );
+            })()}
 
             {post.is_locked ? (
               <div

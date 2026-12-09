@@ -4,7 +4,8 @@ import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatCompactNumber, formatRelativeTime, getSavedAccounts, type FeedPost, type PostMediaItem } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
-import { CollabAvatarStack } from './CollabAvatarStack';
+import { CollabAvatarStack, type CollabAvatarUser } from './CollabAvatarStack';
+import { CollabParticipantsSheet } from './CollabParticipantsSheet';
 import { CashtagInlineCard, extractFirstCashtag } from './CashtagInlineCard';
 import { LinkPreviewCard, stripFirstExternalUrl, useLinkPreviewActive } from './LinkPreviewCard';
 import { PollCard } from './PollCard';
@@ -73,6 +74,7 @@ export function PostCard({
   isCommunityPinned,
 }: PostCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [collabSheetOpen, setCollabSheetOpen] = useState(false);
   const [repostMenuOpen, setRepostMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -93,6 +95,36 @@ export function PostCard({
   const isRepost = post.post_type === 'REPOST' && post.original_post;
   const repostedComment = post.post_type === 'REPOST' && post.original_comment ? post.original_comment : null;
   const display = isRepost && post.original_post ? post.original_post : post;
+
+  const collabParticipants: CollabAvatarUser[] =
+    display.post_type === 'COLLAB' && (display.collaborators?.length || display.collab_user_id)
+      ? [
+          {
+            id: display.author_id,
+            username: display.author_username,
+            display_alias: display.author_alias,
+            avatar_url: display.author_avatar,
+            avatar_shape: display.author_avatar_shape,
+            kyc_status: display.author_kyc,
+            org_verified: Boolean(display.author_org_verified),
+            affiliated_org: display.author_affiliated_org || null,
+            is_following: Boolean(display.author_is_following),
+          },
+          ...(display.collaborators && display.collaborators.length > 0
+            ? display.collaborators
+            : display.collab_user_id
+              ? [
+                  {
+                    id: display.collab_user_id,
+                    username: display.collab_username || '',
+                    display_alias: display.collab_alias || '',
+                    avatar_url: display.collab_avatar || undefined,
+                    kyc_status: display.collab_kyc || undefined,
+                  },
+                ]
+              : []),
+        ]
+      : [];
   const targetId = display.id;
   const quotedPost = display.quoted_post || post.quoted_post || null;
   const quotedComment = display.quoted_comment || post.quoted_comment || null;
@@ -252,32 +284,11 @@ export function PostCard({
               flexShrink: 0,
             }}
           >
-            {display.post_type === 'COLLAB' &&
-            (display.collaborators?.length || display.collab_user_id) ? (
+            {collabParticipants.length > 1 ? (
               <CollabAvatarStack
-                size={40}
-                onOpenProfile={onOpenProfile}
-                participants={[
-                  {
-                    id: display.author_id,
-                    username: display.author_username,
-                    display_alias: display.author_alias,
-                    avatar_url: display.author_avatar,
-                    avatar_shape: display.author_avatar_shape,
-                  },
-                  ...(display.collaborators && display.collaborators.length > 0
-                    ? display.collaborators
-                    : display.collab_user_id
-                      ? [
-                          {
-                            id: display.collab_user_id,
-                            username: display.collab_username || '',
-                            display_alias: display.collab_alias || '',
-                            avatar_url: display.collab_avatar || undefined,
-                          },
-                        ]
-                      : []),
-                ]}
+                size={42}
+                participants={collabParticipants}
+                onClick={() => setCollabSheetOpen(true)}
               />
             ) : (
               <Avatar
@@ -287,6 +298,13 @@ export function PostCard({
               />
             )}
           </button>
+          <CollabParticipantsSheet
+            open={collabSheetOpen}
+            participants={collabParticipants}
+            currentUserId={currentUserId}
+            onClose={() => setCollabSheetOpen(false)}
+            onOpenProfile={onOpenProfile}
+          />
           {(post.thread_preview || display.thread_preview) && (
             <div
               aria-hidden="true"
@@ -303,29 +321,38 @@ export function PostCard({
           )}
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          {display.post_type === 'COLLAB' && (display.collaborators?.length || display.collab_alias) && (
+          {display.post_type === 'COLLAB' && collabParticipants.length > 1 && (
             <div className="collab-strip" onClick={(e) => e.stopPropagation()}>
               <Users size={11} />
               <span>
-                Collab with{' '}
-                {(display.collaborators && display.collaborators.length > 0
-                  ? display.collaborators
-                  : display.collab_user_id
-                    ? [{ id: display.collab_user_id, username: display.collab_username || '' }]
-                    : []
-                ).map((c, idx, arr) => (
-                  <span key={c.id}>
-                    <button
-                      type="button"
-                      className="link-inline"
-                      style={{ color: 'inherit' }}
-                      onClick={() => onOpenProfile(c.username || c.id)}
-                    >
-                      @{c.username}
-                    </button>
-                    {idx < arr.length - 1 ? ', ' : ''}
-                  </span>
-                ))}
+                <button
+                  type="button"
+                  className="link-inline"
+                  style={{ color: 'inherit' }}
+                  onClick={() => onOpenProfile(collabParticipants[0].username || collabParticipants[0].id)}
+                >
+                  @{collabParticipants[0].username}
+                </button>
+                {' and '}
+                {collabParticipants.length === 2 ? (
+                  <button
+                    type="button"
+                    className="link-inline"
+                    style={{ color: 'inherit' }}
+                    onClick={() => onOpenProfile(collabParticipants[1].username || collabParticipants[1].id)}
+                  >
+                    @{collabParticipants[1].username}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="link-inline"
+                    style={{ color: 'inherit' }}
+                    onClick={() => setCollabSheetOpen(true)}
+                  >
+                    {collabParticipants.length - 1} others
+                  </button>
+                )}
               </span>
             </div>
           )}

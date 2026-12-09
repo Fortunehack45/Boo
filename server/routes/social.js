@@ -222,12 +222,40 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
   const allCollabIds = Array.from(collabIdSet);
   const collabUserRows = allCollabIds.length > 0
     ? await db.all(
-        `SELECT id, username, display_alias, avatar_url, avatar_shape, kyc_status, org_verified
+        `SELECT id, username, display_alias, avatar_url, avatar_shape, kyc_status, org_verified, is_organization
          FROM users WHERE id IN (${makeIn(allCollabIds)})`,
         ...allCollabIds
       ).catch(() => [])
     : [];
   const collabUserMap = new Map(collabUserRows.map((u) => [u.id, u]));
+  const extraCollabOnlyIds = allCollabIds.filter((id) => !allAuthorIds.includes(id));
+  if (extraCollabOnlyIds.length > 0) {
+    const [extraAffil, extraFollowing] = await Promise.all([
+      db.all(
+        `SELECT oa.affiliate_user_id, o.id as org_id, o.display_alias, o.org_name, o.username, o.avatar_url
+         FROM organization_affiliations oa
+         JOIN users o ON o.id = oa.org_user_id
+         WHERE oa.affiliate_user_id IN (${makeIn(extraCollabOnlyIds)}) AND o.org_verified = 1`,
+        ...extraCollabOnlyIds
+      ).catch(() => []),
+      db.all(
+        `SELECT target_user_id FROM follows WHERE follower_id = ? AND target_user_id IN (${makeIn(extraCollabOnlyIds)})`,
+        viewerId,
+        ...extraCollabOnlyIds
+      ).catch(() => []),
+    ]);
+    for (const r of extraAffil) {
+      if (!affiliatedOrgMap.has(r.affiliate_user_id)) {
+        affiliatedOrgMap.set(r.affiliate_user_id, {
+          id: r.org_id,
+          display_alias: r.org_name || r.display_alias,
+          username: r.username,
+          avatar_url: r.avatar_url || '',
+        });
+      }
+    }
+    for (const r of extraFollowing) followingSet.add(r.target_user_id);
+  }
 
   const toCountMap = (rows) => {
     const m = new Map();
@@ -352,6 +380,14 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
       rawCollabIds = [row.collab_user_id];
     }
 
+    const resolveShape = (u) => {
+      if (!u) return undefined;
+      if (u.avatar_shape === 'square') return 'square';
+      if (u.avatar_shape === 'circle') return 'circle';
+      if (u.org_verified || u.is_organization) return 'square';
+      return undefined;
+    };
+
     const collabDetails = row.post_type === 'COLLAB'
       ? rawCollabIds
           .map((cid) => collabUserMap.get(cid))
@@ -361,9 +397,11 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
             username: u.username,
             display_alias: u.display_alias,
             avatar_url: rewriteAvatar(u.avatar_url || '', u.id),
-            avatar_shape: u.avatar_shape === 'square' ? 'square' : 'circle',
+            avatar_shape: resolveShape(u),
             kyc_status: u.kyc_status || 'UNVERIFIED',
             org_verified: Boolean(u.org_verified),
+            affiliated_org: affiliatedOrgMap.get(u.id) || null,
+            is_following: followingSet.has(u.id),
           }))
       : [];
 
@@ -373,7 +411,7 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
       author_is_following: followingSet.has(row.author_id),
       author_follows_me: followsMeSet.has(row.author_id),
       author_avatar: rewriteAvatar(row.author_avatar, row.author_id),
-      author_avatar_shape: collabUserMap.get(row.author_id)?.avatar_shape === 'square' ? 'square' : 'circle',
+      author_avatar_shape: resolveShape(collabUserMap.get(row.author_id)),
       ...(row.collab_user_id ? { collab_avatar: rewriteAvatar(row.collab_avatar, row.collab_user_id) } : {}),
       ...(collabDetails.length > 0 ? { collaborators: collabDetails } : {}),
       is_ai_generated: Boolean(row.is_ai_generated),
