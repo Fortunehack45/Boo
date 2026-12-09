@@ -17,6 +17,7 @@ import { extractExternalLinkPreview, fetchExternalLinkPreview, fetchReaderArticl
 import { isPeerDmTyping, setDmTyping } from '../services/typing.js';
 import { logSecurityEvent } from '../services/securityLogger.js';
 import { processAiMentions } from '../services/aiAgentService.js';
+import { publishDraftRow } from '../services/scheduledPosts.js';
 
 const USERNAME_REGEX = /^[a-z0-9_]{3,15}$/;
 
@@ -206,6 +207,28 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
     : [];
   const communityMap = new Map(communityRows.map((c) => [c.id, c]));
 
+  const collabIdSet = new Set(allAuthorIds);
+  for (const r of [...rawPosts, ...extraPostsMap.values()]) {
+    if (r.collab_user_id) collabIdSet.add(r.collab_user_id);
+    if (r.collab_user_ids_json) {
+      try {
+        const arr = JSON.parse(r.collab_user_ids_json);
+        if (Array.isArray(arr)) {
+          for (const cid of arr) if (cid) collabIdSet.add(cid);
+        }
+      } catch {}
+    }
+  }
+  const allCollabIds = Array.from(collabIdSet);
+  const collabUserRows = allCollabIds.length > 0
+    ? await db.all(
+        `SELECT id, username, display_alias, avatar_url, avatar_shape, kyc_status, org_verified
+         FROM users WHERE id IN (${makeIn(allCollabIds)})`,
+        ...allCollabIds
+      ).catch(() => [])
+    : [];
+  const collabUserMap = new Map(collabUserRows.map((u) => [u.id, u]));
+
   const toCountMap = (rows) => {
     const m = new Map();
     for (const r of rows) m.set(r.post_id, Number(r.c || 0));
@@ -317,13 +340,42 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
         ? `${mediaOrigin}/api/media/avatar/${uid}`
         : url;
 
+    // Parse multi-collaborator IDs (falling back to single collab_user_id)
+    let rawCollabIds = [];
+    if (row.collab_user_ids_json) {
+      try {
+        const parsedIds = JSON.parse(row.collab_user_ids_json);
+        if (Array.isArray(parsedIds)) rawCollabIds = parsedIds.filter(Boolean);
+      } catch {}
+    }
+    if (rawCollabIds.length === 0 && row.collab_user_id) {
+      rawCollabIds = [row.collab_user_id];
+    }
+
+    const collabDetails = row.post_type === 'COLLAB'
+      ? rawCollabIds
+          .map((cid) => collabUserMap.get(cid))
+          .filter(Boolean)
+          .map((u) => ({
+            id: u.id,
+            username: u.username,
+            display_alias: u.display_alias,
+            avatar_url: rewriteAvatar(u.avatar_url || '', u.id),
+            avatar_shape: u.avatar_shape === 'square' ? 'square' : 'circle',
+            kyc_status: u.kyc_status || 'UNVERIFIED',
+            org_verified: Boolean(u.org_verified),
+          }))
+      : [];
+
     const orgFields = {
       author_org_verified: orgVerifiedSet.has(row.author_id),
       author_affiliated_org: affiliatedOrgMap.get(row.author_id) || null,
       author_is_following: followingSet.has(row.author_id),
       author_follows_me: followsMeSet.has(row.author_id),
       author_avatar: rewriteAvatar(row.author_avatar, row.author_id),
+      author_avatar_shape: collabUserMap.get(row.author_id)?.avatar_shape === 'square' ? 'square' : 'circle',
       ...(row.collab_user_id ? { collab_avatar: rewriteAvatar(row.collab_avatar, row.collab_user_id) } : {}),
+      ...(collabDetails.length > 0 ? { collaborators: collabDetails } : {}),
       is_ai_generated: Boolean(row.is_ai_generated),
       paid_partnership: Boolean(row.paid_partnership),
       reply_policy: row.reply_policy || 'everyone',
@@ -762,6 +814,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     mediaItems: z.array(mediaItemSchema).max(6, 'You can attach up to 6 media items per post.').optional().default([]),
     mediaLayout: z.enum(['grid', 'carousel']).optional().default('grid'),
     collabUserId: z.string().nullable().optional(),
+    collabUserIds: z.array(z.string()).max(5, 'You can invite up to 5 collaborators (6 people total including you).').optional().default([]),
     quotedPostId: z.string().nullable().optional(),
     quotedCommentId: z.string().nullable().optional(),
     taggedUserIds: z.array(z.string()).max(10).optional().default([]),
@@ -789,6 +842,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       mediaItems,
       mediaLayout,
       collabUserId,
+      collabUserIds,
       quotedPostId,
       quotedCommentId,
       taggedUserIds,
@@ -911,6 +965,74 @@ export function registerSocialRoutes(app, db, requireAuth) {
       if (cleanMedia.length === 0) {
         cleanMedia.push({ type: 'image', url: mediaUrl.trim() });
       }
+    }
+
+    const cleanCollabIds = Array.isArray(collabUserIds)
+      ? [...new Set(collabUserIds.map((x) => String(x || '').trim()).filter((x) => x && x !== req.user.id))]
+      : [];
+    if (cleanCollabIds.length > 5) {
+      return res.status(400).json({ error: 'You can invite up to 5 collaborators (6 people total including you).' });
+    }
+    if (cleanCollabIds.length > 0) {
+      for (const cid of cleanCollabIds) {
+        const partner = await db.get('SELECT id FROM users WHERE id = ?', cid);
+        if (!partner) return res.status(404).json({ error: 'One or more selected collaborators were not found.' });
+      }
+      const draftId = generateId();
+      const nowIso = new Date().toISOString();
+      const shouldShowLoc =
+        hideLocation !== undefined ? !hideLocation : Boolean(req.user.show_location_on_posts);
+      const resolvedLoc = shouldShowLoc ? (req.user.precise_location || req.user.city).trim() : '';
+
+      await db.run(
+        `INSERT INTO post_drafts (
+          id, user_id, status, content, thread_items_json, media_items_json,
+          media_layout, poll_json, location_tag, subscribers_only, community_id,
+          reply_to_post_id, reply_to_username, quoted_post_id, collab_user_ids_json, collab_hold_notified,
+          scheduled_for, repeat_rule, reminder_5m_sent, reminder_upcoming_sent, created_at, updated_at
+        ) VALUES (?, ?, 'PENDING_COLLAB', ?, '[]', ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, 0, NULL, 'once', 0, 0, ?, ?)`,
+        draftId,
+        req.user.id,
+        trimmedContent,
+        JSON.stringify(cleanMedia),
+        mediaLayout || 'grid',
+        poll ? JSON.stringify(poll) : null,
+        resolvedLoc,
+        subscribersOnly ? 1 : 0,
+        communityId || null,
+        quotedPostId || null,
+        JSON.stringify(cleanCollabIds),
+        nowIso,
+        nowIso
+      );
+
+      const snippetText = trimmedContent.replace(/\s+/g, ' ').trim().slice(0, 80);
+      for (const cid of cleanCollabIds) {
+        await db.run(
+          `INSERT INTO collab_invites (id, draft_id, author_id, collaborator_id, status, created_at)
+           VALUES (?, ?, ?, ?, 'PENDING', ?)`,
+          generateId(),
+          draftId,
+          req.user.id,
+          cid,
+          nowIso
+        );
+        await createNotification(db, {
+          userId: cid,
+          actorId: req.user.id,
+          type: 'COLLAB',
+          title: 'Collaboration Invite',
+          body: `${req.user.display_alias} (@${req.user.username}) invited you to collaborate on a post${snippetText ? `: "${snippetText}"` : '.'}`,
+          targetId: draftId,
+        });
+      }
+
+      return res.status(201).json({
+        pendingCollab: true,
+        draftId,
+        invitedCount: cleanCollabIds.length,
+        message: 'Collaboration invites sent. Your post will publish once everyone accepts.',
+      });
     }
 
     const isCollab = Boolean(collabUserId && collabUserId !== req.user.id);
@@ -3332,6 +3454,148 @@ export function registerSocialRoutes(app, db, requireAuth) {
   });
 
   // ---------------------------------------------------------------------------
+  // 3b. MULTI-COLLABORATOR INVITES (UP TO 5 INVITEES + AUTHOR = 6)
+  // ---------------------------------------------------------------------------
+  app.get('/api/collab-invites/:draftId', requireAuth, async (req, res) => {
+    const draft = await db.get('SELECT * FROM post_drafts WHERE id = ?', req.params.draftId);
+    if (!draft) return res.status(404).json({ error: 'Collaboration invite not found.' });
+
+    const invites = await db.all(
+      `SELECT ci.id, ci.collaborator_id, ci.status, ci.created_at, ci.responded_at,
+              u.username, u.display_alias, u.avatar_url, u.avatar_shape, u.kyc_status, u.org_verified
+       FROM collab_invites ci
+       JOIN users u ON u.id = ci.collaborator_id
+       WHERE ci.draft_id = ?
+       ORDER BY ci.created_at ASC`,
+      draft.id
+    );
+
+    const isParticipant =
+      draft.user_id === req.user.id || invites.some((i) => i.collaborator_id === req.user.id);
+    if (!isParticipant) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    const author = await db.get(
+      'SELECT id, username, display_alias, avatar_url, avatar_shape, kyc_status, org_verified FROM users WHERE id = ?',
+      draft.user_id
+    );
+    let mediaItems = [];
+    try {
+      mediaItems = JSON.parse(draft.media_items_json || '[]');
+    } catch {}
+
+    res.json({
+      draft: {
+        id: draft.id,
+        status: draft.status,
+        content: draft.content || '',
+        media_items: Array.isArray(mediaItems) ? mediaItems : [],
+        scheduled_for: draft.scheduled_for || null,
+        published_post_id: draft.published_post_id || null,
+        created_at: draft.created_at,
+      },
+      author,
+      invites,
+      myInvite: invites.find((i) => i.collaborator_id === req.user.id) || null,
+    });
+  });
+
+  app.post('/api/collab-invites/:draftId/respond', requireAuth, async (req, res) => {
+    const action = String(req.body?.action || '').toLowerCase();
+    if (!['accept', 'decline'].includes(action)) {
+      return res.status(400).json({ error: 'Action must be "accept" or "decline".' });
+    }
+
+    const draft = await db.get('SELECT * FROM post_drafts WHERE id = ?', req.params.draftId);
+    if (!draft) return res.status(404).json({ error: 'Collaboration post not found.' });
+
+    const myInvite = await db.get(
+      'SELECT * FROM collab_invites WHERE draft_id = ? AND collaborator_id = ?',
+      draft.id,
+      req.user.id
+    );
+    if (!myInvite) {
+      return res.status(403).json({ error: 'You were not invited to collaborate on this post.' });
+    }
+
+    const now = new Date().toISOString();
+    const nextStatus = action === 'accept' ? 'ACCEPTED' : 'DECLINED';
+    await db.run(
+      'UPDATE collab_invites SET status = ?, responded_at = ? WHERE id = ?',
+      nextStatus,
+      now,
+      myInvite.id
+    );
+
+    if (action === 'decline') {
+      await createNotification(db, {
+        userId: draft.user_id,
+        actorId: req.user.id,
+        type: 'COLLAB',
+        title: 'Collaboration Declined',
+        body: `@${req.user.username} declined your collaboration invite.`,
+        targetId: draft.id,
+      });
+      return res.json({ status: 'DECLINED', published: false });
+    }
+
+    // Accepted — check if all invited collaborators have now accepted
+    const remaining = await db.get(
+      `SELECT COUNT(*) as c FROM collab_invites WHERE draft_id = ? AND status != 'ACCEPTED'`,
+      draft.id
+    );
+    const allAccepted = Number(remaining?.c || 0) === 0;
+    const isDueNow =
+      draft.status === 'PENDING_COLLAB' ||
+      (draft.status === 'SCHEDULED' && (!draft.scheduled_for || draft.scheduled_for <= now));
+
+    if (allAccepted && isDueNow && draft.status !== 'PUBLISHED') {
+      const claim = await db.run(
+        `UPDATE post_drafts SET status = 'PUBLISHING', updated_at = ? WHERE id = ? AND status IN ('PENDING_COLLAB', 'SCHEDULED')`,
+        now,
+        draft.id
+      );
+      if (claim && claim.changes > 0) {
+        const postId = await publishDraftRow(db, draft);
+        const allInvites = await db.all('SELECT collaborator_id FROM collab_invites WHERE draft_id = ?', draft.id);
+        await createNotification(db, {
+          userId: draft.user_id,
+          actorId: req.user.id,
+          type: 'COLLAB',
+          title: 'Collab Post Published',
+          body: `All collaborators accepted! Your collaboration post is now live.`,
+          targetId: postId,
+        });
+        for (const inv of allInvites) {
+          if (inv.collaborator_id === req.user.id) continue;
+          await createNotification(db, {
+            userId: inv.collaborator_id,
+            actorId: draft.user_id,
+            type: 'COLLAB',
+            title: 'Collab Post Published',
+            body: `Your collaboration post with @${req.user.username} is now live.`,
+            targetId: postId,
+          });
+        }
+        return res.json({ status: 'ACCEPTED', allAccepted: true, published: true, postId });
+      }
+    }
+
+    await createNotification(db, {
+      userId: draft.user_id,
+      actorId: req.user.id,
+      type: 'COLLAB',
+      title: 'Collaboration Accepted',
+      body: allAccepted
+        ? `@${req.user.username} accepted! Your scheduled collab post will publish at its scheduled time.`
+        : `@${req.user.username} accepted your collaboration invite.`,
+      targetId: draft.id,
+    });
+    return res.json({ status: 'ACCEPTED', allAccepted, published: false });
+  });
+
+  // ---------------------------------------------------------------------------
   // 4. NOTIFICATIONS
   // ---------------------------------------------------------------------------
   app.get('/api/notifications', requireAuth, async (req, res) => {
@@ -3339,9 +3603,16 @@ export function registerSocialRoutes(app, db, requireAuth) {
       SELECT
         n.*,
         a.display_alias as actor_alias, a.username as actor_username,
-        a.avatar_url as actor_avatar, a.kyc_status as actor_kyc, a.org_verified as actor_org_verified
+        a.avatar_url as actor_avatar, a.kyc_status as actor_kyc, a.org_verified as actor_org_verified,
+        ci.status as collab_invite_status,
+        pd.status as collab_draft_status,
+        pd.published_post_id as collab_published_post_id,
+        pd.content as collab_draft_content,
+        pd.scheduled_for as collab_draft_scheduled_for
       FROM notifications n
       LEFT JOIN users a ON a.id = n.actor_id
+      LEFT JOIN collab_invites ci ON n.type = 'COLLAB_INVITE' AND ci.draft_id = n.target_id AND ci.collaborator_id = n.user_id
+      LEFT JOIN post_drafts pd ON n.type = 'COLLAB_INVITE' AND pd.id = n.target_id
       WHERE n.user_id = ?
       ORDER BY n.created_at DESC
       LIMIT 100
@@ -3483,6 +3754,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
         snippet: n.body || postSnippetMap.get(n.target_id) || '',
         is_read: n.is_read,
         created_at: n.created_at,
+        ...(n.collab_invite_status ? { collab_invite_status: n.collab_invite_status } : {}),
+        ...(n.collab_draft_status ? { collab_draft_status: n.collab_draft_status } : {}),
+        ...(n.collab_published_post_id ? { collab_published_post_id: n.collab_published_post_id } : {}),
+        ...(n.collab_draft_content ? { collab_draft_content: n.collab_draft_content } : {}),
+        ...(n.collab_draft_scheduled_for ? { collab_draft_scheduled_for: n.collab_draft_scheduled_for } : {}),
       });
     }
 

@@ -4,6 +4,7 @@ import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 import { apiRequest, formatCompactNumber, formatRelativeTime, getSavedAccounts, type FeedPost, type PostMediaItem } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
+import { CollabAvatarStack } from './CollabAvatarStack';
 import { CashtagInlineCard, extractFirstCashtag } from './CashtagInlineCard';
 import { LinkPreviewCard, stripFirstExternalUrl, useLinkPreviewActive } from './LinkPreviewCard';
 import { PollCard } from './PollCard';
@@ -251,11 +252,40 @@ export function PostCard({
               flexShrink: 0,
             }}
           >
-            <Avatar
-              name={display.author_alias}
-              avatarUrl={display.author_avatar}
-              size={40}
-            />
+            {display.post_type === 'COLLAB' &&
+            (display.collaborators?.length || display.collab_user_id) ? (
+              <CollabAvatarStack
+                size={40}
+                onOpenProfile={onOpenProfile}
+                participants={[
+                  {
+                    id: display.author_id,
+                    username: display.author_username,
+                    display_alias: display.author_alias,
+                    avatar_url: display.author_avatar,
+                    avatar_shape: display.author_avatar_shape,
+                  },
+                  ...(display.collaborators && display.collaborators.length > 0
+                    ? display.collaborators
+                    : display.collab_user_id
+                      ? [
+                          {
+                            id: display.collab_user_id,
+                            username: display.collab_username || '',
+                            display_alias: display.collab_alias || '',
+                            avatar_url: display.collab_avatar || undefined,
+                          },
+                        ]
+                      : []),
+                ]}
+              />
+            ) : (
+              <Avatar
+                name={display.author_alias}
+                avatarUrl={display.author_avatar}
+                size={40}
+              />
+            )}
           </button>
           {(post.thread_preview || display.thread_preview) && (
             <div
@@ -273,19 +303,29 @@ export function PostCard({
           )}
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          {display.post_type === 'COLLAB' && display.collab_alias && (
+          {display.post_type === 'COLLAB' && (display.collaborators?.length || display.collab_alias) && (
             <div className="collab-strip" onClick={(e) => e.stopPropagation()}>
               <Users size={11} />
               <span>
                 Collab with{' '}
-                <button
-                  type="button"
-                  className="link-inline"
-                  style={{ color: 'inherit' }}
-                  onClick={() => onOpenProfile(display.collab_username || display.collab_user_id!)}
-                >
-                  @{display.collab_username}
-                </button>
+                {(display.collaborators && display.collaborators.length > 0
+                  ? display.collaborators
+                  : display.collab_user_id
+                    ? [{ id: display.collab_user_id, username: display.collab_username || '' }]
+                    : []
+                ).map((c, idx, arr) => (
+                  <span key={c.id}>
+                    <button
+                      type="button"
+                      className="link-inline"
+                      style={{ color: 'inherit' }}
+                      onClick={() => onOpenProfile(c.username || c.id)}
+                    >
+                      @{c.username}
+                    </button>
+                    {idx < arr.length - 1 ? ', ' : ''}
+                  </span>
+                ))}
               </span>
             </div>
           )}

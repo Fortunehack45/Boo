@@ -142,13 +142,17 @@ export async function publishDraftRow(db, draft) {
       ? String(mediaItems[0].url)
       : '';
 
+  const collabIdsRaw = safeJsonParse(draft.collab_user_ids_json, []);
+  const collabIds = Array.isArray(collabIdsRaw) ? collabIdsRaw.filter(Boolean).slice(0, 5) : [];
+  const isCollab = collabIds.length > 0;
+
   await db.run(
     `
     INSERT INTO posts (
       id, author_id, content, media_url, media_items, media_layout, post_type,
-      original_post_id, quoted_post_id, collab_user_id, location_tag,
+      original_post_id, quoted_post_id, collab_user_id, collab_user_ids_json, location_tag,
       subscribers_only, community_id, views_count, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, 'POST', NULL, ?, NULL, ?, ?, ?, 1, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 1, ?)
     `,
     postId,
     draft.user_id,
@@ -156,7 +160,10 @@ export async function publishDraftRow(db, draft) {
     primaryMediaUrl,
     JSON.stringify(Array.isArray(mediaItems) ? mediaItems : []),
     draft.media_layout || 'grid',
+    isCollab ? 'COLLAB' : 'POST',
     draft.quoted_post_id || null,
+    isCollab ? collabIds[0] : null,
+    JSON.stringify(collabIds),
     draft.location_tag || '',
     draft.subscribers_only ? 1 : 0,
     draft.community_id || null,
@@ -282,10 +289,10 @@ function computeNextOccurrence(currentIso, repeatRule) {
     );
   }
 
-  // Notify user that their scheduled post is now live
+  // Notify user that their scheduled/collab post is now live
   await db.run(
     `INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
-     VALUES (?, ?, ?, 'SCHEDULED_POST_PUBLISHED', ?, ?, ?, 0, ?)`,
+     VALUES (?, ?, ?, 'POST', ?, ?, ?, 0, ?)`,
     generateId(),
     draft.user_id,
     draft.user_id,
@@ -315,6 +322,36 @@ export async function processScheduledPostsAndReminders(db) {
     nowIso
   );
   for (const row of dueRows) {
+    const pendingInvites = await db.all(
+      `SELECT ci.status, u.username, u.display_alias
+       FROM collab_invites ci
+       JOIN users u ON u.id = ci.collaborator_id
+       WHERE ci.draft_id = ? AND ci.status != 'ACCEPTED'`,
+      row.id
+    );
+    if (pendingInvites.length > 0) {
+      if (!row.collab_hold_notified) {
+        const names = pendingInvites.map((p) => `@${p.username}`).join(', ');
+        await db.run(
+          `UPDATE post_drafts SET collab_hold_notified = 1, updated_at = ? WHERE id = ?`,
+          nowIso,
+          row.id
+        );
+        await db.run(
+          `INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
+           VALUES (?, ?, ?, 'COLLAB', ?, ?, ?, 0, ?)`,
+          generateId(),
+          row.user_id,
+          row.user_id,
+          'Scheduled collab post on hold',
+          `Your post was not published at the scheduled time because ${names} ${pendingInvites.length === 1 ? 'has' : 'have'} not accepted your collaboration invite yet.`,
+          row.id,
+          nowIso
+        );
+      }
+      continue;
+    }
+
     // Atomic claim so concurrent sweeps never double-publish
     const claim = await db.run(
       `UPDATE post_drafts SET status = 'PUBLISHING', updated_at = ? WHERE id = ? AND status = 'SCHEDULED'`,

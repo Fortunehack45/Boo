@@ -101,6 +101,45 @@ export function ProfileComposeModal({
   const [dismissedLinkPreview, setDismissedLinkPreview] = useState(false);
   const [chartMode, setChartMode] = useState<'compact' | 'chart'>('compact');
   const [dismissedChartTicker, setDismissedChartTicker] = useState<string | null>(null);
+  const [collabOpen, setCollabOpen] = useState(false);
+  const [collabQuery, setCollabQuery] = useState('');
+  const [collabSearching, setCollabSearching] = useState(false);
+  const [collabResults, setCollabResults] = useState<Array<{ id: string; username: string; display_alias: string; avatar_url?: string }>>([]);
+  const [selectedCollabs, setSelectedCollabs] = useState<Array<{ id: string; username: string; display_alias: string; avatar_url?: string }>>([]);
+
+  useEffect(() => {
+    if (!collabOpen) return;
+    const q = collabQuery.trim().replace(/^@/, '');
+    if (!q) {
+      setCollabResults([]);
+      return;
+    }
+    let cancelled = false;
+    setCollabSearching(true);
+    const t = window.setTimeout(() => {
+      apiRequest<{ users: Array<{ id: string; username: string; display_alias: string; avatar_url?: string }> }>(
+        `/api/search?q=${encodeURIComponent(q)}`
+      )
+        .then((res) => {
+          if (cancelled) return;
+          setCollabResults(
+            (res.users || []).filter(
+              (u) => u.id !== user.id && !selectedCollabs.some((sc) => sc.id === u.id)
+            )
+          );
+        })
+        .catch(() => {
+          if (!cancelled) setCollabResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setCollabSearching(false);
+        });
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [collabOpen, collabQuery, user.id, selectedCollabs]);
 
   useEffect(() => {
     if (open) {
@@ -533,13 +572,19 @@ export function ProfileComposeModal({
             subscribersOnly,
             communityId: targetCommunity ? targetCommunity.id : null,
             poll: hasValidPoll ? { options: validPollOptions, durationHours: pollDurationHours } : null,
+            collabUserIds: selectedCollabs.map((c) => c.id),
             scheduledFor,
             repeatRule,
           },
         });
         try { localStorage.removeItem(UNFINISHED_DRAFT_KEY); } catch {}
+        const hadCollabs = selectedCollabs.length > 0;
         resetComposerState();
-        onToast(`Post scheduled · ${formatScheduleSummary(scheduledFor, repeatRule)}`);
+        onToast(
+          hadCollabs
+            ? `Scheduled collab invites sent · ${formatScheduleSummary(scheduledFor, repeatRule)}`
+            : `Post scheduled · ${formatScheduleSummary(scheduledFor, repeatRule)}`
+        );
         onClose();
         return;
       }
@@ -553,7 +598,7 @@ export function ProfileComposeModal({
             }
           : undefined;
 
-      const created = await apiRequest<{ post?: { id: string }; id?: string }>('/api/posts', {
+      const created = await apiRequest<{ post?: { id: string }; id?: string; pendingCollab?: boolean; message?: string }>('/api/posts', {
         method: 'POST',
         body: {
           content: content.trim(),
@@ -561,6 +606,7 @@ export function ProfileComposeModal({
           mediaLayout,
           quotedPostId: resolvedQuoted ? resolvedQuoted.id : null,
           quotedCommentId: quotedComment ? quotedComment.id : null,
+          collabUserIds: selectedCollabs.map((c) => c.id),
           hideLocation,
           subscribersOnly,
           communityId: targetCommunity ? targetCommunity.id : null,
@@ -573,6 +619,16 @@ export function ProfileComposeModal({
           ...(hasValidPoll ? { poll: { options: validPollOptions, durationHours: pollDurationHours } } : {}),
         },
       });
+      if (created?.pendingCollab) {
+        if (draftId) {
+          apiRequest(`/api/drafts/${encodeURIComponent(draftId)}`, { method: 'DELETE' }).catch(() => {});
+        }
+        try { localStorage.removeItem(UNFINISHED_DRAFT_KEY); } catch {}
+        resetComposerState();
+        onToast(created.message || 'Collab invites sent. Post will go live once everyone accepts.');
+        onClose();
+        return;
+      }
       const rootPostId = created?.post?.id || created?.id;
       if (rootPostId && nonEmptyThread.length > 0) {
         let parentCommentId: string | null = null;
@@ -634,6 +690,10 @@ export function ProfileComposeModal({
     setScheduledFor(null);
     setRepeatRule('once');
     setSavePromptOpen(false);
+    setCollabOpen(false);
+    setCollabQuery('');
+    setCollabResults([]);
+    setSelectedCollabs([]);
   };
 
   const hasUnsavedContent = Boolean(
@@ -1351,6 +1411,127 @@ export function ProfileComposeModal({
             </button>
           </div>
 
+          {(collabOpen || selectedCollabs.length > 0) && (
+            <div
+              style={{
+                padding: '8px 14px',
+                background: 'var(--bg-subtle)',
+                borderTop: '1px solid var(--border-hairline)',
+              }}
+            >
+              <div className="row-between" style={{ marginBottom: selectedCollabs.length > 0 || collabOpen ? 6 : 0 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-primary)' }}>
+                  Collaborators ({selectedCollabs.length}/5 · max 6 total)
+                </span>
+                {collabOpen && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ height: 24, fontSize: 11.5, padding: '0 6px', color: 'var(--ink-muted)' }}
+                    onClick={() => setCollabOpen(false)}
+                  >
+                    Done
+                  </button>
+                )}
+              </div>
+              {selectedCollabs.length > 0 && (
+                <>
+                  <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: collabOpen ? 8 : 4 }}>
+                    {selectedCollabs.map((c) => (
+                      <span
+                        key={c.id}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '3px 8px 3px 4px',
+                          borderRadius: 999,
+                          background: 'var(--bg-canvas)',
+                          fontSize: 12,
+                          fontWeight: 600,
+                        }}
+                      >
+                        <Avatar name={c.display_alias} avatarUrl={c.avatar_url} size={18} />
+                        <span>@{c.username}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove @${c.username}`}
+                          onClick={() => setSelectedCollabs((prev) => prev.filter((x) => x.id !== c.id))}
+                          style={{
+                            border: 'none',
+                            background: 'none',
+                            padding: 0,
+                            display: 'inline-flex',
+                            color: 'var(--ink-muted)',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <X size={12} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                  <div style={{ fontSize: 11.5, color: 'var(--ink-secondary)', marginBottom: collabOpen ? 6 : 0 }}>
+                    Every invited collaborator must accept in Notifications before this post goes live.
+                  </div>
+                </>
+              )}
+              {collabOpen && selectedCollabs.length < 5 && (
+                <div>
+                  <input
+                    type="text"
+                    className="input"
+                    value={collabQuery}
+                    onChange={(e) => setCollabQuery(e.target.value)}
+                    placeholder="Search @username to invite collaborator…"
+                    style={{ width: '100%', height: 34, fontSize: 13, borderRadius: 999, padding: '0 12px' }}
+                  />
+                  {collabSearching && (
+                    <div style={{ fontSize: 12, color: 'var(--ink-muted)', padding: '6px 4px' }}>Searching…</div>
+                  )}
+                  {!collabSearching && collabResults.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6, maxHeight: 150, overflowY: 'auto' }}>
+                      {collabResults.slice(0, 6).map((u) => (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => {
+                            if (selectedCollabs.length >= 5) return;
+                            setSelectedCollabs((prev) => [...prev, u]);
+                            setCollabQuery('');
+                            setCollabResults([]);
+                          }}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            width: '100%',
+                            padding: '6px 8px',
+                            borderRadius: 10,
+                            border: 'none',
+                            background: 'var(--bg-canvas)',
+                            color: 'var(--ink-primary)',
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Avatar name={u.display_alias} avatarUrl={u.avatar_url} size={26} />
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontSize: 13, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {u.display_alias}
+                            </div>
+                            <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>@{u.username}</div>
+                          </div>
+                          <Plus size={14} style={{ color: 'var(--safe-emerald)', flexShrink: 0 }} />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Row 2: Scrollable Action Icons (left) + Divider + Character Count & Thread + (right) */}
           <div
             style={{
@@ -1462,6 +1643,22 @@ export function ProfileComposeModal({
                 onClick={() => setScheduleSheetOpen(true)}
               >
                 <CalendarClock size={20} />
+              </button>
+              <button
+                type="button"
+                id="btn-composer-collab"
+                className="btn btn-ghost btn-icon"
+                title="Invite collaborators (up to 5)"
+                aria-label="Invite collaborators"
+                style={{
+                  flexShrink: 0,
+                  width: 34,
+                  height: 34,
+                  color: collabOpen || selectedCollabs.length > 0 ? 'var(--safe-emerald)' : 'var(--ink-secondary)',
+                }}
+                onClick={() => setCollabOpen((v) => !v)}
+              >
+                <Users size={20} />
               </button>
               <button
                 type="button"

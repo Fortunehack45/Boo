@@ -195,6 +195,16 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-08 — Connection Paused Resilience/Buttons & Multi-Collaborator Approval Flow
+- **Commit:** *(pending commit)*
+- **What:**
+  1. Fixed the `"Connection Paused"` screen (`App.tsx`) to use Boo's `.btn btn-primary` / `.btn btn-secondary` pill buttons, added auto-recovery on `online` / `visibilitychange`, and added 3-attempt retry-with-backoff (`18s` timeout) on `/api/auth/refresh` in `client/src/api.ts`.
+  2. Implemented **Multi-Collaborator Posts (up to 5 invitees + 1 author = 6 total)** with an approval gate (`collab_invites`, `PENDING_COLLAB` in `post_drafts`), inline **Accept / Decline** actions in `NotificationsPanel.tsx`, scheduled-post hold notifications (`COLLAB_HOLD`) when scheduled time arrives before all collaborators accept, and `<CollabAvatarStack />` diagonally overlapping avatars supporting `circle` and `square` avatar shapes in all combinations.
+- **Why:**
+  1. Single 12s refresh requests failed on transient mobile/cold-start hiccups and buttons lacked the `.btn` base class, making them render as raw rectangular HTML buttons.
+  2. Collaboration posts needed consent from every collaborator before publishing (including holding scheduled posts if someone hasn't accepted) plus Instagram-style stacked avatars respecting Boo's `circle`/`square` shapes.
+- **How:** Added `collab_invites` table & `collab_user_ids_json` columns (`schema.sql`, `database.js`), gated `POST /api/posts`, `POST /api/drafts`, and `scheduledPosts.js`, added `/api/collab-invites/:draftId(/respond)` in `social.js`, and wired `<CollabAvatarStack />`, `ProfileComposeModal.tsx`, `PostCard.tsx`, `PostDetailView.tsx`, and `NotificationsPanel.tsx`.
+
 ### 2026-12-08 — Frosted Blur Glass Profile Banner Action Buttons (`e6b88fc`)
 - **Commit:** [`e6b88fc`](https://github.com/Fortunehack45/OS/commit/e6b88fc)
 - **What:** Updated `#btn-profile-back` and `#btn-profile-more` in `ProfilePanel.tsx` from solid `#12161C` to translucent frosted blur glass (`rgba(15, 20, 25, 0.42)` + `backdropFilter: blur(12px)`).

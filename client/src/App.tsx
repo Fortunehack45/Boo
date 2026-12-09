@@ -998,6 +998,23 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [authLifecycle.state, authLifecycle.activeUserId, refreshAll, showToast]);
 
+  useEffect(() => {
+    if (authLifecycle.state !== 'recoverable_error') return;
+    const tryRecover = () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      void retrySessionRestore();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') tryRecover();
+    };
+    window.addEventListener('online', tryRecover);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('online', tryRecover);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [authLifecycle.state]);
+
   const activeAppt = appointments.find((a) => ['CHECKED_IN', 'OVERDUE', 'SOS_ACTIVE'].includes(a.status)) || null;
   const activeSos = sosAlerts.find((s) => s.status === 'ACTIVE') || null;
   const [locationAccess, setLocationAccess] = useState<'granted' | 'denied' | 'prompt'>('prompt');
@@ -1129,13 +1146,13 @@ export default function App() {
             <p className="muted" style={{ maxWidth: 340, fontSize: 13.5, lineHeight: 1.5, margin: 0 }}>
               {authLifecycle.errorMessage || 'Unable to restore your session right now. Your saved accounts are safe.'}
             </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%', maxWidth: 280, marginTop: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%', maxWidth: 280, marginTop: 8 }}>
               {!isCorruptedStorage && (
                 <button
                   type="button"
-                  className="btn-primary"
+                  className="btn btn-primary"
                   onClick={() => void retrySessionRestore()}
-                  style={{ width: '100%' }}
+                  style={{ width: '100%', height: 44 }}
                 >
                   Retry Session Restore
                 </button>
@@ -1143,7 +1160,7 @@ export default function App() {
               {isCorruptedStorage && (
                 <button
                   type="button"
-                  className="btn-primary"
+                  className="btn btn-primary"
                   onClick={async () => {
                     const ok = await resetCorruptedSecureStorage();
                     if (ok) {
@@ -1152,16 +1169,16 @@ export default function App() {
                       showToast('Unable to reset device secure storage.', true);
                     }
                   }}
-                  style={{ width: '100%' }}
+                  style={{ width: '100%', height: 44 }}
                 >
                   Reset Secure Storage & Sign In
                 </button>
               )}
               <button
                 type="button"
-                className="btn-secondary"
+                className="btn btn-secondary"
                 onClick={() => setAuthScreen('login')}
-                style={{ width: '100%' }}
+                style={{ width: '100%', height: 44 }}
               >
                 Sign in manually
               </button>

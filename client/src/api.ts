@@ -193,6 +193,16 @@ export interface FeedPost {
   collab_username: string | null;
   collab_avatar: string | null;
   collab_kyc: string | null;
+  author_avatar_shape?: 'circle' | 'square';
+  collaborators?: Array<{
+    id: string;
+    username: string;
+    display_alias: string;
+    avatar_url: string;
+    avatar_shape?: 'circle' | 'square';
+    kyc_status?: string;
+    org_verified?: boolean;
+  }>;
   location_tag: string;
   views_count: number;
   edited_at?: string | null;
@@ -536,6 +546,11 @@ export interface NotificationItem {
   actor_kyc: string | null;
   actor_org_verified?: boolean | number;
   actor_affiliated_org?: AffiliatedOrg | null;
+  collab_invite_status?: 'PENDING' | 'ACCEPTED' | 'DECLINED' | null;
+  collab_draft_status?: string | null;
+  collab_published_post_id?: string | null;
+  collab_draft_content?: string | null;
+  collab_draft_scheduled_for?: string | null;
 }
 
 export interface GroupedNotification {
@@ -558,6 +573,11 @@ export interface GroupedNotification {
   target_ids: string[];
   title?: string;
   snippet: string;
+  collab_invite_status?: 'PENDING' | 'ACCEPTED' | 'DECLINED' | null;
+  collab_draft_status?: string | null;
+  collab_published_post_id?: string | null;
+  collab_draft_content?: string | null;
+  collab_draft_scheduled_for?: string | null;
   is_read: number;
   created_at: string;
 }
@@ -1194,26 +1214,42 @@ async function refreshAccessTokenDetailed(
         };
       }
 
-      const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 12_000);
-      let res: Response;
-      try {
-        res = await fetch(buildUrl('/api/auth/refresh'), {
-          method: 'POST',
-          credentials: 'include',
-          signal: controller.signal,
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Boo-Platform': store ? 'android' : 'web',
-          },
-          body: JSON.stringify({
-            ...(rt ? { refreshToken: rt } : {}),
-            ...(resolvedTargetId ? { accountUserId: resolvedTargetId } : {}),
-            setActive,
-          }),
-        });
-      } finally {
-        window.clearTimeout(timeoutId);
+      let res: Response | null = null;
+      let lastFetchErr: unknown = null;
+      const maxAttempts = 3;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 18_000);
+        try {
+          res = await fetch(buildUrl('/api/auth/refresh'), {
+            method: 'POST',
+            credentials: 'include',
+            signal: controller.signal,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Boo-Platform': store ? 'android' : 'web',
+            },
+            body: JSON.stringify({
+              ...(rt ? { refreshToken: rt } : {}),
+              ...(resolvedTargetId ? { accountUserId: resolvedTargetId } : {}),
+              setActive,
+            }),
+          });
+          if (res.status < 500 || attempt === maxAttempts) {
+            break;
+          }
+        } catch (fetchErr) {
+          lastFetchErr = fetchErr;
+          if (attempt === maxAttempts) {
+            throw fetchErr;
+          }
+        } finally {
+          window.clearTimeout(timeoutId);
+        }
+        await new Promise((r) => setTimeout(r, attempt === 1 ? 600 : 1400));
+      }
+      if (!res) {
+        throw lastFetchErr || new Error('Network error');
       }
 
       const data = await res.json().catch(() => ({}));

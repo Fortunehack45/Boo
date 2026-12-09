@@ -18,6 +18,7 @@ import {
 } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
+import { CollabAvatarStack } from './CollabAvatarStack';
 import {
   detectTriggerToken,
   MentionHashtagSuggest,
@@ -1372,7 +1373,35 @@ export function PostDetailView({
           <article style={{ padding: '16px 16px 12px', borderBottom: '1px solid var(--border-hairline)' }}>
             <div className="row-between" style={{ gap: 10 }}>
               <div className="row" style={{ gap: 11, minWidth: 0 }}>
-                <Avatar name={post.author_alias} avatarUrl={post.author_avatar} size={44} onClick={() => onOpenProfile(post.author_username)} />
+                {post.post_type === 'COLLAB' && (post.collaborators?.length || post.collab_user_id) ? (
+                  <CollabAvatarStack
+                    size={44}
+                    onOpenProfile={onOpenProfile}
+                    participants={[
+                      {
+                        id: post.author_id,
+                        username: post.author_username,
+                        display_alias: post.author_alias,
+                        avatar_url: post.author_avatar,
+                        avatar_shape: post.author_avatar_shape,
+                      },
+                      ...(post.collaborators && post.collaborators.length > 0
+                        ? post.collaborators
+                        : post.collab_user_id
+                          ? [
+                              {
+                                id: post.collab_user_id,
+                                username: post.collab_username || '',
+                                display_alias: post.collab_alias || '',
+                                avatar_url: post.collab_avatar || undefined,
+                              },
+                            ]
+                          : []),
+                    ]}
+                  />
+                ) : (
+                  <Avatar name={post.author_alias} avatarUrl={post.author_avatar} size={44} onClick={() => onOpenProfile(post.author_username)} />
+                )}
                 <div style={{ minWidth: 0 }}>
                   <div className="row" style={{ gap: 5 }}>
                     <button type="button" className="author-name-btn" style={{ fontSize: 15 }} onClick={() => onOpenProfile(post.author_username)}>
@@ -1553,14 +1582,24 @@ export function PostDetailView({
               </div>
             </div>
 
-            {post.post_type === 'COLLAB' && post.collab_alias && (
+            {post.post_type === 'COLLAB' && (post.collaborators?.length || post.collab_alias) && (
               <div className="collab-strip" style={{ marginTop: 10 }}>
                 <Users size={12} />
                 <span>
                   Collab with{' '}
-                  <button type="button" className="link-inline" onClick={() => onOpenProfile(post.collab_username || post.collab_user_id!)}>
-                    @{post.collab_username}
-                  </button>
+                  {(post.collaborators && post.collaborators.length > 0
+                    ? post.collaborators
+                    : post.collab_user_id
+                      ? [{ id: post.collab_user_id, username: post.collab_username || '' }]
+                      : []
+                  ).map((c, idx, arr) => (
+                    <span key={c.id}>
+                      <button type="button" className="link-inline" onClick={() => onOpenProfile(c.username || c.id)}>
+                        @{c.username}
+                      </button>
+                      {idx < arr.length - 1 ? ', ' : ''}
+                    </span>
+                  ))}
                 </span>
               </div>
             )}

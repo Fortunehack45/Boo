@@ -32,6 +32,31 @@ export function NotificationsPanel({
     return Notification.permission;
   });
   const [notifTab, setNotifTab] = useState<'all' | 'priority' | 'mentions'>('all');
+  const [collabRespondState, setCollabRespondState] = useState<Record<string, 'loading' | 'ACCEPTED' | 'DECLINED' | 'PUBLISHED'>>({});
+
+  const handleCollabRespond = async (draftId: string, action: 'accept' | 'decline') => {
+    setCollabRespondState((prev) => ({ ...prev, [draftId]: 'loading' }));
+    try {
+      const res = await apiRequest<{ status: string; published?: boolean; postId?: string }>(
+        `/api/collab-invites/${encodeURIComponent(draftId)}/respond`,
+        {
+          method: 'POST',
+          body: { action },
+        }
+      );
+      setCollabRespondState((prev) => ({
+        ...prev,
+        [draftId]: res.published ? 'PUBLISHED' : action === 'accept' ? 'ACCEPTED' : 'DECLINED',
+      }));
+      await onRefresh();
+    } catch {
+      setCollabRespondState((prev) => {
+        const next = { ...prev };
+        delete next[draftId];
+        return next;
+      });
+    }
+  };
 
   const handleEnableWebAlerts = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
@@ -74,6 +99,11 @@ export function NotificationsPanel({
       target_ids: n.target_id ? [n.target_id] : [],
       title: n.title,
       snippet: n.body,
+      collab_invite_status: n.collab_invite_status,
+      collab_draft_status: n.collab_draft_status,
+      collab_published_post_id: n.collab_published_post_id,
+      collab_draft_content: n.collab_draft_content,
+      collab_draft_scheduled_for: n.collab_draft_scheduled_for,
       is_read: n.is_read,
       created_at: n.created_at,
     }));
@@ -114,6 +144,14 @@ export function NotificationsPanel({
         return;
       }
     }
+    if (g.type === 'COLLAB' && (g.collab_invite_status || g.collab_draft_status || String(g.title || '').includes('on hold'))) {
+      if (g.collab_published_post_id) {
+        onOpenPost(g.collab_published_post_id);
+      } else if (leadActor?.username) {
+        onOpenProfile(leadActor.username);
+      }
+      return;
+    }
     if (g.type === 'MESSAGE' && leadActor?.id) {
       onOpenChat(leadActor.id);
     } else if (['TAG', 'LIKE', 'REPOST', 'COLLAB', 'COMMENT', 'REPLY', 'POST'].includes(g.type) && g.target_id) {
@@ -140,7 +178,16 @@ export function NotificationsPanel({
       case 'POST':
         return <Bell size={18} color="#10B981" fill="#10B981" />;
       case 'COLLAB':
-        return <Users size={18} color="#10B981" />;
+        return (
+          <Users
+            size={18}
+            color={
+              String(g.title || '').includes('hold') || String(g.title || '').includes('Declined')
+                ? 'var(--ink-secondary)'
+                : '#10B981'
+            }
+          />
+        );
       case 'TAG':
         return <AtSign size={18} color="#10B981" />;
       case 'COMMENT':
@@ -338,6 +385,68 @@ export function NotificationsPanel({
                   >
                     <RichPostText text={g.snippet} disableLinks emojiSize={16} />
                   </p>
+                )}
+
+                {g.type === 'COLLAB' && g.collab_invite_status && g.target_id && (
+                  <div
+                    className="row"
+                    style={{ gap: 8, marginTop: 10, flexWrap: 'wrap' }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {(() => {
+                      const localState = collabRespondState[g.target_id!];
+                      const effectiveStatus =
+                        localState && localState !== 'loading'
+                          ? localState
+                          : g.collab_draft_status === 'PUBLISHED'
+                            ? 'PUBLISHED'
+                            : g.collab_invite_status || 'PENDING';
+                      const isBusy = localState === 'loading';
+
+                      if (effectiveStatus === 'PENDING') {
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-safe btn-sm"
+                              disabled={isBusy}
+                              style={{ height: 32, padding: '0 14px', fontSize: 12.5 }}
+                              onClick={() => void handleCollabRespond(g.target_id!, 'accept')}
+                            >
+                              {isBusy ? 'Saving…' : 'Accept Collab'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={isBusy}
+                              style={{ height: 32, padding: '0 14px', fontSize: 12.5 }}
+                              onClick={() => void handleCollabRespond(g.target_id!, 'decline')}
+                            >
+                              Decline
+                            </button>
+                          </>
+                        );
+                      }
+                      return (
+                        <span
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 600,
+                            padding: '4px 10px',
+                            borderRadius: 999,
+                            background: 'var(--bg-subtle)',
+                            color: effectiveStatus === 'DECLINED' ? 'var(--ink-muted)' : 'var(--safe-emerald)',
+                          }}
+                        >
+                          {effectiveStatus === 'PUBLISHED'
+                            ? 'Accepted · Post is live'
+                            : effectiveStatus === 'ACCEPTED'
+                              ? 'Accepted · Waiting for other collaborators'
+                              : 'Declined'}
+                        </span>
+                      );
+                    })()}
+                  </div>
                 )}
               </div>
             </div>

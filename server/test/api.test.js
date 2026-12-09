@@ -1169,6 +1169,162 @@ test('All AI Providers (Gemini, Claude, DeepSeek, ChatGPT, Grok, Custom AI) & Bo
   }
 });
 
+test('Multi-collaborator posts: max 5 invitees, approval gate before publish, scheduled hold notification, and avatar shapes', async () => {
+  const authorReg = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'collabauthor@boo.ng',
+      phone: '+2348088811100',
+      password: 'CollabPassword123!',
+      role: 'client',
+      displayAlias: 'Collab Author',
+      username: 'collab_author',
+      dob: '1994-05-05',
+      city: 'Lagos',
+    },
+  });
+  assert.equal(authorReg.status, 201);
+  const authorToken = authorReg.data.token;
+
+  const partner1Reg = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'collabp1@boo.ng',
+      phone: '+2348088811101',
+      password: 'CollabPassword123!',
+      role: 'client',
+      displayAlias: 'Partner One',
+      username: 'collab_p1',
+      dob: '1995-06-06',
+      city: 'Abuja',
+    },
+  });
+  assert.equal(partner1Reg.status, 201);
+  const p1Id = partner1Reg.data.user.id;
+  const p1Token = partner1Reg.data.token;
+
+  const partner2Reg = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'collabp2@boo.ng',
+      phone: '+2348088811102',
+      password: 'CollabPassword123!',
+      role: 'client',
+      displayAlias: 'Partner Two',
+      username: 'collab_p2',
+      dob: '1996-07-07',
+      city: 'Lagos',
+    },
+  });
+  assert.equal(partner2Reg.status, 201);
+  const p2Id = partner2Reg.data.user.id;
+  const p2Token = partner2Reg.data.token;
+
+  // Enforce max 5 invited collaborators (6 total)
+  const tooMany = await api('/api/posts', {
+    method: 'POST',
+    token: authorToken,
+    body: {
+      content: 'Too many collaborators',
+      collabUserIds: ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'],
+    },
+  });
+  assert.equal(tooMany.status, 400);
+
+  // Create immediate collab post with 2 collaborators
+  const createCollab = await api('/api/posts', {
+    method: 'POST',
+    token: authorToken,
+    body: {
+      content: 'Joint announcement CollabUnique991',
+      collabUserIds: [p1Id, p2Id],
+    },
+  });
+  assert.equal(createCollab.status, 201);
+  assert.equal(createCollab.data.pendingCollab, true);
+  const draftId = createCollab.data.draftId;
+
+  // Should NOT be in public feed yet
+  const feedBefore = await api('/api/feed?mode=for_you', { token: authorToken });
+  assert.ok(!feedBefore.data.posts.some((p) => String(p.content).includes('CollabUnique991')));
+
+  // Partner 1 sees Collaboration Invite notification and accepts
+  const p1Notifs = await api('/api/notifications', { token: p1Token });
+  assert.ok(p1Notifs.data.notifications.some((n) => n.type === 'COLLAB' && n.title === 'Collaboration Invite' && n.target_id === draftId));
+
+  const p1Accept = await api(`/api/collab-invites/${encodeURIComponent(draftId)}/respond`, {
+    method: 'POST',
+    token: p1Token,
+    body: { action: 'accept' },
+  });
+  assert.equal(p1Accept.status, 200);
+  assert.equal(p1Accept.data.published, false);
+
+  // Still not live until Partner 2 accepts
+  const feedMid = await api('/api/feed?mode=for_you', { token: authorToken });
+  assert.ok(!feedMid.data.posts.some((p) => String(p.content).includes('CollabUnique991')));
+
+  // Partner 2 accepts -> immediately publishes as COLLAB
+  const p2Accept = await api(`/api/collab-invites/${encodeURIComponent(draftId)}/respond`, {
+    method: 'POST',
+    token: p2Token,
+    body: { action: 'accept' },
+  });
+  assert.equal(p2Accept.status, 200);
+  assert.equal(p2Accept.data.published, true);
+
+  const feedAfter = await api('/api/feed?mode=for_you', { token: authorToken });
+  const livePost = feedAfter.data.posts.find((p) => String(p.content).includes('CollabUnique991'));
+  assert.ok(livePost);
+  assert.equal(livePost.post_type, 'COLLAB');
+  assert.equal(livePost.collaborators.length, 2);
+
+  // Scheduled collab post: hold when scheduled_for arrives before all accept, and notify author
+  const futureIso = new Date(Date.now() + 120_000).toISOString();
+  const schedRes = await api('/api/drafts', {
+    method: 'POST',
+    token: authorToken,
+    body: {
+      status: 'SCHEDULED',
+      content: 'Scheduled CollabUnique992',
+      collabUserIds: [p1Id, p2Id],
+      scheduledFor: futureIso,
+    },
+  });
+  assert.equal(schedRes.status, 201);
+  const schedDraftId = schedRes.data.draft.id;
+
+  // Partner 1 accepts, Partner 2 has NOT accepted yet
+  await api(`/api/collab-invites/${encodeURIComponent(schedDraftId)}/respond`, {
+    method: 'POST',
+    token: p1Token,
+    body: { action: 'accept' },
+  });
+
+  // Advance scheduled_for to past and trigger sweep
+  await db.run('UPDATE post_drafts SET scheduled_for = ? WHERE id = ?', new Date(Date.now() - 5000).toISOString(), schedDraftId);
+  const { processScheduledPostsAndReminders } = await import('../services/scheduledPosts.js');
+  await processScheduledPostsAndReminders(db);
+
+  // Should NOT be published, and author should receive Scheduled collab post on hold naming @collab_p2
+  const feedHeld = await api('/api/feed?mode=for_you', { token: authorToken });
+  assert.ok(!feedHeld.data.posts.some((p) => String(p.content).includes('CollabUnique992')));
+  const authorNotifs = await api('/api/notifications', { token: authorToken });
+  const holdNotif = authorNotifs.data.notifications.find((n) => n.type === 'COLLAB' && n.title === 'Scheduled collab post on hold' && n.target_id === schedDraftId);
+  assert.ok(holdNotif);
+  assert.ok(holdNotif.body.includes('@collab_p2'));
+
+  // Once Partner 2 accepts after scheduled time, it publishes immediately
+  const p2AcceptSched = await api(`/api/collab-invites/${encodeURIComponent(schedDraftId)}/respond`, {
+    method: 'POST',
+    token: p2Token,
+    body: { action: 'accept' },
+  });
+  assert.equal(p2AcceptSched.status, 200);
+  assert.equal(p2AcceptSched.data.published, true);
+});
+
+
 
 
 

@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS posts (
   original_comment_id TEXT,
   quoted_comment_id TEXT,
   collab_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  collab_user_ids_json TEXT NOT NULL DEFAULT '[]',
   location_tag TEXT NOT NULL DEFAULT '',
   subscribers_only INTEGER NOT NULL DEFAULT 0,
   is_ai_generated INTEGER NOT NULL DEFAULT 0,
@@ -674,6 +675,8 @@ CREATE TABLE IF NOT EXISTS post_drafts (
   repeat_rule TEXT NOT NULL DEFAULT 'once',
   reminder_5m_sent INTEGER NOT NULL DEFAULT 0,
   reminder_upcoming_sent INTEGER NOT NULL DEFAULT 0,
+  collab_user_ids_json TEXT NOT NULL DEFAULT '[]',
+  collab_hold_notified INTEGER NOT NULL DEFAULT 0,
   published_post_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -682,6 +685,19 @@ CREATE TABLE IF NOT EXISTS post_drafts (
 CREATE INDEX IF NOT EXISTS idx_post_drafts_user_status ON post_drafts(user_id, status, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_post_drafts_due ON post_drafts(status, scheduled_for);
 CREATE INDEX IF NOT EXISTS idx_post_drafts_reminders ON post_drafts(status, reminder_5m_sent, updated_at);
+
+CREATE TABLE IF NOT EXISTS collab_invites (
+  id TEXT PRIMARY KEY,
+  draft_id TEXT NOT NULL REFERENCES post_drafts(id) ON DELETE CASCADE,
+  author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  collaborator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING', 'ACCEPTED', 'DECLINED')),
+  created_at TEXT NOT NULL,
+  responded_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_collab_invites_draft ON collab_invites(draft_id);
+CREATE INDEX IF NOT EXISTS idx_collab_invites_collab ON collab_invites(collaborator_id, status);
 
 CREATE TABLE IF NOT EXISTS user_sessions (
   id TEXT PRIMARY KEY,

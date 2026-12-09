@@ -132,6 +132,35 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!postCols.includes('media_sensitivity')) {
     db.exec("ALTER TABLE posts ADD COLUMN media_sensitivity TEXT NOT NULL DEFAULT ''");
   }
+  if (!postCols.includes('collab_user_ids_json')) {
+    db.exec("ALTER TABLE posts ADD COLUMN collab_user_ids_json TEXT NOT NULL DEFAULT '[]'");
+  }
+  try {
+    const draftCols = db.prepare('PRAGMA table_info(post_drafts)').all().map((c) => c.name);
+    if (draftCols.length > 0) {
+      if (!draftCols.includes('collab_user_ids_json')) {
+        db.exec("ALTER TABLE post_drafts ADD COLUMN collab_user_ids_json TEXT NOT NULL DEFAULT '[]'");
+      }
+      if (!draftCols.includes('collab_hold_notified')) {
+        db.exec('ALTER TABLE post_drafts ADD COLUMN collab_hold_notified INTEGER NOT NULL DEFAULT 0');
+      }
+    }
+  } catch {
+    // post_drafts may be created after initial block
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS collab_invites (
+      id TEXT PRIMARY KEY,
+      draft_id TEXT NOT NULL REFERENCES post_drafts(id) ON DELETE CASCADE,
+      author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      collaborator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING', 'ACCEPTED', 'DECLINED')),
+      created_at TEXT NOT NULL,
+      responded_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_collab_invites_draft ON collab_invites(draft_id);
+    CREATE INDEX IF NOT EXISTS idx_collab_invites_collab ON collab_invites(collaborator_id, status);
+  `);
   if (!cols.includes('pinned_post_id')) {
     db.exec('ALTER TABLE users ADD COLUMN pinned_post_id TEXT');
   }
