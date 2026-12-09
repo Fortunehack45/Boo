@@ -264,6 +264,9 @@ export function registerAdminRoutes(app, db, requireAuth) {
     if (!updates.length) return res.status(400).json({ error: 'No valid fields provided.' });
     params.push(target.id);
     await db.run(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, ...params);
+    if (req.body?.org_verified === false) {
+      await db.run('DELETE FROM organization_affiliations WHERE org_user_id = ?', target.id);
+    }
     await logAdminAction(req.user, 'USER_UPDATE', 'user', target.id, changes);
     res.json({ ok: true, changes });
   });
@@ -273,7 +276,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
     if (!['VERIFIED', 'REJECTED', 'UNVERIFIED'].includes(status)) {
       return res.status(400).json({ error: 'Invalid KYC status.' });
     }
-    const target = await db.get('SELECT id, display_alias, username FROM users WHERE id = ?', req.params.userId);
+    const target = await db.get('SELECT id, display_alias, username, org_verified FROM users WHERE id = ?', req.params.userId);
     if (!target) return res.status(404).json({ error: 'User not found.' });
 
     const now = new Date().toISOString();
@@ -284,19 +287,66 @@ export function registerAdminRoutes(app, db, requireAuth) {
       now,
       target.id
     );
+    let withdrewAffiliates = false;
+    if (status !== 'VERIFIED' && !target.org_verified) {
+      const delRes = await db.run('DELETE FROM organization_affiliations WHERE affiliate_user_id = ?', target.id);
+      withdrewAffiliates = Number(delRes?.changes || 0) > 0;
+    }
     await db.run(
       `INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
        VALUES (?, ?, NULL, 'SAFETY', 'Verification Status Update', ?, ?, 0, ?)`,
       generateId(),
       target.id,
       status === 'VERIFIED'
-        ? 'Boo has approved your verification! Your emerald checkmark is now live.'
-        : `Boo updated your account verification status to ${status}.`,
+        ? 'Boo has approved your verification! Your emerald checkmark and Premium perks are now live.'
+        : withdrewAffiliates
+          ? `Boo updated your account verification status to ${status}. Your organization affiliation badge was automatically withdrawn.`
+          : `Boo updated your account verification status to ${status}.`,
       target.id,
       now
     );
-    await logAdminAction(req.user, `KYC_${status}`, 'user', target.id, { username: target.username });
-    res.json({ ok: true, kyc_status: status });
+    await logAdminAction(req.user, `KYC_${status}`, 'user', target.id, { username: target.username, withdrewAffiliates });
+    res.json({ ok: true, kyc_status: status, withdrewAffiliates });
+  });
+
+  app.post('/api/admin/users/:userId/premium', requireAdmin, async (req, res) => {
+    const grant = Boolean(req.body?.premium);
+    const target = await db.get('SELECT id, display_alias, username, org_verified FROM users WHERE id = ?', req.params.userId);
+    if (!target) return res.status(404).json({ error: 'User not found.' });
+
+    const now = new Date().toISOString();
+    const nextStatus = grant ? 'VERIFIED' : 'UNVERIFIED';
+    await db.run(
+      `UPDATE users SET kyc_status = ?, verified_at = CASE WHEN ? = 'VERIFIED' THEN COALESCE(verified_at, ?) ELSE verified_at END WHERE id = ?`,
+      nextStatus,
+      nextStatus,
+      now,
+      target.id
+    );
+    let withdrewAffiliates = false;
+    if (!grant && !target.org_verified) {
+      const delRes = await db.run('DELETE FROM organization_affiliations WHERE affiliate_user_id = ?', target.id);
+      withdrewAffiliates = Number(delRes?.changes || 0) > 0;
+    }
+    await db.run(
+      `INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
+       VALUES (?, ?, NULL, 'SAFETY', ?, ?, ?, 0, ?)`,
+      generateId(),
+      target.id,
+      grant ? 'Premium Account Activated' : 'Premium Status Updated',
+      grant
+        ? 'Boo granted your account Premium (Verified)! Your verification badge and Premium perks are now active.'
+        : withdrewAffiliates
+          ? 'Your Premium (Verified) status was removed, and your organization affiliation badge was automatically withdrawn.'
+          : 'Your Premium (Verified) status was removed.',
+      target.id,
+      now
+    );
+    await logAdminAction(req.user, grant ? 'ADMIN_GRANT_PREMIUM' : 'ADMIN_REVOKE_PREMIUM', 'user', target.id, {
+      username: target.username,
+      withdrewAffiliates,
+    });
+    res.json({ ok: true, kyc_status: nextStatus, isPremium: grant, withdrewAffiliates });
   });
 
   app.post('/api/admin/users/:userId/wallet', requireAdmin, async (req, res) => {
@@ -462,6 +512,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
     } else {
       const nextStatus = action === 'revoke' ? 'NONE' : 'REJECTED';
       await db.run('UPDATE users SET org_verified = 0, org_status = ? WHERE id = ?', nextStatus, target.id);
+      await db.run('DELETE FROM organization_affiliations WHERE org_user_id = ?', target.id);
       await db.run(
         `INSERT INTO notifications (id, user_id, actor_id, type, title, body, target_id, is_read, created_at)
          VALUES (?, ?, NULL, 'SAFETY', 'Organization Review Update', ?, ?, 0, ?)`,
@@ -482,8 +533,16 @@ export function registerAdminRoutes(app, db, requireAuth) {
     const rawHandle = String(req.body?.username || '').trim().replace(/^@/, '').toLowerCase();
     const roleLabel = String(req.body?.roleLabel || req.body?.roleTitle || '').trim().slice(0, 60);
     if (!rawHandle) return res.status(400).json({ error: 'Username is required.' });
-    const target = await db.get('SELECT id, display_alias, username, avatar_url FROM users WHERE lower(username) = ?', rawHandle);
+    const target = await db.get(
+      'SELECT id, display_alias, username, avatar_url, kyc_status, org_verified FROM users WHERE lower(username) = ?',
+      rawHandle
+    );
     if (!target) return res.status(404).json({ error: `No user found with @${rawHandle}.` });
+    if (target.kyc_status !== 'VERIFIED' && !target.org_verified) {
+      return res.status(400).json({
+        error: `@${target.username} must be verified first before they can be affiliated with an organization.`,
+      });
+    }
     const now = new Date().toISOString();
     await db.run(
       `INSERT INTO organization_affiliations (org_user_id, affiliate_user_id, role_label, created_at)

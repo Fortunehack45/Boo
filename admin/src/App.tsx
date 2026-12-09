@@ -1324,6 +1324,22 @@ export default function App() {
                   >
                     {selectedUser.kyc_status === 'VERIFIED' ? 'Revoke Verification' : 'Approve Verification'}
                   </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={async () => {
+                      const nextPremium = selectedUser.kyc_status !== 'VERIFIED';
+                      await apiRequest(`/api/admin/users/${selectedUser.id}/premium`, {
+                        method: 'POST',
+                        body: { premium: nextPremium },
+                      });
+                      showToast(nextPremium ? 'Account granted Premium (Verified)' : 'Premium (Verified) revoked');
+                      setSelectedUser(null);
+                      void loadAll();
+                    }}
+                  >
+                    {selectedUser.kyc_status === 'VERIFIED' ? 'Revoke Premium' : 'Make Premium'}
+                  </button>
                 </div>
               </div>
 

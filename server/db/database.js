@@ -80,6 +80,9 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!cols.includes('is_ai_agent')) {
     db.exec('ALTER TABLE users ADD COLUMN is_ai_agent INTEGER NOT NULL DEFAULT 0');
   }
+  if (!cols.includes('subscriptions_enabled')) {
+    db.exec('ALTER TABLE users ADD COLUMN subscriptions_enabled INTEGER NOT NULL DEFAULT 0');
+  }
   const subCols = db.prepare('PRAGMA table_info(subscriptions)').all().map((c) => c.name);
   if (!subCols.includes('amount_paid_ngn')) {
     db.exec('ALTER TABLE subscriptions ADD COLUMN amount_paid_ngn INTEGER NOT NULL DEFAULT 0');
@@ -255,6 +258,15 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   }
   if (!aiCols.includes('allow_web_search')) {
     db.exec('ALTER TABLE ai_agents ADD COLUMN allow_web_search INTEGER NOT NULL DEFAULT 1');
+  }
+  if (!aiCols.includes('only_verified_users')) {
+    db.exec('ALTER TABLE ai_agents ADD COLUMN only_verified_users INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!postCols.includes('detail_expands')) {
+    db.exec('ALTER TABLE posts ADD COLUMN detail_expands INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!postCols.includes('profile_visits')) {
+    db.exec('ALTER TABLE posts ADD COLUMN profile_visits INTEGER NOT NULL DEFAULT 0');
   }
   return wrapSqlite(db);
 }

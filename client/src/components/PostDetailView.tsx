@@ -503,6 +503,7 @@ interface PostDetailViewProps {
   onRequestSubscribe?: (target: SubscribeTarget) => void;
   onReportUser?: (target: ReportTarget) => void;
   onToast: (msg: string, isError?: boolean) => void;
+  onOpenAnalytics?: (postId: string) => void;
 }
 
 export function PostDetailView({
@@ -517,9 +518,10 @@ export function PostDetailView({
   onQuotePost,
   onQuoteComment,
   onClickHashtag,
-  onRequestSubscribe,
+  onRequestSubscribe: _onRequestSubscribe,
   onReportUser,
   onToast,
+  onOpenAnalytics,
 }: PostDetailViewProps) {
   const [post, setPost] = useState<FeedPost | null>(null);
   const [comments, setComments] = useState<PostComment[]>([]);
@@ -614,6 +616,10 @@ export function PostDetailView({
     setLoading(true);
     setFocusedReplyId(initialReplyId || null);
     loadAll();
+    apiRequest(`/api/posts/${encodeURIComponent(postId)}/track-event`, {
+      method: 'POST',
+      body: { event: 'detail_expand' },
+    }).catch(() => {});
   }, [postId, initialReplyId]);
 
   useEffect(() => {
@@ -1704,33 +1710,11 @@ export function PostDetailView({
                     <Lock size={20} />
                   </div>
                   <div style={{ fontWeight: 700, fontSize: 15.5, color: 'var(--ink-primary)' }}>
-                    Subscribers-only post
+                    Exclusive post
                   </div>
                   <div className="muted" style={{ fontSize: 13, lineHeight: 1.45 }}>
-                    Subscribe to @{post.author_username} to unlock this exclusive post, photos, and videos.
+                    Creator Subscriptions are moving to Creator Studio and will be available soon.
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-safe btn-sm"
-                    style={{ marginTop: 4, borderRadius: 999, padding: '0 18px', height: 36 }}
-                    onClick={() => {
-                      const price = post.unlock_price_ngn ?? 5000;
-                      if (onRequestSubscribe) {
-                        onRequestSubscribe({
-                          id: post.author_id,
-                          display_alias: post.author_alias,
-                          username: post.author_username,
-                          avatar_url: post.author_avatar,
-                          kyc_status: post.author_kyc,
-                          price_ngn: price,
-                        });
-                      } else {
-                        onOpenProfile(post.author_username);
-                      }
-                    }}
-                  >
-                    <Lock size={13} /> Subscribe · ₦{(post.unlock_price_ngn ?? 5000).toLocaleString('en-NG')}/mo
-                  </button>
                 </div>
               </div>
             ) : (
@@ -1909,9 +1893,21 @@ export function PostDetailView({
               <span className="tabular">{formatFullTimestamp(post.created_at)}</span>
               {post.edited_at && <span>· Edited</span>}
               <span>·</span>
-              <span className="tabular">
+              <button
+                type="button"
+                className="tabular"
+                onClick={() => onOpenAnalytics?.(post.id)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  color: 'inherit',
+                  font: 'inherit',
+                  cursor: onOpenAnalytics ? 'pointer' : 'default',
+                }}
+              >
                 <strong style={{ color: 'var(--ink-primary)' }}>{formatCompactNumber(post.views_count)}</strong> Views
-              </span>
+              </button>
               {post.location_tag && (
                 <>
                   <span>·</span>

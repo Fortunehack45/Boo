@@ -187,7 +187,8 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
           SELECT oa.affiliate_user_id, o.id as org_id, o.display_alias, o.org_name, o.username, o.avatar_url
           FROM organization_affiliations oa
           JOIN users o ON o.id = oa.org_user_id
-          WHERE oa.affiliate_user_id IN (${makeIn(allAuthorIds)}) AND o.org_verified = 1
+          JOIN users au ON au.id = oa.affiliate_user_id
+          WHERE oa.affiliate_user_id IN (${makeIn(allAuthorIds)}) AND o.org_verified = 1 AND (au.kyc_status = 'VERIFIED' OR au.org_verified = 1)
         `, ...allAuthorIds)
       : Promise.resolve([]),
     allAuthorIds.length > 0
@@ -1707,6 +1708,154 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.json({ views_count: updated.views_count });
   });
 
+  let postAnalyticsColsEnsured = false;
+  async function ensurePostAnalyticsColumns() {
+    if (postAnalyticsColsEnsured) return;
+    try {
+      await db.get('SELECT detail_expands, profile_visits FROM posts LIMIT 1');
+      postAnalyticsColsEnsured = true;
+      return;
+    } catch {
+      // Idempotent alter for SQLite & Postgres
+    }
+    for (const sql of [
+      'ALTER TABLE posts ADD COLUMN detail_expands INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE posts ADD COLUMN profile_visits INTEGER NOT NULL DEFAULT 0',
+    ]) {
+      try {
+        await db.run(sql);
+      } catch {
+        // ignore if already exists
+      }
+    }
+    postAnalyticsColsEnsured = true;
+  }
+
+  app.post('/api/posts/:id/track-event', requireAuth, async (req, res) => {
+    await ensurePostAnalyticsColumns();
+    const event = String(req.body?.event || '').trim();
+    if (event !== 'detail_expand' && event !== 'profile_visit') {
+      return res.status(400).json({ error: 'Invalid event type.' });
+    }
+    const raw = await db.get('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
+    if (!raw) return res.status(404).json({ error: 'Post not found.' });
+    const targetId = raw.post_type === 'REPOST' && raw.original_post_id ? raw.original_post_id : raw.id;
+    const targetMeta = targetId === raw.id ? raw : await db.get('SELECT id, author_id FROM posts WHERE id = ?', targetId);
+    if (targetMeta && targetMeta.author_id !== req.user.id) {
+      const col = event === 'detail_expand' ? 'detail_expands' : 'profile_visits';
+      await db.run(`UPDATE posts SET ${col} = COALESCE(${col}, 0) + 1 WHERE id = ?`, targetId);
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/posts/:id/analytics', requireAuth, async (req, res) => {
+    await ensurePostAnalyticsColumns();
+    const raw = await db.get('SELECT id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
+    if (!raw) return res.status(404).json({ error: 'Post not found.' });
+    const targetId = raw.post_type === 'REPOST' && raw.original_post_id ? raw.original_post_id : raw.id;
+
+    const row = await db.get(`${baseSelect} WHERE p.id = ?`, targetId);
+    if (!row) return res.status(404).json({ error: 'Post not found.' });
+    const [hydrated] = await hydratePosts(db, [row], req.user.id, getPublicOrigin(req));
+
+    const counts = await db.get(
+      `SELECT
+         COALESCE(views_count, 0) as impressions,
+         COALESCE(detail_expands, 0) as detail_expands,
+         COALESCE(profile_visits, 0) as profile_visits
+       FROM posts WHERE id = ?`,
+      targetId
+    );
+    const impressions = Number(counts?.impressions ?? hydrated?.views_count ?? 0);
+    const likes = Number(hydrated?.likes_count ?? 0);
+    const reposts = Number(hydrated?.reposts_count ?? 0);
+    const quotes = Number(hydrated?.quotes_count ?? 0);
+    const replies = Number(hydrated?.comments_count ?? 0);
+    const bookmarks = Number(hydrated?.bookmarks_count ?? 0);
+    const detail_expands = Number(counts?.detail_expands ?? 0);
+    const profile_visits = Number(counts?.profile_visits ?? 0);
+    const engagements = likes + reposts + quotes + replies + bookmarks + detail_expands + profile_visits;
+
+    res.json({
+      post: hydrated,
+      analytics: {
+        impressions,
+        engagements,
+        detail_expands,
+        profile_visits,
+        likes,
+        reposts,
+        quotes,
+        replies,
+        bookmarks,
+      },
+    });
+  });
+
+  app.get('/api/creator/studio', requireAuth, async (req, res) => {
+    await ensurePostAnalyticsColumns();
+    const myPostsRows = await db.all(
+      `${baseSelect} WHERE p.author_id = ? AND p.post_type != 'REPOST' ORDER BY p.created_at DESC LIMIT 50`,
+      req.user.id
+    );
+    const myPosts = await hydratePosts(db, myPostsRows, req.user.id, getPublicOrigin(req));
+
+    const extraRow = await db.get(
+      `SELECT
+         COALESCE(SUM(views_count), 0) as impressions,
+         COALESCE(SUM(detail_expands), 0) as detail_expands,
+         COALESCE(SUM(profile_visits), 0) as profile_visits
+       FROM posts WHERE author_id = ? AND post_type != 'REPOST'`,
+      req.user.id
+    );
+
+    let likes = 0;
+    let reposts = 0;
+    let replies = 0;
+    let quotes = 0;
+    let bookmarks = 0;
+    for (const p of myPosts) {
+      likes += Number(p.likes_count || 0);
+      reposts += Number(p.reposts_count || 0);
+      replies += Number(p.comments_count || 0);
+      quotes += Number(p.quotes_count || 0);
+      bookmarks += Number(p.bookmarks_count || 0);
+    }
+    const impressions = Number(extraRow?.impressions || 0);
+    const detail_expands = Number(extraRow?.detail_expands || 0);
+    const profile_visits = Number(extraRow?.profile_visits || 0);
+    const engagements = likes + reposts + replies + quotes + bookmarks + detail_expands + profile_visits;
+
+    // Top posts by engagement across Boo (or user's own posts first) for Inspiration
+    const topRows = await db.all(
+      `${baseSelect}
+       WHERE p.post_type != 'REPOST' AND p.subscribers_only = 0
+       ORDER BY (COALESCE(p.views_count, 0) + COALESCE(p.detail_expands, 0) * 2) DESC, p.created_at DESC
+       LIMIT 15`
+    );
+    const topPosts = await hydratePosts(db, topRows, req.user.id, getPublicOrigin(req));
+
+    res.json({
+      analytics: {
+        postsCount: myPosts.length,
+        impressions,
+        engagements,
+        detail_expands,
+        profile_visits,
+        likes,
+        reposts,
+        replies,
+        quotes,
+        bookmarks,
+      },
+      topPosts: topPosts.sort(
+        (a, b) =>
+          (b.likes_count + b.reposts_count * 2 + b.comments_count * 2 + (b.views_count || 0) * 0.1) -
+          (a.likes_count + a.reposts_count * 2 + a.comments_count * 2 + (a.views_count || 0) * 0.1)
+      ),
+    });
+  });
+
   app.post('/api/posts/:id/share-dm', requireAuth, async (req, res) => {
     const recipientId = String(req.body?.recipientId || '').trim();
     const note = String(req.body?.note || '').trim().slice(0, 300);
@@ -2583,6 +2732,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         subscribers_count: subscribersCount,
         subscribing_count: subscribingCount,
         is_subscribed: isSubscribed,
+        subscriptions_enabled: Boolean(profile.subscriptions_enabled),
         followers_count: followersCount,
         following_count: followingCount,
         is_following: isFollowing,
@@ -3097,7 +3247,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (target.id === req.user.id) {
       return res.status(400).json({ error: 'You cannot affiliate your own organization account.' });
     }
-    if (target.kyc_status !== 'VERIFIED') {
+    if (target.kyc_status !== 'VERIFIED' && !target.org_verified) {
       return res.status(400).json({
         error: `@${target.username} must be verified first before they can be affiliated with your organization.`,
       });
@@ -3883,6 +4033,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       SELECT o.id, o.display_alias, o.org_name, o.username, o.avatar_url, oa.role_label
       FROM organization_affiliations oa
       JOIN users o ON o.id = oa.org_user_id AND o.org_verified = 1
+      JOIN users au ON au.id = oa.affiliate_user_id AND (au.kyc_status = 'VERIFIED' OR au.org_verified = 1)
       WHERE oa.affiliate_user_id = ?
       ORDER BY oa.created_at DESC
       LIMIT 1

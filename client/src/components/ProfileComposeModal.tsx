@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BarChart2, CalendarClock, CheckCircle2, Clapperboard, EyeOff, Globe, Image as ImageIcon, Loader2, Lock, MapPin, Plus, Scissors, Smile, Sparkles, Users, Video, X } from 'lucide-react';
+import { BarChart2, CalendarClock, CheckCircle2, Clapperboard, EyeOff, Globe, Image as ImageIcon, Loader2, MapPin, Plus, Scissors, Smile, Sparkles, Users, Video, X } from 'lucide-react';
 import { apiRequest, type CommunitySummary, type FeedPost, type PostComment, type PostDraft, type RepeatRule, type User } from '../api';
 import {
   analyzeAndPrepareImage,
@@ -891,36 +891,7 @@ export function ProfileComposeModal({
               )}
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              {/* X-style Audience Pill above text */}
               <div className="row" style={{ gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${subscribersOnly ? 'btn-safe' : 'btn-secondary'}`}
-                  style={{
-                    height: 26,
-                    fontSize: 12,
-                    fontWeight: 600,
-                    padding: '0 10px',
-                    borderRadius: 999,
-                  }}
-                  onClick={() => {
-                    if (user.role === 'client') {
-                      onToast('Switch to a Creator account in Settings to post for subscribers only.');
-                      return;
-                    }
-                    setSubscribersOnly((v) => !v);
-                  }}
-                >
-                  {subscribersOnly ? (
-                    <>
-                      <Lock size={11} /> Subscribers only
-                    </>
-                  ) : (
-                    <>
-                      <Globe size={11} /> Everyone
-                    </>
-                  )}
-                </button>
                 {targetCommunity && (
                   <button
                     type="button"

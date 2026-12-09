@@ -33,6 +33,7 @@ export interface User {
   verified_at?: string | null;
   allow_tags?: number;
   message_privacy?: 'everyone' | 'following' | 'verified';
+  subscriptions_enabled?: boolean;
   created_at: string;
 }
 
@@ -491,6 +492,7 @@ export interface FullProfileResponse {
     subscribers_count: number;
     subscribing_count: number;
     is_subscribed: boolean;
+    subscriptions_enabled?: boolean;
     followers_count?: number;
     following_count?: number;
     is_following?: boolean;

@@ -42,7 +42,7 @@ import {
   Link2,
 } from 'lucide-react';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
-import { apiRequest, formatCompactNumber, formatRelativeTime, getCached, getPublicOrigin, setCached, type FeedPost, type FullProfileResponse, type ProfileReplyItem, type User } from '../api';
+import { apiRequest, formatCompactNumber, formatRelativeTime, getPublicOrigin, setCached, type FeedPost, type FullProfileResponse, type ProfileReplyItem, type User } from '../api';
 import { analyzeAndPrepareImage, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar, BANNER_PRESETS, getBannerStyle } from './Avatar';
 import { Dropdown } from './Dropdown';
@@ -227,17 +227,17 @@ export function ProfilePanel({
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const selfieInputRef = useRef<HTMLInputElement | null>(null);
   const bannerInputRef = useRef<HTMLInputElement | null>(null);
+  const profileSeqRef = useRef(0);
 
   const loadProfile = async (silent = false) => {
-    const cached = getCached<FullProfileResponse>(`profile:${profileIdentifier}`);
-    if (cached && !silent) {
-      setData(cached);
-      setLoading(false);
-    } else if (!silent) {
+    const seq = ++profileSeqRef.current;
+    if (!silent) {
+      setData(null);
       setLoading(true);
     }
     try {
       const res = await apiRequest<FullProfileResponse>(`/api/users/${encodeURIComponent(profileIdentifier)}/profile`);
+      if (seq !== profileSeqRef.current) return;
       setData(res);
       setCached(`profile:${profileIdentifier}`, {
         ...res,
@@ -246,24 +246,29 @@ export function ProfilePanel({
         collabs: (res.collabs || []).filter((p) => !p.subscribers_only && !p.original_post?.subscribers_only),
       });
     } catch (err) {
+      if (seq !== profileSeqRef.current) return;
       onToast(err instanceof Error ? err.message : 'Unable to load profile.', true);
     } finally {
-      setLoading(false);
+      if (seq === profileSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
   const prevProfileRef = useRef<string>(profileIdentifier);
 
   useEffect(() => {
-    loadProfile(false);
     if (prevProfileRef.current !== profileIdentifier) {
       prevProfileRef.current = profileIdentifier;
+      setData(null);
+      setLoading(true);
       setSubTab('posts');
       setShowHistory(false);
       setShowKycInfo(false);
       setSubsModal(null);
       setEditing(false);
     }
+    loadProfile(false);
   }, [profileIdentifier]);
 
   useEffect(() => {
@@ -336,6 +341,11 @@ export function ProfilePanel({
       setEditing(true);
     }
   }, [data?.profile.id]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: 'auto' }));
+  }, [profileIdentifier]);
 
   useEffect(() => {
     if (refreshKey > 0) loadProfile(true);
@@ -480,16 +490,6 @@ export function ProfilePanel({
       onToast(err instanceof Error ? err.message : 'Failed to update profile.', true);
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleSubscribe = async () => {
-    if (!data) return;
-    try {
-      await apiRequest(`/api/users/${data.profile.id}/subscribe`, { method: 'POST' });
-      await loadProfile(true);
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Unable to subscribe.', true);
     }
   };
 
@@ -719,26 +719,32 @@ export function ProfilePanel({
             <div
               className="boo-skeleton"
               style={{
-                width: 76,
-                height: 76,
+                width: 80,
+                height: 80,
                 borderRadius: '50%',
                 border: '4px solid var(--bg-canvas)',
                 flexShrink: 0,
               }}
             />
             <div className="row" style={{ gap: 8, paddingBottom: 2 }}>
-              <div className="boo-skeleton" style={{ width: 84, height: 34, borderRadius: 999 }} />
-              <div className="boo-skeleton" style={{ width: 112, height: 34, borderRadius: 999 }} />
+              <div className="boo-skeleton" style={{ width: 36, height: 36, borderRadius: '50%' }} />
+              <div className="boo-skeleton" style={{ width: 96, height: 34, borderRadius: 999 }} />
             </div>
           </div>
 
           {/* Display Name + Verification Pill */}
           <div className="row" style={{ gap: 8, marginTop: 10 }}>
-            <div className="boo-skeleton" style={{ width: 118, height: 22, borderRadius: 6 }} />
-            <div className="boo-skeleton" style={{ width: 78, height: 20, borderRadius: 999 }} />
+            <div className="boo-skeleton" style={{ width: 128, height: 22, borderRadius: 6 }} />
+            <div className="boo-skeleton" style={{ width: 18, height: 18, borderRadius: '50%' }} />
           </div>
           {/* @username */}
-          <div className="boo-skeleton" style={{ width: 84, height: 14, borderRadius: 6, marginTop: 6 }} />
+          <div className="boo-skeleton" style={{ width: 88, height: 14, borderRadius: 6, marginTop: 6 }} />
+
+          {/* Bio Skeleton Lines */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 12 }}>
+            <div className="boo-skeleton" style={{ width: '88%', height: 13, borderRadius: 6 }} />
+            <div className="boo-skeleton" style={{ width: '58%', height: 13, borderRadius: 6 }} />
+          </div>
 
           {/* Exact 3 Meta Rows (Location, Joined, Username Changed) */}
           <div className="profile-meta-list" style={{ marginTop: 12 }}>
@@ -756,10 +762,10 @@ export function ProfilePanel({
             </div>
           </div>
 
-          {/* Exact Stats Row (Subscribers · Subscribing) */}
+          {/* Exact Stats Row (Following · Followers) */}
           <div className="profile-stats">
-            <div className="boo-skeleton" style={{ width: 92, height: 14, borderRadius: 6 }} />
-            <div className="boo-skeleton" style={{ width: 96, height: 14, borderRadius: 6 }} />
+            <div className="boo-skeleton" style={{ width: 86, height: 14, borderRadius: 6 }} />
+            <div className="boo-skeleton" style={{ width: 88, height: 14, borderRadius: 6 }} />
           </div>
         </div>
 
@@ -948,7 +954,7 @@ export function ProfilePanel({
           >
             Following ({profile.following_count ?? 0})
           </button>
-          {profile.role !== 'client' && (
+          {Boolean(profile.subscriptions_enabled) && profile.role !== 'client' && (
             <button
               type="button"
               className={`underline-tab ${subsModal === 'subscribers' ? 'active' : ''}`}
@@ -957,13 +963,15 @@ export function ProfilePanel({
               Subscribers ({profile.subscribers_count})
             </button>
           )}
-          <button
-            type="button"
-            className={`underline-tab ${subsModal === 'subscribing' ? 'active' : ''}`}
-            onClick={() => setSubsModal('subscribing')}
-          >
-            Subscribing ({profile.subscribing_count})
-          </button>
+          {Boolean(profile.subscriptions_enabled) && (
+            <button
+              type="button"
+              className={`underline-tab ${subsModal === 'subscribing' ? 'active' : ''}`}
+              onClick={() => setSubsModal('subscribing')}
+            >
+              Subscribing ({profile.subscribing_count})
+            </button>
+          )}
         </div>
 
         {!isCurrentTabHidden && (
@@ -1611,7 +1619,7 @@ export function ProfilePanel({
                 >
                   {profile.is_following ? 'Following' : profile.follows_me ? 'Follow back' : 'Follow'}
                 </button>
-                {profile.role !== 'client' && (
+                {Boolean(profile.subscriptions_enabled) && profile.role !== 'client' && (
                   <button
                     id="btn-subscribe-profile"
                     className={`btn btn-sm ${profile.is_subscribed ? 'btn-secondary' : 'btn-safe'}`}
@@ -1627,7 +1635,7 @@ export function ProfilePanel({
                           price_ngn: profile.subscription_price_ngn ?? 5000,
                         });
                       } else {
-                        handleSubscribe();
+                        void apiRequest(`/api/users/${profile.id}/subscribe`, { method: 'POST' }).then(() => loadProfile(true));
                       }
                     }}
                   >

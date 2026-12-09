@@ -604,9 +604,18 @@ export async function processAiMentions(db, { postId, commentId = null, content,
   const agents = [...agentMap.values()];
   if (agents.length === 0) return [];
 
+  let requesterVerified = requester.kyc_status === 'VERIFIED' || Boolean(requester.org_verified);
+  if (requester.kyc_status === undefined && requester.id) {
+    const reqUserRow = await db.get('SELECT kyc_status, org_verified FROM users WHERE id = ?', requester.id).catch(() => null);
+    if (reqUserRow) {
+      requesterVerified = reqUserRow.kyc_status === 'VERIFIED' || Boolean(reqUserRow.org_verified);
+    }
+  }
+
   const results = [];
   for (const agent of agents) {
     if (agent.bot_user_id === requester.id) continue;
+    if (Number(agent.only_verified_users) === 1 && !requesterVerified) continue;
     const isMentioned = mentions.includes(String(agent.bot_username || '').toLowerCase());
     const isCollabPost = threadContext.post?.post_type === 'COLLAB';
     const isCollabParticipant = isCollabPost && collabUserIds.has(agent.bot_user_id);

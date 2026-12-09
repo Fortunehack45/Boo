@@ -304,7 +304,7 @@ function computeNextOccurrence(currentIso, repeatRule) {
   );
 
   // Trigger AI evaluation for @mentions, quoted AI posts, or AI collab participants
-  db.get('SELECT id, username, display_alias, is_ai_agent FROM users WHERE id = ?', draft.user_id)
+  db.get('SELECT id, username, display_alias, is_ai_agent, kyc_status, org_verified FROM users WHERE id = ?', draft.user_id)
     .then((authorRow) => {
       if (!authorRow) return;
       return processAiMentions(db, {

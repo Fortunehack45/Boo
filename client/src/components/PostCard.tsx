@@ -49,6 +49,7 @@ interface PostCardProps {
   onRequestSubscribe?: (target: SubscribeTarget) => void;
   onToggleCommunityPin?: (postId: string) => void;
   isCommunityPinned?: boolean;
+  onOpenAnalytics?: (postId: string) => void;
 }
 
 export function PostCard({
@@ -69,9 +70,10 @@ export function PostCard({
   onEdit,
   onDelete,
   onReportUser,
-  onRequestSubscribe,
+  onRequestSubscribe: _onRequestSubscribe,
   onToggleCommunityPin,
   isCommunityPinned,
+  onOpenAnalytics,
 }: PostCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [collabSheetOpen, setCollabSheetOpen] = useState(false);
@@ -215,7 +217,6 @@ export function PostCard({
   );
   const views = liveViews;
   const isLocked = Boolean(display.is_locked);
-  const unlockPrice = display.unlock_price_ngn ?? 5000;
   const isMyPost = Boolean(currentUserId && display.author_id === currentUserId);
   const editMsLeft = 15 * 60 * 1000 - (Date.now() - new Date(display.created_at).getTime());
   const editMinsLeft = Math.max(1, Math.ceil(editMsLeft / 60000));
@@ -725,34 +726,11 @@ export function PostCard({
                   <Lock size={18} />
                 </div>
                 <div style={{ fontWeight: 700, fontSize: 14.5, color: 'var(--ink-primary)' }}>
-                  Subscribers-only post
+                  Exclusive post
                 </div>
                 <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.4 }}>
-                  {mediaSummaryParts.length > 0
-                    ? `${mediaSummaryParts.join(' · ')} locked. Subscribe to @${display.author_username} to unlock.`
-                    : `Subscribe to @${display.author_username} to view this exclusive post.`}
+                  Creator Subscriptions are moving to Creator Studio and will be available soon.
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-safe btn-sm"
-                  style={{ marginTop: 4, borderRadius: 999, padding: '0 16px', height: 34 }}
-                  onClick={() => {
-                    if (onRequestSubscribe) {
-                      onRequestSubscribe({
-                        id: display.author_id,
-                        display_alias: display.author_alias,
-                        username: display.author_username,
-                        avatar_url: display.author_avatar,
-                        kyc_status: display.author_kyc,
-                        price_ngn: unlockPrice,
-                      });
-                    } else {
-                      onOpenProfile(display.author_username);
-                    }
-                  }}
-                >
-                  <Lock size={12} /> Subscribe · ₦{unlockPrice.toLocaleString('en-NG')}/mo
-                </button>
               </div>
             </div>
           ) : (
@@ -1275,7 +1253,13 @@ export function PostCard({
               type="button"
               className="post-action-btn"
               aria-label="Views"
-              onClick={() => onOpenPost(targetId)}
+              onClick={() => {
+                if (onOpenAnalytics) {
+                  onOpenAnalytics(targetId);
+                } else {
+                  window.dispatchEvent(new CustomEvent('boo:open-post-analytics', { detail: targetId }));
+                }
+              }}
             >
               <BarChart2 size={16} />
               <span>{formatCompactNumber(views)}</span>

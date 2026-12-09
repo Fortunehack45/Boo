@@ -122,6 +122,7 @@ export interface AiAgent {
   reply_in_quotes: boolean;
   allow_boo_context: boolean;
   allow_web_search: boolean;
+  only_verified_users: boolean;
   created_at: string;
 }
 

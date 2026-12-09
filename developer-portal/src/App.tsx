@@ -133,6 +133,7 @@ export default function App() {
   const [replyInQuotes, setReplyInQuotes] = useState(true);
   const [allowBooContext, setAllowBooContext] = useState(true);
   const [allowWebSearch, setAllowWebSearch] = useState(true);
+  const [onlyVerifiedUsers, setOnlyVerifiedUsers] = useState(false);
   const [savingAgent, setSavingAgent] = useState(false);
 
   // Test Agent state
@@ -216,6 +217,7 @@ export default function App() {
     setReplyInQuotes(true);
     setAllowBooContext(true);
     setAllowWebSearch(true);
+    setOnlyVerifiedUsers(false);
     setAgentModalOpen(true);
   };
 
@@ -234,6 +236,7 @@ export default function App() {
     setReplyInQuotes(ag.reply_in_quotes ?? true);
     setAllowBooContext(ag.allow_boo_context);
     setAllowWebSearch(ag.allow_web_search ?? true);
+    setOnlyVerifiedUsers(Boolean(ag.only_verified_users));
     setAgentModalOpen(true);
   };
 
@@ -258,6 +261,7 @@ export default function App() {
             replyInQuotes,
             allowBooContext,
             allowWebSearch,
+            onlyVerifiedUsers,
           },
         });
         notify('AI settings saved');
@@ -281,6 +285,7 @@ export default function App() {
             replyInQuotes,
             allowBooContext,
             allowWebSearch,
+            onlyVerifiedUsers,
           },
         });
         notify('AI connected to account');
@@ -689,6 +694,12 @@ export default function App() {
                         checked={ag.reply_in_quotes ?? true}
                         onChange={(v) => void handleToggleAgentField(ag, { replyInQuotes: v })}
                       />
+                      <SettingRow
+                        title="Verified Accounts Only"
+                        desc="Only respond to verified (Premium) accounts"
+                        checked={Boolean(ag.only_verified_users)}
+                        onChange={(v) => void handleToggleAgentField(ag, { onlyVerifiedUsers: v })}
+                      />
                     </div>
                   </div>
 
@@ -1086,6 +1097,12 @@ POST   ${getApiBase()}/api/v1/comments`}
                     desc="Reply when users quote this AI"
                     checked={replyInQuotes}
                     onChange={setReplyInQuotes}
+                  />
+                  <SettingRow
+                    title="Verified Accounts Only"
+                    desc="Only respond to verified (Premium) accounts"
+                    checked={onlyVerifiedUsers}
+                    onChange={setOnlyVerifiedUsers}
                   />
                   <SettingRow
                     title="Public Boo Data"

@@ -195,6 +195,40 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-09 — Database-Driven `subscriptions_enabled`, Zero-Stale Profile Loading, Upgraded Skeletons & DB Indexes
+- **Commit:** *(pending commit)*
+- **What:**
+  - Added `subscriptions_enabled INTEGER NOT NULL DEFAULT 0` to `users` (`schema.sql`, `database.js`, live Supabase Postgres `boo.users`, and `social.js` profile payload) and gated profile `Subscribe` / `Subscribers` / `Subscribing` UI behind `Boolean(profile.subscriptions_enabled)` (off for everyone until enabled in DB).
+  - Fixed stale profile flashing in `ProfilePanel.tsx` by clearing `data` synchronously on `profileIdentifier` change and guarding async responses with `profileSeqRef`.
+  - Upgraded loading skeletons in both `ProfilePanel.tsx` (80px avatar, 2-line bio, 3 meta rows, `Following · Followers` stats, 5 underline tabs) and `PostAnalyticsModal.tsx` (layout-matched preview card, 3-column engagement bar, `Impressions`, and 2×2 metrics grid).
+  - Added composite Postgres indexes on `boo.posts`, `boo.post_comments`, `boo.notifications`, `boo.follows`, and `boo.organization_affiliations` for faster feed, profile, and notification queries.
+- **Why:** Prevents wrong/stale profile info from flashing before fresh DB data arrives, keeps subscription UI cleanly database-driven, and speeds up database queries across web and mobile.
+- **How:** Updated `schema.sql`, `database.js`, `server/routes/social.js`, `client/src/api.ts`, `ProfilePanel.tsx`, and `PostAnalyticsModal.tsx`.
+
+### 2026-12-09 — Creator Studio (Coming Soon), Post Analytics & Subscriptions Pause
+- **Commit:** *(pending commit)*
+- **What:**
+  - Removed the `YOUR COMMUNITIES` list from the side drawer (`client/src/App.tsx`) and added **Creator Studio** (`CreatorStudioPanel.tsx`, modeled on X's Creator Studio in Boo style) with **Programs** (`Original Content Rewards` & `Subscriptions` marked `Coming soon`), **Tools** (`Analytics`, `Inspiration`, `Creator Academy` marked `New`), and **Support**.
+  - Added X-style **Post Analytics (`Post activity`)** (`PostAnalyticsModal.tsx` + `GET /api/posts/:id/analytics` + `POST /api/posts/:id/track-event` + `GET /api/creator/studio`) opened by tapping the Views (`📊`) icon on any post, with live tracking for `Impressions`, `Engagements`, `Detail expands`, `Profile visits`, `Likes`, `Reposts`, `Replies`, and `Bookmarks`.
+  - Paused active Subscriptions across all pages (removed `Subscribe` buttons, `Subscribers`/`Subscribing` tabs, and `Subscribers only` compose pill; cleared active subscriptions in Supabase Postgres `boo.subscriptions`) until Creator Studio monetization criteria are finalized, and migrated `boo.posts` + `boo.ai_agents` in Supabase Postgres.
+- **Why:** Centralizes monetization into Creator Studio while criteria are finalized, removes clutter from the navigation drawer, and gives creators real per-post analytics directly from the Views counter.
+- **How:** Updated `schema.sql`, `database.js`, `server/routes/social.js`, `client/src/App.tsx`, `PostCard.tsx`, `PostDetailView.tsx`, `ProfilePanel.tsx`, `ProfileComposeModal.tsx`, and added `CreatorStudioPanel.tsx` & `PostAnalyticsModal.tsx`.
+
+### 2026-12-09 — Verified-Only AI Toggle, Verified-Only Affiliations & Admin Premium Controls
+- **Commit:** *(pending commit)*
+- **What:**
+  - Linked **Premium = Verified** (`kyc_status === 'VERIFIED' || org_verified`) and added `POST /api/admin/users/:userId/premium` + **Make Premium / Revoke Premium** button in `admin/src/App.tsx`.
+  - Added `only_verified_users` toggle to `ai_agents` (`schema.sql`, `database.js`, `developer.js`, `aiAgentService.js`, `developer-portal/src/App.tsx`) so developers can restrict an AI agent to respond only to verified (Premium) accounts.
+  - Enforced that non-verified accounts cannot be affiliated (`social.js`, `admin.js`), **automatically withdrew** `organization_affiliations` whenever a user or organization loses verification/premium status (`admin.js`), and added verified-user joins on affiliation reads (`hydratePosts`, `getAffiliatedOrg`).
+- **Why:** Ensures Premium perks align with verified accounts, lets AI owners prevent unverified spam triggers, and guarantees affiliate badges are immediately revoked if an account is no longer verified.
+- **How:** Updated `server/routes/admin.js`, `server/routes/social.js`, `server/routes/developer.js`, `server/services/aiAgentService.js`, `server/services/scheduledPosts.js`, `developer-portal/src/App.tsx`, and `admin/src/App.tsx`.
+
+### 2026-12-09 — Reset Scroll Position to Top When Opening Profiles
+- **Commit:** *(pending commit)*
+- **What:** Added `window.scrollTo({ top: 0, left: 0, behavior: 'auto' })` (plus a `requestAnimationFrame` follow-up) inside `openProfile()` in `client/src/App.tsx` and on `[profileIdentifier]` change in `client/src/components/ProfilePanel.tsx`.
+- **Why:** Navigating from a scrolled-down home feed, search, or notification list into a user profile preserved the previous `window.scrollY` offset, landing users in the middle/bottom of the profile instead of the banner/header.
+- **How:** Reset `window` scroll coordinates synchronously and on the next animation frame whenever `openProfile()` is called or `ProfilePanel` mounts/changes `profileIdentifier`.
+
 ### 2026-12-09 — Fix Black Edges on Android Notification & Launcher Icon (`686eeb1`)
 - **Commit:** [`686eeb1`](https://github.com/Fortunehack45/OS/commit/686eeb1)
 - **What:** Composited all 5 densities (`mdpi`, `hdpi`, `xhdpi`, `xxhdpi`, `xxxhdpi`) of `client/android/app/src/main/res/mipmap-*/ic_launcher_foreground.png` onto full-bleed `#FFFFFF` canvases so the Boo icon is edge-to-edge white with no baked-in rounded rect or transparent outer margin.

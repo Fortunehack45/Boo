@@ -24,6 +24,7 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Sun,
   User as UserIcon,
   UserPlus,
@@ -33,6 +34,8 @@ import {
 } from 'lucide-react';
 import { AffiliateBadge, VerifiedBadge } from './components/VerifiedBadge';
 import { CashtagMarketModal, type CashtagTarget } from './components/CashtagMarketModal';
+import { CreatorStudioPanel } from './components/CreatorStudioPanel';
+import { PostAnalyticsModal } from './components/PostAnalyticsModal';
 import { compareSemver, useControlPlane } from './lib/controlPlane';
 import {
   ApiError,
@@ -109,7 +112,7 @@ import { SubscribeModal, type SubscribeTarget } from './components/SubscribeModa
 import { WalletPanel } from './components/WalletPanel';
 import { WelcomeSplash } from './components/WelcomeSplash';
 
-type MainTab = 'home' | 'reels' | 'search' | 'notifications' | 'messages' | 'profile' | 'bookmarks' | 'drafts' | 'safety' | 'wallet' | 'settings' | 'admin';
+type MainTab = 'home' | 'reels' | 'search' | 'notifications' | 'messages' | 'profile' | 'bookmarks' | 'drafts' | 'creator-studio' | 'safety' | 'wallet' | 'settings' | 'admin';
 type SafetySubTab = 'hub' | 'appointments' | 'contacts' | 'kyc';
 
 const VALID_TABS = new Set<MainTab>([
@@ -121,6 +124,7 @@ const VALID_TABS = new Set<MainTab>([
   'profile',
   'bookmarks',
   'drafts',
+  'creator-studio',
   'safety',
   'wallet',
   'settings',
@@ -200,6 +204,15 @@ export default function App() {
   const [quotingComment, setQuotingComment] = useState<PostComment | null>(null);
   const [subscribeTarget, setSubscribeTarget] = useState<SubscribeTarget | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [analyticsPostId, setAnalyticsPostId] = useState<string | null>(null);
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (id) setAnalyticsPostId(id);
+    };
+    window.addEventListener('boo:open-post-analytics', handler);
+    return () => window.removeEventListener('boo:open-post-analytics', handler);
+  }, []);
   const [subRefreshKey, setSubRefreshKey] = useState(0);
   const [searchInitialQuery, setSearchInitialQuery] = useState<string>(() =>
     new URLSearchParams(window.location.search).get('q') || ''
@@ -1269,6 +1282,8 @@ export default function App() {
       setViewingProfileId(usernameOrId);
     }
     setTab('profile');
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: 'auto' }));
   };
 
   const openChatWith = (peerId: string) => {
@@ -1928,66 +1943,30 @@ export default function App() {
                 {user.kyc_status === 'VERIFIED' && <span className="badge badge-safe">Verified</span>}
               </button>
 
-              {sidebarCommunities.length > 0 && (
-                <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border-hairline)' }}>
-                  <div className="row-between" style={{ padding: '4px 16px 6px' }}>
-                    <span className="muted" style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                      Your Communities
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      style={{ height: 22, fontSize: 11.5, color: '#10B981', padding: '0 4px' }}
-                      onClick={() => {
-                        setSidebarOpen(false);
-                        setSidebarCommunitiesOpen(true);
-                      }}
-                    >
-                      See all
-                    </button>
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    {sidebarCommunities.slice(0, 6).map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        className="drawer-item"
-                        style={{ padding: '8px 16px' }}
-                        onClick={() => {
-                          setSidebarOpen(false);
-                          setActivePostId(null);
-                          setActiveCommunityId(c.id);
-                        }}
-                      >
-                        <span className="drawer-item-left" style={{ minWidth: 0 }}>
-                          <span
-                            style={{
-                              width: 24,
-                              height: 24,
-                              borderRadius: 7,
-                              overflow: 'hidden',
-                              background: 'var(--bg-subtle)',
-                              border: '1px solid var(--border-hairline)',
-                              display: 'grid',
-                              placeItems: 'center',
-                              flexShrink: 0,
-                            }}
-                          >
-                            {c.avatar_url ? (
-                              <img src={c.avatar_url} alt={c.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                            ) : (
-                              <Users size={13} color="#10B981" />
-                            )}
-                          </span>
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 14 }}>
-                            {c.name}
-                          </span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <button
+                id="btn-open-creator-studio"
+                type="button"
+                className={`drawer-item ${tab === 'creator-studio' ? 'active' : ''}`}
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setActivePostId(null);
+                  setTab('creator-studio');
+                }}
+              >
+                <span className="drawer-item-left"><Sparkles size={18} /> Creator Studio</span>
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: 999,
+                    background: 'var(--bg-subtle)',
+                    color: 'var(--ink-secondary)',
+                  }}
+                >
+                  Soon
+                </span>
+              </button>
             </nav>
 
             <div className="drawer-footer">
@@ -2444,10 +2423,19 @@ export default function App() {
             }}
             onRequestSubscribe={setSubscribeTarget}
             onReportUser={setReportTarget}
+            onOpenAnalytics={setAnalyticsPostId}
             onToast={showToast}
           />
         ) : (
           <>
+            {tab === 'creator-studio' && (
+              <CreatorStudioPanel
+                onBack={() => setTab('home')}
+                onOpenPost={(pid) => openPost(pid)}
+                onOpenAnalytics={(pid) => setAnalyticsPostId(pid)}
+              />
+            )}
+
             {tab === 'reels' && (
               <ReelsView
                 currentUser={user}
@@ -2670,6 +2658,11 @@ export default function App() {
             )}
           </>
         )}
+
+        <PostAnalyticsModal
+          postId={analyticsPostId}
+          onClose={() => setAnalyticsPostId(null)}
+        />
 
         <ProfileComposeModal
           user={user}
