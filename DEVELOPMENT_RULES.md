@@ -9,6 +9,7 @@
     ```
   - Or reuse `.chat-header` / `.top-bar` classes from `client/src/index.css`, which already apply `height: calc(... + var(--safe-top))` and `padding-top: var(--safe-top)`.
 - Every bottom composer, action bar, or full-screen scroll container MUST also respect `var(--safe-bottom, 0px)` (`env(safe-area-inset-bottom)`).
+- **No Duplicate Headers or Excess Top Spacing on Sub-Pages:** Full-screen pages and sub-pages that render their own `←` back header (such as `CreatorStudioPanel`, `DraftsPanel`, `ProfilePanel`) MUST hide the main `top-bar` in `App.tsx`, use a single compact sticky header with `var(--safe-top, 0px)`, center the page title where appropriate, and keep tight, consistent spacing (`8px–12px`) between the header and the start of page content across the main page and all sub-pages.
 
 ## 2. Styling & UI Consistency
 - Boo uses custom CSS variables in `client/src/index.css` (`--bg-canvas`, `--bg-subtle`, `--border-hairline`, `--ink-primary`, `--ink-secondary`, `--ink-muted`) — **do not rely on Tailwind utility classes**, as Tailwind is not enabled in the client build.

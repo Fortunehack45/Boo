@@ -195,6 +195,16 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-09 — Fix Creator Studio Header Gap & Centering, Analytics Coming Soon & Post Analytics Fallback
+- **Commit:** *(pending commit)*
+- **What:**
+  - Hid the main `top-bar` when `tab === 'creator-studio'` (`client/src/App.tsx`), centered the header title across `CreatorStudioPanel.tsx` and all its sub-pages, and tightened top content padding (`10px`).
+  - Marked **Creator Studio -> Analytics** as `Coming soon`.
+  - Added a `/api/posts/:id` fallback in `PostAnalyticsModal.tsx` so Post Analytics loads immediately for both existing and new posts even if `/analytics` hasn't rolled out to the backend yet.
+  - Added the sub-page header & spacing rule to `DEVELOPMENT_RULES.md`.
+- **Why:** Eliminates the duplicate top-bar gap above `Creator Studio`, keeps Creator Studio's `Analytics` consistent with `Coming soon`, and prevents `"Could not load analytics for this post."` on existing posts.
+- **How:** Updated `App.tsx`, `CreatorStudioPanel.tsx`, `PostAnalyticsModal.tsx`, and `DEVELOPMENT_RULES.md`.
+
 ### 2026-12-09 — Database-Driven `subscriptions_enabled`, Zero-Stale Profile Loading, Upgraded Skeletons & DB Indexes
 - **Commit:** [`079aa00`](https://github.com/Fortunehack45/OS/commit/079aa00)
 - **What:**

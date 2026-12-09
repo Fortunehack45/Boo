@@ -139,16 +139,16 @@ export function CreatorStudioPanel({
 
   return (
     <div style={{ minHeight: '100dvh', background: 'var(--bg-canvas)' }}>
-      {/* Sticky Top Header */}
+      {/* Sticky Top Header (Centered Title, Zero Duplicate Bar Gap) */}
       <header
         style={{
           position: 'sticky',
           top: 0,
           zIndex: 20,
-          display: 'flex',
+          display: 'grid',
+          gridTemplateColumns: '36px 1fr 36px',
           alignItems: 'center',
-          gap: 14,
-          padding: 'calc(10px + var(--safe-top, 0px)) 16px 10px',
+          padding: 'calc(8px + var(--safe-top, 0px)) 12px 8px',
           borderBottom: '1px solid var(--border-hairline)',
           background: 'var(--bg-canvas)',
         }}
@@ -162,14 +162,26 @@ export function CreatorStudioPanel({
         >
           <ArrowLeft size={20} />
         </button>
-        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: 'var(--ink-primary)' }}>
+        <h2
+          style={{
+            margin: 0,
+            fontSize: 17.5,
+            fontWeight: 800,
+            color: 'var(--ink-primary)',
+            textAlign: 'center',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
           {titleMap[view]}
         </h2>
+        <div style={{ width: 36, height: 36 }} />
       </header>
 
-      <div style={{ padding: '14px 16px calc(80px + var(--safe-bottom, 0px))', maxWidth: 620, margin: '0 auto' }}>
+      <div style={{ padding: '10px 16px calc(80px + var(--safe-bottom, 0px))', maxWidth: 620, margin: '0 auto' }}>
         {view === 'home' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             {/* Programs Section */}
             <section>
               <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--ink-primary)', marginBottom: 4 }}>
@@ -199,6 +211,8 @@ export function CreatorStudioPanel({
               {renderRow({
                 icon: <BarChart2 size={21} />,
                 title: 'Analytics',
+                subtitle: 'Account-wide reach and growth',
+                badge: 'Coming soon',
                 onClick: () => setView('analytics'),
               })}
               {renderRow({
@@ -236,7 +250,7 @@ export function CreatorStudioPanel({
           </div>
         )}
 
-        {(view === 'rewards' || view === 'subscriptions') && (
+        {(view === 'rewards' || view === 'subscriptions' || view === 'analytics') && (
           <div
             style={{
               background: 'var(--bg-subtle)',
@@ -263,88 +277,17 @@ export function CreatorStudioPanel({
             <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: 'var(--ink-primary)' }}>
               {view === 'rewards'
                 ? 'Original Content Rewards on Boo'
-                : 'Creator Subscriptions on Boo'}
+                : view === 'analytics'
+                  ? 'Account Analytics on Boo'
+                  : 'Creator Subscriptions on Boo'}
             </h3>
             <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
               {view === 'rewards'
                 ? 'Creator payouts for high-engagement original posts and threads are coming soon. Eligibility criteria are currently being finalized.'
-                : 'Subscriptions are moving into Creator Studio and are currently paused while monetization eligibility criteria are finalized. Keep growing your audience and tracking your post analytics in the meantime.'}
+                : view === 'analytics'
+                  ? 'Account-wide Creator Analytics dashboards are coming soon. You can still view live Post Analytics on any individual post by tapping its Views icon.'
+                  : 'Subscriptions are moving into Creator Studio and are currently paused while monetization eligibility criteria are finalized.'}
             </p>
-          </div>
-        )}
-
-        {view === 'analytics' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {loading || !data ? (
-              <div className="boo-skeleton" style={{ height: 180, borderRadius: 18 }} />
-            ) : (
-              <>
-                <div
-                  style={{
-                    background: 'var(--bg-subtle)',
-                    borderRadius: 18,
-                    padding: 18,
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 1fr',
-                    gap: 18,
-                  }}
-                >
-                  <div>
-                    <div className="muted" style={{ fontSize: 13, fontWeight: 600 }}>Impressions</div>
-                    <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--ink-primary)', marginTop: 2 }}>
-                      {data.analytics.impressions.toLocaleString()}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="muted" style={{ fontSize: 13, fontWeight: 600 }}>Engagements</div>
-                    <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--ink-primary)', marginTop: 2 }}>
-                      {data.analytics.engagements.toLocaleString()}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="muted" style={{ fontSize: 13, fontWeight: 600 }}>Detail expands</div>
-                    <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--ink-primary)', marginTop: 2 }}>
-                      {data.analytics.detail_expands.toLocaleString()}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="muted" style={{ fontSize: 13, fontWeight: 600 }}>Profile visits</div>
-                    <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--ink-primary)', marginTop: 2 }}>
-                      {data.analytics.profile_visits.toLocaleString()}
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    background: 'var(--bg-subtle)',
-                    borderRadius: 18,
-                    padding: '16px 12px',
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(4, 1fr)',
-                    textAlign: 'center',
-                    gap: 8,
-                  }}
-                >
-                  <div>
-                    <div className="muted" style={{ fontSize: 12 }}>Posts</div>
-                    <strong style={{ fontSize: 17 }}>{data.analytics.postsCount}</strong>
-                  </div>
-                  <div>
-                    <div className="muted" style={{ fontSize: 12 }}>Likes</div>
-                    <strong style={{ fontSize: 17 }}>{data.analytics.likes}</strong>
-                  </div>
-                  <div>
-                    <div className="muted" style={{ fontSize: 12 }}>Reposts</div>
-                    <strong style={{ fontSize: 17 }}>{data.analytics.reposts + data.analytics.quotes}</strong>
-                  </div>
-                  <div>
-                    <div className="muted" style={{ fontSize: 12 }}>Replies</div>
-                    <strong style={{ fontSize: 17 }}>{data.analytics.replies}</strong>
-                  </div>
-                </div>
-              </>
-            )}
           </div>
         )}
 

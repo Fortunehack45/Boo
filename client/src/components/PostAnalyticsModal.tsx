@@ -70,8 +70,31 @@ export function PostAnalyticsModal({
         setPost(res.post);
         setAnalytics(res.analytics);
       })
-      .catch(() => {
-        if (!cancelled) setAnalytics(null);
+      .catch(async () => {
+        try {
+          const fallback = await apiRequest<{ post: FeedPost }>(`/api/posts/${encodeURIComponent(postId)}`);
+          if (cancelled || !fallback?.post) return;
+          const p = fallback.post;
+          const likes = Number(p.likes_count || 0);
+          const reposts = Number(p.reposts_count || 0);
+          const quotes = Number(p.quotes_count || 0);
+          const replies = Number(p.comments_count || 0);
+          const bookmarks = Number(p.bookmarks_count || 0);
+          setPost(p);
+          setAnalytics({
+            impressions: Number(p.views_count || 0),
+            engagements: likes + reposts + quotes + replies + bookmarks,
+            detail_expands: 0,
+            profile_visits: 0,
+            likes,
+            reposts,
+            quotes,
+            replies,
+            bookmarks,
+          });
+        } catch {
+          if (!cancelled) setAnalytics(null);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

@@ -1612,7 +1612,7 @@ export default function App() {
           <span>{controlConfig.app.announcementText}</span>
         </div>
       )}
-      {!activePostId && !activeCommunityId && tab !== 'profile' && tab !== 'reels' && tab !== 'drafts' && tab !== 'search' && (
+      {!activePostId && !activeCommunityId && tab !== 'profile' && tab !== 'reels' && tab !== 'drafts' && tab !== 'search' && tab !== 'creator-studio' && (
       <header className="top-bar">
         <div className="header-left">
           <button
