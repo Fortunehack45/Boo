@@ -195,8 +195,8 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
-### 2026-12-09 — Fix Creator Studio Header Gap & Centering, Analytics Coming Soon & Post Analytics Fallback
-- **Commit:** *(pending commit)*
+### 2026-12-09 — Fix Creator Studio Header Gap & Centering, Analytics Coming Soon & Post Analytics Fallback (`db6917d`)
+- **Commit:** [`db6917d`](https://github.com/Fortunehack45/OS/commit/db6917d)
 - **What:**
   - Hid the main `top-bar` when `tab === 'creator-studio'` (`client/src/App.tsx`), centered the header title across `CreatorStudioPanel.tsx` and all its sub-pages, and tightened top content padding (`10px`).
   - Marked **Creator Studio -> Analytics** as `Coming soon`.
