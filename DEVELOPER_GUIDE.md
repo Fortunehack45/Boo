@@ -195,7 +195,8 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
-### 2026-12-09 — AI Explicit Unknown Location Disclosure *(pending commit)*
+### 2026-12-09 — AI Explicit Unknown Location Disclosure (`fa82519`)
+- **Commit:** [`fa82519`](https://github.com/Fortunehack45/OS/commit/fa82519)
 - **What:** Updated `formatPromptMessages()` in `server/services/aiAgentService.js` so when `approxUserLocation` is unavailable (permission off or toggle disabled), the AI is explicitly instructed not to guess and to clearly state that it does not know the user's location.
 - **Why:** Prevents AI agents from hallucinating or guessing a user's city when location data is unavailable.
 - **How:** Added `else` prompt block in `formatPromptMessages()` (`server/services/aiAgentService.js`).
