@@ -30,3 +30,12 @@
 - **Do NOT commit or push changes to GitHub (`git commit`, `git push`) unless the user explicitly says to save/commit/push to GitHub.**
 - Keep all completed work local, verified with lint/build/tests, and wait for the user's explicit instruction before saving to GitHub or triggering remote builds.
 - **Whenever the user explicitly instructs to save/commit/push to GitHub, ALWAYS also start the Android APK workflow (`gh workflow run android-apk.yml --ref main`) so the APK build runs alongside the push.**
+  - **Exception (Docs-Only Changes):** If the changes being saved only modify documentation/markdown files (e.g., `README.md`, `DEVELOPER_GUIDE.md`, `DEVELOPMENT_RULES.md`, `SECURITY_*.md`) with no changes to app/server code or Android assets, **do NOT** start the Android APK workflow.
+
+## 6. Living Developer Documentation (Mandatory)
+- **Whenever a new feature, architectural change, or major fix is implemented, ALWAYS update [`DEVELOPER_GUIDE.md`](./DEVELOPER_GUIDE.md)** (under the **Feature & Architecture Decision Log** and any affected subsystem sections) with:
+  - **What** was implemented,
+  - **Why** it was implemented (problem solved & design rationale), and
+  - **How** it works (key files, endpoints, database tables, and gotchas).
+- Update [`README.md`](./README.md) as well whenever top-level capabilities, workspace apps, environment variables, or setup steps change, so new developers never start with zero knowledge.
+

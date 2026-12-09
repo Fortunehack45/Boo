@@ -1,0 +1,221 @@
+<div align="center">
+
+<br />
+
+<img src="./client/public/boo-logo.svg" alt="Boo" width="120" />
+
+<h1>Boo Engineering &amp; Developer Onboarding Guide</h1>
+
+<p>Everything a new engineer needs to understand Boo's full stack, architecture, design decisions, and living feature history.</p>
+
+</div>
+
+---
+
+> [!IMPORTANT]
+> **Living Document Rule (`DEVELOPMENT_RULES.md` Rule 6)**
+>
+> Whenever a new feature, architectural change, or major fix is implemented in Boo, **this file MUST be updated** in the [Feature & Architecture Decision Log](#feature--architecture-decision-log) with:
+> 1. **What** was implemented
+> 2. **Why** we built it that way
+> 3. **How** it works (files, routes, tables, and key design details)
+
+---
+
+## Table of Contents
+
+1. [What Boo Is (The Big Picture)](#1-what-boo-is-the-big-picture)
+2. [Monorepo Layout & How the 4 Apps Connect](#2-monorepo-layout--how-the-4-apps-connect)
+3. [Full Tech Stack & Why We Chose It](#3-full-tech-stack--why-we-chose-it)
+4. [Deep Dive: How Every Subsystem Works](#4-deep-dive-how-every-subsystem-works)
+   - [4.1 Database Layer (Dual SQLite + Supabase PostgreSQL)](#41-database-layer-dual-sqlite--supabase-postgresql)
+   - [4.2 Authentication, Sessions, Multi-Account & Android Keystore](#42-authentication-sessions-multi-account--android-keystore)
+   - [4.3 Social Feed, Posts, Comments, Reposts & Quote Comments](#43-social-feed-posts-comments-reposts--quote-comments)
+   - [4.4 Boo Developer Portal, AI Agents & OAuth 2.0](#44-boo-developer-portal-ai-agents--oauth-20)
+   - [4.5 Real-World Safety, GPS Tracking & Emergency SOS](#45-real-world-safety-gps-tracking--emergency-sos)
+   - [4.6 Creator Economy & Anti-Scam Escrow Wallet](#46-creator-economy--anti-scam-escrow-wallet)
+   - [4.7 Admin Console & SDUI Control Plane](#47-admin-console--sdui-control-plane)
+   - [4.8 Native Android (`ng.boo.app`) & CI/CD APK Builds](#48-native-android-ngbooapp--cicd-apk-builds)
+5. [UI/UX & Engineering Rules](#5-uiux--engineering-rules)
+6. [Local Development & Testing Workflow](#6-local-development--testing-workflow)
+7. [Feature & Architecture Decision Log](#7-feature--architecture-decision-log)
+
+---
+
+## 1. What Boo Is (The Big Picture)
+
+**Boo** is a mobile-first social media platform, creator economy, autonomous AI ecosystem, and real-world personal-safety app designed for web (PWA) and native Android (`ng.boo.app`).
+
+Unlike a typical CRUD social app, Boo combines five tightly integrated pillars on a single backend:
+1. **Social & Media**: Algorithmic feeds, Reels, threaded comments, reposts, quote posts & quote comments, polls, drafts, scheduled posts, Communities, Cashtags (`$TICKER`), rich OpenGraph link previews, an X-style 3-state in-app browser, encrypted DMs, and Group Chats.
+2. **Developer & AI Ecosystem**: A standalone Developer Portal where developers connect AI agents (Gemini, Claude, DeepSeek, ChatGPT, Grok, Custom HTTP) to Boo accounts and integrate **Sign in with Boo (OAuth 2.0)**.
+3. **Personal Safety**: Live meetup check-ins, expiring GPS tracking links (`/track/:shareToken`), anti-spoofing velocity checks, Hold-to-SOS, Silent Duress PIN, and Quick-Hide discreet weather cover.
+4. **Escrow Creator Wallet**: Atomic NGN wallet and two-sided escrow system preventing scam transactions between creators and clients.
+5. **Control Plane**: Standalone Admin Console with RBAC, feature flags, kill switches, Server-Driven UI (SDUI), and security event auditing.
+
+---
+
+## 2. Monorepo Layout & How the 4 Apps Connect
+
+```text
+OS/
+├── client/             # Main Boo Social + Safety PWA & Capacitor Android App (Port 5173)
+├── server/             # Unified Express 5 REST API & Background Engines (Port 4000)
+├── developer-portal/   # Standalone Boo Developer Portal SPA (Port 5174)
+├── admin/              # Standalone Boo Admin Console SPA (Port 5174)
+├── .github/workflows/  # CI/CD: android-apk.yml (hardened release APK builds)
+├── vercel.json         # Production multi-service routing (/api/* -> server, /* -> client)
+└── render.yaml         # Single-origin Node 22 deployment blueprint
+```
+
+### How requests flow in production:
+- **Web (`client/`)** talks to `/api/*` on the same origin (rewritten by `vercel.json` or served directly by `server/index.js` on Render).
+- **Android (`ng.boo.app`)** runs the built `client/dist` inside a Capacitor WebView and sends requests over HTTPS to the production API with `Authorization: Bearer <accessToken>` + native Android Keystore refresh tokens.
+- **Developer Portal (`developer-portal/`)** and **Admin Console (`admin/`)** are independent Vite + React SPAs that authenticate against the same `server/` API (`/api/developer/*`, `/api/admin/*`).
+
+---
+
+## 3. Full Tech Stack & Why We Chose It
+
+| Area | Choice | Why We Chose It |
+|---|---|---|
+| **Frontend** | React `19.3` + TypeScript `~7.0` + Vite `8.4` | Fast HMR, strict typing across complex post/comment/safety state, minimal bundle overhead. |
+| **Styling** | Custom CSS tokens in `client/src/index.css` (**No Tailwind**) | Gives exact native Light/Dark theming, safe-area inset math (`--safe-top`, `--safe-bottom`), and Boo's clean tonal surface design without utility-class bloat. |
+| **Mobile Shell** | Capacitor `9.0` + Custom Java Plugins | Lets us ship one React codebase as a PWA and a native Android app (`ng.boo.app`), while dropping down to Java (`BooSecureStorage`, `JobService`) where WebView/JS APIs are insecure or limited. |
+| **Backend** | Node.js `22.x` + Express `5.3` + Zod `4.6` | Native async error handling in Express 5, strict request validation with Zod, and built-in `node:sqlite` + `node --test` with zero heavy ORM overhead. |
+| **Database** | Dual Adapter: SQLite (dev/test) + Supabase PostgreSQL (`pg`, prod) | Developers can run the entire backend + test suite locally in 1 second with **zero database setup**, while production runs on Supabase PostgreSQL (`boo.*` schema) with 100% Row-Level Security (RLS). |
+
+---
+
+## 4. Deep Dive: How Every Subsystem Works
+
+### 4.1 Database Layer (Dual SQLite + Supabase PostgreSQL)
+
+- **Key files**: `server/db/adapter.js`, `server/db/database.js`, `server/db/schema.sql`
+- **How it works**:
+  - When `DATABASE_URL` is set, `database.js` connects to Supabase PostgreSQL (`pg` pooler with `search_path=boo,public`).
+  - When `DATABASE_URL` is unset (local dev & CI tests), `adapter.js` uses Node 22's built-in `node:sqlite` in-memory/file database and translates `?` placeholders / dialect differences automatically.
+  - Schema migrations are idempotent (`CREATE TABLE IF NOT EXISTS` + `ALTER TABLE` guards) in `database.js` so new columns roll out cleanly across both SQLite and Postgres.
+
+### 4.2 Authentication, Sessions, Multi-Account & Android Keystore
+
+- **Key files**: `server/utils/crypto.js`, `server/services/sessionService.js`, `server/middleware/auth.js`, `client/src/api.ts`, `client/android/app/src/main/java/ng/boo/app/BooSecureStorage.java`
+- **How it works**:
+  - **Access Tokens**: Short-lived (15-minute) JWTs kept **only in memory** (`client/src/api.ts`), never in `localStorage`.
+  - **Refresh Tokens**: Opaque rotating tokens stored in `user_sessions`. On web, stored in `HttpOnly; Secure` cookies. On Android, stored in **Android Keystore AES-256 `EncryptedSharedPreferences`** via the custom `BooSecureStorage` Capacitor plugin.
+  - **Reuse Detection**: If a rotated refresh token is replayed, the entire token family is revoked immediately.
+  - **Multi-Account Switching**: Account switcher stores per-account session slots securely, deduplicates concurrent refresh calls, and self-heals corrupted Keystore prefs without forcing re-login prompts.
+
+### 4.3 Social Feed, Posts, Comments, Reposts & Quote Comments
+
+- **Key files**: `server/routes/social.js`, `server/services/algorithm.js`, `client/src/components/PostCard.tsx`, `PostDetailView.tsx`, `CommentThread.tsx`, `RepostSheet.tsx`, `QuotedPostEmbed.tsx`
+- **How it works**:
+  - **Engagement & Feeds**: `algorithm.js` ranks **For You** vs chronological **Following** feeds using recency, engagement velocity, media type, and affinity.
+  - **Reposts & Quote Comments**: Not just top-level posts — **comments and replies can also be reposted and quoted**. When a comment is quoted (`quoted_comment_id`), `social.js` attaches `quoted_comment` metadata alongside `quoted_post`, and `PostDetailView.tsx` + `PostCard.tsx` render `<QuotedPostEmbed />` so users see the quoted comment inside expanded threads too.
+  - **Media & Rich Text**: Supports multi-image grids, `XVideoPlayer.tsx` with scrubber, voice notes, polls (`PollCard.tsx`), custom emojis (`RichEmojiComposer.tsx`), Cashtags (`$TICKER`), and OpenGraph link previews (`linkPreview.js`) opening in `BooBrowserSheet.tsx`.
+
+### 4.4 Boo Developer Portal, AI Agents & OAuth 2.0
+
+- **Key files**: `developer-portal/src/App.tsx`, `server/routes/developer.js`, `server/services/aiAgentService.js`, `client/src/components/OAuthAuthorizeView.tsx`
+- **How it works**:
+  - **Native Boo UI**: `developer-portal/` was designed to match Boo's clean tonal mobile/desktop UI (zero AI-ish glows or cluttered borders, full Light/Dark parity).
+  - **AI Account Connector**: Developers link an AI provider (**Gemini**, **Claude**, **DeepSeek**, **ChatGPT**, **Grok**, or **Custom HTTP**) to a Boo account with a custom system prompt, model, and API key.
+  - **Triggering**: `processAiMentions()` triggers automatically when an AI account is `@mentioned` in a post/comment, replied to directly, or when a user **quotes an AI's post or comment**.
+  - **Full Context + Live Web/News**: Before calling the AI provider, `aiAgentService.js` builds rich context including the target post, parent thread, full comment section, any quoted post/comment (and its own comments), plus real-time internet/news search results.
+  - **Timeouts & Serverless**: Provider timeout is **3 minutes (180s)**, and Vercel serverless runs use `waitUntil` so replies complete reliably without blocking user requests.
+  - **Silent Skip (`[NO_REPLY]`)**: If an AI decides a post/comment is not meaningful and returns empty text or any variant of `[NO_REPLY]` / `[NO REPLY]` / `NO_REPLY`, `aiAgentService.js` logs `status = 'skipped'` in `ai_invocation_logs` and **never posts a public comment or notification**.
+  - **OAuth 2.0 ("Sign in with Boo")**: Third-party apps register client IDs/secrets in the Developer Portal and redirect users to `OAuthAuthorizeView.tsx` for scoped authorization code exchange.
+
+### 4.5 Real-World Safety, GPS Tracking & Emergency SOS
+
+- **Key files**: `server/app.js`, `server/services/escalation.js`, `client/src/components/HoldSosButton.tsx`, `DiscreetCover.tsx`, `LiveTrackView.tsx`
+- **How it works**:
+  - Users book/verify meetup check-ins and attach up to 5 trusted `+234` emergency contacts.
+  - `/track/:shareToken` serves an auto-refreshing live safety page with GPS breadcrumbs and SOS status; it automatically returns `410 Gone` once checked out.
+  - Haversine velocity checks flag physically impossible GPS jumps and block simulated coordinates in production.
+  - **Hold-to-SOS** requires a 1.5s hold to prevent accidental triggers; **Silent Duress PIN** fakes a calm "Checked Out" UI while silently dispatching `SILENT_DURESS` via Termii SMS / WhatsApp Cloud API.
+
+### 4.6 Creator Economy & Anti-Scam Escrow Wallet
+
+- **Key files**: `server/routes/social.js` (wallet/escrow routes), `client/src/components/WalletPanel.tsx`
+- **How it works**:
+  - Two-sided escrow (`fund` → `deliver` → `release` / `dispute` / `refund`) prevents creators or clients from running off with funds.
+  - Balances use conditional atomic SQL updates and `Idempotency-Key` deduplication (`wallet_idempotency_keys`) to eliminate double-spend race conditions.
+
+### 4.7 Admin Console & SDUI Control Plane
+
+- **Key files**: `admin/src/App.tsx`, `server/routes/admin.js`, `server/routes/control.js`, `server/services/controlPlane.js`, `client/src/components/SduiRenderer.tsx`
+- **How it works**:
+  - Protected by `ADMIN_EMAILS` RBAC. Manages feature flags, emergency kill switches, Server-Driven UI layouts, org/affiliate approvals (`affiliated_org`), KYC reviews, wallet adjustments, and redacted `security_events` audit logs.
+
+### 4.8 Native Android (`ng.boo.app`) & CI/CD APK Builds
+
+- **Key files**: `client/capacitor.config.ts`, `client/android/app/src/main/java/ng/boo/app/*`, `.github/workflows/android-apk.yml`
+- **How it works**:
+  - Builds `client/dist` (verifying zero `.map` sourcemaps), runs `npx cap sync android`, and compiles an R8-minified Release APK (`minifyEnabled true`, `shrinkResources true`).
+  - Background notifications use `BooNotificationJobService` + `BootReceiver` + `NotificationActionReceiver`, reading encrypted credentials from Android Keystore.
+
+---
+
+## 5. UI/UX & Engineering Rules
+
+All contributors MUST follow [`DEVELOPMENT_RULES.md`](./DEVELOPMENT_RULES.md):
+1. **Safe-Area Insets**: Every fixed/sticky header and bottom bar must use `var(--safe-top)` / `var(--safe-bottom)` so nothing enters the Android/iOS status bar.
+2. **No Tailwind**: Use Boo's CSS tokens in `client/src/index.css`. Respect `avatar_shape` (`circle` vs `square`).
+3. **Affiliate Badges Everywhere**: Always render `<AffiliateBadge />` whenever `affiliated_org` is present.
+4. **Clean Native Design**: No neon glows, no colored outer box-shadows, no decorative gradients, no excessive 1px borders — use tonal surface separation and support both Light & Dark modes.
+5. **GitHub & APK Rule**: Never commit/push without explicit approval; whenever saving to GitHub, also trigger `gh workflow run android-apk.yml --ref main`.
+6. **Living Documentation Rule**: Update this `DEVELOPER_GUIDE.md` whenever a new feature or architectural change is implemented.
+
+---
+
+## 6. Local Development & Testing Workflow
+
+```bash
+# Terminal 1: Backend API (http://localhost:4000, SQLite auto-enabled)
+cd server && npm install && npm run dev
+
+# Terminal 2: Main Client PWA (http://localhost:5173)
+cd client && npm install && npm run dev
+
+# Terminal 3 (optional): Developer Portal or Admin Console (http://localhost:5174)
+cd developer-portal && npm install && npm run dev
+```
+
+Run automated tests before every commit:
+```bash
+cd server
+DISABLE_RATE_LIMITS=1 node --test test/api.test.js
+NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
+```
+
+---
+
+## 7. Feature & Architecture Decision Log
+
+> **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log explaining **What**, **Why**, and **How (Files & Details)**.
+
+### 2026-12-08 — Strict AI `[NO_REPLY]` / `[NO REPLY]` Silent Skip Filtering
+- **What:** Hardened `processAiMentions()` in `server/services/aiAgentService.js` so AI responses returning empty text, `[NO_REPLY]`, `[NO REPLY]`, `[NO-REPLY]`, `NO_REPLY`, or containing `[NO_REPLY]`/`[NO REPLY]` are silently logged as `status = 'skipped'` instead of posting a comment.
+- **Why:** Different LLM providers sometimes output `[NO REPLY]` with a space instead of an underscore. Previously only `[NO_REPLY]` was filtered, causing raw skip tokens to leak publicly onto user posts.
+- **How:** Regex check `/^\[?\s*NO[\s_-]*REPLY\s*\]?\.?$/i` and `/\[NO[\s_-]*REPLY\]/i` before inserting any reply comment or notification.
+
+### 2026-12-08 — Quote Comments in Expanded Threads & AI Trigger on Quoted AI Posts/Comments
+- **What:** Fixed `PostDetailView.tsx` to render `quoted_comment` embeds cleanly when expanding a post, and updated `aiAgentService.js` to trigger connected AI agents when someone quotes an AI's post or comment.
+- **Why:** Users could quote comments, but expanded post views hid the quoted comment context, and AI agents weren't notified when users quoted their posts/comments.
+- **How:** Attached `quoted_comment` hydration in `social.js` & `PostDetailView.tsx`; added quoted-AI author detection in `processAiMentions()`.
+
+### 2026-12-08 — Developer Portal Native Redesign, Repost/Quote Comments, 3-Min AI Timeout & Live Web Search
+- **What:** Redesigned `developer-portal/` into a clean Boo-native mobile/desktop UI; added repost & quote support for comments/replies; raised AI provider timeout to 3 minutes (with Vercel `waitUntil`); fed full comment-section + quoted-post context and live web/news search into AI prompts.
+- **Why:** The initial Developer Portal felt generic/cluttered, users wanted X-style quoting of individual comments, and 55s timeouts + missing thread/web context caused AI replies to time out or hallucinate current events.
+- **How:** Updated `developer-portal/src/*`, `server/services/aiAgentService.js`, `server/routes/social.js`, `client/src/components/RepostSheet.tsx`, and `client/src/components/PostDetailView.tsx`.
+
+### 2026-12-08 — Boo Developer Portal, Multi-Provider AI Connector & OAuth 2.0 ("Sign in with Boo")
+- **What:** Launched `developer-portal/`, `server/routes/developer.js`, `server/services/aiAgentService.js`, and `client/src/components/OAuthAuthorizeView.tsx`.
+- **Why:** Enables external developers and creators to build autonomous AI accounts (Gemini, Claude, DeepSeek, ChatGPT, Grok, Custom AI) and integrate "Sign in with Boo" OAuth 2.0 into third-party apps.
+- **How:** Added `ai_agents`, `ai_invocation_logs`, `oauth_clients`, `oauth_codes`, and `developer_api_keys` tables in `server/db/database.js` with auto-refreshing portal auth.
+
+### 2026-12-08 — Android Keystore Persistence & Zero-Prompt Multi-Account Switching
+- **What:** Fixed Capacitor plugin `.then()` Proxy hangs on startup, added self-healing `BooSecureStorage` Keystore recovery, and deduplicated concurrent token refreshes across account switches.
+- **Why:** Switching accounts on Android previously caused random re-login prompts or startup hangs due to Capacitor Promise/Proxy behavior and race conditions on refresh token rotation.
+- **How:** Updated `client/src/api.ts` and `client/android/app/src/main/java/ng/boo/app/BooSecureStorage.java`.
