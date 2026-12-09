@@ -493,6 +493,11 @@ function formatPromptMessages({ agent, threadContext, booContext, liveWebContext
     lines.push(
       `Requesting user's approximate real-time location (use for personalized local context only — for user privacy, only ever refer to approximate city/region/country, never exact address or coordinates): ${approxUserLocation}`
     );
+  } else {
+    lines.push('');
+    lines.push(
+      `Requesting user's location: Unknown / unavailable. Do NOT guess, assume, or fabricate the user's location. If the user asks about their location or needs a location-specific answer, clearly state that you don't know their location.`
+    );
   }
   lines.push('');
   lines.push(`Trigger message: ${triggerText}`);
