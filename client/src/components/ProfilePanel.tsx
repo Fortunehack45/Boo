@@ -2409,7 +2409,7 @@ export function ProfilePanel({
               <div
                 style={{
                   ...getBannerStyle(editBanner),
-                  height: 150,
+                  aspectRatio: '3 / 1',
                   position: 'relative',
                   width: '100%',
                   overflow: 'hidden',

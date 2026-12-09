@@ -22,8 +22,8 @@ export function ImageEditorModal({ src, mode, onCancel, onApply }: ImageEditorMo
   const imgRef = useRef<HTMLImageElement | null>(null);
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
 
-  const frameW = mode === 'avatar' ? 240 : 320;
-  const frameH = mode === 'avatar' ? 240 : 112;
+  const frameW = mode === 'avatar' ? 240 : 330;
+  const frameH = mode === 'avatar' ? 240 : 110;
 
   useEffect(() => {
     const img = new Image();
@@ -91,8 +91,8 @@ export function ImageEditorModal({ src, mode, onCancel, onApply }: ImageEditorMo
     const img = imgRef.current;
     if (!img || !imgSize) return;
 
-    const outW = mode === 'avatar' ? 512 : 1200;
-    const outH = mode === 'avatar' ? 512 : 420;
+    const outW = mode === 'avatar' ? 512 : 1500;
+    const outH = mode === 'avatar' ? 512 : 500;
     const ratioX = outW / frameW;
     const ratioY = outH / frameH;
 

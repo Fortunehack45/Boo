@@ -195,6 +195,12 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-08 — Match X (Twitter) 3:1 (`1500 × 500`) Profile Banner Dimensions
+- **Commit:** *(pending commit)*
+- **What:** Updated `.profile-banner` in `client/src/index.css` to `height: calc(min(100vw, 580px) / 3 + var(--safe-top, 0px))` and updated `ImageEditorModal.tsx` banner crop frame to `330 × 110` and export size to `1500 × 500` px.
+- **Why:** Boo's previous fixed `124px` banner height (`~4.68:1` on desktop) was shorter than X's standard `3:1` banner (`1500 × 500`). Matching `3:1` keeps banners proportional across mobile and desktop while preserving `--safe-top` insets.
+- **How:** Adjusted `.profile-banner` CSS and `ImageEditorModal` crop/export dimensions (`ProfilePanel.tsx` already reads `bannerWrapRef.current.offsetHeight` dynamically for sticky collapse).
+
 ### 2026-12-08 — Preserve Cashtag Compact (Rectangle) vs Chart (Square) Mode in Expanded Posts (`58edc68`)
 - **Commit:** [`58edc68`](https://github.com/Fortunehack45/OS/commit/58edc68)
 - **What:** Updated `PostDetailView.tsx` to pass `compact={mc?.mode !== 'chart'}` and `cardSurface={mc?.mode === 'chart'}` to `<CashtagInlineCard />`.
