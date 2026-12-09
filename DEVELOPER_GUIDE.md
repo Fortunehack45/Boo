@@ -196,7 +196,7 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
 ### 2026-12-09 — Database-Driven `subscriptions_enabled`, Zero-Stale Profile Loading, Upgraded Skeletons & DB Indexes
-- **Commit:** *(pending commit)*
+- **Commit:** [`079aa00`](https://github.com/Fortunehack45/OS/commit/079aa00)
 - **What:**
   - Added `subscriptions_enabled INTEGER NOT NULL DEFAULT 0` to `users` (`schema.sql`, `database.js`, live Supabase Postgres `boo.users`, and `social.js` profile payload) and gated profile `Subscribe` / `Subscribers` / `Subscribing` UI behind `Boolean(profile.subscriptions_enabled)` (off for everyone until enabled in DB).
   - Fixed stale profile flashing in `ProfilePanel.tsx` by clearing `data` synchronously on `profileIdentifier` change and guarding async responses with `profileSeqRef`.
@@ -206,7 +206,7 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 - **How:** Updated `schema.sql`, `database.js`, `server/routes/social.js`, `client/src/api.ts`, `ProfilePanel.tsx`, and `PostAnalyticsModal.tsx`.
 
 ### 2026-12-09 — Creator Studio (Coming Soon), Post Analytics & Subscriptions Pause
-- **Commit:** *(pending commit)*
+- **Commit:** [`079aa00`](https://github.com/Fortunehack45/OS/commit/079aa00)
 - **What:**
   - Removed the `YOUR COMMUNITIES` list from the side drawer (`client/src/App.tsx`) and added **Creator Studio** (`CreatorStudioPanel.tsx`, modeled on X's Creator Studio in Boo style) with **Programs** (`Original Content Rewards` & `Subscriptions` marked `Coming soon`), **Tools** (`Analytics`, `Inspiration`, `Creator Academy` marked `New`), and **Support**.
   - Added X-style **Post Analytics (`Post activity`)** (`PostAnalyticsModal.tsx` + `GET /api/posts/:id/analytics` + `POST /api/posts/:id/track-event` + `GET /api/creator/studio`) opened by tapping the Views (`📊`) icon on any post, with live tracking for `Impressions`, `Engagements`, `Detail expands`, `Profile visits`, `Likes`, `Reposts`, `Replies`, and `Bookmarks`.
@@ -215,7 +215,7 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 - **How:** Updated `schema.sql`, `database.js`, `server/routes/social.js`, `client/src/App.tsx`, `PostCard.tsx`, `PostDetailView.tsx`, `ProfilePanel.tsx`, `ProfileComposeModal.tsx`, and added `CreatorStudioPanel.tsx` & `PostAnalyticsModal.tsx`.
 
 ### 2026-12-09 — Verified-Only AI Toggle, Verified-Only Affiliations & Admin Premium Controls
-- **Commit:** *(pending commit)*
+- **Commit:** [`079aa00`](https://github.com/Fortunehack45/OS/commit/079aa00)
 - **What:**
   - Linked **Premium = Verified** (`kyc_status === 'VERIFIED' || org_verified`) and added `POST /api/admin/users/:userId/premium` + **Make Premium / Revoke Premium** button in `admin/src/App.tsx`.
   - Added `only_verified_users` toggle to `ai_agents` (`schema.sql`, `database.js`, `developer.js`, `aiAgentService.js`, `developer-portal/src/App.tsx`) so developers can restrict an AI agent to respond only to verified (Premium) accounts.
@@ -224,7 +224,7 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 - **How:** Updated `server/routes/admin.js`, `server/routes/social.js`, `server/routes/developer.js`, `server/services/aiAgentService.js`, `server/services/scheduledPosts.js`, `developer-portal/src/App.tsx`, and `admin/src/App.tsx`.
 
 ### 2026-12-09 — Reset Scroll Position to Top When Opening Profiles
-- **Commit:** *(pending commit)*
+- **Commit:** [`079aa00`](https://github.com/Fortunehack45/OS/commit/079aa00)
 - **What:** Added `window.scrollTo({ top: 0, left: 0, behavior: 'auto' })` (plus a `requestAnimationFrame` follow-up) inside `openProfile()` in `client/src/App.tsx` and on `[profileIdentifier]` change in `client/src/components/ProfilePanel.tsx`.
 - **Why:** Navigating from a scrolled-down home feed, search, or notification list into a user profile preserved the previous `window.scrollY` offset, landing users in the middle/bottom of the profile instead of the banner/header.
 - **How:** Reset `window` scroll coordinates synchronously and on the next animation frame whenever `openProfile()` is called or `ProfilePanel` mounts/changes `profileIdentifier`.
