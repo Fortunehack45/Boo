@@ -193,29 +193,34 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 ## 7. Feature & Architecture Decision Log
 
-> **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log explaining **What**, **Why**, and **How (Files & Details)**.
+> **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
-### 2026-12-08 — Strict AI `[NO_REPLY]` / `[NO REPLY]` Silent Skip Filtering
+### 2026-12-08 — Strict AI `[NO_REPLY]` / `[NO REPLY]` Silent Skip Filtering (`021a624`)
+- **Commit:** [`021a624`](https://github.com/Fortunehack45/OS/commit/021a624)
 - **What:** Hardened `processAiMentions()` in `server/services/aiAgentService.js` so AI responses returning empty text, `[NO_REPLY]`, `[NO REPLY]`, `[NO-REPLY]`, `NO_REPLY`, or containing `[NO_REPLY]`/`[NO REPLY]` are silently logged as `status = 'skipped'` instead of posting a comment.
 - **Why:** Different LLM providers sometimes output `[NO REPLY]` with a space instead of an underscore. Previously only `[NO_REPLY]` was filtered, causing raw skip tokens to leak publicly onto user posts.
 - **How:** Regex check `/^\[?\s*NO[\s_-]*REPLY\s*\]?\.?$/i` and `/\[NO[\s_-]*REPLY\]/i` before inserting any reply comment or notification.
 
-### 2026-12-08 — Quote Comments in Expanded Threads & AI Trigger on Quoted AI Posts/Comments
+### 2026-12-08 — Quote Comments in Expanded Threads & AI Trigger on Quoted AI Posts/Comments (`1a09822`)
+- **Commit:** [`1a09822`](https://github.com/Fortunehack45/OS/commit/1a09822)
 - **What:** Fixed `PostDetailView.tsx` to render `quoted_comment` embeds cleanly when expanding a post, and updated `aiAgentService.js` to trigger connected AI agents when someone quotes an AI's post or comment.
 - **Why:** Users could quote comments, but expanded post views hid the quoted comment context, and AI agents weren't notified when users quoted their posts/comments.
 - **How:** Attached `quoted_comment` hydration in `social.js` & `PostDetailView.tsx`; added quoted-AI author detection in `processAiMentions()`.
 
-### 2026-12-08 — Developer Portal Native Redesign, Repost/Quote Comments, 3-Min AI Timeout & Live Web Search
+### 2026-12-08 — Developer Portal Native Redesign, Repost/Quote Comments, 3-Min AI Timeout & Live Web Search (`5c05877`)
+- **Commit:** [`5c05877`](https://github.com/Fortunehack45/OS/commit/5c05877) *(building on [`fb53163`](https://github.com/Fortunehack45/OS/commit/fb53163) & [`8babdbd`](https://github.com/Fortunehack45/OS/commit/8babdbd))*
 - **What:** Redesigned `developer-portal/` into a clean Boo-native mobile/desktop UI; added repost & quote support for comments/replies; raised AI provider timeout to 3 minutes (with Vercel `waitUntil`); fed full comment-section + quoted-post context and live web/news search into AI prompts.
 - **Why:** The initial Developer Portal felt generic/cluttered, users wanted X-style quoting of individual comments, and 55s timeouts + missing thread/web context caused AI replies to time out or hallucinate current events.
 - **How:** Updated `developer-portal/src/*`, `server/services/aiAgentService.js`, `server/routes/social.js`, `client/src/components/RepostSheet.tsx`, and `client/src/components/PostDetailView.tsx`.
 
-### 2026-12-08 — Boo Developer Portal, Multi-Provider AI Connector & OAuth 2.0 ("Sign in with Boo")
-- **What:** Launched `developer-portal/`, `server/routes/developer.js`, `server/services/aiAgentService.js`, and `client/src/components/OAuthAuthorizeView.tsx`.
+### 2026-12-08 — Boo Developer Portal, Multi-Provider AI Connector & OAuth 2.0 ("Sign in with Boo") (`b212424`)
+- **Commit:** [`b212424`](https://github.com/Fortunehack45/OS/commit/b212424)
+- **What:** Launched `developer-portal/`, `server/routes/developer.js`, `server/services/aiAgentService.js`, and `client/src/components/OAuthAuthorizeView.tsx`, plus premium custom emoji controls.
 - **Why:** Enables external developers and creators to build autonomous AI accounts (Gemini, Claude, DeepSeek, ChatGPT, Grok, Custom AI) and integrate "Sign in with Boo" OAuth 2.0 into third-party apps.
 - **How:** Added `ai_agents`, `ai_invocation_logs`, `oauth_clients`, `oauth_codes`, and `developer_api_keys` tables in `server/db/database.js` with auto-refreshing portal auth.
 
-### 2026-12-08 — Android Keystore Persistence & Zero-Prompt Multi-Account Switching
+### 2026-12-08 — Android Keystore Persistence & Zero-Prompt Multi-Account Switching (`d779625` / `2dcb21b`)
+- **Commits:** [`d779625`](https://github.com/Fortunehack45/OS/commit/d779625), [`1b70954`](https://github.com/Fortunehack45/OS/commit/1b70954), [`3e38c03`](https://github.com/Fortunehack45/OS/commit/3e38c03), [`2dcb21b`](https://github.com/Fortunehack45/OS/commit/2dcb21b)
 - **What:** Fixed Capacitor plugin `.then()` Proxy hangs on startup, added self-healing `BooSecureStorage` Keystore recovery, and deduplicated concurrent token refreshes across account switches.
 - **Why:** Switching accounts on Android previously caused random re-login prompts or startup hangs due to Capacitor Promise/Proxy behavior and race conditions on refresh token rotation.
 - **How:** Updated `client/src/api.ts` and `client/android/app/src/main/java/ng/boo/app/BooSecureStorage.java`.

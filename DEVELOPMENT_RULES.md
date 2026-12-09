@@ -34,6 +34,7 @@
 
 ## 6. Living Developer Documentation (Mandatory)
 - **Whenever a new feature, architectural change, or major fix is implemented, ALWAYS update [`DEVELOPER_GUIDE.md`](./DEVELOPER_GUIDE.md)** (under the **Feature & Architecture Decision Log** and any affected subsystem sections) with:
+  - **Commit code (hash)** once committed (record it right after committing or in the next docs update),
   - **What** was implemented,
   - **Why** it was implemented (problem solved & design rationale), and
   - **How** it works (key files, endpoints, database tables, and gotchas).
