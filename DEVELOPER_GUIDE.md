@@ -195,8 +195,8 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
-### 2026-12-09 — Fix Black Edges on Android Notification & Launcher Icon
-- **Commit:** *(pending commit)*
+### 2026-12-09 — Fix Black Edges on Android Notification & Launcher Icon (`686eeb1`)
+- **Commit:** [`686eeb1`](https://github.com/Fortunehack45/OS/commit/686eeb1)
 - **What:** Composited all 5 densities (`mdpi`, `hdpi`, `xhdpi`, `xxhdpi`, `xxxhdpi`) of `client/android/app/src/main/res/mipmap-*/ic_launcher_foreground.png` onto full-bleed `#FFFFFF` canvases so the Boo icon is edge-to-edge white with no baked-in rounded rect or transparent outer margin.
 - **Why:** Previously `ic_launcher_foreground.png` had a `267x267` white rounded square inside a `432x432` transparent canvas (`bbox 82..349`). When Android OEMs (e.g. HyperOS/MIUI) rendered the adaptive foreground in dark-mode notification shades, the transparent outer margin appeared as black edges around the white squircle.
 - **How:** Alpha-composited each density's `ic_launcher_foreground.png` onto an opaque `#FFFFFF` canvas matching `ic_launcher_background.xml` (`#FFFFFF`), so the OS squircle mask clips cleanly into pure white like WhatsApp's borderless icon.
