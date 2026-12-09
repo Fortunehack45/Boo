@@ -195,7 +195,8 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
-### 2026-12-09 — Disable Replies & Comments on Deleted Posts *(pending commit)*
+### 2026-12-09 — Disable Replies & Comments on Deleted Posts (`b6a7546`)
+- **Commit:** [`b6a7546`](https://github.com/Fortunehack45/OS/commit/b6a7546)
 - **What:** Updated `POST /api/posts/:id/comments` (`server/routes/social.js`) to reject new comments with HTTP `410` when `targetPost.is_deleted === 1`, and hid the docked reply composer in `PostDetailView.tsx` when `post.is_deleted` is true.
 - **Why:** Once an author deletes a post, existing replies remain viewable under the deleted placeholder, but no one should be able to post new comments under it.
 - **How:** Updated `server/routes/social.js` and `client/src/components/PostDetailView.tsx`.
