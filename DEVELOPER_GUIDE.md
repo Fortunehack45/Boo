@@ -195,14 +195,14 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
-### 2026-12-08 — Collab 2-Avatar Overlap (All Shape Pairs) & Slide-Up Collaborators Sheet
-- **Commit:** *(pending commit)*
-- **What:** Updated `CollabAvatarStack.tsx` to render only the first two overlapping avatars across all 4 frame pairs (`square/circle`, `square/square`, `circle/square`, `circle/circle`), added `CollabParticipantsSheet.tsx` slide-up sheet on avatar tap (showing each participant's frame shape, verification badge, affiliate badge, and Follow/Following toggle), and hydrated collaborator `affiliated_org` & `is_following` in `server/routes/social.js`.
-- **Why:** Users wanted clean 2-avatar overlapping stacks without `+N` clutter, plus a native slide-up list to inspect & follow everyone in a collaboration.
+### 2026-12-08 — Collab 2-Avatar Overlap (All Shape Pairs) & Slide-Up Collaborators Sheet (`ed07ee8`)
+- **Commit:** [`ed07ee8`](https://github.com/Fortunehack45/OS/commit/ed07ee8)
+- **What:** Updated `CollabAvatarStack.tsx` to render only the first two overlapping avatars across all 4 frame pairs (`square/circle`, `square/square`, `circle/square`, `circle/circle`), added `CollabParticipantsSheet.tsx` slide-up sheet on avatar tap (using Boo's `.modal-backdrop` / `.modal-sheet` / `.dd-sheet-handle` with dark & light mode tokens, showing each participant's frame shape, verification badge, affiliate badge, and Follow/Following toggle), formatted the collab strip as `@author and @collab` (2 people) or `@author and N others` (3+ people), and hydrated collaborator `affiliated_org` & `is_following` in `server/routes/social.js`.
+- **Why:** Users wanted clean 2-avatar overlapping stacks without `+N` clutter, a native slide-up list matching Boo's other bottom sheets in both light and dark modes, and concise `@author and @collab` / `@author and N others` attribution.
 - **How:** Updated `CollabAvatarStack.tsx`, created `CollabParticipantsSheet.tsx`, wired both into `PostCard.tsx` and `PostDetailView.tsx`, and extended `hydratePosts()` in `social.js`.
 
-### 2026-12-08 — Fix Square/Circle Collab Avatar Shapes & Overlap Spacing
-- **Commit:** *(pending commit)*
+### 2026-12-08 — Fix Square/Circle Collab Avatar Shapes & Overlap Spacing (`7e6fb2a`)
+- **Commit:** [`7e6fb2a`](https://github.com/Fortunehack45/OS/commit/7e6fb2a)
 - **What:** Fixed `hydratePosts()` in `server/routes/social.js` so org accounts with `avatar_shape = 'auto'` resolve to `'square'` instead of being forced to `'circle'`, and refined `CollabAvatarStack.tsx` overlap proportions (`42px` / `64%` sub-avatars, `2.5px` parallel `26%` cutout ring) so `square/square`, `square/circle`, `circle/square`, and `circle/circle` all overlap cleanly.
 - **Why:** Forcing `'circle'` when `avatar_shape === 'auto'` overrode `getRegisteredAvatarShape()` and `org_verified`, causing square organization avatars to render as circles in collab stacks.
 - **How:** Added `resolveShape(u)` in `social.js` (`org_verified || is_organization -> 'square'`) and `resolveParticipantShape()` + `org_verified` fallback in `CollabAvatarStack.tsx` and `PostCard.tsx`.
