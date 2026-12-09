@@ -195,6 +195,11 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-09 — Disable Replies & Comments on Deleted Posts *(pending commit)*
+- **What:** Updated `POST /api/posts/:id/comments` (`server/routes/social.js`) to reject new comments with HTTP `410` when `targetPost.is_deleted === 1`, and hid the docked reply composer in `PostDetailView.tsx` when `post.is_deleted` is true.
+- **Why:** Once an author deletes a post, existing replies remain viewable under the deleted placeholder, but no one should be able to post new comments under it.
+- **How:** Updated `server/routes/social.js` and `client/src/components/PostDetailView.tsx`.
+
 ### 2026-12-09 — API Playground One-Click Token & Client Secret Guardrail (`607e026`)
 - **Commit:** [`607e026`](https://github.com/Fortunehack45/OS/commit/607e026)
 - **What:** Added a one-click **Generate Token** button and inline `boo_sec_...` Client Secret warning in the Developer Portal API Playground (`developer-portal/src/App.tsx`), plus a descriptive `401` message in `requireOAuthScope()` (`server/routes/developer.js`) when a Client Secret is passed instead of a Bearer Access Token (`boo_at_...`).

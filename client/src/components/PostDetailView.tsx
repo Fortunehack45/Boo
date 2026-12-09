@@ -2037,7 +2037,7 @@ export function PostDetailView({
       )}
 
       {/* Docked Bottom Reply Bar (X/Twitter Mobile Style with Photo, Video & GIFs) */}
-      {!loading && post && (
+      {!loading && post && !post.is_deleted && (
         <div
           style={{
             position: 'fixed',

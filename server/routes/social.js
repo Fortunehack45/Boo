@@ -2149,8 +2149,11 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const post = await db.get('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
     if (!post) return res.status(404).json({ error: 'Post not found.' });
     const targetId = post.post_type === 'REPOST' && post.original_post_id ? post.original_post_id : post.id;
-    const targetPost = await db.get('SELECT id, author_id, content, reply_policy FROM posts WHERE id = ?', targetId);
+    const targetPost = await db.get('SELECT id, author_id, content, reply_policy, COALESCE(is_deleted, 0) as is_deleted FROM posts WHERE id = ?', targetId);
     if (!targetPost) return res.status(404).json({ error: 'Original post not found.' });
+    if (Number(targetPost.is_deleted) === 1) {
+      return res.status(410).json({ error: 'This post was deleted by the post author. Replies are disabled.' });
+    }
 
     // Enforce "Who can reply?" policy (post author can always reply)
     const replyPolicy = targetPost.reply_policy || 'everyone';
