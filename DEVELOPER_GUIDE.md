@@ -195,6 +195,12 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-09 — Fix Black Edges on Android Notification & Launcher Icon
+- **Commit:** *(pending commit)*
+- **What:** Composited all 5 densities (`mdpi`, `hdpi`, `xhdpi`, `xxhdpi`, `xxxhdpi`) of `client/android/app/src/main/res/mipmap-*/ic_launcher_foreground.png` onto full-bleed `#FFFFFF` canvases so the Boo icon is edge-to-edge white with no baked-in rounded rect or transparent outer margin.
+- **Why:** Previously `ic_launcher_foreground.png` had a `267x267` white rounded square inside a `432x432` transparent canvas (`bbox 82..349`). When Android OEMs (e.g. HyperOS/MIUI) rendered the adaptive foreground in dark-mode notification shades, the transparent outer margin appeared as black edges around the white squircle.
+- **How:** Alpha-composited each density's `ic_launcher_foreground.png` onto an opaque `#FFFFFF` canvas matching `ic_launcher_background.xml` (`#FFFFFF`), so the OS squircle mask clips cleanly into pure white like WhatsApp's borderless icon.
+
 ### 2026-12-09 — Developer Console Redesign & Granular AI Feature Toggles (`01338bb`)
 - **Commit:** [`01338bb`](https://github.com/Fortunehack45/OS/commit/01338bb)
 - **What:** Added granular per-agent feature toggles (`reply_in_collabs`, `reply_in_quotes`, `allow_web_search` alongside `is_active`, `reply_in_posts`, `reply_in_comments`, `allow_boo_context`) in `ai_agents` (`schema.sql`, `database.js`, `developer.js`, `aiAgentService.js`, `developer-portal/src/api.ts`) and redesigned `developer-portal/src/App.tsx` + `index.css` using Boo's native tonal surfaces (`--bg-subtle` / `--bg-canvas`), grouped iOS-style setting rows, segmented controls, and dark/light mode tokens.
