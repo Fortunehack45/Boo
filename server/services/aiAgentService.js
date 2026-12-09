@@ -623,7 +623,12 @@ export async function processAiMentions(db, { postId, commentId = null, content,
         webhookSecret: agent.app_webhook_secret || '',
       });
 
-      if (replyText.trim().toUpperCase() === '[NO_REPLY]' || replyText.trim().toUpperCase().startsWith('[NO_REPLY]')) {
+      const normalizedReply = replyText.trim();
+      if (
+        !normalizedReply ||
+        /^\[?\s*NO[\s_-]*REPLY\s*\]?\.?$/i.test(normalizedReply) ||
+        /\[NO[\s_-]*REPLY\]/i.test(normalizedReply)
+      ) {
         await db.run(
           `INSERT INTO ai_invocation_logs (id, agent_id, trigger_post_id, trigger_comment_id, requester_id, reply_comment_id, status, error_message, latency_ms, created_at)
            VALUES (?, ?, ?, ?, ?, NULL, 'skipped', 'Skipped non-meaningful trigger', ?, ?)`,
