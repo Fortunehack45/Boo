@@ -1136,20 +1136,20 @@ test('All AI Providers (Gemini, Claude, DeepSeek, ChatGPT, Grok, Custom AI) & Bo
     assert.equal(tRes.status, 200);
     assert.equal(tRes.data.reply, 'grok-2-latest reply ok');
 
-    // Switch to Groq (Llama / Mixtral)
+    // Switch to Groq (GPT-OSS 120B / Qwen)
     await api(`/api/developer/ai-agents/${agentId}`, {
       method: 'PATCH',
       token,
       body: {
         provider: 'groq',
-        model: 'llama-3.3-70b-versatile',
+        model: 'openai/gpt-oss-120b',
         apiBaseUrl: `http://127.0.0.1:${port}/groq`,
         apiKey: 'groq-test-key',
       },
     });
     tRes = await api(`/api/developer/ai-agents/${agentId}/test`, { method: 'POST', token });
     assert.equal(tRes.status, 200);
-    assert.equal(tRes.data.reply, 'llama-3.3-70b-versatile reply ok');
+    assert.equal(tRes.data.reply, 'openai/gpt-oss-120b reply ok');
 
     // Switch to Custom AI endpoint (no auth key)
     await api(`/api/developer/ai-agents/${agentId}`, {

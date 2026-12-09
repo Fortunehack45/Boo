@@ -199,7 +199,7 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 - **Commit:** *(pending commit)*
 - **What:**
   1. Fixed `/api/markets/quote/:symbol` and `/api/markets/search` in `server/routes/markets.js` so native cryptocurrencies (`$BTC`, `$ETH`, `$SOL`, etc.) resolve to the real cryptocurrency instead of US ETF/trust ticker collisions (e.g., Grayscale Bitcoin Mini Trust `BTC` at `$20.98`).
-  2. Added **Groq** (`provider: 'groq'`, `https://api.groq.com/openai/v1/chat/completions`, default `llama-3.3-70b-versatile`) across `server/services/aiAgentService.js`, `server/routes/developer.js`, `developer-portal/src/api.ts`, and `developer-portal/src/App.tsx`.
+  2. Added **Groq** (`provider: 'groq'`, `https://api.groq.com/openai/v1/chat/completions`, default `openai/gpt-oss-120b`, `max_tokens: 1024`, also supporting `qwen/qwen3.8-27b` and `openai/gpt-oss-20b`) across `server/services/aiAgentService.js`, `server/routes/developer.js`, `developer-portal/src/api.ts`, and `developer-portal/src/App.tsx`.
 - **Why:**
   1. CoinGecko's unauthenticated search/markets endpoints frequently rate-limit (`429`), causing `/api/markets/quote/BTC` to fall back to Yahoo Finance `BTC` (Grayscale Bitcoin Mini Trust ETF) instead of `BTC-USD`.
   2. Developers wanted native Groq Cloud support alongside OpenAI, Gemini, Claude, DeepSeek, and xAI Grok.

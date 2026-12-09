@@ -480,7 +480,7 @@ export async function invokeAiAgent(agent, { threadContext, booContext, liveWebC
     defaultModel = 'grok-2-latest';
   } else if (agent.provider === 'groq') {
     endpoint = 'https://api.groq.com/openai/v1/chat/completions';
-    defaultModel = 'llama-3.3-70b-versatile';
+    defaultModel = 'openai/gpt-oss-120b';
   } else if (agent.provider === 'deepseek') {
     endpoint = 'https://api.deepseek.com/chat/completions';
     defaultModel = 'deepseek-chat';
@@ -498,6 +498,11 @@ export async function invokeAiAgent(agent, { threadContext, booContext, liveWebC
     endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
   }
 
+  const resolvedModel =
+    agent.provider === 'groq' && (!agent.model || agent.model === 'llama-3.3-70b-versatile')
+      ? defaultModel
+      : (agent.model || defaultModel);
+
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: {
@@ -505,12 +510,12 @@ export async function invokeAiAgent(agent, { threadContext, booContext, liveWebC
       ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
     },
     body: JSON.stringify({
-      model: agent.model || defaultModel,
+      model: resolvedModel,
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
       ],
-      max_tokens: 450,
+      max_tokens: agent.provider === 'groq' ? 1024 : 450,
       temperature: 0.7,
     }),
     signal: AbortSignal.timeout(180000),

@@ -33,7 +33,7 @@ const PROVIDER_DEFAULTS: Record<AiProvider, { label: string; defaultModel: strin
   anthropic: { label: 'Claude (Anthropic)', defaultModel: 'claude-3-5-sonnet-latest' },
   deepseek: { label: 'DeepSeek', defaultModel: 'deepseek-chat' },
   xai: { label: 'Grok (xAI)', defaultModel: 'grok-2-latest' },
-  groq: { label: 'Groq (Llama / Mixtral)', defaultModel: 'llama-3.3-70b-versatile' },
+  groq: { label: 'Groq (GPT-OSS 120B / Qwen)', defaultModel: 'openai/gpt-oss-120b' },
   custom: { label: 'Custom AI Endpoint', defaultModel: 'custom-model' },
 };
 
