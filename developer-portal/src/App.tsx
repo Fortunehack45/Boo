@@ -958,7 +958,19 @@ export default function App() {
         {tab === 'docs' && (
           <div className="dp-content">
             <section className="dp-card">
-              <div style={{ fontWeight: 800, fontSize: 15.5 }}>API Playground</div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <div style={{ fontWeight: 800, fontSize: 15.5 }}>API Playground</div>
+                {overview.apps.length > 0 && (
+                  <button
+                    type="button"
+                    className="dp-btn dp-btn-tonal"
+                    style={{ height: 30, padding: '0 10px', fontSize: 12 }}
+                    onClick={() => void handleGeneratePersonalToken(overview.apps[0])}
+                  >
+                    Generate Token
+                  </button>
+                )}
+              </div>
               <input
                 className="dp-input"
                 style={{ background: 'var(--bg-canvas)' }}
@@ -966,6 +978,11 @@ export default function App() {
                 value={playgroundToken}
                 onChange={(e) => setPlaygroundToken(e.target.value)}
               />
+              {playgroundToken.trim().startsWith('boo_sec_') && (
+                <div style={{ fontSize: 12.5, color: 'var(--danger-red)', fontWeight: 600 }}>
+                  That is a Client Secret (<code>boo_sec_...</code>). Click <strong>Generate Token</strong> above to get a Bearer Access Token (<code>boo_at_...</code>).
+                </div>
+              )}
               <div style={{ display: 'flex', gap: 8 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <BooSelect

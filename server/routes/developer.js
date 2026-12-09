@@ -676,6 +676,11 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       const header = req.headers.authorization || '';
       const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
       if (!token) return res.status(401).json({ error: 'Bearer access token required' });
+      if (token.startsWith('boo_sec_')) {
+        return res.status(401).json({
+          error: 'You passed a Client Secret (boo_sec_...). Use an Access Token (boo_at_...) from /api/oauth/token or click Generate Access Token in the Developer Portal.',
+        });
+      }
 
       const tok = await db.get(
         'SELECT * FROM oauth_tokens WHERE access_token_hash = ? AND revoked_at IS NULL',
