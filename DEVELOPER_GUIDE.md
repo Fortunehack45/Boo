@@ -195,6 +195,12 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-08 — AI Auto-Response on Collab & Scheduled Posts
+- **Commit:** *(pending commit)*
+- **What:** Extended `processAiMentions()` in `server/services/aiAgentService.js` to include active AI agents that are collaborators on `COLLAB` posts (`collab_user_id` / `collab_user_ids_json`), and wired `publishDraftRow()` in `server/services/scheduledPosts.js` to trigger `processAiMentions()` when a collab or scheduled post goes live.
+- **Why:** Previously AI auto-replies only triggered on direct `POST /api/posts` and `POST /api/posts/:id/comments` requests with `@mentions` or quotes, so collab posts (published via invite acceptance or schedule) and comments on AI collab posts did not trigger the AI.
+- **How:** Updated `buildThreadContext()` and `processAiMentions()` in `server/services/aiAgentService.js` and `publishDraftRow()` in `server/services/scheduledPosts.js`. Existing `[NO REPLY]` filtering still keeps the AI silent on non-meaningful triggers.
+
 ### 2026-12-08 — Collab 2-Avatar Overlap (All Shape Pairs) & Slide-Up Collaborators Sheet (`ed07ee8`)
 - **Commit:** [`ed07ee8`](https://github.com/Fortunehack45/OS/commit/ed07ee8)
 - **What:** Updated `CollabAvatarStack.tsx` to render only the first two overlapping avatars across all 4 frame pairs (`square/circle`, `square/square`, `circle/square`, `circle/circle`), added `CollabParticipantsSheet.tsx` slide-up sheet on avatar tap (using Boo's `.modal-backdrop` / `.modal-sheet` / `.dd-sheet-handle` with dark & light mode tokens, showing each participant's frame shape, verification badge, affiliate badge, and Follow/Following toggle), formatted the collab strip as `@author and @collab` (2 people) or `@author and N others` (3+ people), and hydrated collaborator `affiliated_org` & `is_following` in `server/routes/social.js`.

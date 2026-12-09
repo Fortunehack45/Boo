@@ -47,7 +47,7 @@ function extractMentions(text) {
 
 export async function buildThreadContext(db, { postId, commentId = null }) {
   const post = await db.get(
-    `SELECT p.id, p.author_id, p.content, p.post_type, p.subscribers_only, p.quoted_post_id, p.quoted_comment_id, p.created_at,
+    `SELECT p.id, p.author_id, p.content, p.post_type, p.collab_user_id, p.collab_user_ids_json, p.subscribers_only, p.quoted_post_id, p.quoted_comment_id, p.created_at,
             u.username as author_username, u.display_alias as author_alias
      FROM posts p
      JOIN users u ON u.id = p.author_id
@@ -553,7 +553,24 @@ export async function processAiMentions(db, { postId, commentId = null, content,
     if (qcRow?.author_id) quotedAuthorIds.add(qcRow.author_id);
   }
 
-  if (mentions.length === 0 && quotedAuthorIds.size === 0) return [];
+  const collabUserIds = new Set();
+  if (threadContext.post?.post_type === 'COLLAB') {
+    if (threadContext.post.collab_user_id) collabUserIds.add(threadContext.post.collab_user_id);
+    if (threadContext.post.collab_user_ids_json) {
+      try {
+        const parsed = JSON.parse(threadContext.post.collab_user_ids_json);
+        if (Array.isArray(parsed)) {
+          for (const cid of parsed) {
+            if (cid) collabUserIds.add(String(cid));
+          }
+        }
+      } catch {
+        // ignore invalid JSON
+      }
+    }
+  }
+
+  if (mentions.length === 0 && quotedAuthorIds.size === 0 && collabUserIds.size === 0) return [];
 
   const agentMap = new Map();
   if (mentions.length > 0) {
@@ -569,19 +586,19 @@ export async function processAiMentions(db, { postId, commentId = null, content,
     );
     for (const a of mentionedAgents) agentMap.set(a.id, a);
   }
-  if (quotedAuthorIds.size > 0) {
-    const qIds = [...quotedAuthorIds];
-    const qPh = qIds.map(() => '?').join(', ');
-    const quotedAgents = await db.all(
+  const extraBotUserIds = [...new Set([...quotedAuthorIds, ...collabUserIds])];
+  if (extraBotUserIds.length > 0) {
+    const qPh = extraBotUserIds.map(() => '?').join(', ');
+    const extraAgents = await db.all(
       `SELECT a.*, u.username as bot_username, u.display_alias as bot_alias,
               app.webhook_secret as app_webhook_secret
        FROM ai_agents a
        JOIN users u ON u.id = a.bot_user_id
        LEFT JOIN developer_apps app ON app.id = a.app_id
        WHERE a.is_active = 1 AND a.bot_user_id IN (${qPh})`,
-      ...qIds
+      ...extraBotUserIds
     );
-    for (const a of quotedAgents) agentMap.set(a.id, a);
+    for (const a of extraAgents) agentMap.set(a.id, a);
   }
 
   const agents = [...agentMap.values()];

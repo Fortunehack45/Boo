@@ -1,4 +1,5 @@
 import { generateId } from '../utils/crypto.js';
+import { processAiMentions } from './aiAgentService.js';
 
 let lastSweepAt = 0;
 let sweepInFlight = null;
@@ -301,6 +302,21 @@ function computeNextOccurrence(currentIso, repeatRule) {
     postId,
     now
   );
+
+  // Trigger AI evaluation for @mentions, quoted AI posts, or AI collab participants
+  db.get('SELECT id, username, display_alias, is_ai_agent FROM users WHERE id = ?', draft.user_id)
+    .then((authorRow) => {
+      if (!authorRow) return;
+      return processAiMentions(db, {
+        postId,
+        content: String(draft.content || ''),
+        requester: authorRow,
+        quotedPostId: draft.quoted_post_id || null,
+      });
+    })
+    .catch((err) => {
+      console.error('[AI Agent] Scheduled/collab trigger failed:', err?.message || err);
+    });
 
   return postId;
 }
