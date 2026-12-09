@@ -2301,7 +2301,13 @@ export function ProfilePanel({
                                 whiteSpace: 'nowrap',
                               }}
                             >
-                              <strong>{rep.post_author_alias}:</strong> {rep.post_content || 'Media post'}
+                              {rep.post_is_deleted ? (
+                                <span>This post was deleted by the post author.</span>
+                              ) : (
+                                <>
+                                  <strong>{rep.post_author_alias}:</strong> {rep.post_content || 'Media post'}
+                                </>
+                              )}
                             </div>
                             <div
                               className="post-actions"

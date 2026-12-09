@@ -195,6 +195,23 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-09 — AI Approximate Request Location Toggle, Built-In Dropdowns, Solid Developer Navbar & Rule 0 *(pending commit)*
+- **What:**
+  1. Added Rule 0 to `DEVELOPMENT_RULES.md` requiring reading `DEVELOPMENT_RULES.md` and `DEVELOPER_GUIDE.md` before doing anything.
+  2. Added `allow_user_location` toggle to `ai_agents` (`schema.sql`, `database.js`, `developer.js`, live Supabase Postgres) and wired `extractRequestGeoHints` + `resolveApproxLocation` in `aiAgentService.js` and `social.js` so AI agents can personalize responses using the requester's real approximate City/Region/Country (from edge headers or public IP geolocation, never exact address/coordinates).
+  3. Made `.dp-header` and `.dp-bottom-nav` in `developer-portal/src/index.css` 100% solid `var(--bg-canvas)` (fixing transparent navbars) and built a custom `BooSelect` dropdown component in `developer-portal/src/App.tsx` replacing all native `<select>` menus.
+- **Why:** Developers needed a privacy-safe toggle for AI agents to know the requester's real approximate location, and the Developer Portal needed solid non-transparent navbars and native built-in dropdowns.
+- **How:** Updated `DEVELOPMENT_RULES.md`, `server/db/schema.sql`, `server/db/database.js`, `server/routes/developer.js`, `server/routes/social.js`, `server/services/aiAgentService.js`, `developer-portal/src/api.ts`, `developer-portal/src/index.css`, `developer-portal/src/App.tsx`, and live Supabase Postgres (`boo.ai_agents.allow_user_location`).
+
+### 2026-12-09 — Worldwide Location Search, X-Style Deleted Post Tombstones, Profile Visit Tracking & Real Unique Views *(pending commit)*
+- **What:**
+  1. Upgraded `GET /api/locations/search` (`server/routes/social.js`) to query both Photon (`photon.komoot.io/api/?lang=en`) and OpenStreetMap Nominatim (`accept-language=en`) in parallel with prefix-first ranking and ASCII filtering when searching in English.
+  2. Implemented X-style soft-delete tombstones (`posts.is_deleted`, `posts.deleted_at`) when a deleted post has replies or active quotes: deleted posts are hidden from feeds, search, bookmarks, and profile tabs, while replies/quotes still display `"This post was deleted by the post author."` in `PostDetailView.tsx`, `QuotedPostEmbed.tsx`, and `ProfilePanel.tsx`.
+  3. Wired `profile_visit` analytics tracking (`POST /api/posts/:id/track-event`) in `PostCard.tsx` when tapping a post author's avatar, name, or `@handle` (alongside `detail_expand` in `PostDetailView.tsx`).
+  4. Fixed inflated view counts caused by a missing `boo.post_views` table in live Supabase Postgres: created `boo.post_views`, reconciled `boo.posts.views_count` to unique `post_views` counts, and enforced atomic `INSERT INTO post_views ... ON CONFLICT (post_id, user_id) DO NOTHING` before incrementing `views_count`.
+- **Why:** Nominatim alone returned off-target/non-English results (e.g., `"Delawar"` -> Arabic/Australian results); hard-deleting posts broke reply threads and quote embeds with 404s; `profile_visits` wasn't tracked from feed cards; and missing `boo.post_views` in Postgres caused `.catch(() => null)` to increment `views_count` on every request (>100 views with only 29 users).
+- **How:** Updated `server/db/schema.sql`, `server/db/database.js`, `server/routes/social.js`, `client/src/api.ts`, `client/src/components/PostCard.tsx`, `client/src/components/PostDetailView.tsx`, `client/src/components/QuotedPostEmbed.tsx`, `client/src/components/ProfilePanel.tsx`, and live Supabase Postgres (`boo.post_views`, `boo.posts.is_deleted`, `boo.posts.deleted_at`).
+
 ### 2026-12-09 — Restrict Post Analytics to Post Author Only (`6bc31a8`)
 - **Commit:** [`6bc31a8`](https://github.com/Fortunehack45/OS/commit/6bc31a8)
 - **What:** Restricted `GET /api/posts/:id/analytics` (`server/routes/social.js`) to return `403` for non-authors, and made the `Views` button/count in `PostCard.tsx`, `PostDetailView.tsx`, and `CreatorStudioPanel.tsx` non-interactive on other users' posts.

@@ -208,6 +208,8 @@ export interface FeedPost {
   }>;
   location_tag: string;
   views_count: number;
+  is_deleted?: boolean;
+  deleted_at?: string;
   edited_at?: string | null;
   created_at: string;
   likes_count: number;
@@ -430,6 +432,7 @@ export interface ProfileReplyItem {
   views_count?: number;
   replies_count?: number;
   created_at: string;
+  post_is_deleted?: boolean;
   post_content: string;
   post_author_alias: string;
   post_author_username: string;

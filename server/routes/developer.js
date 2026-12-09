@@ -28,7 +28,7 @@ let aiAgentColumnsEnsured = false;
 async function ensureAiAgentColumns(db) {
   if (aiAgentColumnsEnsured) return;
   try {
-    await db.get('SELECT reply_in_collabs, reply_in_quotes, allow_web_search, only_verified_users FROM ai_agents LIMIT 1');
+    await db.get('SELECT reply_in_collabs, reply_in_quotes, allow_web_search, only_verified_users, allow_user_location FROM ai_agents LIMIT 1');
     aiAgentColumnsEnsured = true;
     return;
   } catch {
@@ -39,6 +39,7 @@ async function ensureAiAgentColumns(db) {
     'ALTER TABLE ai_agents ADD COLUMN reply_in_quotes INTEGER NOT NULL DEFAULT 1',
     'ALTER TABLE ai_agents ADD COLUMN allow_web_search INTEGER NOT NULL DEFAULT 1',
     'ALTER TABLE ai_agents ADD COLUMN only_verified_users INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE ai_agents ADD COLUMN allow_user_location INTEGER NOT NULL DEFAULT 0',
   ];
   for (const sql of alters) {
     try {
@@ -66,7 +67,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       `SELECT a.id, a.app_id, a.bot_user_id, a.mode, a.provider, a.model, a.api_base_url,
               a.api_key_encrypted, a.system_prompt, a.webhook_url, a.is_active,
               a.reply_in_posts, a.reply_in_comments, a.reply_in_collabs, a.reply_in_quotes,
-              a.allow_boo_context, a.allow_web_search, a.only_verified_users, a.created_at,
+              a.allow_boo_context, a.allow_web_search, a.only_verified_users, a.allow_user_location, a.created_at,
               u.username as bot_username, u.display_alias as bot_alias, u.avatar_url as bot_avatar
        FROM ai_agents a
        JOIN users u ON u.id = a.bot_user_id
@@ -120,6 +121,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
         allow_boo_context: Boolean(a.allow_boo_context),
         allow_web_search: a.allow_web_search === undefined ? true : Boolean(a.allow_web_search),
         only_verified_users: Boolean(a.only_verified_users),
+        allow_user_location: Boolean(a.allow_user_location),
         created_at: a.created_at,
       })),
       logs,
@@ -283,6 +285,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       allowBooContext: z.boolean().optional().default(false),
       allowWebSearch: z.boolean().optional().default(true),
       onlyVerifiedUsers: z.boolean().optional().default(false),
+      allowUserLocation: z.boolean().optional().default(false),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -335,8 +338,8 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
 
     await db.run(
       `INSERT INTO ai_agents
-       (id, app_id, bot_user_id, owner_id, mode, provider, model, api_base_url, api_key_encrypted, system_prompt, webhook_url, is_active, reply_in_posts, reply_in_comments, reply_in_collabs, reply_in_quotes, allow_boo_context, allow_web_search, only_verified_users, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, app_id, bot_user_id, owner_id, mode, provider, model, api_base_url, api_key_encrypted, system_prompt, webhook_url, is_active, reply_in_posts, reply_in_comments, reply_in_collabs, reply_in_quotes, allow_boo_context, allow_web_search, only_verified_users, allow_user_location, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       d.appId || null,
       botUserId,
@@ -355,6 +358,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       d.allowBooContext ? 1 : 0,
       d.allowWebSearch ? 1 : 0,
       d.onlyVerifiedUsers ? 1 : 0,
+      d.allowUserLocation ? 1 : 0,
       now
     );
 
@@ -385,6 +389,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       allowBooContext: z.boolean().optional(),
       allowWebSearch: z.boolean().optional(),
       onlyVerifiedUsers: z.boolean().optional(),
+      allowUserLocation: z.boolean().optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid AI agent update' });
@@ -405,6 +410,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
     if (d.allowBooContext !== undefined) await db.run('UPDATE ai_agents SET allow_boo_context = ? WHERE id = ?', d.allowBooContext ? 1 : 0, existing.id);
     if (d.allowWebSearch !== undefined) await db.run('UPDATE ai_agents SET allow_web_search = ? WHERE id = ?', d.allowWebSearch ? 1 : 0, existing.id);
     if (d.onlyVerifiedUsers !== undefined) await db.run('UPDATE ai_agents SET only_verified_users = ? WHERE id = ?', d.onlyVerifiedUsers ? 1 : 0, existing.id);
+    if (d.allowUserLocation !== undefined) await db.run('UPDATE ai_agents SET allow_user_location = ? WHERE id = ?', d.allowUserLocation ? 1 : 0, existing.id);
 
     res.json({ ok: true });
   });

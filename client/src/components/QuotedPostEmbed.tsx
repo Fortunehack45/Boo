@@ -22,6 +22,23 @@ export function QuotedPostEmbed({
   onOpenProfile,
   onClickHashtag,
 }: QuotedPostEmbedProps) {
+  if (quoted.is_deleted) {
+    return (
+      <div
+        style={{
+          marginTop: 10,
+          border: '1px solid var(--border-hairline)',
+          borderRadius: 'var(--radius-md)',
+          padding: '12px 14px',
+          background: 'var(--bg-subtle)',
+          color: 'var(--ink-secondary)',
+          fontSize: 13.5,
+        }}
+      >
+        This post was deleted by the post author.
+      </div>
+    );
+  }
   return (
     <div
       role={interactive ? 'button' : undefined}

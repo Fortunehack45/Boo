@@ -16,7 +16,7 @@ import { loadMessageReactionDetails, loadMessageReactionsMap, toggleMessageReact
 import { extractExternalLinkPreview, fetchExternalLinkPreview, fetchReaderArticle } from '../services/linkPreview.js';
 import { isPeerDmTyping, setDmTyping } from '../services/typing.js';
 import { logSecurityEvent } from '../services/securityLogger.js';
-import { processAiMentions } from '../services/aiAgentService.js';
+import { processAiMentions, extractRequestGeoHints } from '../services/aiAgentService.js';
 import { publishDraftRow } from '../services/scheduledPosts.js';
 
 const USERNAME_REGEX = /^[a-z0-9_]{3,15}$/;
@@ -470,6 +470,20 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
       rawQuoted.post_type === 'REPOST' && rawQuoted.original_post_id
         ? extraPostsMap.get(rawQuoted.original_post_id) || rawQuoted
         : rawQuoted;
+    if (Number(resolved.is_deleted) === 1) {
+      return {
+        id: resolved.id,
+        is_deleted: true,
+        deleted_at: resolved.deleted_at || '',
+        content: '',
+        media_url: '',
+        media_items: [],
+        author_id: '',
+        author_alias: '',
+        author_username: '',
+        author_avatar: '',
+      };
+    }
     return applyPaywallSync(resolved, parseMediaItems(resolved.media_items, resolved.media_url));
   };
 
@@ -599,7 +613,12 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
 
     return {
       ...hydratedSelf,
-      poll: resolvedPoll,
+      is_deleted: Boolean(p.is_deleted),
+      deleted_at: p.deleted_at || '',
+      content: Number(p.is_deleted) === 1 ? '' : hydratedSelf.content,
+      media_url: Number(p.is_deleted) === 1 ? '' : hydratedSelf.media_url,
+      media_items: Number(p.is_deleted) === 1 ? [] : hydratedSelf.media_items,
+      poll: Number(p.is_deleted) === 1 ? null : resolvedPoll,
       community: comm
         ? {
             id: comm.id,
@@ -612,12 +631,12 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
           }
         : null,
       is_community_pinned: Boolean(p.is_community_pinned),
-      link_preview: parsedLinkPreview,
-      quoted_post: quotedPost || null,
-      tagged_users: tagged,
-      hashtags,
-      thread_preview: hydratedSelf.is_locked ? null : threadPreviewMap.get(targetId) || null,
-      thread_more_count: hydratedSelf.is_locked ? 0 : threadMoreCountMap.get(targetId) || 0,
+      link_preview: Number(p.is_deleted) === 1 ? null : parsedLinkPreview,
+      quoted_post: Number(p.is_deleted) === 1 ? null : (quotedPost || null),
+      tagged_users: Number(p.is_deleted) === 1 ? [] : tagged,
+      hashtags: Number(p.is_deleted) === 1 ? [] : hashtags,
+      thread_preview: hydratedSelf.is_locked || Number(p.is_deleted) === 1 ? null : threadPreviewMap.get(targetId) || null,
+      thread_more_count: hydratedSelf.is_locked || Number(p.is_deleted) === 1 ? 0 : threadMoreCountMap.get(targetId) || 0,
       views_count: originalPost ? originalPost.views_count : p.views_count ?? 0,
       likes_count: likesMap.get(targetId) || 0,
       reposts_count: repostsMap.get(targetId) || 0,
@@ -743,21 +762,25 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const rows = isCommunityTab
       ? await db.all(`
           ${baseSelect}
-          WHERE p.community_id = ?
+          WHERE COALESCE(p.is_deleted, 0) = 0 AND p.community_id = ?
           ORDER BY p.is_community_pinned DESC, p.created_at DESC
           LIMIT 50
         `, communityId)
       : tab === 'following'
         ? await db.all(`
             ${baseSelect}
-            WHERE p.author_id IN (SELECT target_user_id FROM follows WHERE follower_id = ?)
-               OR p.collab_user_id IN (SELECT target_user_id FROM follows WHERE follower_id = ?)
-               OR p.author_id = ?
+            WHERE COALESCE(p.is_deleted, 0) = 0
+              AND (
+                p.author_id IN (SELECT target_user_id FROM follows WHERE follower_id = ?)
+                OR p.collab_user_id IN (SELECT target_user_id FROM follows WHERE follower_id = ?)
+                OR p.author_id = ?
+              )
             ORDER BY p.created_at DESC
             LIMIT 40
           `, req.user.id, req.user.id, req.user.id)
         : await db.all(`
             ${baseSelect}
+            WHERE COALESCE(p.is_deleted, 0) = 0
             ORDER BY p.created_at DESC
             LIMIT 40
           `);
@@ -781,7 +804,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       JOIN users u ON u.id = p.author_id
       LEFT JOIN users cu ON cu.id = p.collab_user_id
     `;
-    const videoFilter = `(p.media_items LIKE '%"type":"video"%' OR p.media_url LIKE '%.mp4%' OR p.media_url LIKE '%.webm%' OR p.media_url LIKE '%.mov%')`;
+    const videoFilter = `COALESCE(p.is_deleted, 0) = 0 AND (p.media_items LIKE '%"type":"video"%' OR p.media_url LIKE '%.mp4%' OR p.media_url LIKE '%.webm%' OR p.media_url LIKE '%.mov%')`;
 
     const rows =
       tab === 'following'
@@ -1271,6 +1294,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         requester: req.user,
         quotedPostId: resolvedQuotedId,
         quotedCommentId: resolvedQuotedCommentId,
+        geoHints: extractRequestGeoHints(req),
       }).catch(() => {});
       const vCtx = globalThis[Symbol.for('@vercel/request-context')]?.get?.();
       if (vCtx && typeof vCtx.waitUntil === 'function') {
@@ -1446,7 +1470,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       JOIN posts p ON p.id = pb.post_id
       JOIN users u ON u.id = p.author_id
       LEFT JOIN users cu ON cu.id = p.collab_user_id
-      WHERE pb.user_id = ?
+      WHERE pb.user_id = ? AND COALESCE(p.is_deleted, 0) = 0
       ORDER BY pb.created_at DESC
       LIMIT 60
     `, req.user.id);
@@ -1648,30 +1672,93 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.json({ post: await hydratePosts(db, [row], req.user.id, getPublicOrigin(req))[0] });
   });
 
-  // Delete own post (cascades likes, comments, bookmarks, tags, hashtags, reposts)
+  let postViewsTableEnsured = false;
+  async function ensurePostViewsTable() {
+    if (postViewsTableEnsured) return;
+    try {
+      await db.run(`
+        CREATE TABLE IF NOT EXISTS post_views (
+          post_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (post_id, user_id)
+        )
+      `);
+      postViewsTableEnsured = true;
+    } catch {
+      // Ignore if already exists or handled by schema
+    }
+  }
+
+  async function recordUniquePostView(targetId, viewerId, authorId) {
+    if (!targetId || !viewerId || authorId === viewerId) return;
+    await ensurePostViewsTable();
+    try {
+      const ins = await db.run(
+        'INSERT INTO post_views (post_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT (post_id, user_id) DO NOTHING',
+        targetId,
+        viewerId,
+        new Date().toISOString()
+      );
+      if (ins && Number(ins.changes) > 0) {
+        await db.run('UPDATE posts SET views_count = COALESCE(views_count, 0) + 1 WHERE id = ?', targetId);
+      }
+    } catch {
+      // Never inflate views_count if post_views insert fails
+    }
+  }
+
+  // Delete own post (soft-delete tombstone when replies/quotes exist so threads show X-style deleted placeholder)
   app.delete('/api/posts/:id', requireAuth, async (req, res) => {
-    const post = await db.get('SELECT id, author_id FROM posts WHERE id = ?', req.params.id);
+    const post = await db.get('SELECT id, author_id, post_type FROM posts WHERE id = ?', req.params.id);
     if (!post) return res.status(404).json({ error: 'Post not found.' });
     if (post.author_id !== req.user.id) {
       return res.status(403).json({ error: 'You can only delete your own posts.' });
     }
+    const [hasReply, hasQuote] =
+      post.post_type === 'REPOST'
+        ? [null, null]
+        : await Promise.all([
+            db.get('SELECT 1 FROM post_comments WHERE post_id = ? LIMIT 1', post.id),
+            db.get('SELECT 1 FROM posts WHERE quoted_post_id = ? AND COALESCE(is_deleted, 0) = 0 LIMIT 1', post.id),
+          ]);
+
+    if (hasReply || hasQuote) {
+      const now = new Date().toISOString();
+      await db.run(
+        `UPDATE posts
+         SET is_deleted = 1, deleted_at = ?, content = '', media_url = '', media_items = '[]',
+             link_preview_json = NULL, location_tag = ''
+         WHERE id = ?`,
+        now,
+        post.id
+      );
+      await Promise.all([
+        db.run("DELETE FROM posts WHERE post_type = 'REPOST' AND original_post_id = ?", post.id),
+        db.run('DELETE FROM post_likes WHERE post_id = ?', post.id),
+        db.run('DELETE FROM post_bookmarks WHERE post_id = ?', post.id),
+        db.run('DELETE FROM post_tags WHERE post_id = ?', post.id),
+        db.run('DELETE FROM post_hashtags WHERE post_id = ?', post.id),
+      ]);
+      return res.json({ deleted: true, softDeleted: true, id: post.id });
+    }
+
     await db.run('DELETE FROM posts WHERE id = ?', post.id);
     res.json({ deleted: true, id: post.id });
   });
 
   // Single Post Detail (X-style thread view) + Organic Unique Impression/View Counter
   app.get('/api/posts/:id', requireAuth, async (req, res) => {
-    const raw = await db.get('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
+    const raw = await db.get('SELECT id, author_id, post_type, original_post_id, COALESCE(is_deleted, 0) as is_deleted FROM posts WHERE id = ?', req.params.id);
     if (!raw) return res.status(404).json({ error: 'Post not found.' });
     const targetId = raw.post_type === 'REPOST' && raw.original_post_id ? raw.original_post_id : raw.id;
 
-    const targetMeta = targetId === raw.id ? raw : await db.get('SELECT id, author_id FROM posts WHERE id = ?', targetId);
-    if (targetMeta && targetMeta.author_id !== req.user.id) {
-      const seen = await db.get('SELECT 1 FROM post_views WHERE post_id = ? AND user_id = ?', targetId, req.user.id).catch(() => null);
-      if (!seen) {
-        await db.run('INSERT INTO post_views (post_id, user_id, created_at) VALUES (?, ?, ?)', targetId, req.user.id, new Date().toISOString()).catch(() => {});
-        await db.run('UPDATE posts SET views_count = views_count + 1 WHERE id = ?', targetId);
-      }
+    const targetMeta =
+      targetId === raw.id
+        ? raw
+        : await db.get('SELECT id, author_id, COALESCE(is_deleted, 0) as is_deleted FROM posts WHERE id = ?', targetId);
+    if (targetMeta && !Number(targetMeta.is_deleted)) {
+      await recordUniquePostView(targetId, req.user.id, targetMeta.author_id);
     }
 
     const row = await db.get(`
@@ -1693,19 +1780,18 @@ export function registerSocialRoutes(app, db, requireAuth) {
   });
 
   app.post('/api/posts/:id/view', requireAuth, async (req, res) => {
-    const raw = await db.get('SELECT id, author_id, post_type, original_post_id FROM posts WHERE id = ?', req.params.id);
+    const raw = await db.get('SELECT id, author_id, post_type, original_post_id, COALESCE(is_deleted, 0) as is_deleted FROM posts WHERE id = ?', req.params.id);
     if (!raw) return res.status(404).json({ error: 'Post not found.' });
     const targetId = raw.post_type === 'REPOST' && raw.original_post_id ? raw.original_post_id : raw.id;
-    const targetMeta = targetId === raw.id ? raw : await db.get('SELECT id, author_id FROM posts WHERE id = ?', targetId);
-    if (targetMeta && targetMeta.author_id !== req.user.id) {
-      const seen = await db.get('SELECT 1 FROM post_views WHERE post_id = ? AND user_id = ?', targetId, req.user.id).catch(() => null);
-      if (!seen) {
-        await db.run('INSERT INTO post_views (post_id, user_id, created_at) VALUES (?, ?, ?)', targetId, req.user.id, new Date().toISOString()).catch(() => {});
-        await db.run('UPDATE posts SET views_count = views_count + 1 WHERE id = ?', targetId);
-      }
+    const targetMeta =
+      targetId === raw.id
+        ? raw
+        : await db.get('SELECT id, author_id, COALESCE(is_deleted, 0) as is_deleted FROM posts WHERE id = ?', targetId);
+    if (targetMeta && !Number(targetMeta.is_deleted)) {
+      await recordUniquePostView(targetId, req.user.id, targetMeta.author_id);
     }
     const updated = await db.get('SELECT views_count FROM posts WHERE id = ?', targetId);
-    res.json({ views_count: updated.views_count });
+    res.json({ views_count: updated?.views_count ?? 0 });
   });
 
   let postAnalyticsColsEnsured = false;
@@ -2230,6 +2316,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         commentId: id,
         content: cleanContent,
         requester: req.user,
+        geoHints: extractRequestGeoHints(req),
       }).catch(() => {});
       const vCtx = globalThis[Symbol.for('@vercel/request-context')]?.get?.();
       if (vCtx && typeof vCtx.waitUntil === 'function') {
@@ -2591,13 +2678,14 @@ export function registerSocialRoutes(app, db, requireAuth) {
         WHERE user_id = ?
         ORDER BY changed_at DESC LIMIT 100
       `, profile.id),
-      db.all(`${baseSelect} WHERE p.author_id = ? AND p.post_type = 'POST' ORDER BY p.created_at DESC`, profile.id),
-      db.all(`${baseSelect} WHERE p.author_id = ? AND p.post_type = 'REPOST' ORDER BY p.created_at DESC`, profile.id),
-      db.all(`${baseSelect} WHERE p.post_type = 'COLLAB' AND (p.author_id = ? OR p.collab_user_id = ?) ORDER BY p.created_at DESC`, profile.id, profile.id),
+      db.all(`${baseSelect} WHERE COALESCE(p.is_deleted, 0) = 0 AND p.author_id = ? AND p.post_type = 'POST' ORDER BY p.created_at DESC`, profile.id),
+      db.all(`${baseSelect} WHERE COALESCE(p.is_deleted, 0) = 0 AND p.author_id = ? AND p.post_type = 'REPOST' ORDER BY p.created_at DESC`, profile.id),
+      db.all(`${baseSelect} WHERE COALESCE(p.is_deleted, 0) = 0 AND p.post_type = 'COLLAB' AND (p.author_id = ? OR p.collab_user_id = ?) ORDER BY p.created_at DESC`, profile.id, profile.id),
       db.all(`
         SELECT
           c.id, c.post_id, c.parent_comment_id, c.content, c.views_count, c.created_at,
-          p.content as post_content,
+          COALESCE(p.is_deleted, 0) as post_is_deleted,
+          CASE WHEN COALESCE(p.is_deleted, 0) = 1 THEN '' ELSE p.content END as post_content,
           pu.display_alias as post_author_alias,
           pu.username as post_author_username,
           (SELECT COUNT(*) FROM post_comments c2 WHERE c2.parent_comment_id = c.id) as replies_count,
@@ -2615,7 +2703,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         ? db.all(`
             ${baseSelect}
             JOIN post_likes pl ON pl.post_id = p.id
-            WHERE pl.user_id = ?
+            WHERE pl.user_id = ? AND COALESCE(p.is_deleted, 0) = 0
             ORDER BY pl.created_at DESC
             LIMIT 50
           `, profile.id)
@@ -2644,6 +2732,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     }));
     const replies = replyRows.map((r) => ({
       ...r,
+      post_is_deleted: Boolean(r.post_is_deleted),
       views_count: r.views_count ?? 1,
       liked_by_me: Boolean(r.liked_by_me),
       bookmarked_by_me: Boolean(r.bookmarked_by_me),
@@ -3036,43 +3125,84 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (cached && Date.now() - cached.ts < 10 * 60_000) {
       return res.json({ locations: cached.locations });
     }
-    const merged = [...localMatches];
-    const seen = new Set(merged.map((m) => m.toLowerCase()));
+    const candidates = [...localMatches];
+    const seen = new Set(candidates.map((m) => m.toLowerCase()));
+    const isAsciiQuery = /^[\x20-\x7E]+$/.test(q);
+    const addCandidate = (label) => {
+      const clean = String(label || '').replace(/\s+/g, ' ').trim();
+      if (!clean) return;
+      if (isAsciiQuery && !/^[\x20-\x7E\u00C0-\u024F]+$/.test(clean)) return;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        candidates.push(clean);
+      }
+    };
+
     if (q.length >= 2) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3200);
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 2200);
-        const resp = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=12&q=${encodeURIComponent(q)}`,
-          {
-            signal: controller.signal,
-            headers: { 'User-Agent': 'BooSocial/1.0 (+https://boo.ng)', Accept: 'application/json' },
+        const [photonRes, nomRes] = await Promise.allSettled([
+          fetch(
+            `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lang=en&limit=14`,
+            {
+              signal: controller.signal,
+              headers: { Accept: 'application/json' },
+            }
+          ),
+          fetch(
+            `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&accept-language=en&limit=10&q=${encodeURIComponent(q)}`,
+            {
+              signal: controller.signal,
+              headers: { 'User-Agent': 'BooSocial/1.0 (+https://boo.ng)', Accept: 'application/json' },
+            }
+          ),
+        ]);
+
+        if (photonRes.status === 'fulfilled' && photonRes.value.ok) {
+          const data = await photonRes.value.json().catch(() => null);
+          const features = Array.isArray(data?.features) ? data.features : [];
+          for (const f of features) {
+            const props = f?.properties || {};
+            const primary = props.city || props.town || props.village || props.name || props.state || '';
+            const state = props.state && props.state !== primary ? props.state : '';
+            const country = props.country && props.country !== primary && props.country !== state ? props.country : '';
+            const formatted = [primary, state, country].filter(Boolean).join(', ');
+            addCandidate(formatted);
           }
-        );
-        clearTimeout(timer);
-        if (resp.ok) {
-          const items = await resp.json();
+        }
+
+        if (nomRes.status === 'fulfilled' && nomRes.value.ok) {
+          const items = await nomRes.value.json().catch(() => null);
           if (Array.isArray(items)) {
             for (const item of items) {
               const addr = item?.address || {};
               const primary = addr.city || addr.town || addr.village || addr.municipality || addr.state || item?.name || '';
-              const secondary = addr.state && addr.state !== primary
-                ? addr.state
-                : (addr.country || '');
-              const country = addr.country && addr.country !== primary && addr.country !== secondary ? addr.country : '';
-              const formatted = [primary, secondary || country].filter(Boolean).join(', ').trim();
-              if (formatted && !seen.has(formatted.toLowerCase())) {
-                seen.add(formatted.toLowerCase());
-                merged.push(formatted);
-              }
+              const state = addr.state && addr.state !== primary ? addr.state : '';
+              const country = addr.country && addr.country !== primary && addr.country !== state ? addr.country : '';
+              const formatted = [primary, state, country].filter(Boolean).join(', ');
+              addCandidate(formatted);
             }
           }
         }
       } catch {
         // Fallback silently to curated global list
+      } finally {
+        clearTimeout(timer);
       }
     }
-    const result = merged.slice(0, 18);
+
+    // Prioritize direct prefix / substring matches over loose matches
+    candidates.sort((a, b) => {
+      const al = a.toLowerCase();
+      const bl = b.toLowerCase();
+      const aStarts = al.startsWith(qLower) ? 0 : al.includes(qLower) ? 1 : 2;
+      const bStarts = bl.startsWith(qLower) ? 0 : bl.includes(qLower) ? 1 : 2;
+      return aStarts - bStarts;
+    });
+
+    const result = candidates.slice(0, 20);
     locSearchCache.set(qLower, { ts: Date.now(), locations: result });
     if (locSearchCache.size > 300) {
       const oldestKey = locSearchCache.keys().next().value;
@@ -3506,7 +3636,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       FROM posts p
       JOIN users u ON u.id = p.author_id
       LEFT JOIN users cu ON cu.id = p.collab_user_id
-      WHERE p.post_type != 'REPOST'
+      WHERE COALESCE(p.is_deleted, 0) = 0 AND p.post_type != 'REPOST'
     `;
     const postParams = [];
     if (rawQ) {

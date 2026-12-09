@@ -103,6 +103,8 @@ CREATE TABLE IF NOT EXISTS posts (
   views_count INTEGER NOT NULL DEFAULT 0,
   detail_expands INTEGER NOT NULL DEFAULT 0,
   profile_visits INTEGER NOT NULL DEFAULT 0,
+  is_deleted INTEGER NOT NULL DEFAULT 0,
+  deleted_at TEXT DEFAULT '',
   edited_at TEXT,
   created_at TEXT NOT NULL
 );
@@ -786,6 +788,7 @@ CREATE TABLE IF NOT EXISTS ai_agents (
   allow_boo_context INTEGER NOT NULL DEFAULT 0,
   allow_web_search INTEGER NOT NULL DEFAULT 1,
   only_verified_users INTEGER NOT NULL DEFAULT 0,
+  allow_user_location INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ai_agents_owner ON ai_agents(owner_id, created_at DESC);

@@ -1377,7 +1377,23 @@ export function PostDetailView({
         </>
       ) : (
         <>
-          {/* Focal X-style Post */}
+          {/* Focal X-style Post (or Deleted Post Tombstone) */}
+          {post.is_deleted ? (
+            <article style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-hairline)' }}>
+              <div
+                style={{
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border-hairline)',
+                  borderRadius: 'var(--radius-md)',
+                  padding: '13px 16px',
+                  fontSize: 14,
+                  color: 'var(--ink-secondary)',
+                }}
+              >
+                This post was deleted by the post author.
+              </div>
+            </article>
+          ) : (
           <article style={{ padding: '16px 16px 12px', borderBottom: '1px solid var(--border-hairline)' }}>
             <div className="row-between" style={{ gap: 10 }}>
               <div className="row" style={{ gap: 11, minWidth: 0 }}>
@@ -1986,6 +2002,7 @@ export function PostDetailView({
               </button>
             </div>
           </article>
+          )}
 
           {/* Threaded Replies Stream */}
           {tree.length === 0 ? (

@@ -273,6 +273,10 @@ export function PostCard({
             aria-label={`View @${display.author_username}'s profile`}
             onClick={(e) => {
               e.stopPropagation();
+              apiRequest(`/api/posts/${encodeURIComponent(targetId)}/track-event`, {
+                method: 'POST',
+                body: JSON.stringify({ event: 'profile_visit' }),
+              }).catch(() => {});
               onOpenProfile(display.author_username);
             }}
             style={{
@@ -364,6 +368,10 @@ export function PostCard({
               style={{ gap: 5, minWidth: 0, overflow: 'hidden', cursor: 'pointer' }}
               onClick={(e) => {
                 e.stopPropagation();
+                apiRequest(`/api/posts/${encodeURIComponent(targetId)}/track-event`, {
+                  method: 'POST',
+                  body: JSON.stringify({ event: 'profile_visit' }),
+                }).catch(() => {});
                 onOpenProfile(display.author_username);
               }}
             >
@@ -373,6 +381,10 @@ export function PostCard({
                 style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                 onClick={(e) => {
                   e.stopPropagation();
+                  apiRequest(`/api/posts/${encodeURIComponent(targetId)}/track-event`, {
+                    method: 'POST',
+                    body: JSON.stringify({ event: 'profile_visit' }),
+                  }).catch(() => {});
                   onOpenProfile(display.author_username);
                 }}
               >
@@ -397,6 +409,10 @@ export function PostCard({
                 style={{ fontSize: 13, minWidth: 0, flexShrink: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                 onClick={(e) => {
                   e.stopPropagation();
+                  apiRequest(`/api/posts/${encodeURIComponent(targetId)}/track-event`, {
+                    method: 'POST',
+                    body: JSON.stringify({ event: 'profile_visit' }),
+                  }).catch(() => {});
                   onOpenProfile(display.author_username);
                 }}
               >

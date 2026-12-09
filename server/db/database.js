@@ -262,11 +262,20 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!aiCols.includes('only_verified_users')) {
     db.exec('ALTER TABLE ai_agents ADD COLUMN only_verified_users INTEGER NOT NULL DEFAULT 0');
   }
+  if (!aiCols.includes('allow_user_location')) {
+    db.exec('ALTER TABLE ai_agents ADD COLUMN allow_user_location INTEGER NOT NULL DEFAULT 0');
+  }
   if (!postCols.includes('detail_expands')) {
     db.exec('ALTER TABLE posts ADD COLUMN detail_expands INTEGER NOT NULL DEFAULT 0');
   }
   if (!postCols.includes('profile_visits')) {
     db.exec('ALTER TABLE posts ADD COLUMN profile_visits INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!postCols.includes('is_deleted')) {
+    db.exec('ALTER TABLE posts ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!postCols.includes('deleted_at')) {
+    db.exec("ALTER TABLE posts ADD COLUMN deleted_at TEXT DEFAULT ''");
   }
   return wrapSqlite(db);
 }

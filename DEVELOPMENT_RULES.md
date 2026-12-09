@@ -1,5 +1,8 @@
 # Boo Development Rules
 
+## 0. Read Rules & Developer Guide First (Mandatory)
+- **Before doing anything on any task, ALWAYS read [`DEVELOPMENT_RULES.md`](./DEVELOPMENT_RULES.md) and [`DEVELOPER_GUIDE.md`](./DEVELOPER_GUIDE.md) first** so every architectural decision, database convention, UI rule, and workflow constraint is followed from the start.
+
 ## 1. Mobile Status Bar & Safe-Area Insets (Mandatory)
 - **No header or top bar in the web app or mobile (Capacitor Android/iOS) app may ever overlap or enter the device status bar.**
 - Every full-screen page, fixed overlay (`position: fixed; inset: 0`), or sticky top header (`position: sticky; top: 0`) MUST include `var(--safe-top, 0px)` in its top padding or height calculation:

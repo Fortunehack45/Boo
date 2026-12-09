@@ -123,6 +123,7 @@ export interface AiAgent {
   allow_boo_context: boolean;
   allow_web_search: boolean;
   only_verified_users: boolean;
+  allow_user_location: boolean;
   created_at: string;
 }
 

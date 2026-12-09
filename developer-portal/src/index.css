@@ -155,9 +155,7 @@ button {
   z-index: 20;
   min-height: calc(56px + var(--safe-top));
   padding: var(--safe-top) 16px 0;
-  background: var(--glass-bg);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: var(--bg-canvas);
   border-bottom: 1px solid var(--border-hairline);
 }
 
@@ -527,12 +525,86 @@ button {
   z-index: 30;
   height: calc(56px + var(--safe-bottom));
   padding-bottom: var(--safe-bottom);
-  background: var(--glass-bg);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: var(--bg-canvas);
   border-top: 1px solid var(--border-hairline);
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+}
+
+/* Built-in Custom Dropdown Menu */
+.dp-dropdown {
+  position: relative;
+  width: 100%;
+}
+
+.dp-dropdown-trigger {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font-size: 14px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.dp-dropdown-trigger:hover {
+  background: var(--bg-hover);
+}
+
+.dp-dropdown-trigger[aria-expanded="true"] {
+  border-color: var(--border-strong);
+  background: var(--bg-canvas);
+}
+
+.dp-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 60;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  padding: 5px;
+  box-shadow: var(--shadow-modal);
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.dp-dropdown-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  padding: 9px 10px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease;
+}
+
+.dp-dropdown-item:hover {
+  background: var(--bg-subtle);
+}
+
+.dp-dropdown-item.selected {
+  background: var(--bg-subtle);
+  font-weight: 700;
 }
 
 .dp-bottom-tab {

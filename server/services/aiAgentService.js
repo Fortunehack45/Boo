@@ -283,7 +283,79 @@ export async function fetchLiveWebContext(queryText) {
   };
 }
 
-function formatPromptMessages({ agent, threadContext, booContext, liveWebContext, triggerText }) {
+const geoIpCache = new Map();
+
+function extractClientIp(req) {
+  if (!req) return '';
+  const xff = String(req.headers?.['x-forwarded-for'] || '');
+  const first = xff.split(',')[0]?.trim() || String(req.headers?.['x-real-ip'] || req.ip || '').trim();
+  return first.replace(/^::ffff:/, '');
+}
+
+function isPrivateOrLocalIp(ip) {
+  if (!ip) return true;
+  if (ip === '127.0.0.1' || ip === '::1' || ip === 'localhost') return true;
+  if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(ip)) return true;
+  if (/^(fc|fd|fe80):/i.test(ip)) return true;
+  return false;
+}
+
+export function extractRequestGeoHints(req) {
+  if (!req) return null;
+  const h = req.headers || {};
+  const decodeHdr = (v) => {
+    const s = String(v || '').trim();
+    if (!s) return '';
+    try {
+      return decodeURIComponent(s).trim();
+    } catch {
+      return s;
+    }
+  };
+  const city = decodeHdr(h['x-vercel-ip-city'] || h['cf-ipcity']);
+  const region = decodeHdr(h['x-vercel-ip-country-region'] || h['cf-region']);
+  const country = decodeHdr(h['x-vercel-ip-country'] || h['cf-ipcountry']);
+  const ip = extractClientIp(req);
+  return { city, region, country, ip };
+}
+
+export async function resolveApproxLocation(geoHints) {
+  if (!geoHints) return null;
+  let { city, region, country, ip } = geoHints;
+  if (!city && ip && !isPrivateOrLocalIp(ip)) {
+    const cached = geoIpCache.get(ip);
+    if (cached && Date.now() - cached.ts < 30 * 60_000) {
+      return cached.label;
+    }
+    try {
+      const resp = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}?fields=success,city,region,country`, {
+        signal: AbortSignal.timeout(1600),
+        headers: { Accept: 'application/json' },
+      });
+      if (resp.ok) {
+        const data = await resp.json().catch(() => null);
+        if (data?.success) {
+          city = city || String(data.city || '').trim();
+          region = region || String(data.region || '').trim();
+          country = country || String(data.country || '').trim();
+        }
+      }
+    } catch {
+      // ignore timeout/network failure
+    }
+  }
+  const label = [city, region, country].filter(Boolean).join(', ').trim();
+  if (label && ip && !isPrivateOrLocalIp(ip)) {
+    geoIpCache.set(ip, { ts: Date.now(), label });
+    if (geoIpCache.size > 400) {
+      const oldest = geoIpCache.keys().next().value;
+      if (oldest) geoIpCache.delete(oldest);
+    }
+  }
+  return label || null;
+}
+
+function formatPromptMessages({ agent, threadContext, booContext, liveWebContext, approxUserLocation = null, triggerText }) {
   const lines = [];
   lines.push(`Current UTC Date/Time: ${new Date().toISOString()}`);
   lines.push(`Your Boo account: @${agent.bot_username}`);
@@ -355,6 +427,12 @@ function formatPromptMessages({ agent, threadContext, booContext, liveWebContext
       lines.push(`- ${item.title}${item.pubDate ? ` (${item.pubDate})` : ''}`);
     }
   }
+  if (approxUserLocation) {
+    lines.push('');
+    lines.push(
+      `Requesting user's approximate real-time location (use for personalized local context only — for user privacy, only ever refer to approximate city/region/country, never exact address or coordinates): ${approxUserLocation}`
+    );
+  }
   lines.push('');
   lines.push(`Trigger message: ${triggerText}`);
   lines.push('Reply naturally and conversationally to the TARGET POST/COMMENT above (under 800 characters). If the message is not meaningful and does not warrant a reply, respond with exactly [NO_REPLY].');
@@ -366,7 +444,7 @@ function formatPromptMessages({ agent, threadContext, booContext, liveWebContext
   return { systemPrompt, userPrompt: lines.join('\n') };
 }
 
-export async function invokeAiAgent(agent, { threadContext, booContext, liveWebContext = null, triggerText, eventPayload, webhookSecret = '' }) {
+export async function invokeAiAgent(agent, { threadContext, booContext, liveWebContext = null, approxUserLocation = null, triggerText, eventPayload, webhookSecret = '' }) {
   const start = Date.now();
   if (agent.mode === 'webhook') {
     if (!agent.webhook_url) {
@@ -411,6 +489,7 @@ export async function invokeAiAgent(agent, { threadContext, booContext, liveWebC
     threadContext,
     booContext,
     liveWebContext,
+    approxUserLocation,
     triggerText,
   });
 
@@ -535,7 +614,7 @@ export async function invokeAiAgent(agent, { threadContext, booContext, liveWebC
   return { replyText: text.slice(0, 1000), latencyMs: Date.now() - start };
 }
 
-export async function processAiMentions(db, { postId, commentId = null, content, requester, quotedPostId = null, quotedCommentId = null }) {
+export async function processAiMentions(db, { postId, commentId = null, content, requester, quotedPostId = null, quotedCommentId = null, geoHints = null }) {
   const mentions = extractMentions(content);
   if (!requester) return [];
   if (Number(requester.is_ai_agent) === 1) return [];
@@ -642,7 +721,7 @@ export async function processAiMentions(db, { postId, commentId = null, content,
         threadContext.quotedComment?.content ||
         threadContext.quotedPost?.content ||
         '';
-      const [booContext, liveWebContext] = await Promise.all([
+      const [booContext, liveWebContext, approxUserLocation] = await Promise.all([
         Number(agent.allow_boo_context) === 1
           ? buildBooPlatformContext(db, {
               queryText: webQuery,
@@ -653,12 +732,20 @@ export async function processAiMentions(db, { postId, commentId = null, content,
         Number(agent.allow_web_search ?? 1) === 1
           ? fetchLiveWebContext(webQuery).catch(() => null)
           : Promise.resolve(null),
+        Number(agent.allow_user_location) === 1 && geoHints
+          ? resolveApproxLocation(geoHints).catch(() => null)
+          : Promise.resolve(null),
       ]);
 
       const eventPayload = {
         event: 'mention',
         agent: { id: agent.id, username: agent.bot_username },
-        requester: { id: requester.id, username: requester.username, display_alias: requester.display_alias },
+        requester: {
+          id: requester.id,
+          username: requester.username,
+          display_alias: requester.display_alias,
+          ...(approxUserLocation ? { approx_location: approxUserLocation } : {}),
+        },
         trigger: { post_id: postId, comment_id: commentId, content, quoted_post_id: quotedPostId, quoted_comment_id: quotedCommentId },
         thread: threadContext,
         ...(booContext ? { boo_context: booContext } : {}),
@@ -669,6 +756,7 @@ export async function processAiMentions(db, { postId, commentId = null, content,
         threadContext,
         booContext,
         liveWebContext,
+        approxUserLocation,
         triggerText: content || '(Quoted your post/reply)',
         eventPayload,
         webhookSecret: agent.app_webhook_secret || '',

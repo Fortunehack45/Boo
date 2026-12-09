@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bot,
   Check,
+  ChevronDown,
   Code2,
   Copy,
   Edit3,
@@ -50,6 +51,95 @@ function BooMark({ height = 22 }: { height?: number }) {
         <path d="M5106 2250 c-347 -32 -603 -178 -785 -449 -281 -416 -222 -1115 122 -1455 397 -391 1188 -389 1588 4 355 349 402 1024 100 1468 -211 312 -590 471 -1025 432z m241 -781 c173 -89 211 -437 65 -593 -143 -153 -382 -69 -438 154 -76 301 142 557 373 439z" />
       </g>
     </svg>
+  );
+}
+
+function BooSelect({
+  value,
+  options,
+  onChange,
+  surface = 'subtle',
+  ariaLabel,
+}: {
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  onChange: (value: string) => void;
+  surface?: 'subtle' | 'canvas';
+  ariaLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const current = options.find((o) => o.value === value) || options[0];
+
+  return (
+    <div ref={rootRef} className="dp-dropdown">
+      <button
+        type="button"
+        className="dp-dropdown-trigger"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        style={surface === 'canvas' ? { background: 'var(--bg-canvas)' } : undefined}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {current?.label || value}
+        </span>
+        <ChevronDown
+          size={15}
+          style={{
+            flexShrink: 0,
+            color: 'var(--ink-muted)',
+            transform: open ? 'rotate(180deg)' : 'none',
+            transition: 'transform 0.14s ease',
+          }}
+        />
+      </button>
+      {open && (
+        <div className="dp-dropdown-menu" role="listbox">
+          {options.map((opt) => {
+            const selected = opt.value === value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                className={`dp-dropdown-item ${selected ? 'selected' : ''}`}
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {opt.label}
+                </span>
+                {selected && <Check size={14} style={{ flexShrink: 0, color: 'var(--safe-emerald)' }} />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -134,6 +224,7 @@ export default function App() {
   const [allowBooContext, setAllowBooContext] = useState(true);
   const [allowWebSearch, setAllowWebSearch] = useState(true);
   const [onlyVerifiedUsers, setOnlyVerifiedUsers] = useState(false);
+  const [allowUserLocation, setAllowUserLocation] = useState(false);
   const [savingAgent, setSavingAgent] = useState(false);
 
   // Test Agent state
@@ -218,6 +309,7 @@ export default function App() {
     setAllowBooContext(true);
     setAllowWebSearch(true);
     setOnlyVerifiedUsers(false);
+    setAllowUserLocation(false);
     setAgentModalOpen(true);
   };
 
@@ -237,6 +329,7 @@ export default function App() {
     setAllowBooContext(ag.allow_boo_context);
     setAllowWebSearch(ag.allow_web_search ?? true);
     setOnlyVerifiedUsers(Boolean(ag.only_verified_users));
+    setAllowUserLocation(Boolean(ag.allow_user_location));
     setAgentModalOpen(true);
   };
 
@@ -262,6 +355,7 @@ export default function App() {
             allowBooContext,
             allowWebSearch,
             onlyVerifiedUsers,
+            allowUserLocation,
           },
         });
         notify('AI settings saved');
@@ -286,6 +380,7 @@ export default function App() {
             allowBooContext,
             allowWebSearch,
             onlyVerifiedUsers,
+            allowUserLocation,
           },
         });
         notify('AI connected to account');
@@ -719,6 +814,12 @@ export default function App() {
                         checked={ag.allow_web_search ?? true}
                         onChange={(v) => void handleToggleAgentField(ag, { allowWebSearch: v })}
                       />
+                      <SettingRow
+                        title="Approximate User Location"
+                        desc="Use requester's real approximate city/region (never exact address) for local answers"
+                        checked={Boolean(ag.allow_user_location)}
+                        onChange={(v) => void handleToggleAgentField(ag, { allowUserLocation: v })}
+                      />
                     </div>
                   </div>
 
@@ -866,16 +967,19 @@ export default function App() {
                 onChange={(e) => setPlaygroundToken(e.target.value)}
               />
               <div style={{ display: 'flex', gap: 8 }}>
-                <select
-                  className="dp-select"
-                  style={{ flex: 1, background: 'var(--bg-canvas)' }}
-                  value={playgroundEndpoint}
-                  onChange={(e) => setPlaygroundEndpoint(e.target.value)}
-                >
-                  <option value="/api/v1/me">GET /api/v1/me</option>
-                  <option value="/api/v1/posts/search?q=boo">GET /api/v1/posts/search?q=boo</option>
-                  <option value={`/api/v1/users/by/username/${user.username}`}>GET /api/v1/users/by/username/{user.username}</option>
-                </select>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <BooSelect
+                    ariaLabel="API Playground endpoint"
+                    surface="canvas"
+                    value={playgroundEndpoint}
+                    onChange={setPlaygroundEndpoint}
+                    options={[
+                      { value: '/api/v1/me', label: 'GET /api/v1/me' },
+                      { value: '/api/v1/posts/search?q=boo', label: 'GET /api/v1/posts/search?q=boo' },
+                      { value: `/api/v1/users/by/username/${user.username}`, label: `GET /api/v1/users/by/username/${user.username}` },
+                    ]}
+                  />
+                </div>
                 <button type="button" className="dp-btn dp-btn-primary" onClick={() => void runPlayground()} disabled={playgroundBusy}>
                   <Play size={13} /> {playgroundBusy ? 'Running…' : 'Run'}
                 </button>
@@ -1006,19 +1110,19 @@ POST   ${getApiBase()}/api/v1/comments`}
                 <>
                   <div className="dp-field">
                     <label className="dp-label">Provider</label>
-                    <select
-                      className="dp-select"
+                    <BooSelect
+                      ariaLabel="AI Provider"
                       value={provider}
-                      onChange={(e) => {
-                        const p = e.target.value as AiProvider;
+                      onChange={(val) => {
+                        const p = val as AiProvider;
                         setProvider(p);
                         setModel(PROVIDER_DEFAULTS[p].defaultModel);
                       }}
-                    >
-                      {(Object.keys(PROVIDER_DEFAULTS) as AiProvider[]).map((k) => (
-                        <option key={k} value={k}>{PROVIDER_DEFAULTS[k].label}</option>
-                      ))}
-                    </select>
+                      options={(Object.keys(PROVIDER_DEFAULTS) as AiProvider[]).map((k) => ({
+                        value: k,
+                        label: PROVIDER_DEFAULTS[k].label,
+                      }))}
+                    />
                   </div>
                   <div className="dp-field">
                     <label className="dp-label">Model</label>
@@ -1115,6 +1219,12 @@ POST   ${getApiBase()}/api/v1/comments`}
                     desc="Search real-time internet & news"
                     checked={allowWebSearch}
                     onChange={setAllowWebSearch}
+                  />
+                  <SettingRow
+                    title="Approximate User Location"
+                    desc="Use requester's real approximate city/region (never exact address) for local answers"
+                    checked={allowUserLocation}
+                    onChange={setAllowUserLocation}
                   />
                 </div>
               </div>
