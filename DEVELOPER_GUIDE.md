@@ -195,6 +195,12 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-08 — Register `collab_invites` in `adapter.js` `BOO_TABLES`
+- **Commit:** *(pending commit)*
+- **What:** Added `'collab_invites'` to `BOO_TABLES` in `server/db/adapter.js`.
+- **Why:** `qualifyBooSchema(sql)` only prefixes tables listed in `BOO_TABLES` with `boo.` for Supabase PgBouncer transaction pooling. Because `'collab_invites'` was missing from `BOO_TABLES`, Postgres threw `relation "collab_invites" does not exist` on `GET /api/notifications` and collab endpoints.
+- **How:** Added `'collab_invites'` to `BOO_TABLES` in `server/db/adapter.js` so all `FROM`/`JOIN`/`INTO`/`UPDATE` queries automatically qualify it as `boo.collab_invites`.
+
 ### 2026-12-08 — Decouple `collab_invites` Enrichment from `/api/notifications` (`c7e257e`)
 - **Commit:** [`c7e257e`](https://github.com/Fortunehack45/OS/commit/c7e257e)
 - **What:** Replaced the `LEFT JOIN collab_invites` / `post_drafts` inside the main `GET /api/notifications` query in `server/routes/social.js` with a separate `.catch(() => [])` enrichment pass after fetching `notifications`.

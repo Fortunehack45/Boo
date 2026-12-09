@@ -7,6 +7,7 @@ const BOO_TABLES = [
   'ai_agents',
   'ai_invocation_logs',
   'appointments',
+  'collab_invites',
   'comment_bookmarks',
   'comment_likes',
   'communities',
