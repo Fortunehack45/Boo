@@ -778,7 +778,10 @@ CREATE TABLE IF NOT EXISTS ai_agents (
   is_active INTEGER NOT NULL DEFAULT 1,
   reply_in_posts INTEGER NOT NULL DEFAULT 1,
   reply_in_comments INTEGER NOT NULL DEFAULT 1,
+  reply_in_collabs INTEGER NOT NULL DEFAULT 1,
+  reply_in_quotes INTEGER NOT NULL DEFAULT 1,
   allow_boo_context INTEGER NOT NULL DEFAULT 0,
+  allow_web_search INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ai_agents_owner ON ai_agents(owner_id, created_at DESC);

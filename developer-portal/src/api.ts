@@ -118,7 +118,10 @@ export interface AiAgent {
   is_active: boolean;
   reply_in_posts: boolean;
   reply_in_comments: boolean;
+  reply_in_collabs: boolean;
+  reply_in_quotes: boolean;
   allow_boo_context: boolean;
+  allow_web_search: boolean;
   created_at: string;
 }
 

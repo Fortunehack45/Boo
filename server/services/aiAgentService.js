@@ -607,8 +607,23 @@ export async function processAiMentions(db, { postId, commentId = null, content,
   const results = [];
   for (const agent of agents) {
     if (agent.bot_user_id === requester.id) continue;
-    if (!commentId && Number(agent.reply_in_posts) === 0) continue;
-    if (commentId && Number(agent.reply_in_comments) === 0) continue;
+    const isMentioned = mentions.includes(String(agent.bot_username || '').toLowerCase());
+    const isCollabPost = threadContext.post?.post_type === 'COLLAB';
+    const isCollabParticipant = isCollabPost && collabUserIds.has(agent.bot_user_id);
+    const isQuoted = quotedAuthorIds.has(agent.bot_user_id);
+
+    if (commentId) {
+      if (Number(agent.reply_in_comments) === 0) continue;
+      if (isCollabParticipant && !isMentioned && Number(agent.reply_in_collabs ?? 1) === 0) continue;
+    } else {
+      if (isCollabPost && (isCollabParticipant || isMentioned)) {
+        if (Number(agent.reply_in_collabs ?? 1) === 0) continue;
+      } else if (isQuoted && !isMentioned) {
+        if (Number(agent.reply_in_quotes ?? 1) === 0) continue;
+      } else {
+        if (Number(agent.reply_in_posts) === 0) continue;
+      }
+    }
 
     const logId = generateId();
     const now = new Date().toISOString();
@@ -626,7 +641,9 @@ export async function processAiMentions(db, { postId, commentId = null, content,
               mentionedUsernames: mentions,
             })
           : Promise.resolve(null),
-        fetchLiveWebContext(webQuery).catch(() => null),
+        Number(agent.allow_web_search ?? 1) === 1
+          ? fetchLiveWebContext(webQuery).catch(() => null)
+          : Promise.resolve(null),
       ]);
 
       const eventPayload = {

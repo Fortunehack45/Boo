@@ -246,6 +246,16 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!msgCols.includes('hidden_for_users')) {
     db.exec("ALTER TABLE messages ADD COLUMN hidden_for_users TEXT NOT NULL DEFAULT '[]'");
   }
+  const aiCols = db.prepare('PRAGMA table_info(ai_agents)').all().map((c) => c.name);
+  if (!aiCols.includes('reply_in_collabs')) {
+    db.exec('ALTER TABLE ai_agents ADD COLUMN reply_in_collabs INTEGER NOT NULL DEFAULT 1');
+  }
+  if (!aiCols.includes('reply_in_quotes')) {
+    db.exec('ALTER TABLE ai_agents ADD COLUMN reply_in_quotes INTEGER NOT NULL DEFAULT 1');
+  }
+  if (!aiCols.includes('allow_web_search')) {
+    db.exec('ALTER TABLE ai_agents ADD COLUMN allow_web_search INTEGER NOT NULL DEFAULT 1');
+  }
   return wrapSqlite(db);
 }
 

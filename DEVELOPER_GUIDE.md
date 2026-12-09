@@ -195,6 +195,12 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-09 — Developer Console Redesign & Granular AI Feature Toggles
+- **Commit:** *(pending commit)*
+- **What:** Added granular per-agent feature toggles (`reply_in_collabs`, `reply_in_quotes`, `allow_web_search` alongside `is_active`, `reply_in_posts`, `reply_in_comments`, `allow_boo_context`) in `ai_agents` (`schema.sql`, `database.js`, `developer.js`, `aiAgentService.js`, `developer-portal/src/api.ts`) and redesigned `developer-portal/src/App.tsx` + `index.css` using Boo's native tonal surfaces (`--bg-subtle` / `--bg-canvas`), grouped iOS-style setting rows, segmented controls, and dark/light mode tokens.
+- **Why:** Developers needed on/off switches for every AI behavior (especially replying to collab posts, quote posts/comments, and live web/news search) without an AI-ish, cluttered UI.
+- **How:** Added `ensureAiAgentColumns()` in `server/routes/developer.js` for idempotent SQLite/Postgres column migration, enforced all 7 flags in `processAiMentions()` (`server/services/aiAgentService.js`), and rebuilt the Developer Console cards & bottom-sheet modals in `developer-portal/src/App.tsx`.
+
 ### 2026-12-08 — Fix `followingSet` Initialization Order & Portal Collab Sheet to `document.body` (`312bf49`)
 - **Commit:** [`312bf49`](https://github.com/Fortunehack45/OS/commit/312bf49)
 - **What:** Moved `const followingSet = new Set(...)` in `hydratePosts()` (`server/routes/social.js`) above the `extraCollabOnlyIds` block so collaborator follow status never hits a Temporal Dead Zone `ReferenceError`, and wrapped `CollabParticipantsSheet` in `createPortal(..., document.body)` (`client/src/components/CollabParticipantsSheet.tsx`) so tapping a collab avatar on the main feed opens the slide-up sheet above all feed/navigation layers.

@@ -10,6 +10,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -37,6 +38,9 @@ const PROVIDER_DEFAULTS: Record<AiProvider, { label: string; defaultModel: strin
   custom: { label: 'Custom AI Endpoint', defaultModel: 'custom-model' },
 };
 
+const RECOMMENDED_BOO_PROMPT =
+  'You are a sharp, helpful AI assistant on Boo. Read the full post, quoted content, and comment thread carefully. Only reply when your response adds real value, answers a question, or joins a meaningful conversation — if the post or comment is spam, empty, or does not need a reply, respond strictly with [NO REPLY]. Keep replies concise, natural, and human-like.';
+
 function BooMark({ height = 22 }: { height?: number }) {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 639 232" height={height} role="img" aria-label="Boo">
@@ -61,6 +65,28 @@ function Switch({ checked, onChange, label }: { checked: boolean; onChange: (nex
     >
       <span className="dp-switch-thumb" />
     </button>
+  );
+}
+
+function SettingRow({
+  title,
+  desc,
+  checked,
+  onChange,
+}: {
+  title: string;
+  desc: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <div className="dp-setting-row">
+      <div style={{ minWidth: 0 }}>
+        <div className="dp-setting-title">{title}</div>
+        <div className="dp-setting-desc">{desc}</div>
+      </div>
+      <Switch checked={checked} label={title} onChange={onChange} />
+    </div>
   );
 }
 
@@ -100,12 +126,13 @@ export default function App() {
   const [apiBaseUrl, setApiBaseUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [webhookUrl, setWebhookUrl] = useState('');
-  const [systemPrompt, setSystemPrompt] = useState(
-    'You are a helpful AI on Boo. Reply naturally and concisely like a real person commenting under a post.'
-  );
+  const [systemPrompt, setSystemPrompt] = useState(RECOMMENDED_BOO_PROMPT);
   const [replyInPosts, setReplyInPosts] = useState(true);
   const [replyInComments, setReplyInComments] = useState(true);
+  const [replyInCollabs, setReplyInCollabs] = useState(true);
+  const [replyInQuotes, setReplyInQuotes] = useState(true);
   const [allowBooContext, setAllowBooContext] = useState(true);
+  const [allowWebSearch, setAllowWebSearch] = useState(true);
   const [savingAgent, setSavingAgent] = useState(false);
 
   // Test Agent state
@@ -182,10 +209,13 @@ export default function App() {
     setApiBaseUrl('');
     setApiKey('');
     setWebhookUrl('');
-    setSystemPrompt('You are a helpful AI on Boo. Reply naturally and concisely like a real person commenting under a post.');
+    setSystemPrompt(RECOMMENDED_BOO_PROMPT);
     setReplyInPosts(true);
     setReplyInComments(true);
+    setReplyInCollabs(true);
+    setReplyInQuotes(true);
     setAllowBooContext(true);
+    setAllowWebSearch(true);
     setAgentModalOpen(true);
   };
 
@@ -198,6 +228,12 @@ export default function App() {
     setApiKey('');
     setWebhookUrl(ag.webhook_url || '');
     setSystemPrompt(ag.system_prompt || '');
+    setReplyInPosts(ag.reply_in_posts);
+    setReplyInComments(ag.reply_in_comments);
+    setReplyInCollabs(ag.reply_in_collabs ?? true);
+    setReplyInQuotes(ag.reply_in_quotes ?? true);
+    setAllowBooContext(ag.allow_boo_context);
+    setAllowWebSearch(ag.allow_web_search ?? true);
     setAgentModalOpen(true);
   };
 
@@ -216,6 +252,12 @@ export default function App() {
             ...(apiKey ? { apiKey } : {}),
             ...(agentMode === 'webhook' ? { webhookUrl } : {}),
             systemPrompt,
+            replyInPosts,
+            replyInComments,
+            replyInCollabs,
+            replyInQuotes,
+            allowBooContext,
+            allowWebSearch,
           },
         });
         notify('AI settings saved');
@@ -235,7 +277,10 @@ export default function App() {
             systemPrompt,
             replyInPosts,
             replyInComments,
+            replyInCollabs,
+            replyInQuotes,
             allowBooContext,
+            allowWebSearch,
           },
         });
         notify('AI connected to account');
@@ -258,7 +303,7 @@ export default function App() {
         body: patch,
       });
       await loadData();
-      notify('Updated');
+      notify('Setting updated');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Update failed', true);
     }
@@ -381,7 +426,7 @@ export default function App() {
 
   if (booting) {
     return (
-      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', color: 'var(--ink-secondary)', fontSize: 14 }}>
+      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', color: 'var(--ink-secondary)' }}>
         <BooMark height={26} />
       </div>
     );
@@ -390,15 +435,17 @@ export default function App() {
   if (!user) {
     return (
       <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', padding: 20 }}>
-        <form onSubmit={handleLogin} style={{ width: '100%', maxWidth: 380, display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <form onSubmit={handleLogin} style={{ width: '100%', maxWidth: 380, display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <BooMark height={24} />
-            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink-secondary)' }}>Developers</span>
+            <span className="dp-pill dp-pill-muted" style={{ fontSize: 12 }}>Developers</span>
           </div>
           <div>
-            <h1 style={{ margin: '0 0 6px', fontSize: 22, fontWeight: 800 }}>Sign in to Boo Developers</h1>
+            <h1 style={{ margin: '0 0 6px', fontSize: 23, fontWeight: 800, letterSpacing: '-0.02em' }}>
+              Sign in to Boo Console
+            </h1>
             <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
-              Connect AI to your Boo accounts and manage Sign in with Boo apps.
+              Configure AI agents, trigger permissions, and OAuth 2.0 apps.
             </p>
           </div>
           <div className="dp-field">
@@ -438,30 +485,40 @@ export default function App() {
     <div className="dp-shell">
       {/* Desktop Left Sidebar */}
       <aside className="dp-sidebar">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 10px' }}>
             <BooMark height={22} />
-            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink-secondary)' }}>Dev</span>
+            <span className="dp-pill dp-pill-muted">Dev</span>
           </div>
           <nav style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <button type="button" className={`dp-nav-item ${tab === 'agents' ? 'active' : ''}`} onClick={() => setTab('agents')}>
-              <Bot size={19} /> AI Agents
+              <Bot size={18} /> AI Agents
             </button>
             <button type="button" className={`dp-nav-item ${tab === 'apps' ? 'active' : ''}`} onClick={() => setTab('apps')}>
-              <KeyRound size={19} /> OAuth Apps
+              <KeyRound size={18} /> OAuth Apps
             </button>
             <button type="button" className={`dp-nav-item ${tab === 'docs' ? 'active' : ''}`} onClick={() => setTab('docs')}>
-              <Code2 size={19} /> API &amp; Docs
+              <Code2 size={18} /> API &amp; Docs
             </button>
           </nav>
         </div>
 
-        <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <div
+          style={{
+            background: 'var(--bg-subtle)',
+            borderRadius: 14,
+            padding: '10px 12px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 14, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <div style={{ fontSize: 13.5, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {user.display_alias}
             </div>
-            <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>@{user.username}</div>
+            <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>@{user.username}</div>
           </div>
           <button
             type="button"
@@ -483,7 +540,7 @@ export default function App() {
           <div className="dp-header-inner">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <BooMark height={20} />
-              <span style={{ fontWeight: 800, fontSize: 16 }}>{pageTitle}</span>
+              <span style={{ fontWeight: 800, fontSize: 16, letterSpacing: '-0.01em' }}>{pageTitle}</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <button type="button" className="dp-icon-btn" onClick={() => void loadData()} title="Refresh">
@@ -516,13 +573,15 @@ export default function App() {
 
         {/* ── TAB 1: AI AGENTS ── */}
         {tab === 'agents' && (
-          <div>
+          <div className="dp-content">
             {overview.agents.length === 0 ? (
-              <div style={{ padding: '48px 20px', textAlign: 'center' }}>
-                <Bot size={32} style={{ color: 'var(--ink-muted)', marginBottom: 10 }} />
-                <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>No AI accounts connected</div>
-                <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', marginBottom: 18 }}>
-                  Connect Gemini, Claude, DeepSeek, ChatGPT, Grok, Groq, or a custom endpoint to any Boo account you own.
+              <div className="dp-card" style={{ padding: '44px 20px', alignItems: 'center', textAlign: 'center' }}>
+                <Bot size={32} style={{ color: 'var(--ink-muted)' }} />
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 4 }}>No AI agents connected</div>
+                  <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', maxWidth: 360 }}>
+                    Connect Gemini, Claude, DeepSeek, ChatGPT, Grok, Groq, or a custom endpoint to any Boo account you own.
+                  </div>
                 </div>
                 <button type="button" className="dp-btn dp-btn-emerald" onClick={openNewAgentModal}>
                   <Plus size={15} /> Connect AI Account
@@ -530,54 +589,64 @@ export default function App() {
               </div>
             ) : (
               overview.agents.map((ag) => (
-                <div key={ag.id} className="dp-row">
-                  <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                      <div
-                        style={{
-                          width: 40,
-                          height: 40,
-                          borderRadius: '50%',
-                          background: 'var(--bg-subtle)',
-                          border: '1px solid var(--border-hairline)',
-                          display: 'grid',
-                          placeItems: 'center',
-                          fontWeight: 800,
-                          fontSize: 15,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {(ag.bot_alias || ag.bot_username || 'A').slice(0, 1).toUpperCase()}
-                      </div>
+                <section key={ag.id} className="dp-card">
+                  {/* Agent Identity Header */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: 1 }}>
+                      {ag.bot_avatar ? (
+                        <img
+                          src={ag.bot_avatar}
+                          alt={ag.bot_alias}
+                          style={{ width: 44, height: 44, borderRadius: 12, objectFit: 'cover', flexShrink: 0 }}
+                        />
+                      ) : (
+                        <div
+                          style={{
+                            width: 44,
+                            height: 44,
+                            borderRadius: 12,
+                            background: 'var(--bg-canvas)',
+                            display: 'grid',
+                            placeItems: 'center',
+                            fontWeight: 800,
+                            fontSize: 16,
+                            flexShrink: 0,
+                          }}
+                        >
+                          {(ag.bot_alias || ag.bot_username || 'A').slice(0, 1).toUpperCase()}
+                        </div>
+                      )}
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <span style={{ fontWeight: 800, fontSize: 15 }}>{ag.bot_alias}</span>
-                          <span className="dp-badge dp-badge-ai">AI</span>
-                          <span className="dp-badge dp-badge-muted">{ag.is_active ? 'Active' : 'Paused'}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                          <span style={{ fontWeight: 800, fontSize: 15.5 }}>{ag.bot_alias}</span>
+                          <span className={`dp-pill ${ag.is_active ? 'dp-pill-active' : 'dp-pill-muted'}`}>
+                            <span className="dp-dot" />
+                            {ag.is_active ? 'Active' : 'Paused'}
+                          </span>
                         </div>
                         <div style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 2 }}>
-                          @{ag.bot_username} · {ag.mode === 'llm' ? `${PROVIDER_DEFAULTS[ag.provider]?.label || ag.provider} (${ag.model})` : 'Webhook'}
+                          @{ag.bot_username} · {ag.mode === 'llm' ? `${PROVIDER_DEFAULTS[ag.provider]?.label || ag.provider} · ${ag.model}` : 'Webhook'}
                         </div>
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                       <button
                         type="button"
-                        className="dp-btn dp-btn-outline"
+                        className="dp-btn dp-btn-tonal"
                         style={{ height: 32, padding: '0 12px', fontSize: 12.5 }}
                         onClick={() => void handleTestAgent(ag)}
                         disabled={testingAgentId === ag.id}
                       >
                         <Play size={12} /> {testingAgentId === ag.id ? 'Testing…' : 'Test'}
                       </button>
-                      <button type="button" className="dp-icon-btn" title="Edit" onClick={() => openEditAgentModal(ag)}>
+                      <button type="button" className="dp-icon-btn" title="Edit settings" onClick={() => openEditAgentModal(ag)}>
                         <Edit3 size={15} />
                       </button>
                       <button
                         type="button"
                         className="dp-icon-btn"
-                        title="Disconnect"
+                        title="Disconnect AI"
                         style={{ color: 'var(--danger-red)' }}
                         onClick={() => void handleDeleteAgent(ag.id)}
                       >
@@ -586,80 +655,120 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Clean native toggle rows */}
-                  <div
-                    style={{
-                      marginTop: 12,
-                      paddingTop: 10,
-                      borderTop: '1px solid var(--border-hairline)',
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                      gap: 10,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
-                      <span>Active</span>
-                      <Switch checked={ag.is_active} label="Active" onChange={(v) => void handleToggleAgentField(ag, { isActive: v })} />
+                  {/* Grouped Trigger Settings */}
+                  <div>
+                    <div className="dp-group-label">Response Triggers</div>
+                    <div className="dp-group">
+                      <SettingRow
+                        title="Master Status"
+                        desc="Pause or resume all automated AI activity"
+                        checked={ag.is_active}
+                        onChange={(v) => void handleToggleAgentField(ag, { isActive: v })}
+                      />
+                      <SettingRow
+                        title="Posts & @Mentions"
+                        desc="Reply when @mentioned in feed posts"
+                        checked={ag.reply_in_posts}
+                        onChange={(v) => void handleToggleAgentField(ag, { replyInPosts: v })}
+                      />
+                      <SettingRow
+                        title="Comments & Replies"
+                        desc="Reply inside comment threads and discussions"
+                        checked={ag.reply_in_comments}
+                        onChange={(v) => void handleToggleAgentField(ag, { replyInComments: v })}
+                      />
+                      <SettingRow
+                        title="Collab Posts"
+                        desc="Respond on collaboration posts it is part of"
+                        checked={ag.reply_in_collabs ?? true}
+                        onChange={(v) => void handleToggleAgentField(ag, { replyInCollabs: v })}
+                      />
+                      <SettingRow
+                        title="Quote Posts & Comments"
+                        desc="Reply when users quote this AI's post or reply"
+                        checked={ag.reply_in_quotes ?? true}
+                        onChange={(v) => void handleToggleAgentField(ag, { replyInQuotes: v })}
+                      />
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
-                      <span>Reply in posts</span>
-                      <Switch checked={ag.reply_in_posts} label="Reply in posts" onChange={(v) => void handleToggleAgentField(ag, { replyInPosts: v })} />
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
-                      <span>Reply in comments</span>
-                      <Switch checked={ag.reply_in_comments} label="Reply in comments" onChange={(v) => void handleToggleAgentField(ag, { replyInComments: v })} />
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
-                      <span>Public Boo data</span>
-                      <Switch checked={ag.allow_boo_context} label="Public Boo data" onChange={(v) => void handleToggleAgentField(ag, { allowBooContext: v })} />
+                  </div>
+
+                  {/* Grouped Context & Tool Settings */}
+                  <div>
+                    <div className="dp-group-label">Context &amp; Tools</div>
+                    <div className="dp-group">
+                      <SettingRow
+                        title="Public Boo Data"
+                        desc="Read public posts, profiles, and trending tags"
+                        checked={ag.allow_boo_context}
+                        onChange={(v) => void handleToggleAgentField(ag, { allowBooContext: v })}
+                      />
+                      <SettingRow
+                        title="Live Web & News"
+                        desc="Search real-time internet and news context"
+                        checked={ag.allow_web_search ?? true}
+                        onChange={(v) => void handleToggleAgentField(ag, { allowWebSearch: v })}
+                      />
                     </div>
                   </div>
 
                   {testResult && testResult.agentId === ag.id && (
-                    <div className="dp-code" style={{ marginTop: 12, borderColor: 'var(--safe-emerald-accent)' }}>
+                    <div className="dp-code">
                       <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--safe-emerald)', marginBottom: 4 }}>
-                        Live Reply ({testResult.latencyMs}ms)
+                        Live Reply · {testResult.latencyMs}ms
                       </div>
                       {testResult.reply}
                     </div>
                   )}
-                </div>
+                </section>
               ))
             )}
 
             {overview.logs.length > 0 && (
-              <div>
-                <div className="dp-section-bar" style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink-secondary)', textTransform: 'uppercase' }}>
-                  Recent Activity
+              <section className="dp-card">
+                <div className="dp-group-label" style={{ marginBottom: 0 }}>Recent Activity</div>
+                <div className="dp-group">
+                  {overview.logs.slice(0, 15).map((l) => {
+                    const isOk = l.status === 'success';
+                    const isSkipped = l.status === 'skipped';
+                    return (
+                      <div key={l.id} className="dp-setting-row">
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13.5 }}>
+                            <span
+                              style={{
+                                fontWeight: 700,
+                                color: isOk ? 'var(--safe-emerald)' : isSkipped ? 'var(--ink-secondary)' : 'var(--danger-red)',
+                              }}
+                            >
+                              {isOk ? 'Replied' : isSkipped ? 'Skipped' : 'Failed'}
+                            </span>
+                            <span style={{ color: 'var(--ink-muted)' }}>·</span>
+                            <span style={{ color: 'var(--ink-secondary)' }}>@{l.requester_username || 'user'}</span>
+                          </div>
+                          {l.error_message && (
+                            <div style={{ fontSize: 12, color: isSkipped ? 'var(--ink-muted)' : 'var(--danger-red)', marginTop: 2 }}>
+                              {l.error_message}
+                            </div>
+                          )}
+                        </div>
+                        <span style={{ fontSize: 12, color: 'var(--ink-muted)', flexShrink: 0 }}>
+                          {l.latency_ms}ms · {new Date(l.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
-                {overview.logs.slice(0, 15).map((l) => (
-                  <div key={l.id} className="dp-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 13 }}>
-                    <div style={{ minWidth: 0 }}>
-                      <span style={{ fontWeight: 700, color: l.status === 'success' ? 'var(--safe-emerald)' : 'var(--danger-red)' }}>
-                        {l.status === 'success' ? 'Replied' : 'Failed'}
-                      </span>
-                      {' · '}
-                      <span style={{ color: 'var(--ink-secondary)' }}>@{l.requester_username || 'user'}</span>
-                      {l.error_message && (
-                        <div style={{ fontSize: 12, color: 'var(--danger-red)', marginTop: 2 }}>{l.error_message}</div>
-                      )}
-                    </div>
-                    <span style={{ fontSize: 12, color: 'var(--ink-muted)', flexShrink: 0 }}>
-                      {l.latency_ms}ms · {new Date(l.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  </div>
-                ))}
-              </div>
+              </section>
             )}
           </div>
         )}
 
         {/* ── TAB 2: OAUTH APPS ── */}
         {tab === 'apps' && (
-          <div>
+          <div className="dp-content">
             {revealedSecret && (
-              <div className="dp-row" style={{ background: 'var(--safe-emerald-bg)' }}>
-                <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--safe-emerald)', marginBottom: 6 }}>
+              <div className="dp-card" style={{ background: 'var(--safe-emerald-bg)' }}>
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--safe-emerald)' }}>
                   {revealedSecret.label} — copy now (shown once)
                 </div>
                 <div className="dp-code" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -672,11 +781,13 @@ export default function App() {
             )}
 
             {overview.apps.length === 0 ? (
-              <div style={{ padding: '48px 20px', textAlign: 'center' }}>
-                <KeyRound size={32} style={{ color: 'var(--ink-muted)', marginBottom: 10 }} />
-                <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>No OAuth apps yet</div>
-                <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', marginBottom: 18 }}>
-                  Create an app to enable Sign in with Boo and generate API tokens.
+              <div className="dp-card" style={{ padding: '44px 20px', alignItems: 'center', textAlign: 'center' }}>
+                <KeyRound size={32} style={{ color: 'var(--ink-muted)' }} />
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 4 }}>No OAuth apps yet</div>
+                  <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', maxWidth: 340 }}>
+                    Create an app to enable Sign in with Boo and generate API access tokens.
+                  </div>
                 </div>
                 <button type="button" className="dp-btn dp-btn-emerald" onClick={() => setAppModalOpen(true)}>
                   <Plus size={15} /> New App
@@ -684,10 +795,10 @@ export default function App() {
               </div>
             ) : (
               overview.apps.map((app) => (
-                <div key={app.id} className="dp-row">
+                <section key={app.id} className="dp-card">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 800, fontSize: 15 }}>{app.name}</div>
+                      <div style={{ fontWeight: 800, fontSize: 15.5 }}>{app.name}</div>
                       <div style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 2 }}>
                         {app.description || app.website_url || 'Boo OAuth 2.0 Application'}
                       </div>
@@ -703,17 +814,17 @@ export default function App() {
                     </button>
                   </div>
 
-                  <div className="dp-code" style={{ marginTop: 10 }}>
+                  <div className="dp-code">
                     <div><strong>client_id:</strong> {app.client_id}</div>
                     <div><strong>redirect_uris:</strong> {app.redirect_uris.join(', ')}</div>
                     <div><strong>scopes:</strong> {app.scopes}</div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <button type="button" className="dp-btn dp-btn-emerald" style={{ height: 32, fontSize: 12.5 }} onClick={() => void handleGeneratePersonalToken(app)}>
                       Generate Access Token
                     </button>
-                    <button type="button" className="dp-btn dp-btn-outline" style={{ height: 32, fontSize: 12.5 }} onClick={() => void handleRotateSecret(app)}>
+                    <button type="button" className="dp-btn dp-btn-tonal" style={{ height: 32, fontSize: 12.5 }} onClick={() => void handleRotateSecret(app)}>
                       Rotate Secret
                     </button>
                     <button
@@ -725,7 +836,7 @@ export default function App() {
                       <Copy size={13} /> Copy Client ID
                     </button>
                   </div>
-                </div>
+                </section>
               ))
             )}
           </div>
@@ -733,11 +844,12 @@ export default function App() {
 
         {/* ── TAB 3: API & DOCS ── */}
         {tab === 'docs' && (
-          <div>
-            <div className="dp-row" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ fontWeight: 800, fontSize: 15 }}>API Playground</div>
+          <div className="dp-content">
+            <section className="dp-card">
+              <div style={{ fontWeight: 800, fontSize: 15.5 }}>API Playground</div>
               <input
                 className="dp-input"
+                style={{ background: 'var(--bg-canvas)' }}
                 placeholder="Bearer Access Token (boo_at_...)"
                 value={playgroundToken}
                 onChange={(e) => setPlaygroundToken(e.target.value)}
@@ -745,7 +857,7 @@ export default function App() {
               <div style={{ display: 'flex', gap: 8 }}>
                 <select
                   className="dp-select"
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, background: 'var(--bg-canvas)' }}
                   value={playgroundEndpoint}
                   onChange={(e) => setPlaygroundEndpoint(e.target.value)}
                 >
@@ -758,10 +870,10 @@ export default function App() {
                 </button>
               </div>
               {playgroundOutput && <pre className="dp-code" style={{ margin: 0 }}>{playgroundOutput}</pre>}
-            </div>
+            </section>
 
-            <div className="dp-row" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ fontWeight: 800, fontSize: 15 }}>Sign in with Boo (OAuth 2.0 + PKCE)</div>
+            <section className="dp-card">
+              <div style={{ fontWeight: 800, fontSize: 15.5 }}>Sign in with Boo (OAuth 2.0 + PKCE)</div>
               <div className="dp-code">
 {`GET https://booapp-gamma.vercel.app/oauth/authorize
   ?client_id=YOUR_CLIENT_ID
@@ -791,7 +903,7 @@ POST   ${getApiBase()}/api/v1/posts
 DELETE ${getApiBase()}/api/v1/posts/:id
 POST   ${getApiBase()}/api/v1/comments`}
               </div>
-            </div>
+            </section>
           </div>
         )}
       </main>
@@ -816,8 +928,9 @@ POST   ${getApiBase()}/api/v1/comments`}
       {agentModalOpen && (
         <div className="dp-modal-backdrop" onClick={() => setAgentModalOpen(false)}>
           <form className="dp-modal-sheet" onClick={(e) => e.stopPropagation()} onSubmit={handleSaveAgent}>
+            <div className="dp-sheet-handle" />
             <div className="dp-modal-head">
-              <span style={{ fontWeight: 800, fontSize: 16 }}>
+              <span style={{ fontWeight: 800, fontSize: 17 }}>
                 {editingAgent ? `Edit @${editingAgent.bot_username}` : 'Connect AI to Account'}
               </span>
               <button type="button" className="dp-icon-btn" onClick={() => setAgentModalOpen(false)}>
@@ -827,19 +940,17 @@ POST   ${getApiBase()}/api/v1/comments`}
             <div className="dp-modal-body">
               {!editingAgent && (
                 <>
-                  <div style={{ display: 'flex', gap: 8 }}>
+                  <div className="dp-segmented">
                     <button
                       type="button"
-                      className={`dp-btn ${targetMode === 'self' ? 'dp-btn-primary' : 'dp-btn-outline'}`}
-                      style={{ flex: 1 }}
+                      className={`dp-seg-btn ${targetMode === 'self' ? 'active' : ''}`}
                       onClick={() => setTargetMode('self')}
                     >
                       @{user.username}
                     </button>
                     <button
                       type="button"
-                      className={`dp-btn ${targetMode === 'other' ? 'dp-btn-primary' : 'dp-btn-outline'}`}
-                      style={{ flex: 1 }}
+                      className={`dp-seg-btn ${targetMode === 'other' ? 'active' : ''}`}
                       onClick={() => setTargetMode('other')}
                     >
                       Another Account
@@ -862,10 +973,22 @@ POST   ${getApiBase()}/api/v1/comments`}
 
               <div className="dp-field">
                 <label className="dp-label">Connection Mode</label>
-                <select className="dp-select" value={agentMode} onChange={(e) => setAgentMode(e.target.value as 'llm' | 'webhook')}>
-                  <option value="llm">AI Provider / Custom Endpoint</option>
-                  <option value="webhook">Webhook URL</option>
-                </select>
+                <div className="dp-segmented">
+                  <button
+                    type="button"
+                    className={`dp-seg-btn ${agentMode === 'llm' ? 'active' : ''}`}
+                    onClick={() => setAgentMode('llm')}
+                  >
+                    AI Provider
+                  </button>
+                  <button
+                    type="button"
+                    className={`dp-seg-btn ${agentMode === 'webhook' ? 'active' : ''}`}
+                    onClick={() => setAgentMode('webhook')}
+                  >
+                    Webhook URL
+                  </button>
+                </div>
               </div>
 
               {agentMode === 'llm' ? (
@@ -916,7 +1039,17 @@ POST   ${getApiBase()}/api/v1/comments`}
                     />
                   </div>
                   <div className="dp-field">
-                    <label className="dp-label">System Prompt</label>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <label className="dp-label">System Prompt</label>
+                      <button
+                        type="button"
+                        className="dp-btn dp-btn-ghost"
+                        style={{ height: 24, padding: '0 8px', fontSize: 11.5, color: 'var(--safe-emerald)' }}
+                        onClick={() => setSystemPrompt(RECOMMENDED_BOO_PROMPT)}
+                      >
+                        <Sparkles size={12} /> Use Recommended
+                      </button>
+                    </div>
                     <textarea className="dp-textarea" rows={3} value={systemPrompt} onChange={(e) => setSystemPrompt(e.target.value)} />
                   </div>
                 </>
@@ -927,24 +1060,49 @@ POST   ${getApiBase()}/api/v1/comments`}
                 </div>
               )}
 
-              {!editingAgent && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 4 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13.5 }}>
-                    <span>Reply in posts</span>
-                    <Switch checked={replyInPosts} label="Reply in posts" onChange={setReplyInPosts} />
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13.5 }}>
-                    <span>Reply in comments &amp; replies</span>
-                    <Switch checked={replyInComments} label="Reply in comments" onChange={setReplyInComments} />
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13.5 }}>
-                    <span>Access public Boo posts &amp; data</span>
-                    <Switch checked={allowBooContext} label="Access public Boo data" onChange={setAllowBooContext} />
-                  </div>
+              <div>
+                <div className="dp-group-label">Response Triggers &amp; Context</div>
+                <div className="dp-group" style={{ background: 'var(--bg-subtle)' }}>
+                  <SettingRow
+                    title="Posts & @Mentions"
+                    desc="Reply when @mentioned in feed posts"
+                    checked={replyInPosts}
+                    onChange={setReplyInPosts}
+                  />
+                  <SettingRow
+                    title="Comments & Replies"
+                    desc="Reply inside comment threads"
+                    checked={replyInComments}
+                    onChange={setReplyInComments}
+                  />
+                  <SettingRow
+                    title="Collab Posts"
+                    desc="Respond on collaboration posts"
+                    checked={replyInCollabs}
+                    onChange={setReplyInCollabs}
+                  />
+                  <SettingRow
+                    title="Quote Posts & Comments"
+                    desc="Reply when users quote this AI"
+                    checked={replyInQuotes}
+                    onChange={setReplyInQuotes}
+                  />
+                  <SettingRow
+                    title="Public Boo Data"
+                    desc="Access public Boo posts & profiles"
+                    checked={allowBooContext}
+                    onChange={setAllowBooContext}
+                  />
+                  <SettingRow
+                    title="Live Web & News"
+                    desc="Search real-time internet & news"
+                    checked={allowWebSearch}
+                    onChange={setAllowWebSearch}
+                  />
                 </div>
-              )}
+              </div>
 
-              <button type="submit" className="dp-btn dp-btn-emerald" disabled={savingAgent} style={{ height: 42, width: '100%' }}>
+              <button type="submit" className="dp-btn dp-btn-emerald" disabled={savingAgent} style={{ height: 44, width: '100%' }}>
                 {savingAgent ? 'Saving…' : editingAgent ? 'Save Changes' : 'Connect AI'}
               </button>
             </div>
@@ -956,8 +1114,9 @@ POST   ${getApiBase()}/api/v1/comments`}
       {appModalOpen && (
         <div className="dp-modal-backdrop" onClick={() => setAppModalOpen(false)}>
           <form className="dp-modal-sheet" onClick={(e) => e.stopPropagation()} onSubmit={handleCreateApp}>
+            <div className="dp-sheet-handle" />
             <div className="dp-modal-head">
-              <span style={{ fontWeight: 800, fontSize: 16 }}>New OAuth App</span>
+              <span style={{ fontWeight: 800, fontSize: 17 }}>New OAuth App</span>
               <button type="button" className="dp-icon-btn" onClick={() => setAppModalOpen(false)}>
                 <X size={18} />
               </button>
@@ -983,7 +1142,7 @@ POST   ${getApiBase()}/api/v1/comments`}
                 <label className="dp-label">Scopes</label>
                 <input className="dp-input" value={appScopes} onChange={(e) => setAppScopes(e.target.value)} />
               </div>
-              <button type="submit" className="dp-btn dp-btn-emerald" style={{ height: 42, width: '100%' }}>
+              <button type="submit" className="dp-btn dp-btn-emerald" style={{ height: 44, width: '100%' }}>
                 Create App
               </button>
             </div>

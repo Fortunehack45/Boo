@@ -24,9 +24,35 @@ function safeParseJsonArray(raw) {
   }
 }
 
+let aiAgentColumnsEnsured = false;
+async function ensureAiAgentColumns(db) {
+  if (aiAgentColumnsEnsured) return;
+  try {
+    await db.get('SELECT reply_in_collabs, reply_in_quotes, allow_web_search FROM ai_agents LIMIT 1');
+    aiAgentColumnsEnsured = true;
+    return;
+  } catch {
+    // Attempt idempotent column additions on SQLite & Postgres
+  }
+  const alters = [
+    'ALTER TABLE ai_agents ADD COLUMN reply_in_collabs INTEGER NOT NULL DEFAULT 1',
+    'ALTER TABLE ai_agents ADD COLUMN reply_in_quotes INTEGER NOT NULL DEFAULT 1',
+    'ALTER TABLE ai_agents ADD COLUMN allow_web_search INTEGER NOT NULL DEFAULT 1',
+  ];
+  for (const sql of alters) {
+    try {
+      await db.run(sql);
+    } catch {
+      // ignore if column already exists
+    }
+  }
+  aiAgentColumnsEnsured = true;
+}
+
 export function registerDeveloperRoutes(app, db, { requireAuth }) {
   // ── Developer Portal: Overview ──────────────────────────────────────────────
   app.get('/api/developer/overview', requireAuth, async (req, res) => {
+    await ensureAiAgentColumns(db);
     const apps = await db.all(
       `SELECT id, name, description, website_url, client_id, redirect_uris, scopes, webhook_url, webhook_secret, is_active, created_at
        FROM developer_apps
@@ -38,7 +64,8 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
     const agents = await db.all(
       `SELECT a.id, a.app_id, a.bot_user_id, a.mode, a.provider, a.model, a.api_base_url,
               a.api_key_encrypted, a.system_prompt, a.webhook_url, a.is_active,
-              a.reply_in_posts, a.reply_in_comments, a.allow_boo_context, a.created_at,
+              a.reply_in_posts, a.reply_in_comments, a.reply_in_collabs, a.reply_in_quotes,
+              a.allow_boo_context, a.allow_web_search, a.created_at,
               u.username as bot_username, u.display_alias as bot_alias, u.avatar_url as bot_avatar
        FROM ai_agents a
        JOIN users u ON u.id = a.bot_user_id
@@ -87,7 +114,10 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
         is_active: Boolean(a.is_active),
         reply_in_posts: Boolean(a.reply_in_posts),
         reply_in_comments: Boolean(a.reply_in_comments),
+        reply_in_collabs: a.reply_in_collabs === undefined ? true : Boolean(a.reply_in_collabs),
+        reply_in_quotes: a.reply_in_quotes === undefined ? true : Boolean(a.reply_in_quotes),
         allow_boo_context: Boolean(a.allow_boo_context),
+        allow_web_search: a.allow_web_search === undefined ? true : Boolean(a.allow_web_search),
         created_at: a.created_at,
       })),
       logs,
@@ -232,6 +262,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
 
   // ── Developer Portal: Connect Boo Account to AI Agent ───────────────────────
   app.post('/api/developer/ai-agents', requireAuth, async (req, res) => {
+    await ensureAiAgentColumns(db);
     const schema = z.object({
       appId: z.string().trim().optional().nullable(),
       targetUsername: z.string().trim().optional().default(''),
@@ -245,7 +276,10 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       webhookUrl: z.string().trim().max(300).optional().default(''),
       replyInPosts: z.boolean().optional().default(true),
       replyInComments: z.boolean().optional().default(true),
+      replyInCollabs: z.boolean().optional().default(true),
+      replyInQuotes: z.boolean().optional().default(true),
       allowBooContext: z.boolean().optional().default(false),
+      allowWebSearch: z.boolean().optional().default(true),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -298,8 +332,8 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
 
     await db.run(
       `INSERT INTO ai_agents
-       (id, app_id, bot_user_id, owner_id, mode, provider, model, api_base_url, api_key_encrypted, system_prompt, webhook_url, is_active, reply_in_posts, reply_in_comments, allow_boo_context, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+       (id, app_id, bot_user_id, owner_id, mode, provider, model, api_base_url, api_key_encrypted, system_prompt, webhook_url, is_active, reply_in_posts, reply_in_comments, reply_in_collabs, reply_in_quotes, allow_boo_context, allow_web_search, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       d.appId || null,
       botUserId,
@@ -313,7 +347,10 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       d.webhookUrl,
       d.replyInPosts ? 1 : 0,
       d.replyInComments ? 1 : 0,
+      d.replyInCollabs ? 1 : 0,
+      d.replyInQuotes ? 1 : 0,
       d.allowBooContext ? 1 : 0,
+      d.allowWebSearch ? 1 : 0,
       now
     );
 
@@ -323,6 +360,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
   });
 
   app.patch('/api/developer/ai-agents/:id', requireAuth, async (req, res) => {
+    await ensureAiAgentColumns(db);
     const existing = await db.get('SELECT * FROM ai_agents WHERE id = ?', req.params.id);
     if (!existing) return res.status(404).json({ error: 'AI agent not found' });
     if (existing.owner_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
@@ -338,7 +376,10 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       isActive: z.boolean().optional(),
       replyInPosts: z.boolean().optional(),
       replyInComments: z.boolean().optional(),
+      replyInCollabs: z.boolean().optional(),
+      replyInQuotes: z.boolean().optional(),
       allowBooContext: z.boolean().optional(),
+      allowWebSearch: z.boolean().optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid AI agent update' });
@@ -354,7 +395,10 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
     if (d.isActive !== undefined) await db.run('UPDATE ai_agents SET is_active = ? WHERE id = ?', d.isActive ? 1 : 0, existing.id);
     if (d.replyInPosts !== undefined) await db.run('UPDATE ai_agents SET reply_in_posts = ? WHERE id = ?', d.replyInPosts ? 1 : 0, existing.id);
     if (d.replyInComments !== undefined) await db.run('UPDATE ai_agents SET reply_in_comments = ? WHERE id = ?', d.replyInComments ? 1 : 0, existing.id);
+    if (d.replyInCollabs !== undefined) await db.run('UPDATE ai_agents SET reply_in_collabs = ? WHERE id = ?', d.replyInCollabs ? 1 : 0, existing.id);
+    if (d.replyInQuotes !== undefined) await db.run('UPDATE ai_agents SET reply_in_quotes = ? WHERE id = ?', d.replyInQuotes ? 1 : 0, existing.id);
     if (d.allowBooContext !== undefined) await db.run('UPDATE ai_agents SET allow_boo_context = ? WHERE id = ?', d.allowBooContext ? 1 : 0, existing.id);
+    if (d.allowWebSearch !== undefined) await db.run('UPDATE ai_agents SET allow_web_search = ? WHERE id = ?', d.allowWebSearch ? 1 : 0, existing.id);
 
     res.json({ ok: true });
   });
