@@ -195,8 +195,8 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
-### 2026-12-09 — Developer Console Redesign & Granular AI Feature Toggles
-- **Commit:** *(pending commit)*
+### 2026-12-09 — Developer Console Redesign & Granular AI Feature Toggles (`01338bb`)
+- **Commit:** [`01338bb`](https://github.com/Fortunehack45/OS/commit/01338bb)
 - **What:** Added granular per-agent feature toggles (`reply_in_collabs`, `reply_in_quotes`, `allow_web_search` alongside `is_active`, `reply_in_posts`, `reply_in_comments`, `allow_boo_context`) in `ai_agents` (`schema.sql`, `database.js`, `developer.js`, `aiAgentService.js`, `developer-portal/src/api.ts`) and redesigned `developer-portal/src/App.tsx` + `index.css` using Boo's native tonal surfaces (`--bg-subtle` / `--bg-canvas`), grouped iOS-style setting rows, segmented controls, and dark/light mode tokens.
 - **Why:** Developers needed on/off switches for every AI behavior (especially replying to collab posts, quote posts/comments, and live web/news search) without an AI-ish, cluttered UI.
 - **How:** Added `ensureAiAgentColumns()` in `server/routes/developer.js` for idempotent SQLite/Postgres column migration, enforced all 7 flags in `processAiMentions()` (`server/services/aiAgentService.js`), and rebuilt the Developer Console cards & bottom-sheet modals in `developer-portal/src/App.tsx`.
