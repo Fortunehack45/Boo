@@ -34,7 +34,7 @@
 
 ## 6. Living Developer Documentation (Mandatory)
 - **Whenever a new feature, architectural change, or major fix is implemented, ALWAYS update [`DEVELOPER_GUIDE.md`](./DEVELOPER_GUIDE.md)** (under the **Feature & Architecture Decision Log** and any affected subsystem sections) with:
-  - **Commit code (hash)** once committed (record it right after committing or in the next docs update),
+  - **Commit code (hash)** — **NEVER leave `*(pending commit)*` after saving to GitHub.** Immediately after committing/pushing a feature or fix, update [`DEVELOPER_GUIDE.md`](./DEVELOPER_GUIDE.md) with the actual commit hash (and push that docs-only update without triggering the APK workflow per Rule 5),
   - **What** was implemented,
   - **Why** it was implemented (problem solved & design rationale), and
   - **How** it works (key files, endpoints, database tables, and gotchas).

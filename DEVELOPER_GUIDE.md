@@ -195,18 +195,18 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
-### 2026-12-08 — Fix `$BTC` / Crypto Cashtag ETF Collisions & Add Groq AI Provider Support
-- **Commit:** *(pending commit)*
+### 2026-12-08 — Fix `$BTC` / Crypto Cashtag ETF Collisions & Add Groq AI Provider Support (`c8edff2` / `9018b2a`)
+- **Commits:** [`c8edff2`](https://github.com/Fortunehack45/OS/commit/c8edff2), [`9018b2a`](https://github.com/Fortunehack45/OS/commit/9018b2a)
 - **What:**
   1. Fixed `/api/markets/quote/:symbol` and `/api/markets/search` in `server/routes/markets.js` so native cryptocurrencies (`$BTC`, `$ETH`, `$SOL`, etc.) resolve to the real cryptocurrency instead of US ETF/trust ticker collisions (e.g., Grayscale Bitcoin Mini Trust `BTC` at `$20.98`).
-  2. Added **Groq** (`provider: 'groq'`, `https://api.groq.com/openai/v1/chat/completions`, default `openai/gpt-oss-120b`, `max_tokens: 1024`, also supporting `qwen/qwen3.8-27b` and `openai/gpt-oss-20b`) across `server/services/aiAgentService.js`, `server/routes/developer.js`, `developer-portal/src/api.ts`, and `developer-portal/src/App.tsx`.
+  2. Added **Groq** (`provider: 'groq'`, `https://api.groq.com/openai/v1/chat/completions`, default `openai/gpt-oss-120b`, `max_tokens: 1024`, also supporting `qwen/qwen3.8-27b` and `openai/gpt-oss-20b`) across `server/services/aiAgentService.js`, `server/routes/developer.js`, `developer-portal/src/api.ts`, and `developer-portal/src/App.tsx`, with automatic fallback for legacy `llama-3.3-70b-versatile`.
 - **Why:**
   1. CoinGecko's unauthenticated search/markets endpoints frequently rate-limit (`429`), causing `/api/markets/quote/BTC` to fall back to Yahoo Finance `BTC` (Grayscale Bitcoin Mini Trust ETF) instead of `BTC-USD`.
-  2. Developers wanted native Groq Cloud support alongside OpenAI, Gemini, Claude, DeepSeek, and xAI Grok.
+  2. Developers wanted native Groq Cloud support alongside OpenAI, Gemini, Claude, DeepSeek, and xAI Grok; Groq deprecated `llama-3.3-70b-versatile` in favor of `openai/gpt-oss-120b` / `qwen/qwen3.8-27b`.
 - **How:** Added parallel Yahoo Finance `${symbol}-USD` (`CRYPTOCURRENCY`) probing, `normalizeYahooCrypto()` normalization, crypto-over-ETF priority sorting in `markets.js`, and wired `'groq'` into backend Zod schemas, `aiAgentService.js`, and Developer Portal UI.
 
-### 2026-12-08 — Borderless Monochrome Android Notification Icon (`ic_stat_boo.xml`)
-- **Commit:** *(pending commit)*
+### 2026-12-08 — Borderless Monochrome Android Notification Icon (`ic_stat_boo.xml`) (`c8edff2`)
+- **Commit:** [`c8edff2`](https://github.com/Fortunehack45/OS/commit/c8edff2)
 - **What:** Created transparent-background monochrome vector drawable `client/android/app/src/main/res/drawable/ic_stat_boo.xml` and updated `BooNotificationJobService.java`, `MainActivity.java`, and `BooNotificationActionReceiver.java` to use `R.drawable.ic_stat_boo` with `#13B882` accent tint instead of `getApplicationInfo().icon`.
 - **Why:** Passing the adaptive `@mipmap/ic_launcher` icon to `NotificationCompat.Builder.setSmallIcon()` caused Android/HyperOS notification cards to wrap the white launcher square inside a dark/black bordered frame. Using a proper transparent monochrome notification vector makes the notification icon clean and borderless.
 - **How:** Scaled the Boo SVG glyph into a `24dp x 24dp` `#FFFFFF` vector (`ic_stat_boo.xml`) and replaced all three `setSmallIcon(...)` calls.
