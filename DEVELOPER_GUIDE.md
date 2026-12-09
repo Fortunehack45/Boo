@@ -195,8 +195,8 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
-### 2026-12-08 — Decouple `collab_invites` Enrichment from `/api/notifications`
-- **Commit:** *(pending commit)*
+### 2026-12-08 — Decouple `collab_invites` Enrichment from `/api/notifications` (`c7e257e`)
+- **Commit:** [`c7e257e`](https://github.com/Fortunehack45/OS/commit/c7e257e)
 - **What:** Replaced the `LEFT JOIN collab_invites` / `post_drafts` inside the main `GET /api/notifications` query in `server/routes/social.js` with a separate `.catch(() => [])` enrichment pass after fetching `notifications`.
 - **Why:** Ensures core notifications always load reliably even if enrichment tables/columns are missing or mid-migration.
 - **How:** Fetch base `notifications` + `users` rows first, then enrich `type === 'COLLAB'` rows via separate parallel queries with `.catch(() => [])`.
