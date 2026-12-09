@@ -312,16 +312,77 @@ export function extractRequestGeoHints(req) {
       return s;
     }
   };
+  const rawLat = Number(h['x-boo-approx-lat']);
+  const rawLng = Number(h['x-boo-approx-lng']);
+  const approxLat = Number.isFinite(rawLat) && rawLat >= -90 && rawLat <= 90 ? Number(rawLat.toFixed(2)) : null;
+  const approxLng = Number.isFinite(rawLng) && rawLng >= -180 && rawLng <= 180 ? Number(rawLng.toFixed(2)) : null;
   const city = decodeHdr(h['x-vercel-ip-city'] || h['cf-ipcity']);
   const region = decodeHdr(h['x-vercel-ip-country-region'] || h['cf-region']);
   const country = decodeHdr(h['x-vercel-ip-country'] || h['cf-ipcountry']);
   const ip = extractClientIp(req);
-  return { city, region, country, ip };
+  return { approxLat, approxLng, city, region, country, ip };
 }
 
 export async function resolveApproxLocation(geoHints) {
   if (!geoHints) return null;
-  let { city, region, country, ip } = geoHints;
+  let { approxLat, approxLng, city, region, country, ip } = geoHints;
+
+  // Priority 1: Coarse device coordinates (~1km box) reverse-geocoded to city/state/country (avoids mobile ISP IP routing to wrong cities)
+  if (approxLat !== null && approxLng !== null) {
+    const coordKey = `${approxLat},${approxLng}`;
+    const cachedCoord = geoIpCache.get(coordKey);
+    if (cachedCoord && Date.now() - cachedCoord.ts < 30 * 60_000) {
+      return cachedCoord.label;
+    }
+    try {
+      const revResp = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(approxLat)}&lon=${encodeURIComponent(approxLng)}&zoom=10&addressdetails=1&accept-language=en`,
+        {
+          signal: AbortSignal.timeout(2000),
+          headers: { 'User-Agent': 'BooSocial/1.0 (+https://boo.ng)', Accept: 'application/json' },
+        }
+      );
+      if (revResp.ok) {
+        const revData = await revResp.json().catch(() => null);
+        const addr = revData?.address || {};
+        const revCity = addr.city || addr.town || addr.village || addr.municipality || addr.county || '';
+        const revState = addr.state && addr.state !== revCity ? addr.state : '';
+        const revCountry = addr.country && addr.country !== revCity && addr.country !== revState ? addr.country : '';
+        const coordLabel = [revCity, revState, revCountry].filter(Boolean).join(', ').trim();
+        if (coordLabel) {
+          geoIpCache.set(coordKey, { ts: Date.now(), label: coordLabel });
+          return coordLabel;
+        }
+      }
+    } catch {
+      // Fall through to Photon reverse / IP geolocation
+    }
+    try {
+      const phResp = await fetch(
+        `https://photon.komoot.io/reverse?lat=${encodeURIComponent(approxLat)}&lon=${encodeURIComponent(approxLng)}&lang=en`,
+        {
+          signal: AbortSignal.timeout(1800),
+          headers: { Accept: 'application/json' },
+        }
+      );
+      if (phResp.ok) {
+        const phData = await phResp.json().catch(() => null);
+        const props = phData?.features?.[0]?.properties || {};
+        const revCity = props.city || props.town || props.village || props.county || props.name || '';
+        const revState = props.state && props.state !== revCity ? props.state : '';
+        const revCountry = props.country && props.country !== revCity && props.country !== revState ? props.country : '';
+        const coordLabel = [revCity, revState, revCountry].filter(Boolean).join(', ').trim();
+        if (coordLabel) {
+          geoIpCache.set(coordKey, { ts: Date.now(), label: coordLabel });
+          return coordLabel;
+        }
+      }
+    } catch {
+      // Fall through to IP/edge geolocation
+    }
+  }
+
+  // Priority 2: Edge / IP geolocation fallback
   if (!city && ip && !isPrivateOrLocalIp(ip)) {
     const cached = geoIpCache.get(ip);
     if (cached && Date.now() - cached.ts < 30 * 60_000) {

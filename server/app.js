@@ -173,6 +173,8 @@ export function createApp(db, options = {}) {
         'X-Boo-Platform',
         'X-Boo-App-Version',
         'X-Boo-Anon-Id',
+        'X-Boo-Approx-Lat',
+        'X-Boo-Approx-Lng',
         'X-Test-Rate-Limit',
       ],
       exposedHeaders: ['X-Refresh-Token', 'ETag', 'X-Request-Id'],

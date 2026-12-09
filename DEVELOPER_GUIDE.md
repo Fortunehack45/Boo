@@ -195,6 +195,11 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-09 — Coarse Device Geolocation Priority for Accurate AI Approximate Location *(pending commit)*
+- **What:** Added coarse device coordinate caching (`lat.toFixed(2)`, `lng.toFixed(2)` — ~1 km city-level box, never exact coordinates) in `client/src/api.ts`, sent via `X-Boo-Approx-Lat` / `X-Boo-Approx-Lng` on post/comment creation, allowed in `server/app.js` CORS, and prioritized in `resolveApproxLocation()` (`server/services/aiAgentService.js`) using Nominatim/Photon reverse-geocoding (`zoom=10`) before falling back to IP/edge geolocation.
+- **Why:** Mobile ISPs (e.g., MTN/Airtel/Glo in Nigeria) route IP traffic through regional gateways (such as Ibadan or Lagos), causing IP-only geolocation to misreport a user in Ilesa, Osun as being in Ibadan.
+- **How:** Updated `client/src/api.ts`, `server/app.js`, and `server/services/aiAgentService.js`.
+
 ### 2026-12-09 — AI Approximate Request Location Toggle, Built-In Dropdowns, Solid Developer Navbar & Rule 0 (`a59caed`)
 - **Commit:** [`a59caed`](https://github.com/Fortunehack45/OS/commit/a59caed)
 - **What:**

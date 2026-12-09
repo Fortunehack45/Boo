@@ -1719,6 +1719,68 @@ export class ApiError extends Error {
   }
 }
 
+const APPROX_COORDS_KEY = 'boo_approx_coords_v1';
+let approxCoordsPromise: Promise<void> | null = null;
+
+function saveApproxCoords(lat: number, lng: number) {
+  try {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    localStorage.setItem(
+      APPROX_COORDS_KEY,
+      JSON.stringify({ lat: Number(lat.toFixed(2)), lng: Number(lng.toFixed(2)), ts: Date.now() })
+    );
+  } catch {
+    // ignore
+  }
+}
+
+function getCachedApproxCoords(): { lat: number; lng: number } | null {
+  try {
+    const raw = localStorage.getItem(APPROX_COORDS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      typeof parsed?.lat === 'number' &&
+      typeof parsed?.lng === 'number' &&
+      typeof parsed?.ts === 'number' &&
+      Date.now() - parsed.ts < 15 * 60_000
+    ) {
+      return { lat: parsed.lat, lng: parsed.lng };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function primeApproxDeviceCoords(forcePrompt = false): Promise<{ lat: number; lng: number } | null> {
+  const existing = getCachedApproxCoords();
+  if (existing) return existing;
+  if (typeof navigator === 'undefined' || !('geolocation' in navigator)) return null;
+
+  if (!forcePrompt && navigator.permissions?.query) {
+    try {
+      const perm = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
+      if (perm.state !== 'granted') return null;
+    } catch {
+      return null;
+    }
+  } else if (!forcePrompt) {
+    return null;
+  }
+
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        saveApproxCoords(pos.coords.latitude, pos.coords.longitude);
+        resolve(getCachedApproxCoords());
+      },
+      () => resolve(null),
+      { enableHighAccuracy: false, timeout: 2500, maximumAge: 600_000 }
+    );
+  });
+}
+
 export async function apiRequest<T>(
   path: string,
   options: { method?: string; body?: unknown; auth?: boolean; idempotencyKey?: string; _retried?: boolean } = {}
@@ -1731,6 +1793,20 @@ export async function apiRequest<T>(
   if (path.startsWith('/api/auth/')) {
     const store = await getNativeSecureStorage();
     headers['X-Boo-Platform'] = store ? 'android' : 'web';
+  }
+  if (method === 'POST' && (path === '/api/posts' || /^\/api\/posts\/[^/]+\/comments/.test(path))) {
+    let approx = getCachedApproxCoords();
+    if (!approx) {
+      approx = await primeApproxDeviceCoords(false).catch(() => null);
+    } else if (!approxCoordsPromise) {
+      approxCoordsPromise = primeApproxDeviceCoords(false).then(() => {}).finally(() => {
+        approxCoordsPromise = null;
+      });
+    }
+    if (approx) {
+      headers['X-Boo-Approx-Lat'] = String(approx.lat);
+      headers['X-Boo-Approx-Lng'] = String(approx.lng);
+    }
   }
   if (idempotencyKey) {
     headers['Idempotency-Key'] = idempotencyKey;
@@ -1780,6 +1856,7 @@ export function getRealDevicePosition(): Promise<{ lat: number; lng: number; acc
     }
 
     const onSuccess = (pos: GeolocationPosition) => {
+      saveApproxCoords(pos.coords.latitude, pos.coords.longitude);
       resolve({
         lat: Number(pos.coords.latitude.toFixed(6)),
         lng: Number(pos.coords.longitude.toFixed(6)),
