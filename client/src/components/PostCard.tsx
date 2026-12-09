@@ -1253,13 +1253,18 @@ export function PostCard({
               type="button"
               className="post-action-btn"
               aria-label="Views"
-              onClick={() => {
-                if (onOpenAnalytics) {
-                  onOpenAnalytics(targetId);
-                } else {
-                  window.dispatchEvent(new CustomEvent('boo:open-post-analytics', { detail: targetId }));
-                }
-              }}
+              style={!isMyPost ? { cursor: 'default' } : undefined}
+              onClick={
+                isMyPost
+                  ? () => {
+                      if (onOpenAnalytics) {
+                        onOpenAnalytics(targetId);
+                      } else {
+                        window.dispatchEvent(new CustomEvent('boo:open-post-analytics', { detail: targetId }));
+                      }
+                    }
+                  : undefined
+              }
             >
               <BarChart2 size={16} />
               <span>{formatCompactNumber(views)}</span>

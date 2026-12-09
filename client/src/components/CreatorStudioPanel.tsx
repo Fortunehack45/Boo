@@ -34,10 +34,12 @@ interface StudioData {
 }
 
 export function CreatorStudioPanel({
+  currentUserId,
   onBack,
   onOpenPost,
   onOpenAnalytics,
 }: {
+  currentUserId?: string;
   onBack: () => void;
   onOpenPost: (postId: string) => void;
   onOpenAnalytics: (postId: string) => void;
@@ -325,17 +327,19 @@ export function CreatorStudioPanel({
                       </span>
                       <span className="muted" style={{ fontSize: 12.5 }}>@{p.author_username}</span>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      style={{ height: 28, fontSize: 12, color: 'var(--safe-emerald)' }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenAnalytics(p.id);
-                      }}
-                    >
-                      <BarChart2 size={13} /> Analytics
-                    </button>
+                    {currentUserId && p.author_id === currentUserId && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ height: 28, fontSize: 12, color: 'var(--safe-emerald)' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenAnalytics(p.id);
+                        }}
+                      >
+                        <BarChart2 size={13} /> Analytics
+                      </button>
+                    )}
                   </div>
                   <div style={{ fontSize: 14, color: 'var(--ink-primary)', lineHeight: 1.4 }}>{p.content}</div>
                   <div className="muted" style={{ fontSize: 12.5, display: 'flex', gap: 14 }}>

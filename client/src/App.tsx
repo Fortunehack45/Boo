@@ -2430,6 +2430,7 @@ export default function App() {
           <>
             {tab === 'creator-studio' && (
               <CreatorStudioPanel
+                currentUserId={user.id}
                 onBack={() => setTab('home')}
                 onOpenPost={(pid) => openPost(pid)}
                 onOpenAnalytics={(pid) => setAnalyticsPostId(pid)}

@@ -1893,21 +1893,27 @@ export function PostDetailView({
               <span className="tabular">{formatFullTimestamp(post.created_at)}</span>
               {post.edited_at && <span>· Edited</span>}
               <span>·</span>
-              <button
-                type="button"
-                className="tabular"
-                onClick={() => onOpenAnalytics?.(post.id)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  padding: 0,
-                  color: 'inherit',
-                  font: 'inherit',
-                  cursor: onOpenAnalytics ? 'pointer' : 'default',
-                }}
-              >
-                <strong style={{ color: 'var(--ink-primary)' }}>{formatCompactNumber(post.views_count)}</strong> Views
-              </button>
+              {post.author_id === currentUser.id && onOpenAnalytics ? (
+                <button
+                  type="button"
+                  className="tabular"
+                  onClick={() => onOpenAnalytics(post.id)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    color: 'inherit',
+                    font: 'inherit',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <strong style={{ color: 'var(--ink-primary)' }}>{formatCompactNumber(post.views_count)}</strong> Views
+                </button>
+              ) : (
+                <span className="tabular">
+                  <strong style={{ color: 'var(--ink-primary)' }}>{formatCompactNumber(post.views_count)}</strong> Views
+                </span>
+              )}
               {post.location_tag && (
                 <>
                   <span>·</span>

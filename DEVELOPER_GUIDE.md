@@ -195,6 +195,12 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-09 — Restrict Post Analytics to Post Author Only
+- **Commit:** *(pending commit)*
+- **What:** Restricted `GET /api/posts/:id/analytics` (`server/routes/social.js`) to return `403` for non-authors, and made the `Views` button/count in `PostCard.tsx`, `PostDetailView.tsx`, and `CreatorStudioPanel.tsx` non-interactive on other users' posts.
+- **Why:** Post Analytics (`Post activity`) should only be accessible to the post's author, matching X's privacy model.
+- **How:** Added `row.author_id !== req.user.id` check in `social.js` and `isMyPost` / `author_id === currentUser.id` guards in `PostCard.tsx`, `PostDetailView.tsx`, and `CreatorStudioPanel.tsx`.
+
 ### 2026-12-09 — Fix Creator Studio Header Gap & Centering, Analytics Coming Soon & Post Analytics Fallback (`db6917d`)
 - **Commit:** [`db6917d`](https://github.com/Fortunehack45/OS/commit/db6917d)
 - **What:**
