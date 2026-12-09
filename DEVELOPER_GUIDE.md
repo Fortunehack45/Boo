@@ -195,6 +195,12 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-08 — Fix Horizontal Banner Cropping on Main Profile (`aspect-ratio: 3 / 1`)
+- **Commit:** *(pending commit)*
+- **What:** Changed `.profile-banner` in `client/src/index.css` from `height: calc(min(100vw, 580px) / 3 + var(--safe-top, 0px))` to `aspect-ratio: 3 / 1; width: 100%;`.
+- **Why:** Adding `+ var(--safe-top, 0px)` made `.profile-banner` taller than `3:1` on mobile (`~2.38:1`), causing `background-size: cover` to zoom in and crop the left and right edges (hiding corner text/watermarks that were visible in Edit Profile).
+- **How:** Using pure `aspect-ratio: 3 / 1` matches `Edit Profile` and `ImageEditorModal` (`1500 × 500`) 1:1 with zero horizontal cropping.
+
 ### 2026-12-08 — Match X (Twitter) 3:1 (`1500 × 500`) Profile Banner Dimensions (`5767cfe`)
 - **Commit:** [`5767cfe`](https://github.com/Fortunehack45/OS/commit/5767cfe)
 - **What:** Updated `.profile-banner` in `client/src/index.css` to `height: calc(min(100vw, 580px) / 3 + var(--safe-top, 0px))`, updated the Edit Profile banner preview in `ProfilePanel.tsx` to `aspectRatio: '3 / 1'`, and updated `ImageEditorModal.tsx` banner crop frame to `330 × 110` and export size to `1500 × 500` px.

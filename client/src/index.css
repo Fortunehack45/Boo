@@ -1239,8 +1239,7 @@ h1, h2, h3 {
 
 /* Profile Header */
 .profile-banner {
-  height: calc(min(100vw, 580px) / 3 + var(--safe-top, 0px));
-  min-height: calc(130px + var(--safe-top, 0px));
+  aspect-ratio: 3 / 1;
   width: 100%;
   position: relative;
 }
