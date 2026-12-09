@@ -195,8 +195,8 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
-### 2026-12-08 — Preserve Cashtag Compact (Rectangle) vs Chart (Square) Mode in Expanded Posts
-- **Commit:** *(pending commit)*
+### 2026-12-08 — Preserve Cashtag Compact (Rectangle) vs Chart (Square) Mode in Expanded Posts (`58edc68`)
+- **Commit:** [`58edc68`](https://github.com/Fortunehack45/OS/commit/58edc68)
 - **What:** Updated `PostDetailView.tsx` to pass `compact={mc?.mode !== 'chart'}` and `cardSurface={mc?.mode === 'chart'}` to `<CashtagInlineCard />`.
 - **Why:** Expanded post views were forcing the large square chart card even when the author posted the cashtag in its rectangular compact form (`mode !== 'chart'`).
 - **How:** Matched the `link_preview.mode` check already used in `PostCard.tsx` so expanded posts display the exact same compact rectangle or square chart selected by the author.
