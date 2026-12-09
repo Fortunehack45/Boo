@@ -3603,20 +3603,50 @@ export function registerSocialRoutes(app, db, requireAuth) {
       SELECT
         n.*,
         a.display_alias as actor_alias, a.username as actor_username,
-        a.avatar_url as actor_avatar, a.kyc_status as actor_kyc, a.org_verified as actor_org_verified,
-        ci.status as collab_invite_status,
-        pd.status as collab_draft_status,
-        pd.published_post_id as collab_published_post_id,
-        pd.content as collab_draft_content,
-        pd.scheduled_for as collab_draft_scheduled_for
+        a.avatar_url as actor_avatar, a.kyc_status as actor_kyc, a.org_verified as actor_org_verified
       FROM notifications n
       LEFT JOIN users a ON a.id = n.actor_id
-      LEFT JOIN collab_invites ci ON n.type = 'COLLAB' AND ci.draft_id = n.target_id AND ci.collaborator_id = n.user_id
-      LEFT JOIN post_drafts pd ON n.type = 'COLLAB' AND pd.id = n.target_id
       WHERE n.user_id = ?
       ORDER BY n.created_at DESC
       LIMIT 100
     `, req.user.id);
+
+    // Safely enrich COLLAB notifications with invite & draft status
+    const collabTargetIds = Array.from(
+      new Set(allItems.filter((n) => n.type === 'COLLAB' && n.target_id).map((n) => n.target_id))
+    );
+    if (collabTargetIds.length > 0) {
+      const phC = collabTargetIds.map(() => '?').join(',');
+      const [invRows, draftRows] = await Promise.all([
+        db
+          .all(
+            `SELECT draft_id, status FROM collab_invites WHERE collaborator_id = ? AND draft_id IN (${phC})`,
+            req.user.id,
+            ...collabTargetIds
+          )
+          .catch(() => []),
+        db
+          .all(
+            `SELECT id, status, published_post_id, content, scheduled_for FROM post_drafts WHERE id IN (${phC})`,
+            ...collabTargetIds
+          )
+          .catch(() => []),
+      ]);
+      const invMap = new Map(invRows.map((r) => [r.draft_id, r.status]));
+      const draftMap = new Map(draftRows.map((r) => [r.id, r]));
+      for (const n of allItems) {
+        if (n.type === 'COLLAB' && n.target_id) {
+          if (invMap.has(n.target_id)) n.collab_invite_status = invMap.get(n.target_id);
+          const d = draftMap.get(n.target_id);
+          if (d) {
+            n.collab_draft_status = d.status;
+            n.collab_published_post_id = d.published_post_id;
+            n.collab_draft_content = d.content;
+            n.collab_draft_scheduled_for = d.scheduled_for;
+          }
+        }
+      }
+    }
 
     const items = allItems.filter((i) => i.type !== 'MESSAGE').slice(0, 80);
     const messageAlerts = allItems.filter((i) => i.type === 'MESSAGE' && i.is_read === 0).slice(0, 15);
