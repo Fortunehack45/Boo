@@ -109,7 +109,7 @@ export interface AiAgent {
   bot_alias: string;
   bot_avatar?: string;
   mode: 'llm' | 'webhook';
-  provider: 'openai' | 'gemini' | 'anthropic' | 'deepseek' | 'xai' | 'custom';
+  provider: 'openai' | 'gemini' | 'anthropic' | 'deepseek' | 'xai' | 'groq' | 'custom';
   model: string;
   api_base_url: string;
   has_api_key: boolean;

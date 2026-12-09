@@ -25,7 +25,7 @@ import {
 } from './api';
 
 type TabKey = 'agents' | 'apps' | 'docs';
-type AiProvider = 'openai' | 'gemini' | 'anthropic' | 'deepseek' | 'xai' | 'custom';
+type AiProvider = 'openai' | 'gemini' | 'anthropic' | 'deepseek' | 'xai' | 'groq' | 'custom';
 
 const PROVIDER_DEFAULTS: Record<AiProvider, { label: string; defaultModel: string }> = {
   openai: { label: 'ChatGPT (OpenAI)', defaultModel: 'gpt-4o-mini' },
@@ -33,6 +33,7 @@ const PROVIDER_DEFAULTS: Record<AiProvider, { label: string; defaultModel: strin
   anthropic: { label: 'Claude (Anthropic)', defaultModel: 'claude-3-5-sonnet-latest' },
   deepseek: { label: 'DeepSeek', defaultModel: 'deepseek-chat' },
   xai: { label: 'Grok (xAI)', defaultModel: 'grok-2-latest' },
+  groq: { label: 'Groq (Llama / Mixtral)', defaultModel: 'llama-3.3-70b-versatile' },
   custom: { label: 'Custom AI Endpoint', defaultModel: 'custom-model' },
 };
 
@@ -521,7 +522,7 @@ export default function App() {
                 <Bot size={32} style={{ color: 'var(--ink-muted)', marginBottom: 10 }} />
                 <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>No AI accounts connected</div>
                 <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', marginBottom: 18 }}>
-                  Connect Gemini, Claude, DeepSeek, ChatGPT, Grok, or a custom endpoint to any Boo account you own.
+                  Connect Gemini, Claude, DeepSeek, ChatGPT, Grok, Groq, or a custom endpoint to any Boo account you own.
                 </div>
                 <button type="button" className="dp-btn dp-btn-emerald" onClick={openNewAgentModal}>
                   <Plus size={15} /> Connect AI Account

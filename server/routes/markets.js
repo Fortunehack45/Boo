@@ -137,7 +137,7 @@ async function fetchCryptoQuote(symbol, coinId, nameHint, range = '1D') {
     ? info.changePct
     : (firstPrice ? (change / firstPrice) * 100 : 0);
 
-  const out = {
+  const quote = {
     symbol: info.symbol || symbol,
     name: info.name || nameHint || symbol,
     assetType: 'crypto',
@@ -155,8 +155,26 @@ async function fetchCryptoQuote(symbol, coinId, nameHint, range = '1D') {
     range,
     series,
   };
-  setCache(cacheKey, out, 35_000);
-  return out;
+  if (quote.price > 0) {
+    setCache(cacheKey, quote, 35_000);
+    return quote;
+  }
+  return null;
+}
+
+function normalizeYahooCrypto(yfQuote, baseSymbol, image = null) {
+  if (!yfQuote || yfQuote.assetType !== 'crypto' || !(yfQuote.price > 0)) return null;
+  const cleanName = String(yfQuote.name || baseSymbol)
+    .replace(/\s+USD$/i, '')
+    .trim();
+  return {
+    ...yfQuote,
+    symbol: baseSymbol,
+    name: cleanName || baseSymbol,
+    assetType: 'crypto',
+    exchange: 'CRYPTO',
+    image: image || yfQuote.image || null,
+  };
 }
 
 async function fetchYahooFullQuote(symbol, range = '1D') {
@@ -277,9 +295,10 @@ export function registerMarketRoutes(app) {
         }
       }
     } else {
-      const [cgRes, yfRes] = await Promise.all([
+      const [cgRes, yfRes, yfCryptoDirect] = await Promise.all([
         fetchJson(`https://api.coingecko.com/api/v3/search?query=${encodeURIComponent(rawQ)}`, 4500).catch(() => null),
         fetchJson(`https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(rawQ)}&quotesCount=6&newsCount=0`, 4500).catch(() => null),
+        /^[A-Z0-9]{2,8}$/.test(rawQ) ? fetchYahooQuoteQuick(`${rawQ}-USD`) : Promise.resolve(null),
       ]);
 
       const cryptoCandidates = (cgRes?.coins || [])
@@ -318,6 +337,22 @@ export function registerMarketRoutes(app) {
         });
       }
 
+      if (yfCryptoDirect && yfCryptoDirect.type === 'crypto' && yfCryptoDirect.price > 0) {
+        const hasExactCrypto = items.some((it) => it.type === 'crypto' && it.symbol === rawQ && it.price != null);
+        if (!hasExactCrypto) {
+          items.unshift({
+            symbol: rawQ,
+            name: String(yfCryptoDirect.name || rawQ).replace(/\s+USD$/i, '').trim() || rawQ,
+            type: 'crypto',
+            exchange: 'CRYPTO',
+            price: yfCryptoDirect.price,
+            changePct: yfCryptoDirect.changePct,
+            sparkline: yfCryptoDirect.sparkline || [],
+            image: null,
+          });
+        }
+      }
+
       for (const sq of stockQuotes) {
         if (sq) {
           items.push({
@@ -348,7 +383,11 @@ export function registerMarketRoutes(app) {
           if (aExact !== bExact) return aExact - bExact;
           const aHasPrice = a.price != null ? 0 : 1;
           const bHasPrice = b.price != null ? 0 : 1;
-          return aHasPrice - bHasPrice;
+          if (aHasPrice !== bHasPrice) return aHasPrice - bHasPrice;
+          // When exact symbol collides between native crypto and an ETF/trust (e.g. BTC vs Grayscale BTC ETF), prefer crypto
+          const aTypeRank = a.type === 'crypto' ? 0 : a.type === 'stock' ? 1 : 2;
+          const bTypeRank = b.type === 'crypto' ? 0 : b.type === 'stock' ? 1 : 2;
+          return aTypeRank - bTypeRank;
         });
       }
       items = deduped;
@@ -359,7 +398,7 @@ export function registerMarketRoutes(app) {
     return res.json(payload);
   });
 
-  // 100% live API full quote + historical series for CashtagMarketModal
+  // 100% live API full quote + historical series for CashtagMarketModal & CashtagInlineCard
   app.get('/api/markets/quote/:symbol', async (req, res) => {
     const symbol = String(req.params.symbol || '').trim().replace(/^\$/, '').toUpperCase();
     const range = String(req.query.range || '1D').toUpperCase();
@@ -371,11 +410,22 @@ export function registerMarketRoutes(app) {
     }
 
     try {
+      if (reqType === 'stock' || reqType === 'etf') {
+        const stockQuote = await fetchYahooFullQuote(symbol, range);
+        if (stockQuote) return res.json(stockQuote);
+        return res.status(404).json({ error: `Market data not found for $${symbol}` });
+      }
+
       if (reqType === 'crypto' || reqCoinId) {
         let coinId = reqCoinId;
         let nameHint = symbol;
+        const [cgSearch, yfCryptoRaw] = await Promise.all([
+          !coinId
+            ? fetchJson(`https://api.coingecko.com/api/v3/search?query=${encodeURIComponent(symbol)}`, 4500).catch(() => null)
+            : Promise.resolve(null),
+          fetchYahooFullQuote(`${symbol}-USD`, range).catch(() => null),
+        ]);
         if (!coinId) {
-          const cgSearch = await fetchJson(`https://api.coingecko.com/api/v3/search?query=${encodeURIComponent(symbol)}`, 4500).catch(() => null);
           const exact = (cgSearch?.coins || []).find((c) => String(c.symbol).toUpperCase() === symbol);
           coinId = exact?.id;
           nameHint = exact?.name || symbol;
@@ -384,29 +434,42 @@ export function registerMarketRoutes(app) {
           const quote = await fetchCryptoQuote(symbol, coinId, nameHint, range);
           if (quote && quote.price > 0) return res.json(quote);
         }
+        const yfCrypto = normalizeYahooCrypto(yfCryptoRaw, symbol);
+        if (yfCrypto) return res.json(yfCrypto);
       }
 
-      if (reqType === 'stock' || reqType === 'etf') {
-        const stockQuote = await fetchYahooFullQuote(symbol, range);
-        if (stockQuote) return res.json(stockQuote);
-      }
-
-      // Auto-resolve dynamically via both Yahoo Finance & CoinGecko in parallel
-      const [stockQuote, cgSearch] = await Promise.all([
+      // Auto-resolve dynamically via Yahoo Finance (both symbol & symbol-USD) + CoinGecko in parallel
+      const [stockQuote, yfCryptoRaw, cgSearch] = await Promise.all([
         fetchYahooFullQuote(symbol, range).catch(() => null),
+        !symbol.includes('-') ? fetchYahooFullQuote(`${symbol}-USD`, range).catch(() => null) : Promise.resolve(null),
         fetchJson(`https://api.coingecko.com/api/v3/search?query=${encodeURIComponent(symbol)}`, 4500).catch(() => null),
       ]);
 
       const exactCoin = (cgSearch?.coins || []).find((c) => String(c.symbol).toUpperCase() === symbol);
+      const yfCrypto = normalizeYahooCrypto(yfCryptoRaw, symbol, exactCoin?.large || exactCoin?.thumb || null);
 
-      // If CoinGecko has a top-ranked cryptocurrency with this exact symbol (e.g. BTC, ETH, SOL),
-      // prefer it over an ETF/equity collision unless the caller explicitly requested type=stock.
-      if (exactCoin?.id && (exactCoin.market_cap_rank != null && exactCoin.market_cap_rank <= 300 || !stockQuote || stockQuote.assetType === 'crypto')) {
+      // Prefer native cryptocurrency over ETF/trust collisions (e.g. $BTC Bitcoin vs Grayscale Bitcoin Mini Trust ETF)
+      if (exactCoin?.id && ((exactCoin.market_cap_rank != null && exactCoin.market_cap_rank <= 300) || !stockQuote || stockQuote.assetType === 'crypto')) {
         const quote = await fetchCryptoQuote(symbol, exactCoin.id, exactCoin.name, range);
         if (quote && quote.price > 0) return res.json(quote);
+        if (yfCrypto) return res.json(yfCrypto);
       }
+
+      if (
+        yfCrypto &&
+        (!stockQuote ||
+          stockQuote.assetType === 'etf' ||
+          /grayscale|ishares|bitwise|wisdomtree|proshares|vaneck|ark 21shares|bitcoin|ethereum|solana|crypto/i.test(stockQuote.name || '') ||
+          (yfCrypto.volume24h || 0) >= 1_000_000)
+      ) {
+        return res.json(yfCrypto);
+      }
+
       if (stockQuote) {
         return res.json(stockQuote);
+      }
+      if (yfCrypto) {
+        return res.json(yfCrypto);
       }
       if (exactCoin?.id) {
         const quote = await fetchCryptoQuote(symbol, exactCoin.id, exactCoin.name, range);

@@ -237,7 +237,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       targetUsername: z.string().trim().optional().default(''),
       targetPassword: z.string().optional().default(''),
       mode: z.enum(['llm', 'webhook']).default('llm'),
-      provider: z.enum(['openai', 'gemini', 'anthropic', 'deepseek', 'xai', 'custom']).default('openai'),
+      provider: z.enum(['openai', 'gemini', 'anthropic', 'deepseek', 'xai', 'groq', 'custom']).default('openai'),
       model: z.string().trim().max(80).optional().default('gpt-4o-mini'),
       apiBaseUrl: z.string().trim().max(300).optional().default(''),
       apiKey: z.string().trim().max(400).optional().default(''),
@@ -329,7 +329,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
 
     const schema = z.object({
       mode: z.enum(['llm', 'webhook']).optional(),
-      provider: z.enum(['openai', 'gemini', 'anthropic', 'deepseek', 'xai', 'custom']).optional(),
+      provider: z.enum(['openai', 'gemini', 'anthropic', 'deepseek', 'xai', 'groq', 'custom']).optional(),
       model: z.string().trim().max(80).optional(),
       apiBaseUrl: z.string().trim().max(300).optional(),
       apiKey: z.string().trim().max(400).optional(),

@@ -195,6 +195,22 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-08 — Fix `$BTC` / Crypto Cashtag ETF Collisions & Add Groq AI Provider Support
+- **Commit:** *(pending commit)*
+- **What:**
+  1. Fixed `/api/markets/quote/:symbol` and `/api/markets/search` in `server/routes/markets.js` so native cryptocurrencies (`$BTC`, `$ETH`, `$SOL`, etc.) resolve to the real cryptocurrency instead of US ETF/trust ticker collisions (e.g., Grayscale Bitcoin Mini Trust `BTC` at `$20.98`).
+  2. Added **Groq** (`provider: 'groq'`, `https://api.groq.com/openai/v1/chat/completions`, default `llama-3.3-70b-versatile`) across `server/services/aiAgentService.js`, `server/routes/developer.js`, `developer-portal/src/api.ts`, and `developer-portal/src/App.tsx`.
+- **Why:**
+  1. CoinGecko's unauthenticated search/markets endpoints frequently rate-limit (`429`), causing `/api/markets/quote/BTC` to fall back to Yahoo Finance `BTC` (Grayscale Bitcoin Mini Trust ETF) instead of `BTC-USD`.
+  2. Developers wanted native Groq Cloud support alongside OpenAI, Gemini, Claude, DeepSeek, and xAI Grok.
+- **How:** Added parallel Yahoo Finance `${symbol}-USD` (`CRYPTOCURRENCY`) probing, `normalizeYahooCrypto()` normalization, crypto-over-ETF priority sorting in `markets.js`, and wired `'groq'` into backend Zod schemas, `aiAgentService.js`, and Developer Portal UI.
+
+### 2026-12-08 — Borderless Monochrome Android Notification Icon (`ic_stat_boo.xml`)
+- **Commit:** *(pending commit)*
+- **What:** Created transparent-background monochrome vector drawable `client/android/app/src/main/res/drawable/ic_stat_boo.xml` and updated `BooNotificationJobService.java`, `MainActivity.java`, and `BooNotificationActionReceiver.java` to use `R.drawable.ic_stat_boo` with `#13B882` accent tint instead of `getApplicationInfo().icon`.
+- **Why:** Passing the adaptive `@mipmap/ic_launcher` icon to `NotificationCompat.Builder.setSmallIcon()` caused Android/HyperOS notification cards to wrap the white launcher square inside a dark/black bordered frame. Using a proper transparent monochrome notification vector makes the notification icon clean and borderless.
+- **How:** Scaled the Boo SVG glyph into a `24dp x 24dp` `#FFFFFF` vector (`ic_stat_boo.xml`) and replaced all three `setSmallIcon(...)` calls.
+
 ### 2026-12-08 — Strict AI `[NO_REPLY]` / `[NO REPLY]` Silent Skip Filtering (`021a624`)
 - **Commit:** [`021a624`](https://github.com/Fortunehack45/OS/commit/021a624)
 - **What:** Hardened `processAiMentions()` in `server/services/aiAgentService.js` so AI responses returning empty text, `[NO_REPLY]`, `[NO REPLY]`, `[NO-REPLY]`, `NO_REPLY`, or containing `[NO_REPLY]`/`[NO REPLY]` are silently logged as `status = 'skipped'` instead of posting a comment.

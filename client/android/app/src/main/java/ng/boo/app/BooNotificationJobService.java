@@ -315,11 +315,11 @@ public class BooNotificationJobService extends JobService {
           : NotificationCompat.CATEGORY_SOCIAL;
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, NOTIF_CHANNEL_ID)
-          .setSmallIcon(context.getApplicationInfo().icon)
+          .setSmallIcon(R.drawable.ic_stat_boo)
           .setContentTitle(title.isEmpty() ? "Boo" : title)
           .setContentText(body)
           .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
-          .setColor(Color.parseColor("#10B981"))
+          .setColor(Color.parseColor("#13B882"))
           .setPriority(NotificationCompat.PRIORITY_HIGH)
           .setCategory(category)
           .setDefaults(NotificationCompat.DEFAULT_ALL)

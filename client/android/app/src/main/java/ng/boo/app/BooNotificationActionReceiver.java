@@ -181,7 +181,8 @@ public class BooNotificationActionReceiver extends BroadcastReceiver {
               context,
               BooNotificationJobService.NOTIF_CHANNEL_ID
             )
-              .setSmallIcon(context.getApplicationInfo().icon)
+              .setSmallIcon(R.drawable.ic_stat_boo)
+              .setColor(android.graphics.Color.parseColor("#13B882"))
               .setContentTitle("Reply could not be sent")
               .setContentText("Tap to open Boo and retry.")
               .setPriority(NotificationCompat.PRIORITY_DEFAULT)

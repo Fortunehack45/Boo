@@ -193,11 +193,11 @@ public class MainActivity extends BridgeActivity {
           : NotificationCompat.CATEGORY_SOCIAL;
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, NOTIF_CHANNEL_ID)
-          .setSmallIcon(getApplicationInfo().icon)
+          .setSmallIcon(R.drawable.ic_stat_boo)
           .setContentTitle(title != null && !title.isEmpty() ? title : "Boo")
           .setContentText(body != null ? body : "")
           .setStyle(new NotificationCompat.BigTextStyle().bigText(body != null ? body : ""))
-          .setColor(Color.parseColor("#10B981"))
+          .setColor(Color.parseColor("#13B882"))
           .setPriority(NotificationCompat.PRIORITY_HIGH)
           .setCategory(category)
           .setDefaults(NotificationCompat.DEFAULT_ALL)

@@ -472,12 +472,15 @@ export async function invokeAiAgent(agent, { threadContext, booContext, liveWebC
     return { replyText: text.slice(0, 1000), latencyMs: Date.now() - start };
   }
 
-  // OpenAI (ChatGPT), DeepSeek, xAI (Grok), or Custom OpenAI-compatible endpoint
+  // OpenAI (ChatGPT), DeepSeek, xAI (Grok), Groq, or Custom OpenAI-compatible endpoint
   let endpoint = 'https://api.openai.com/v1/chat/completions';
   let defaultModel = 'gpt-4o-mini';
   if (agent.provider === 'xai') {
     endpoint = 'https://api.x.ai/v1/chat/completions';
     defaultModel = 'grok-2-latest';
+  } else if (agent.provider === 'groq') {
+    endpoint = 'https://api.groq.com/openai/v1/chat/completions';
+    defaultModel = 'llama-3.3-70b-versatile';
   } else if (agent.provider === 'deepseek') {
     endpoint = 'https://api.deepseek.com/chat/completions';
     defaultModel = 'deepseek-chat';
