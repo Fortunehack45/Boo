@@ -195,7 +195,8 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
-### 2026-12-09 — API Playground One-Click Token & Client Secret Guardrail *(pending commit)*
+### 2026-12-09 — API Playground One-Click Token & Client Secret Guardrail (`607e026`)
+- **Commit:** [`607e026`](https://github.com/Fortunehack45/OS/commit/607e026)
 - **What:** Added a one-click **Generate Token** button and inline `boo_sec_...` Client Secret warning in the Developer Portal API Playground (`developer-portal/src/App.tsx`), plus a descriptive `401` message in `requireOAuthScope()` (`server/routes/developer.js`) when a Client Secret is passed instead of a Bearer Access Token (`boo_at_...`).
 - **Why:** Users testing the API Playground were pasting their newly created OAuth `client_secret` (`boo_sec_...`) instead of an access token (`boo_at_...`), receiving an opaque `401 Invalid or expired access token`.
 - **How:** Updated `developer-portal/src/App.tsx` and `server/routes/developer.js`.
