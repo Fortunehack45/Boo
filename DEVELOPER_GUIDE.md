@@ -195,7 +195,8 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
-### 2026-12-09 — AI Approximate Request Location Toggle, Built-In Dropdowns, Solid Developer Navbar & Rule 0 *(pending commit)*
+### 2026-12-09 — AI Approximate Request Location Toggle, Built-In Dropdowns, Solid Developer Navbar & Rule 0 (`a59caed`)
+- **Commit:** [`a59caed`](https://github.com/Fortunehack45/OS/commit/a59caed)
 - **What:**
   1. Added Rule 0 to `DEVELOPMENT_RULES.md` requiring reading `DEVELOPMENT_RULES.md` and `DEVELOPER_GUIDE.md` before doing anything.
   2. Added `allow_user_location` toggle to `ai_agents` (`schema.sql`, `database.js`, `developer.js`, live Supabase Postgres) and wired `extractRequestGeoHints` + `resolveApproxLocation` in `aiAgentService.js` and `social.js` so AI agents can personalize responses using the requester's real approximate City/Region/Country (from edge headers or public IP geolocation, never exact address/coordinates).
@@ -203,7 +204,8 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 - **Why:** Developers needed a privacy-safe toggle for AI agents to know the requester's real approximate location, and the Developer Portal needed solid non-transparent navbars and native built-in dropdowns.
 - **How:** Updated `DEVELOPMENT_RULES.md`, `server/db/schema.sql`, `server/db/database.js`, `server/routes/developer.js`, `server/routes/social.js`, `server/services/aiAgentService.js`, `developer-portal/src/api.ts`, `developer-portal/src/index.css`, `developer-portal/src/App.tsx`, and live Supabase Postgres (`boo.ai_agents.allow_user_location`).
 
-### 2026-12-09 — Worldwide Location Search, X-Style Deleted Post Tombstones, Profile Visit Tracking & Real Unique Views *(pending commit)*
+### 2026-12-09 — Worldwide Location Search, X-Style Deleted Post Tombstones, Profile Visit Tracking & Real Unique Views (`a59caed`)
+- **Commit:** [`a59caed`](https://github.com/Fortunehack45/OS/commit/a59caed)
 - **What:**
   1. Upgraded `GET /api/locations/search` (`server/routes/social.js`) to query both Photon (`photon.komoot.io/api/?lang=en`) and OpenStreetMap Nominatim (`accept-language=en`) in parallel with prefix-first ranking and ASCII filtering when searching in English.
   2. Implemented X-style soft-delete tombstones (`posts.is_deleted`, `posts.deleted_at`) when a deleted post has replies or active quotes: deleted posts are hidden from feeds, search, bookmarks, and profile tabs, while replies/quotes still display `"This post was deleted by the post author."` in `PostDetailView.tsx`, `QuotedPostEmbed.tsx`, and `ProfilePanel.tsx`.
