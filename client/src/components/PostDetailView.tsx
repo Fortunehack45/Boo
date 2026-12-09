@@ -1681,7 +1681,11 @@ export function PostDetailView({
                   const firstCashtag = mc?.symbol || extractFirstCashtag(post.content);
                   return firstCashtag ? (
                     <div style={{ marginBottom: 10 }}>
-                      <CashtagInlineCard symbol={firstCashtag} cardSurface />
+                      <CashtagInlineCard
+                        symbol={firstCashtag}
+                        compact={mc?.mode !== 'chart'}
+                        cardSurface={mc?.mode === 'chart'}
+                      />
                     </div>
                   ) : null;
                 })()}
