@@ -195,6 +195,12 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-08 — Frosted Blur Glass Profile Banner Action Buttons
+- **Commit:** *(pending commit)*
+- **What:** Updated `#btn-profile-back` and `#btn-profile-more` in `ProfilePanel.tsx` from solid `#12161C` to translucent frosted blur glass (`rgba(15, 20, 25, 0.42)` + `backdropFilter: blur(12px)`).
+- **Why:** Solid dark circles looked heavy over colorful/light banners; frosted blur glass blends naturally with the banner underneath.
+- **How:** Applied `backdropFilter` / `WebkitBackdropFilter` with translucent dark tint and subtle `rgba(255, 255, 255, 0.16)` hairline ring on both floating header buttons.
+
 ### 2026-12-08 — Fix Horizontal Banner Cropping on Main Profile (`aspect-ratio: 3 / 1`) (`995baea`)
 - **Commit:** [`995baea`](https://github.com/Fortunehack45/OS/commit/995baea)
 - **What:** Changed `.profile-banner` in `client/src/index.css` from `height: calc(min(100vw, 580px) / 3 + var(--safe-top, 0px))` to `aspect-ratio: 3 / 1; width: 100%;`.
