@@ -272,6 +272,17 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
     : [];
   const collabUserMap = new Map(collabUserRows.map((u) => [u.id, u]));
   const followingSet = new Set(viewerFollowingRows.map((r) => r.target_user_id));
+  const affiliatedOrgMap = new Map();
+  for (const r of authorAffilRows) {
+    if (!affiliatedOrgMap.has(r.affiliate_user_id)) {
+      affiliatedOrgMap.set(r.affiliate_user_id, {
+        id: r.org_id,
+        display_alias: r.org_name || r.display_alias,
+        username: r.username,
+        avatar_url: r.avatar_url || '',
+      });
+    }
+  }
   const extraCollabOnlyIds = allCollabIds.filter((id) => !allAuthorIds.includes(id));
   if (extraCollabOnlyIds.length > 0) {
     const [extraAffil, extraFollowing] = await Promise.all([
@@ -322,17 +333,6 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
   for (const r of authorPrices) priceMap.set(r.id, r.subscription_price_ngn ?? 5000);
 
   const orgVerifiedSet = new Set(authorOrgRows.filter((r) => Boolean(r.org_verified)).map((r) => r.id));
-  const affiliatedOrgMap = new Map();
-  for (const r of authorAffilRows) {
-    if (!affiliatedOrgMap.has(r.affiliate_user_id)) {
-      affiliatedOrgMap.set(r.affiliate_user_id, {
-        id: r.org_id,
-        display_alias: r.org_name || r.display_alias,
-        username: r.username,
-        avatar_url: r.avatar_url || '',
-      });
-    }
-  }
 
   const taggedMap = new Map();
   for (const r of taggedRows) {
