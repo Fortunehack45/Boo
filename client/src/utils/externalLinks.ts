@@ -8,6 +8,7 @@ const BOO_KNOWN_HOSTS = new Set<string>([
   'boo-webapp.vercel.app',
   'boo-developer.vercel.app',
   'os-gb91.vercel.app',
+  'admin-five-tan-21.vercel.app',
   'boo.ng',
   'www.boo.ng',
 ]);
