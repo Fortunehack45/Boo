@@ -408,6 +408,33 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
         }
       `}</style>
 
+      {!isOnboarding && onBackToWelcome && (
+        <button
+          id="btn-back-to-welcome"
+          type="button"
+          aria-label="Back to Welcome"
+          onClick={onBackToWelcome}
+          style={{
+            position: 'absolute',
+            top: 'calc(var(--safe-top, 0px) + 14px)',
+            left: 16,
+            zIndex: 10,
+            width: 38,
+            height: 38,
+            borderRadius: 999,
+            border: '1px solid var(--border-hairline)',
+            background: 'var(--bg-subtle)',
+            color: 'var(--ink-primary)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+          }}
+        >
+          <ArrowLeft size={18} strokeWidth={2.2} />
+        </button>
+      )}
+
       <div
         className="auth-inner boo-auth-enter"
         style={{
@@ -423,7 +450,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
             : {}),
         }}
       >
-        {/* Aligned Top Bar: Back Button + Centered BooLogo */}
+        {/* Aligned Top Bar: Back Button (onboarding) + Centered BooLogo */}
         <div
           style={{
             display: 'grid',
@@ -455,27 +482,6 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
               }}
             >
               <ArrowLeft size={17} strokeWidth={2.2} />
-            </button>
-          ) : !isOnboarding && onBackToWelcome ? (
-            <button
-              id="btn-back-to-welcome"
-              type="button"
-              aria-label="Back to Welcome"
-              onClick={onBackToWelcome}
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: 999,
-                border: '1px solid var(--border-hairline)',
-                background: 'var(--bg-subtle)',
-                color: 'var(--ink-primary)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-              }}
-            >
-              <ArrowLeft size={18} strokeWidth={2.2} />
             </button>
           ) : (
             <div />
