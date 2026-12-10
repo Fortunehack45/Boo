@@ -94,9 +94,21 @@ function toPgPlaceholders(sql) {
   return sql.replace(/\?/g, () => `$${++idx}`);
 }
 
-export function createPostgresAdapter(connectionString) {
+export function createPostgresAdapter(rawConnectionString) {
   const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
-  const maxConns = Number(process.env.PG_POOL_MAX || (isServerless ? 6 : 12));
+  const maxConns = Number(process.env.PG_POOL_MAX || (isServerless ? 2 : 10));
+
+  let connectionString = String(rawConnectionString || '');
+  if (isServerless && /\.pooler\.supabase\.com:5432\b/i.test(connectionString)) {
+    try {
+      const u = new URL(connectionString);
+      u.port = '6543';
+      u.searchParams.delete('options');
+      connectionString = u.toString();
+    } catch {
+      connectionString = connectionString.replace(':5432/', ':6543/');
+    }
+  }
 
   // Reuse a single pool per Node process to avoid leaking connections across module reloads
   const poolKey = '__booPgPool';
@@ -109,7 +121,7 @@ export function createPostgresAdapter(connectionString) {
         : { rejectUnauthorized: false },
       max: maxConns,
       min: 0,
-      idleTimeoutMillis: isServerless ? 15000 : 20000,
+      idleTimeoutMillis: isServerless ? 10000 : 20000,
       connectionTimeoutMillis: 5000,
       allowExitOnIdle: true,
     });
@@ -131,8 +143,10 @@ export function createPostgresAdapter(connectionString) {
         const code = String(err?.code || '');
         const isTransient =
           code === '53300' ||
+          code === 'XX000' ||
           msg.includes('EMAXCONN') ||
           msg.includes('max client connections') ||
+          msg.includes('max clients reached') ||
           msg.includes('too many clients') ||
           msg.includes('Connection terminated unexpectedly');
         if (!isTransient || attempt === 2) throw err;
