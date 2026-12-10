@@ -1689,7 +1689,7 @@ export function ProfilePanel({
           <h1 ref={nameRef} style={{ fontSize: 21, fontWeight: 700 }}>
             <RichDisplayName name={profile.display_alias} emojiSize={20} />
           </h1>
-          {profile.kyc_status === 'VERIFIED' || profile.org_verified ? (
+          {(profile.kyc_status === 'VERIFIED' || profile.org_verified) && (
             <button
               type="button"
               style={{
@@ -1708,16 +1708,6 @@ export function ProfilePanel({
             >
               <VerifiedBadge size={20} isOrg={Boolean(profile.org_verified)} />
               {profile.affiliated_org && <AffiliateBadge org={profile.affiliated_org} size={18} />}
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="badge badge-warn"
-              style={{ border: 'none', cursor: 'pointer' }}
-              onClick={() => setShowKycInfo((v) => !v)}
-              aria-expanded={showKycInfo}
-            >
-              {profile.kyc_status}
             </button>
           )}
         </div>
