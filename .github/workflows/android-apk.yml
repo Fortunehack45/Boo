@@ -159,10 +159,13 @@ jobs:
 
       - name: Create GitHub Release
         if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Boo v1.0.${{ github.run_number }}
-          prerelease: false
-          body: "Automated Boo Android APK build (`${{ github.event.inputs.build_type || 'release' }}`) from commit `${{ github.sha }}`."
-          files: ${{ steps.apk.outputs.path }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          APK="${{ steps.apk.outputs.path }}"
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" "$APK" \
+            --target "${{ github.sha }}" \
+            --title "Boo $TAG" \
+            --notes "Automated Boo Android APK build (${{ github.event.inputs.build_type || 'release' }}) from commit ${{ github.sha }}."
