@@ -2004,7 +2004,7 @@ export function getPublicOrigin(): string {
     /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin) ||
     origin.startsWith('capacitor://')
   ) {
-    return (import.meta.env.VITE_PUBLIC_ORIGIN || 'https://boo-webapp.vercel.app').replace(/\/+$/, '');
+    return (import.meta.env.VITE_PUBLIC_ORIGIN || 'https://boosocial.app').replace(/\/+$/, '');
   }
   return origin;
 }

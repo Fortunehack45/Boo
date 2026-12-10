@@ -2,6 +2,9 @@ import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 
 const BOO_KNOWN_HOSTS = new Set<string>([
+  'boosocial.app',
+  'www.boosocial.app',
+  'dev.boosocial.app',
   'boo-webapp.vercel.app',
   'boo-developer.vercel.app',
   'os-gb91.vercel.app',

@@ -12,7 +12,7 @@ const isProdEnv =
 const CLIENT_URL =
   process.env.CLIENT_URL ||
   (vercelUrl ? `https://${vercelUrl}` : '') ||
-  (isProdEnv ? 'https://boo-webapp.vercel.app' : '') ||
+  (isProdEnv ? 'https://boosocial.app' : '') ||
   process.env.RENDER_EXTERNAL_URL ||
   railwayUrl ||
   'http://localhost:5173';

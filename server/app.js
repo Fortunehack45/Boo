@@ -89,7 +89,7 @@ export function createApp(db, options = {}) {
   const fallbackBaseUrl =
     options.clientBaseUrl ||
     process.env.CLIENT_URL ||
-    (isProd ? 'https://boo-webapp.vercel.app' : '') ||
+    (isProd ? 'https://boosocial.app' : '') ||
     renderUrl ||
     railwayUrl ||
     (vercelUrl ? `https://${vercelUrl}` : 'http://localhost:5173');
@@ -140,6 +140,9 @@ export function createApp(db, options = {}) {
     'http://localhost',
     'https://localhost',
     'capacitor://localhost',
+    'https://boosocial.app',
+    'https://www.boosocial.app',
+    'https://dev.boosocial.app',
     'https://boo-webapp.vercel.app',
     'https://boo-developer.vercel.app',
     'https://os-gb91.vercel.app',
