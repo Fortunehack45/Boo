@@ -265,6 +265,18 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!aiCols.includes('allow_user_location')) {
     db.exec('ALTER TABLE ai_agents ADD COLUMN allow_user_location INTEGER NOT NULL DEFAULT 0');
   }
+  if (!aiCols.includes('allow_post_media')) {
+    db.exec('ALTER TABLE ai_agents ADD COLUMN allow_post_media INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!aiCols.includes('allow_account_profiles')) {
+    db.exec('ALTER TABLE ai_agents ADD COLUMN allow_account_profiles INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!aiCols.includes('allow_bio_websites')) {
+    db.exec('ALTER TABLE ai_agents ADD COLUMN allow_bio_websites INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!aiCols.includes('allow_account_mentions')) {
+    db.exec('ALTER TABLE ai_agents ADD COLUMN allow_account_mentions INTEGER NOT NULL DEFAULT 0');
+  }
   if (!postCols.includes('detail_expands')) {
     db.exec('ALTER TABLE posts ADD COLUMN detail_expands INTEGER NOT NULL DEFAULT 0');
   }

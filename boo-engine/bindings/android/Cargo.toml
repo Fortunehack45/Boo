@@ -1,0 +1,20 @@
+[package]
+name = "boo-engine-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "boo_engine_android"
+crate-type = ["cdylib"]
+
+[dependencies]
+boo-core.workspace = true
+boo-media.workspace = true
+boo-feed.workspace = true
+boo-search.workspace = true
+boo-cache.workspace = true
+boo-data.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+jni = "0.21"

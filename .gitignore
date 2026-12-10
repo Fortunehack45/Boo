@@ -8,3 +8,6 @@ server/db/*.sqlite-*
 .env
 .env.local
 .DS_Store
+boo-engine/target/
+client/android/app/src/main/jniLibs/
+

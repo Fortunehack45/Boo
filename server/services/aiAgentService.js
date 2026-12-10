@@ -1,7 +1,523 @@
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { generateId } from '../utils/crypto.js';
+import { isSafeMediaMime, validateOutboundUrl } from '../utils/urlSecurity.js';
 
 const ENC_ALGO = 'aes-256-gcm';
+const MAX_AI_ATTACHMENTS = 4;
+const MAX_AI_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_AI_VIDEO_BYTES = 8 * 1024 * 1024;
+const WEBSITE_CACHE_TTL_MS = 15 * 60_000;
+const WEBSITE_CACHE_MAX = 150;
+const websiteSummaryCache = new Map();
+
+function parseMediaItemsSafe(rawItems, fallbackUrl = '') {
+  const out = [];
+  if (rawItems && typeof rawItems === 'string') {
+    try {
+      const parsed = JSON.parse(rawItems);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item && typeof item.url === 'string' && item.url.trim()) {
+            out.push({
+              type: item.type === 'video' || String(item.url).startsWith('data:video/') ? 'video' : 'image',
+              url: item.url.trim(),
+              ...(typeof item.poster === 'string' && item.poster.trim() ? { poster: item.poster.trim() } : {}),
+            });
+          }
+        }
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+  }
+  if (out.length === 0 && fallbackUrl && typeof fallbackUrl === 'string' && fallbackUrl.trim()) {
+    const clean = fallbackUrl.trim();
+    if (clean.startsWith('http://') || clean.startsWith('https://') || clean.startsWith('data:image/') || clean.startsWith('data:video/')) {
+      out.push({
+        type: clean.startsWith('data:video/') ? 'video' : 'image',
+        url: clean,
+      });
+    }
+  }
+  return out;
+}
+
+function summarizeMediaList(items) {
+  const list = Array.isArray(items) ? items : [];
+  const photo_count = list.filter((m) => m.type === 'image').length;
+  const video_count = list.filter((m) => m.type === 'video').length;
+  const parts = [];
+  if (photo_count > 0) parts.push(`${photo_count} photo${photo_count > 1 ? 's' : ''}`);
+  if (video_count > 0) parts.push(`${video_count} video${video_count > 1 ? 's' : ''}`);
+  return {
+    media_count: list.length,
+    photo_count,
+    video_count,
+    media_summary: parts.join(', '),
+  };
+}
+
+function extractUrlsFromText(text) {
+  const raw = String(text || '');
+  const matches = raw.match(/https?:\/\/[^\s<>()"']+/gi) || [];
+  return Array.from(
+    new Set(
+      matches
+        .map((u) => u.replace(/[.,!?;:)\]]+$/, '').trim())
+        .filter(Boolean)
+    )
+  );
+}
+
+function decodeHtmlEntities(str) {
+  return String(str || '')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&nbsp;/gi, ' ');
+}
+
+async function fetchWebsiteSummarySafe(rawUrl, { isProd = false } = {}) {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return null;
+  const normalizedInput = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const urlCheck = await validateOutboundUrl(normalizedInput, {
+    isProd,
+    allowLocalhostInTest: !isProd,
+    resolveDns: true,
+  });
+  if (!urlCheck.ok) return null;
+
+  const targetUrl = urlCheck.normalized;
+  const cached = websiteSummaryCache.get(targetUrl);
+  if (cached && Date.now() - cached.ts < WEBSITE_CACHE_TTL_MS) {
+    return cached.value;
+  }
+
+  try {
+    const res = await fetch(targetUrl, {
+      method: 'GET',
+      redirect: 'error',
+      headers: {
+        'User-Agent': 'BooSocialAI/1.0 (+https://boo.ng)',
+        Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
+      },
+      signal: AbortSignal.timeout(1800),
+    });
+    if (!res.ok) return null;
+    const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('text/html') && !contentType.includes('text/plain') && !contentType.includes('application/xhtml')) {
+      return null;
+    }
+    const rawText = (await res.text()).slice(0, 131072);
+    const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(rawText);
+    const metaDescMatch =
+      /<meta[^>]+(?:name=["']description["']|property=["']og:description["'])[^>]*content=["']([^"']+)["'][^>]*>/i.exec(rawText) ||
+      /<meta[^>]+content=["']([^"']+)["'][^>]*(?:name=["']description["']|property=["']og:description["'])[^>]*>/i.exec(rawText);
+    const stripped = rawText
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const value = {
+      url: targetUrl,
+      title: decodeHtmlEntities(titleMatch?.[1] || '').replace(/\s+/g, ' ').trim().slice(0, 140),
+      description: decodeHtmlEntities(metaDescMatch?.[1] || '').replace(/\s+/g, ' ').trim().slice(0, 260),
+      excerpt: decodeHtmlEntities(stripped).slice(0, 600),
+    };
+    if (websiteSummaryCache.size >= WEBSITE_CACHE_MAX) {
+      const oldest = websiteSummaryCache.keys().next().value;
+      if (oldest) websiteSummaryCache.delete(oldest);
+    }
+    websiteSummaryCache.set(targetUrl, { ts: Date.now(), value });
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveImageData(urlOrData, { isProd = false, maxBytes = MAX_AI_IMAGE_BYTES } = {}) {
+  const val = String(urlOrData || '').trim();
+  if (!val) return null;
+  if (val.startsWith('data:image/')) {
+    const m = /^data:(image\/[a-z0-9+.-]+);base64,([a-z0-9+/=\s]+)$/i.exec(val);
+    if (!m) return null;
+    const mimeType = m[1].toLowerCase();
+    if (!isSafeMediaMime(mimeType)) return null;
+    const base64 = m[2].replace(/\s+/g, '');
+    const estBytes = Math.floor((base64.length * 3) / 4);
+    if (estBytes === 0 || estBytes > maxBytes) return null;
+    return { mimeType, base64, byteSize: estBytes };
+  }
+  if (/^https?:\/\//i.test(val)) {
+    const check = await validateOutboundUrl(val, {
+      isProd,
+      allowLocalhostInTest: !isProd,
+      resolveDns: true,
+    });
+    if (!check.ok) return null;
+    try {
+      const res = await fetch(check.normalized, {
+        method: 'GET',
+        redirect: 'error',
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!res.ok) return null;
+      const contentType = String(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (!isSafeMediaMime(contentType) || !contentType.startsWith('image/')) return null;
+      const arr = await res.arrayBuffer();
+      if (arr.byteLength === 0 || arr.byteLength > maxBytes) return null;
+      return {
+        mimeType: contentType,
+        base64: Buffer.from(arr).toString('base64'),
+        byteSize: arr.byteLength,
+      };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+async function resolveVideoData(urlOrData, { isProd = false, maxBytes = MAX_AI_VIDEO_BYTES } = {}) {
+  const val = String(urlOrData || '').trim();
+  if (!val) return null;
+  if (val.startsWith('data:video/')) {
+    const m = /^data:(video\/[a-z0-9+.-]+);base64,([a-z0-9+/=\s]+)$/i.exec(val);
+    if (!m) return null;
+    const mimeType = m[1].toLowerCase();
+    if (!isSafeMediaMime(mimeType)) return null;
+    const base64 = m[2].replace(/\s+/g, '');
+    const estBytes = Math.floor((base64.length * 3) / 4);
+    if (estBytes === 0 || estBytes > maxBytes) return null;
+    return { mimeType, base64, byteSize: estBytes };
+  }
+  if (/^https?:\/\//i.test(val)) {
+    const check = await validateOutboundUrl(val, {
+      isProd,
+      allowLocalhostInTest: !isProd,
+      resolveDns: true,
+    });
+    if (!check.ok) return null;
+    try {
+      const res = await fetch(check.normalized, {
+        method: 'GET',
+        redirect: 'error',
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!res.ok) return null;
+      const contentType = String(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (!isSafeMediaMime(contentType) || !contentType.startsWith('video/')) return null;
+      const arr = await res.arrayBuffer();
+      if (arr.byteLength === 0 || arr.byteLength > maxBytes) return null;
+      return {
+        mimeType: contentType,
+        base64: Buffer.from(arr).toString('base64'),
+        byteSize: arr.byteLength,
+      };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+async function extractVideoKeyframesViaFfmpeg(videoUrl, { isProd = false } = {}) {
+  if (!videoUrl || typeof videoUrl !== 'string') return [];
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'boo-ai-vid-')).catch(() => null);
+  if (!tmpDir) return [];
+  try {
+    let inputPath = '';
+    let isLocalFile = false;
+    if (videoUrl.startsWith('data:video/')) {
+      const m = /^data:(video\/[a-z0-9+.-]+);base64,(.+)$/i.exec(videoUrl);
+      if (!m || !isSafeMediaMime(m[1])) return [];
+      const buf = Buffer.from(m[2], 'base64');
+      if (buf.length === 0 || buf.length > 16 * 1024 * 1024) return [];
+      const ext = m[1].includes('webm') ? 'webm' : 'mp4';
+      inputPath = path.join(tmpDir, `in.${ext}`);
+      await fs.writeFile(inputPath, buf);
+      isLocalFile = true;
+    } else if (/^https?:\/\//i.test(videoUrl)) {
+      const check = await validateOutboundUrl(videoUrl, {
+        isProd,
+        allowLocalhostInTest: !isProd,
+        resolveDns: true,
+      });
+      if (!check.ok) return [];
+      inputPath = check.normalized;
+    } else {
+      return [];
+    }
+
+    const protocolWhitelist = isLocalFile ? 'file,pipe' : 'file,http,https,tcp,tls';
+    const outPattern = path.join(tmpDir, 'frame-%02d.jpg');
+    const ok = await new Promise((resolve) => {
+      execFile(
+        'ffmpeg',
+        [
+          '-y',
+          '-protocol_whitelist',
+          protocolWhitelist,
+          '-i',
+          inputPath,
+          '-vf',
+          "fps=1,scale='min(768,iw)':-2",
+          '-vframes',
+          '3',
+          '-q:v',
+          '4',
+          outPattern,
+        ],
+        { timeout: 5000 },
+        (err) => resolve(!err)
+      );
+    });
+    if (!ok) return [];
+    const frames = [];
+    for (let i = 1; i <= 3; i += 1) {
+      const p = path.join(tmpDir, `frame-0${i}.jpg`);
+      const buf = await fs.readFile(p).catch(() => null);
+      if (buf && buf.length > 100 && buf.length <= MAX_AI_IMAGE_BYTES) {
+        frames.push({ mimeType: 'image/jpeg', base64: buf.toString('base64'), byteSize: buf.length });
+      }
+    }
+    return frames;
+  } catch {
+    return [];
+  } finally {
+    fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function extractMediaAttachmentsForAi(
+  threadContext,
+  { provider = 'openai', isProd = false, rawDossierPosts = [] } = {}
+) {
+  const attachments = [];
+  const mediaInventory = [];
+  const candidates = [];
+
+  const chain = Array.isArray(threadContext?.commentChain) ? threadContext.commentChain : [];
+  if (chain.length > 0) {
+    const triggerComment = chain[chain.length - 1];
+    for (const item of parseMediaItemsSafe(triggerComment.media_items, '')) {
+      candidates.push({ item, source: `trigger comment by @${triggerComment.author_username}` });
+    }
+  }
+
+  const p = threadContext?.post;
+  if (p && !p.subscribers_only && Number(p.is_deleted) !== 1) {
+    for (const item of parseMediaItemsSafe(p.media_items, p.media_url)) {
+      candidates.push({ item, source: `target post by @${p.author_username}` });
+    }
+  }
+
+  const op = threadContext?.originalPost;
+  if (op && !op.subscribers_only && Number(op.is_deleted) !== 1) {
+    for (const item of parseMediaItemsSafe(op.media_items, op.media_url)) {
+      candidates.push({ item, source: `reposted original post by @${op.author_username}` });
+    }
+  }
+
+  const qp = threadContext?.quotedPost;
+  if (qp && !qp.subscribers_only && Number(qp.is_deleted) !== 1) {
+    for (const item of parseMediaItemsSafe(qp.media_items, qp.media_url)) {
+      candidates.push({ item, source: `quoted post by @${qp.author_username}` });
+    }
+  }
+
+  const qc = threadContext?.quotedComment;
+  if (qc) {
+    for (const item of parseMediaItemsSafe(qc.media_items, '')) {
+      candidates.push({ item, source: `quoted comment by @${qc.author_username}` });
+    }
+  }
+
+  const qcp = threadContext?.quotedCommentPost;
+  if (qcp && !qcp.subscribers_only && Number(qcp.is_deleted) !== 1) {
+    for (const item of parseMediaItemsSafe(qcp.media_items, qcp.media_url)) {
+      candidates.push({ item, source: `original post on quoted reply by @${qcp.author_username}` });
+    }
+  }
+
+  for (let i = Math.max(0, chain.length - 4); i < chain.length - 1; i += 1) {
+    const cm = chain[i];
+    for (const item of parseMediaItemsSafe(cm.media_items, '')) {
+      candidates.push({ item, source: `comment by @${cm.author_username}` });
+    }
+  }
+
+  if (candidates.length === 0 && Array.isArray(rawDossierPosts) && rawDossierPosts.length > 0) {
+    for (const dp of rawDossierPosts.slice(0, 4)) {
+      const items = parseMediaItemsSafe(dp.media_items, dp.media_url);
+      if (items.length > 0) {
+        candidates.push({ item: items[0], source: `recent post by @${dp.username || dp.author_username}` });
+        break;
+      }
+    }
+  }
+
+  for (const { item, source } of candidates) {
+    if (attachments.length >= MAX_AI_ATTACHMENTS) {
+      mediaInventory.push({ type: item.type, source, hasVisual: false });
+      continue;
+    }
+    if (item.type === 'image') {
+      const resolved = await resolveImageData(item.url, { isProd });
+      if (resolved) {
+        attachments.push({
+          kind: 'image',
+          mimeType: resolved.mimeType,
+          base64: resolved.base64,
+          label: `Photo from ${source}`,
+          source,
+        });
+        mediaInventory.push({ type: 'image', mimeType: resolved.mimeType, source, hasVisual: true });
+      } else {
+        mediaInventory.push({ type: 'image', source, hasVisual: false });
+      }
+    } else if (item.type === 'video') {
+      let attached = false;
+      if (provider === 'gemini') {
+        const videoData = await resolveVideoData(item.url, { isProd });
+        if (videoData) {
+          attachments.push({
+            kind: 'video',
+            mimeType: videoData.mimeType,
+            base64: videoData.base64,
+            label: `Video from ${source}`,
+            source,
+          });
+          mediaInventory.push({ type: 'video', mimeType: videoData.mimeType, source, hasVisual: true });
+          attached = true;
+        }
+      }
+      if (!attached) {
+        const keyframes = await extractVideoKeyframesViaFfmpeg(item.url, { isProd });
+        if (keyframes.length > 0) {
+          for (const kf of keyframes) {
+            if (attachments.length >= MAX_AI_ATTACHMENTS) break;
+            attachments.push({
+              kind: 'image',
+              mimeType: kf.mimeType,
+              base64: kf.base64,
+              label: `Video frame from ${source}`,
+              source,
+            });
+          }
+          mediaInventory.push({ type: 'video', mimeType: 'image/jpeg', source, hasVisual: true });
+          attached = true;
+        }
+      }
+      if (!attached && item.poster) {
+        const posterData = await resolveImageData(item.poster, { isProd });
+        if (posterData) {
+          attachments.push({
+            kind: 'image',
+            mimeType: posterData.mimeType,
+            base64: posterData.base64,
+            label: `Video cover frame from ${source}`,
+            source,
+          });
+          mediaInventory.push({ type: 'video', mimeType: posterData.mimeType, source, hasVisual: true });
+          attached = true;
+        }
+      }
+      if (!attached) {
+        mediaInventory.push({ type: 'video', source, hasVisual: false });
+      }
+    }
+  }
+
+  return { attachments, mediaInventory };
+}
+
+function buildWebhookMediaPayload(mediaAttachments, mediaInventory) {
+  const out = [];
+  let attachedVisualCount = 0;
+  for (const att of mediaAttachments || []) {
+    if (attachedVisualCount >= 2) break;
+    const estBytes = att?.base64 ? Math.floor((att.base64.length * 3) / 4) : 0;
+    const includeDataUri = estBytes > 0 && estBytes <= 512 * 1024;
+    if (includeDataUri) attachedVisualCount += 1;
+    out.push({
+      type: att.kind || 'image',
+      mimeType: att.mimeType,
+      source: att.source,
+      label: att.label,
+      ...(includeDataUri ? { dataUri: `data:${att.mimeType};base64,${att.base64}` } : {}),
+    });
+  }
+  for (const inv of mediaInventory || []) {
+    if (!inv.hasVisual) {
+      out.push({ type: inv.type, source: inv.source, hasVisual: false });
+    }
+  }
+  return out;
+}
+
+function stripLargeBlobs(row, includeMedia = false) {
+  if (!row || typeof row !== 'object') return row;
+  const copy = { ...row };
+  if (!includeMedia) {
+    if ('media_url' in copy) copy.media_url = '';
+    if ('media_items' in copy) copy.media_items = '[]';
+    delete copy.media_items_summary;
+    return copy;
+  }
+  if (typeof copy.media_url === 'string' && copy.media_url.startsWith('data:')) {
+    copy.media_url = '[inline-media]';
+  }
+  if (typeof copy.media_items === 'string' && copy.media_items.length > 2048) {
+    const summary = summarizeMediaList(parseMediaItemsSafe(copy.media_items, ''));
+    copy.media_items_summary = summary;
+    copy.media_items = '[]';
+  }
+  return copy;
+}
+
+function sanitizeThreadContextForWebhook(threadContext, { includeMedia = false } = {}) {
+  if (!threadContext || typeof threadContext !== 'object') return threadContext;
+  return {
+    ...threadContext,
+    post: stripLargeBlobs(threadContext.post, includeMedia),
+    originalPost: stripLargeBlobs(threadContext.originalPost, includeMedia),
+    quotedPost: stripLargeBlobs(threadContext.quotedPost, includeMedia),
+    quotedComment: stripLargeBlobs(threadContext.quotedComment, includeMedia),
+    quotedCommentPost: stripLargeBlobs(threadContext.quotedCommentPost, includeMedia),
+    allComments: Array.isArray(threadContext.allComments)
+      ? threadContext.allComments.map((c) => stripLargeBlobs(c, includeMedia))
+      : [],
+    commentChain: Array.isArray(threadContext.commentChain)
+      ? threadContext.commentChain.map((c) => stripLargeBlobs(c, includeMedia))
+      : [],
+  };
+}
+
+async function assertSafeAgentEndpoint(rawUrl) {
+  const isProd =
+    process.env.NODE_ENV === 'production' ||
+    Boolean(process.env.VERCEL && process.env.VERCEL_ENV !== 'development');
+  const check = await validateOutboundUrl(rawUrl, {
+    isProd,
+    allowLocalhostInTest: !isProd,
+    resolveDns: true,
+  });
+  if (!check.ok) {
+    throw new Error(`Blocked unsafe AI endpoint: ${check.error}`);
+  }
+  return check.normalized;
+}
 
 function getEncryptionKey() {
   const secret =
@@ -47,28 +563,62 @@ function extractMentions(text) {
 
 export async function buildThreadContext(db, { postId, commentId = null }) {
   const post = await db.get(
-    `SELECT p.id, p.author_id, p.content, p.post_type, p.collab_user_id, p.collab_user_ids_json, p.subscribers_only, p.quoted_post_id, p.quoted_comment_id, p.created_at,
+    `SELECT p.id, p.author_id, p.content, p.post_type, p.original_post_id, p.media_url, p.media_items,
+            p.location_tag, p.link_preview_json, p.views_count, p.is_ai_generated, p.paid_partnership,
+            p.collab_user_id, p.collab_user_ids_json, p.subscribers_only, p.quoted_post_id, p.quoted_comment_id,
+            COALESCE(p.is_deleted, 0) as is_deleted, p.created_at,
             u.username as author_username, u.display_alias as author_alias
      FROM posts p
      JOIN users u ON u.id = p.author_id
      WHERE p.id = ?`,
     postId
   );
-  if (!post) return null;
+  if (!post || Number(post.is_deleted) === 1) return null;
+
+  let originalPost = null;
+  if (post.post_type === 'REPOST' && post.original_post_id) {
+    const orig = await db.get(
+      `SELECT p.id, p.author_id, p.content, p.post_type, p.media_url, p.media_items, p.location_tag,
+              p.subscribers_only, COALESCE(p.is_deleted, 0) as is_deleted, p.created_at,
+              u.username as author_username, u.display_alias as author_alias
+       FROM posts p
+       JOIN users u ON u.id = p.author_id
+       WHERE p.id = ? AND COALESCE(p.is_deleted, 0) = 0`,
+      post.original_post_id
+    );
+    if (orig) originalPost = orig;
+  }
+
+  let poll = null;
+  if (!post.subscribers_only) {
+    const rawPoll = await db.get('SELECT question, options_json, ends_at FROM polls WHERE post_id = ?', postId).catch(() => null);
+    if (rawPoll) {
+      let opts = [];
+      try {
+        const parsedOpts = JSON.parse(rawPoll.options_json || '[]');
+        if (Array.isArray(parsedOpts)) opts = parsedOpts;
+      } catch {
+        opts = [];
+      }
+      poll = { question: rawPoll.question, options: opts, ends_at: rawPoll.ends_at };
+    }
+  }
 
   let quotedPost = null;
   let quotedPostComments = [];
   if (post.quoted_post_id) {
     quotedPost = await db.get(
-      `SELECT p.id, p.content, p.subscribers_only, u.username as author_username, u.display_alias as author_alias
+      `SELECT p.id, p.author_id, p.content, p.media_url, p.media_items, p.location_tag,
+              p.subscribers_only, COALESCE(p.is_deleted, 0) as is_deleted,
+              u.username as author_username, u.display_alias as author_alias
        FROM posts p
        JOIN users u ON u.id = p.author_id
        WHERE p.id = ?`,
       post.quoted_post_id
     );
-    if (quotedPost && !quotedPost.subscribers_only) {
+    if (quotedPost && !quotedPost.subscribers_only && Number(quotedPost.is_deleted) !== 1) {
       quotedPostComments = await db.all(
-        `SELECT c.id, c.parent_comment_id, c.content, c.created_at,
+        `SELECT c.id, c.parent_comment_id, c.content, c.media_items, c.created_at,
                 u.username as author_username, u.display_alias as author_alias
          FROM post_comments c
          JOIN users u ON u.id = c.author_id
@@ -84,7 +634,7 @@ export async function buildThreadContext(db, { postId, commentId = null }) {
   let quotedCommentPost = null;
   if (post.quoted_comment_id) {
     quotedComment = await db.get(
-      `SELECT c.id, c.post_id, c.content, c.created_at,
+      `SELECT c.id, c.post_id, c.author_id, c.content, c.media_items, c.created_at,
               u.username as author_username, u.display_alias as author_alias
        FROM post_comments c
        JOIN users u ON u.id = c.author_id
@@ -93,7 +643,9 @@ export async function buildThreadContext(db, { postId, commentId = null }) {
     );
     if (quotedComment) {
       quotedCommentPost = await db.get(
-        `SELECT p.id, p.content, p.subscribers_only, u.username as author_username, u.display_alias as author_alias
+        `SELECT p.id, p.author_id, p.content, p.media_url, p.media_items, p.location_tag,
+                p.subscribers_only, COALESCE(p.is_deleted, 0) as is_deleted,
+                u.username as author_username, u.display_alias as author_alias
          FROM posts p
          JOIN users u ON u.id = p.author_id
          WHERE p.id = ?`,
@@ -104,7 +656,7 @@ export async function buildThreadContext(db, { postId, commentId = null }) {
 
   const allComments = !post.subscribers_only
     ? await db.all(
-        `SELECT c.id, c.parent_comment_id, c.author_id, c.content, c.created_at,
+        `SELECT c.id, c.parent_comment_id, c.author_id, c.content, c.media_items, c.created_at,
                 u.username as author_username, u.display_alias as author_alias
          FROM post_comments c
          JOIN users u ON u.id = c.author_id
@@ -121,7 +673,7 @@ export async function buildThreadContext(db, { postId, commentId = null }) {
   while (cursor && hops < 15) {
     hops += 1;
     const row = await db.get(
-      `SELECT c.id, c.parent_comment_id, c.author_id, c.content, c.created_at,
+      `SELECT c.id, c.parent_comment_id, c.author_id, c.content, c.media_items, c.created_at,
               u.username as author_username, u.display_alias as author_alias
        FROM post_comments c
        JOIN users u ON u.id = c.author_id
@@ -135,6 +687,8 @@ export async function buildThreadContext(db, { postId, commentId = null }) {
 
   return {
     post,
+    originalPost,
+    poll,
     quotedPost,
     quotedPostComments,
     quotedComment,
@@ -144,7 +698,41 @@ export async function buildThreadContext(db, { postId, commentId = null }) {
   };
 }
 
-export async function buildBooPlatformContext(db, { queryText, postAuthorId, mentionedUsernames = [] }) {
+function mapPublicPostSummary(row, includeMedia = false) {
+  const summary = includeMedia
+    ? summarizeMediaList(parseMediaItemsSafe(row.media_items, row.media_url))
+    : { media_count: 0, media_types: [], has_image: false, has_video: false, media_summary: '' };
+  return {
+    id: row.id,
+    author_id: row.author_id,
+    username: row.username || row.author_username || '',
+    display_alias: row.display_alias || row.author_alias || '',
+    content: String(row.content || '').slice(0, 320),
+    location_tag: row.location_tag || '',
+    likes_count: Number(row.likes_count || 0),
+    comments_count: Number(row.comments_count || 0),
+    views_count: Number(row.views_count || 0),
+    ...summary,
+    created_at: row.created_at,
+  };
+}
+
+export async function buildBooPlatformContext(
+  db,
+  {
+    queryText = '',
+    postAuthorId = null,
+    mentionedUsernames = [],
+    botUsername = '',
+    extraUserIds = [],
+    allowAllPosts = false,
+    allowAccountProfiles = false,
+    allowBioWebsites = false,
+    allowAccountMentions = false,
+    allowPostMedia = false,
+    isProd = false,
+  } = {}
+) {
   const stopWords = new Set(['the', 'and', 'for', 'are', 'but', 'not', 'you', 'this', 'that', 'with', 'what', 'when', 'where', 'who', 'why', 'how', 'from', 'have', 'has', 'about', 'can', 'will', 'just', 'like']);
   const keywords = Array.from(
     new Set(
@@ -154,87 +742,303 @@ export async function buildBooPlatformContext(db, { queryText, postAuthorId, men
         .split(/[^a-z0-9_]+/)
         .filter((w) => w.length >= 3 && !stopWords.has(w))
     )
-  ).slice(0, 4);
+  ).slice(0, 6);
 
-  const publicPosts = [];
-  const seenIds = new Set();
+  const postSelect = `
+    SELECT p.id, p.author_id, p.content, p.media_url, p.media_items, p.location_tag, p.views_count, p.created_at,
+           u.username, u.display_alias,
+           (SELECT COUNT(*) FROM post_likes pl WHERE pl.post_id = p.id) as likes_count,
+           (SELECT COUNT(*) FROM post_comments pc WHERE pc.post_id = p.id) as comments_count
+    FROM posts p
+    JOIN users u ON u.id = p.author_id
+  `;
 
-  for (const kw of keywords) {
-    const rows = await db.all(
-      `SELECT p.id, p.content, p.created_at, u.username, u.display_alias
-       FROM posts p
-       JOIN users u ON u.id = p.author_id
-       WHERE p.subscribers_only = 0 AND LOWER(p.content) LIKE ?
-       ORDER BY p.created_at DESC
-       LIMIT 4`,
-      `%${kw}%`
-    );
-    for (const r of rows) {
-      if (!seenIds.has(r.id)) {
-        seenIds.add(r.id);
-        publicPosts.push(r);
-      }
+  const publicPostRows = [];
+  if (allowAllPosts) {
+    const seenIds = new Set();
+    const pushPost = (row) => {
+      if (!row || seenIds.has(row.id)) return;
+      seenIds.add(row.id);
+      publicPostRows.push(row);
+    };
+
+    for (const kw of keywords) {
+      const rows = await db.all(
+        `${postSelect}
+         WHERE p.subscribers_only = 0 AND COALESCE(p.is_deleted, 0) = 0 AND LOWER(p.content) LIKE ?
+         ORDER BY p.created_at DESC
+         LIMIT 6`,
+        `%${kw}%`
+      );
+      for (const r of rows) pushPost(r);
     }
-  }
 
-  if (postAuthorId) {
-    const authorPosts = await db.all(
-      `SELECT p.id, p.content, p.created_at, u.username, u.display_alias
-       FROM posts p
-       JOIN users u ON u.id = p.author_id
-       WHERE p.author_id = ? AND p.subscribers_only = 0
-       ORDER BY p.created_at DESC
-       LIMIT 5`,
-      postAuthorId
-    );
-    for (const r of authorPosts) {
-      if (!seenIds.has(r.id)) {
-        seenIds.add(r.id);
-        publicPosts.push(r);
-      }
+    if (postAuthorId) {
+      const authorPosts = await db.all(
+        `${postSelect}
+         WHERE p.author_id = ? AND p.subscribers_only = 0 AND COALESCE(p.is_deleted, 0) = 0
+         ORDER BY p.created_at DESC
+         LIMIT 8`,
+        postAuthorId
+      );
+      for (const r of authorPosts) pushPost(r);
     }
-  }
 
-  if (publicPosts.length < 5) {
     const recent = await db.all(
-      `SELECT p.id, p.content, p.created_at, u.username, u.display_alias
-       FROM posts p
-       JOIN users u ON u.id = p.author_id
-       WHERE p.subscribers_only = 0
+      `${postSelect}
+       WHERE p.subscribers_only = 0 AND COALESCE(p.is_deleted, 0) = 0
        ORDER BY p.created_at DESC
-       LIMIT 6`
+       LIMIT 20`
     );
-    for (const r of recent) {
-      if (!seenIds.has(r.id)) {
-        seenIds.add(r.id);
-        publicPosts.push(r);
-      }
+    for (const r of recent) pushPost(r);
+  }
+
+  const accountDossiers = [];
+  if (allowAccountProfiles || allowBioWebsites || allowAccountMentions) {
+    // Resolve up to 5 accounts for full account dossiers (profiles, bios, websites, own posts, and mentions/about)
+    const dossierUserMap = new Map();
+  const botLower = String(botUsername || '').trim().toLowerCase();
+  const orderedUsernames = Array.from(
+    new Set([
+      ...mentionedUsernames.map((u) => String(u || '').trim().toLowerCase()).filter((u) => u && u !== botLower),
+      ...keywords,
+    ])
+  ).slice(0, 8);
+
+  const userSelectFields = `
+    u.id, u.username, u.display_alias, u.bio, u.city, u.precise_location, u.interests,
+    u.website_url, u.profile_links, u.kyc_status, u.is_organization, u.org_verified, u.org_name, u.created_at,
+    (SELECT COUNT(*) FROM follows f1 WHERE f1.target_user_id = u.id) as followers_count,
+    (SELECT COUNT(*) FROM follows f2 WHERE f2.follower_id = u.id) as following_count,
+    (SELECT COUNT(*) FROM posts p0 WHERE p0.author_id = u.id AND COALESCE(p0.is_deleted, 0) = 0) as posts_count
+  `;
+
+  for (const uname of orderedUsernames) {
+    if (dossierUserMap.size >= 5) break;
+    const u = await db.get(
+      `SELECT ${userSelectFields} FROM users u WHERE LOWER(u.username) = ?`,
+      uname
+    );
+    if (u && !dossierUserMap.has(u.id)) dossierUserMap.set(u.id, u);
+  }
+
+  const candidateIds = Array.from(new Set([postAuthorId, ...extraUserIds].filter(Boolean)));
+  for (const uid of candidateIds) {
+    if (dossierUserMap.size >= 5) break;
+    if (dossierUserMap.has(uid)) continue;
+    const u = await db.get(
+      `SELECT ${userSelectFields} FROM users u WHERE u.id = ?`,
+      uid
+    );
+    if (u && String(u.username || '').toLowerCase() !== botLower) {
+      dossierUserMap.set(u.id, u);
     }
   }
 
-  const profiles = [];
-  for (const uname of mentionedUsernames.slice(0, 5)) {
-    const u = await db.get(
-      `SELECT username, display_alias, bio, city, kyc_status, is_organization, org_verified
-       FROM users WHERE LOWER(username) = ?`,
-      uname.toLowerCase()
-    );
-    if (u) profiles.push(u);
+  const resolvedAccounts = Array.from(dossierUserMap.values()).slice(0, 5);
+  let remainingWebsiteFetches = 3;
+
+  for (const u of resolvedAccounts) {
+    let affRow = null;
+    let ownPostRows = [];
+    let ownPosts = [];
+    if (allowAccountProfiles) {
+      affRow = await db.get(
+        `SELECT o.display_alias, o.org_name, o.username
+         FROM organization_affiliations oa
+         JOIN users o ON o.id = oa.org_user_id
+         WHERE oa.affiliate_user_id = ? AND o.org_verified = 1
+         LIMIT 1`,
+        u.id
+      ).catch(() => null);
+
+      ownPostRows = await db.all(
+        `${postSelect}
+         WHERE (p.author_id = ? OR p.collab_user_id = ?)
+           AND p.subscribers_only = 0
+           AND COALESCE(p.is_deleted, 0) = 0
+         ORDER BY p.created_at DESC
+         LIMIT 10`,
+        u.id,
+        u.id
+      );
+      ownPosts = ownPostRows.map((r) => mapPublicPostSummary(r, allowPostMedia));
+    }
+
+    let parsedLinks = [];
+    const websiteSummaries = [];
+    if (allowBioWebsites) {
+      try {
+        const pl = JSON.parse(u.profile_links || '[]');
+        if (Array.isArray(pl)) parsedLinks = pl;
+      } catch {
+        parsedLinks = [];
+      }
+
+      const candidateUrls = Array.from(
+        new Set([
+          ...(u.website_url ? [String(u.website_url).trim()] : []),
+          ...parsedLinks.map((l) => (typeof l === 'string' ? l : l?.url || '')).filter(Boolean),
+          ...extractUrlsFromText(u.bio || ''),
+        ])
+      ).slice(0, 2);
+
+      for (const siteUrl of candidateUrls) {
+        if (remainingWebsiteFetches <= 0) break;
+        remainingWebsiteFetches -= 1;
+        const snap = await fetchWebsiteSummarySafe(siteUrl, { isProd }).catch(() => null);
+        if (snap) websiteSummaries.push(snap);
+      }
+    }
+
+    let mentionsAndAbout = [];
+    if (allowAccountMentions) {
+      const aliasNeedle = String(u.display_alias || '').trim().toLowerCase();
+      const hasAliasSearch = aliasNeedle.length >= 4 && aliasNeedle !== u.username.toLowerCase();
+      const mentionPosts = await db.all(
+        `SELECT DISTINCT p.id, p.content, p.media_url, p.media_items, p.location_tag, p.created_at,
+                au.username as author_username, au.display_alias as author_alias
+         FROM posts p
+         JOIN users au ON au.id = p.author_id
+         WHERE p.author_id != ?
+           AND p.subscribers_only = 0
+           AND COALESCE(p.is_deleted, 0) = 0
+           AND (
+             LOWER(p.content) LIKE ?
+             ${hasAliasSearch ? 'OR LOWER(p.content) LIKE ?' : ''}
+             OR EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.tagged_user_id = ?)
+           )
+         ORDER BY p.created_at DESC
+         LIMIT 10`,
+        ...(hasAliasSearch
+          ? [u.id, `%@${u.username.toLowerCase()}%`, `%${aliasNeedle}%`, u.id]
+          : [u.id, `%@${u.username.toLowerCase()}%`, u.id])
+      );
+
+      const mentionComments = await db.all(
+        `SELECT c.id, c.post_id, c.content, c.media_items, c.created_at,
+                cu.username as author_username, cu.display_alias as author_alias
+         FROM post_comments c
+         JOIN posts p ON p.id = c.post_id
+         JOIN users cu ON cu.id = c.author_id
+         WHERE c.author_id != ?
+           AND p.subscribers_only = 0
+           AND COALESCE(p.is_deleted, 0) = 0
+           AND LOWER(c.content) LIKE ?
+         ORDER BY c.created_at DESC
+         LIMIT 10`,
+        u.id,
+        `%@${u.username.toLowerCase()}%`
+      );
+
+      const emptyMedia = { media_count: 0, media_types: [], has_image: false, has_video: false, media_summary: '' };
+      mentionsAndAbout = [
+        ...mentionPosts.map((mp) => ({
+          kind: 'post',
+          id: mp.id,
+          author_username: mp.author_username,
+          author_alias: mp.author_alias,
+          content: String(mp.content || '').slice(0, 260),
+          location_tag: mp.location_tag || '',
+          ...(allowPostMedia ? summarizeMediaList(parseMediaItemsSafe(mp.media_items, mp.media_url)) : emptyMedia),
+          created_at: mp.created_at,
+        })),
+        ...mentionComments.map((mc) => ({
+          kind: 'comment',
+          id: mc.id,
+          post_id: mc.post_id,
+          author_username: mc.author_username,
+          author_alias: mc.author_alias,
+          content: String(mc.content || '').slice(0, 260),
+          ...(allowPostMedia ? summarizeMediaList(parseMediaItemsSafe(mc.media_items, '')) : emptyMedia),
+          created_at: mc.created_at,
+        })),
+      ].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    }
+
+    accountDossiers.push({
+      id: u.id,
+      username: u.username,
+      display_alias: u.display_alias,
+      profileIncluded: allowAccountProfiles,
+      ...(allowAccountProfiles
+        ? {
+            bio: u.bio || '',
+            city: u.city || '',
+            kyc_status: u.kyc_status,
+            is_organization: Boolean(u.is_organization),
+            org_verified: Boolean(u.org_verified),
+            org_name: u.org_name || '',
+            affiliated_org: affRow
+              ? { display_alias: affRow.org_name || affRow.display_alias, username: affRow.username }
+              : null,
+            followers_count: Number(u.followers_count || 0),
+            following_count: Number(u.following_count || 0),
+            posts_count: Number(u.posts_count || 0),
+            ownPosts,
+            ownPostRawRows: ownPostRows,
+          }
+        : {}),
+      ...(allowBioWebsites
+        ? {
+            website_url: u.website_url || '',
+            profile_links: parsedLinks,
+            websiteSummaries,
+          }
+        : {}),
+      ...(allowAccountMentions
+        ? {
+            mentionsAndAbout,
+          }
+        : {}),
+    });
+  }
   }
 
-  const trendingHashtags = await db.all(
-    `SELECT tag, COUNT(*) as count
-     FROM post_hashtags
-     GROUP BY tag
-     ORDER BY count DESC
-     LIMIT 8`
-  );
+  let trendingHashtags = [];
+  let postCountRow = null;
+  let userCountRow = null;
+  if (allowAllPosts) {
+    [trendingHashtags, postCountRow, userCountRow] = await Promise.all([
+      db.all(
+        `SELECT tag, COUNT(*) as count
+         FROM post_hashtags
+         GROUP BY tag
+         ORDER BY count DESC
+         LIMIT 8`
+      ).catch(() => []),
+      db.get('SELECT COUNT(*) as c FROM posts WHERE subscribers_only = 0 AND COALESCE(is_deleted, 0) = 0').catch(() => ({ c: 0 })),
+      db.get("SELECT COUNT(*) as c FROM users WHERE role != 'admin'").catch(() => ({ c: 0 })),
+    ]);
+  }
 
-  return {
-    recentPublicPosts: publicPosts.slice(0, 12),
-    mentionedProfiles: profiles,
-    trendingHashtags,
+  // Strip raw media blobs helper before storing on booContext
+  const cleanDossiers = accountDossiers.map(({ ownPostRawRows: _omit, ...rest }) => rest);
+
+  const result = {
+    ...(allowAllPosts
+      ? {
+          platformStats: {
+            totalPublicPosts: Number(postCountRow?.c || 0),
+            totalUsers: Number(userCountRow?.c || 0),
+          },
+          recentPublicPosts: publicPostRows.slice(0, 30).map((r) => mapPublicPostSummary(r, allowPostMedia)),
+          trendingHashtags,
+        }
+      : {
+          platformStats: null,
+          recentPublicPosts: [],
+          trendingHashtags: [],
+        }),
+    accountDossiers: cleanDossiers,
+    mentionedProfiles: cleanDossiers,
   };
+  Object.defineProperty(result, '_rawDossierPosts', {
+    value: allowAccountProfiles && allowPostMedia ? accountDossiers.flatMap((d) => d.ownPostRawRows || []) : [],
+    enumerable: false,
+    configurable: true,
+  });
+  return result;
 }
 
 export async function fetchLiveWebContext(queryText) {
@@ -416,7 +1220,16 @@ export async function resolveApproxLocation(geoHints) {
   return label || null;
 }
 
-function formatPromptMessages({ agent, threadContext, booContext, liveWebContext, approxUserLocation = null, triggerText }) {
+function formatPromptMessages({
+  agent,
+  threadContext,
+  booContext,
+  liveWebContext,
+  approxUserLocation = null,
+  mediaInventory = [],
+  triggerText,
+}) {
+  const allowPostMedia = Number(agent?.allow_post_media) === 1;
   const lines = [];
   lines.push(`Current UTC Date/Time: ${new Date().toISOString()}`);
   lines.push(`Your Boo account: @${agent.bot_username}`);
@@ -425,12 +1238,47 @@ function formatPromptMessages({ agent, threadContext, booContext, liveWebContext
     lines.push('');
     lines.push(`=== TARGET POST YOU ARE REPLYING TO (Post ID: ${p.id}, by ${p.author_alias} @${p.author_username}) ===`);
     lines.push(p.subscribers_only ? '[Subscriber-only post]' : (p.content || '[Media post]'));
+    if (!p.subscribers_only) {
+      if (p.location_tag) lines.push(`Post Location Tag: ${p.location_tag}`);
+      if (allowPostMedia) {
+        const pMedia = summarizeMediaList(parseMediaItemsSafe(p.media_items, p.media_url));
+        if (pMedia.media_summary) lines.push(`Attached Media on Target Post: ${pMedia.media_summary}`);
+      }
+      if (threadContext.poll?.question) {
+        const opts = (threadContext.poll.options || []).map((o) => o.label).join(' | ');
+        lines.push(`Poll: ${threadContext.poll.question} [Options: ${opts}]`);
+      }
+      if (p.link_preview_json) {
+        try {
+          const lp = JSON.parse(p.link_preview_json);
+          if (lp?.title || lp?.url) {
+            lines.push(`Embedded Link Preview: ${lp.title || ''} (${lp.url || ''})`);
+          }
+        } catch {
+          // ignore malformed preview
+        }
+      }
+    }
+  }
+  if (threadContext?.originalPost) {
+    const op = threadContext.originalPost;
+    lines.push('');
+    lines.push(`=== REPOSTED ORIGINAL POST (by ${op.author_alias} @${op.author_username}) ===`);
+    lines.push(op.subscribers_only ? '[Subscriber-only post]' : (op.content || '[Media post]'));
+    if (!op.subscribers_only && allowPostMedia) {
+      const opMedia = summarizeMediaList(parseMediaItemsSafe(op.media_items, op.media_url));
+      if (opMedia.media_summary) lines.push(`Attached Media on Original Post: ${opMedia.media_summary}`);
+    }
   }
   if (threadContext?.quotedPost) {
     const q = threadContext.quotedPost;
     lines.push('');
     lines.push(`=== QUOTED POST (the user above quoted this post by ${q.author_alias} @${q.author_username}) ===`);
-    lines.push(q.subscribers_only ? '[Subscriber-only post]' : (q.content || '[Media post]'));
+    lines.push(q.subscribers_only || q.is_deleted ? (q.is_deleted ? '[Deleted post]' : '[Subscriber-only post]') : (q.content || '[Media post]'));
+    if (!q.subscribers_only && !q.is_deleted && allowPostMedia) {
+      const qMedia = summarizeMediaList(parseMediaItemsSafe(q.media_items, q.media_url));
+      if (qMedia.media_summary) lines.push(`Attached Media on Quoted Post: ${qMedia.media_summary}`);
+    }
     if (threadContext?.quotedPostComments?.length) {
       lines.push('Comments on the quoted post:');
       for (const qc of threadContext.quotedPostComments) {
@@ -443,38 +1291,111 @@ function formatPromptMessages({ agent, threadContext, booContext, liveWebContext
     lines.push('');
     lines.push(`=== QUOTED COMMENT/REPLY (the user above quoted this reply by ${qc.author_alias} @${qc.author_username}) ===`);
     lines.push(qc.content || '[Media]');
-    if (threadContext?.quotedCommentPost && !threadContext.quotedCommentPost.subscribers_only) {
-      lines.push(`(Original post by @${threadContext.quotedCommentPost.author_username}: ${threadContext.quotedCommentPost.content || '[Media post]'})`);
+    if (threadContext?.quotedCommentPost && !threadContext.quotedCommentPost.subscribers_only && !threadContext.quotedCommentPost.is_deleted) {
+      const qpMedia = allowPostMedia
+        ? summarizeMediaList(parseMediaItemsSafe(threadContext.quotedCommentPost.media_items, threadContext.quotedCommentPost.media_url))
+        : { media_summary: '' };
+      lines.push(
+        `(Original post by @${threadContext.quotedCommentPost.author_username}: ${threadContext.quotedCommentPost.content || '[Media post]'}${
+          qpMedia.media_summary ? ` | Media: ${qpMedia.media_summary}` : ''
+        })`
+      );
+    }
+  }
+  if (allowPostMedia && mediaInventory.length > 0) {
+    lines.push('');
+    lines.push('=== VISUAL PICTURES & VIDEO FRAMES ATTACHED FOR YOU TO INSPECT ===');
+    for (const inv of mediaInventory) {
+      lines.push(`- [${inv.type.toUpperCase()}] From ${inv.source}${inv.hasVisual ? ' (visual attached inline)' : ' (metadata only)'}`);
     }
   }
   if (threadContext?.allComments?.length) {
     lines.push('');
     lines.push('=== FULL COMMENT SECTION ON TARGET POST ===');
     for (const c of threadContext.allComments) {
-      lines.push(`- ${c.author_alias} (@${c.author_username}): ${c.content || '[Media]'}`);
+      const cMedia = allowPostMedia ? summarizeMediaList(parseMediaItemsSafe(c.media_items, '')) : { media_summary: '' };
+      lines.push(
+        `- ${c.author_alias} (@${c.author_username}): ${c.content || '[Media]'}${cMedia.media_summary ? ` [${cMedia.media_summary}]` : ''}`
+      );
     }
   }
   if (threadContext?.commentChain?.length) {
     lines.push('');
     lines.push('=== DIRECT REPLY CHAIN LEADING TO THIS TRIGGER ===');
     for (const c of threadContext.commentChain) {
-      lines.push(`- ${c.author_alias} (@${c.author_username}): ${c.content || '[Media]'}`);
+      const cMedia = allowPostMedia ? summarizeMediaList(parseMediaItemsSafe(c.media_items, '')) : { media_summary: '' };
+      lines.push(
+        `- ${c.author_alias} (@${c.author_username}): ${c.content || '[Media]'}${cMedia.media_summary ? ` [${cMedia.media_summary}]` : ''}`
+      );
     }
   }
   if (booContext) {
     lines.push('');
-    lines.push('Public Boo Platform Data (only public posts & profiles):');
+    lines.push('=== PUBLIC BOO PLATFORM DATA (Posts, Bios, Bio Website Links & Mentions) ===');
+    if (booContext.platformStats) {
+      lines.push(
+        `Platform Stats: ${booContext.platformStats.totalPublicPosts} public posts | ${booContext.platformStats.totalUsers} accounts`
+      );
+    }
     if (booContext.trendingHashtags?.length) {
       lines.push(`Trending hashtags: ${booContext.trendingHashtags.map((h) => `#${h.tag}`).join(', ')}`);
     }
-    if (booContext.mentionedProfiles?.length) {
-      for (const prof of booContext.mentionedProfiles) {
-        lines.push(`Profile @${prof.username} (${prof.display_alias}): ${prof.bio || 'No bio'} | City: ${prof.city}`);
+    const dossiers = Array.isArray(booContext.accountDossiers) && booContext.accountDossiers.length > 0
+      ? booContext.accountDossiers
+      : (booContext.mentionedProfiles || []);
+    if (dossiers.length > 0) {
+      lines.push('');
+      lines.push('=== ACCOUNT PROFILES, BIOS, BIO WEBSITES & MENTIONS ACROSS BOO ===');
+      for (const prof of dossiers) {
+        const showProfile = prof.profileIncluded !== false && 'bio' in prof;
+        const badgeParts = [];
+        if (showProfile) {
+          if (prof.kyc_status === 'VERIFIED') badgeParts.push('Verified');
+          if (prof.org_verified) badgeParts.push(`Org${prof.org_name ? `: ${prof.org_name}` : ''}`);
+          if (prof.affiliated_org?.display_alias) badgeParts.push(`Affiliated: ${prof.affiliated_org.display_alias}`);
+        }
+        lines.push(
+          `Account @${prof.username} (${prof.display_alias})${badgeParts.length ? ` [${badgeParts.join(' · ')}]` : ''}:`
+        );
+        if (showProfile) {
+          lines.push(`  Bio: ${prof.bio || 'No bio'} | City: ${prof.city || 'N/A'} | Followers: ${prof.followers_count ?? 0} | Posts: ${prof.posts_count ?? 0}`);
+        }
+        if (prof.website_url) lines.push(`  Bio Website: ${prof.website_url}`);
+        if (Array.isArray(prof.profile_links) && prof.profile_links.length > 0) {
+          lines.push(`  Profile Links: ${prof.profile_links.slice(0, 5).map((l) => (typeof l === 'string' ? l : l?.url || l?.label || '')).filter(Boolean).join(', ')}`);
+        }
+        if (Array.isArray(prof.websiteSummaries) && prof.websiteSummaries.length > 0) {
+          for (const ws of prof.websiteSummaries) {
+            lines.push(
+              `  Website Snapshot (${ws.url}): Title="${ws.title || 'Untitled'}"${ws.description ? ` | Desc="${ws.description}"` : ''}${ws.excerpt ? ` | Excerpt="${ws.excerpt.slice(0, 260)}"` : ''}`
+            );
+          }
+        }
+        if (Array.isArray(prof.ownPosts) && prof.ownPosts.length > 0) {
+          lines.push(`  Recent posts by @${prof.username}:`);
+          for (const op of prof.ownPosts.slice(0, 6)) {
+            lines.push(
+              `    - ${(op.content || '[Media post]').slice(0, 180)}${op.media_summary ? ` [${op.media_summary}]` : ''}${op.location_tag ? ` · ${op.location_tag}` : ''}`
+            );
+          }
+        }
+        if (Array.isArray(prof.mentionsAndAbout) && prof.mentionsAndAbout.length > 0) {
+          lines.push(`  Posts & comments mentioning or about @${prof.username}:`);
+          for (const mp of prof.mentionsAndAbout.slice(0, 8)) {
+            lines.push(
+              `    - [${mp.kind === 'comment' ? 'Comment' : 'Post'} by @${mp.author_username}]: ${(mp.content || '[Media]').slice(0, 180)}${mp.media_summary ? ` [${mp.media_summary}]` : ''}`
+            );
+          }
+        }
       }
     }
     if (booContext.recentPublicPosts?.length) {
-      for (const rp of booContext.recentPublicPosts) {
-        lines.push(`Public post by @${rp.username}: ${(rp.content || '').slice(0, 220)}`);
+      lines.push('');
+      lines.push('Recent Public Posts Across Boo:');
+      for (const rp of booContext.recentPublicPosts.slice(0, 25)) {
+        lines.push(
+          `- @${rp.username}: ${(rp.content || '[Media post]').slice(0, 220)}${rp.media_summary ? ` [${rp.media_summary}]` : ''}${rp.location_tag ? ` (${rp.location_tag})` : ''}`
+        );
       }
     }
   }
@@ -501,7 +1422,7 @@ function formatPromptMessages({ agent, threadContext, booContext, liveWebContext
   }
   lines.push('');
   lines.push(`Trigger message: ${triggerText}`);
-  lines.push('Reply naturally and conversationally to the TARGET POST/COMMENT above (under 800 characters). If the message is not meaningful and does not warrant a reply, respond with exactly [NO_REPLY].');
+  lines.push('Reply naturally and conversationally to the TARGET POST/COMMENT above (under 800 characters). If photos/videos or account profiles/websites are provided above, use them accurately. If the message is not meaningful and does not warrant a reply, respond with exactly [NO_REPLY].');
 
   const systemPrompt =
     agent.system_prompt?.trim() ||
@@ -510,20 +1431,35 @@ function formatPromptMessages({ agent, threadContext, booContext, liveWebContext
   return { systemPrompt, userPrompt: lines.join('\n') };
 }
 
-export async function invokeAiAgent(agent, { threadContext, booContext, liveWebContext = null, approxUserLocation = null, triggerText, eventPayload, webhookSecret = '' }) {
+export async function invokeAiAgent(
+  agent,
+  {
+    threadContext,
+    booContext,
+    liveWebContext = null,
+    approxUserLocation = null,
+    mediaAttachments = [],
+    mediaInventory = [],
+    triggerText,
+    eventPayload,
+    webhookSecret = '',
+  }
+) {
   const start = Date.now();
   if (agent.mode === 'webhook') {
     if (!agent.webhook_url) {
       throw new Error('Webhook URL is not configured for this AI agent.');
     }
+    const safeWebhookUrl = await assertSafeAgentEndpoint(agent.webhook_url);
     const body = JSON.stringify(eventPayload);
     const sig = crypto
       .createHmac('sha256', webhookSecret || agent.id)
       .update(body)
       .digest('hex');
 
-    const res = await fetch(agent.webhook_url, {
+    const res = await fetch(safeWebhookUrl, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         'X-Boo-Event': 'mention',
@@ -556,21 +1492,29 @@ export async function invokeAiAgent(agent, { threadContext, booContext, liveWebC
     booContext,
     liveWebContext,
     approxUserLocation,
+    mediaInventory,
     triggerText,
   });
 
   if (agent.provider === 'gemini') {
     const model = !agent.model || agent.model === 'gemini-2.0-flash' ? 'gemini-3.8-flash' : agent.model;
     const base = agent.api_base_url
-      ? agent.api_base_url.replace(/\/+$/, '')
+      ? await assertSafeAgentEndpoint(agent.api_base_url.replace(/\/+$/, ''))
       : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     const url = base.includes('?') ? `${base}&key=${encodeURIComponent(apiKey)}` : `${base}?key=${encodeURIComponent(apiKey)}`;
+    const parts = [{ text: userPrompt }];
+    for (const att of mediaAttachments) {
+      if (att && att.base64 && att.mimeType) {
+        parts.push({ inlineData: { mimeType: att.mimeType, data: att.base64 } });
+      }
+    }
     const res = await fetch(url, {
       method: 'POST',
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        contents: [{ role: 'user', parts }],
         tools: [{ google_search: {} }],
         generationConfig: { maxOutputTokens: 450, temperature: 0.7, thinkingConfig: { thinkingBudget: 0 } },
       }),
@@ -589,10 +1533,26 @@ export async function invokeAiAgent(agent, { threadContext, booContext, liveWebC
   if (agent.provider === 'anthropic') {
     const model = agent.model || 'claude-3-5-sonnet-latest';
     const endpoint = agent.api_base_url
-      ? agent.api_base_url.replace(/\/+$/, '')
+      ? await assertSafeAgentEndpoint(agent.api_base_url.replace(/\/+$/, ''))
       : 'https://api.anthropic.com/v1/messages';
+    const CLAUDE_IMG_MIMES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
+    const claudeImages = mediaAttachments
+      .filter((att) => att.kind === 'image' && att.base64 && CLAUDE_IMG_MIMES.has(att.mimeType === 'image/jpg' ? 'image/jpeg' : att.mimeType))
+      .map((att) => ({
+        type: 'image',
+        source: {
+          type: 'base64',
+          media_type: att.mimeType === 'image/jpg' ? 'image/jpeg' : att.mimeType,
+          data: att.base64,
+        },
+      }));
+    const userContent =
+      claudeImages.length > 0
+        ? [{ type: 'text', text: userPrompt }, ...claudeImages]
+        : userPrompt;
     const res = await fetch(endpoint, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         'x-api-key': apiKey,
@@ -601,7 +1561,7 @@ export async function invokeAiAgent(agent, { threadContext, booContext, liveWebC
       body: JSON.stringify({
         model,
         system: systemPrompt,
-        messages: [{ role: 'user', content: userPrompt }],
+        messages: [{ role: 'user', content: userContent }],
         max_tokens: 450,
       }),
       signal: AbortSignal.timeout(180000),
@@ -620,6 +1580,7 @@ export async function invokeAiAgent(agent, { threadContext, booContext, liveWebC
   // OpenAI (ChatGPT), DeepSeek, xAI (Grok), Groq, or Custom OpenAI-compatible endpoint
   let endpoint = 'https://api.openai.com/v1/chat/completions';
   let defaultModel = 'gpt-4o-mini';
+  let usesUserEndpoint = false;
   if (agent.provider === 'xai') {
     endpoint = 'https://api.x.ai/v1/chat/completions';
     defaultModel = 'grok-2-latest';
@@ -637,10 +1598,15 @@ export async function invokeAiAgent(agent, { threadContext, booContext, liveWebC
     endpoint = base.endsWith('/chat/completions') || base.endsWith('/completions') || base.endsWith('/generate')
       ? base
       : `${base}/chat/completions`;
+    usesUserEndpoint = true;
   }
   if (agent.provider !== 'custom' && agent.api_base_url) {
     const base = agent.api_base_url.replace(/\/+$/, '');
     endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
+    usesUserEndpoint = true;
+  }
+  if (usesUserEndpoint) {
+    endpoint = await assertSafeAgentEndpoint(endpoint);
   }
 
   const resolvedModel =
@@ -648,23 +1614,43 @@ export async function invokeAiAgent(agent, { threadContext, booContext, liveWebC
       ? defaultModel
       : (agent.model || defaultModel);
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-    },
-    body: JSON.stringify({
-      model: resolvedModel,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt },
-      ],
-      max_tokens: agent.provider === 'groq' ? 1024 : 450,
-      temperature: 0.7,
-    }),
-    signal: AbortSignal.timeout(180000),
-  });
+  const visionImages = mediaAttachments.filter((att) => att.kind === 'image' && att.base64 && att.mimeType);
+  const multimodalContent =
+    visionImages.length > 0
+      ? [
+          { type: 'text', text: userPrompt },
+          ...visionImages.map((img) => ({
+            type: 'image_url',
+            image_url: { url: `data:${img.mimeType};base64,${img.base64}`, detail: 'auto' },
+          })),
+        ]
+      : userPrompt;
+
+  const callOpenAiCompatible = async (contentPayload) =>
+    fetch(endpoint, {
+      method: 'POST',
+      redirect: 'error',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+      },
+      body: JSON.stringify({
+        model: resolvedModel,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: contentPayload },
+        ],
+        max_tokens: agent.provider === 'groq' ? 1024 : 450,
+        temperature: 0.7,
+      }),
+      signal: AbortSignal.timeout(180000),
+    });
+
+  let res = await callOpenAiCompatible(multimodalContent);
+  if (!res.ok && Array.isArray(multimodalContent) && (res.status === 400 || res.status === 422)) {
+    // Graceful automatic fallback for text-only custom/Groq/DeepSeek models that reject image_url arrays
+    res = await callOpenAiCompatible(userPrompt);
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data?.error?.message || `LLM API HTTP ${res.status}`);
@@ -757,6 +1743,10 @@ export async function processAiMentions(db, { postId, commentId = null, content,
     }
   }
 
+  const isProd =
+    process.env.NODE_ENV === 'production' ||
+    Boolean(process.env.VERCEL && process.env.VERCEL_ENV !== 'development');
+
   const results = [];
   for (const agent of agents) {
     if (agent.bot_user_id === requester.id) continue;
@@ -786,13 +1776,31 @@ export async function processAiMentions(db, { postId, commentId = null, content,
         content ||
         threadContext.quotedComment?.content ||
         threadContext.quotedPost?.content ||
+        threadContext.post?.content ||
         '';
+      const extraUserIds = Array.from(
+        new Set([requester.id, threadContext.post?.author_id, ...quotedAuthorIds, ...collabUserIds].filter(Boolean))
+      );
+      const allowAllPosts = Number(agent.allow_boo_context) === 1;
+      const allowAccountProfiles = Number(agent.allow_account_profiles) === 1;
+      const allowBioWebsites = Number(agent.allow_bio_websites) === 1;
+      const allowAccountMentions = Number(agent.allow_account_mentions) === 1;
+      const allowPostMedia = Number(agent.allow_post_media) === 1;
+
       const [booContext, liveWebContext, approxUserLocation] = await Promise.all([
-        Number(agent.allow_boo_context) === 1
+        allowAllPosts || allowAccountProfiles || allowBioWebsites || allowAccountMentions
           ? buildBooPlatformContext(db, {
               queryText: webQuery,
               postAuthorId: threadContext.post.author_id,
               mentionedUsernames: mentions,
+              botUsername: agent.bot_username,
+              extraUserIds,
+              allowAllPosts,
+              allowAccountProfiles,
+              allowBioWebsites,
+              allowAccountMentions,
+              allowPostMedia,
+              isProd,
             })
           : Promise.resolve(null),
         Number(agent.allow_web_search ?? 1) === 1
@@ -802,6 +1810,20 @@ export async function processAiMentions(db, { postId, commentId = null, content,
           ? resolveApproxLocation(geoHints).catch(() => null)
           : Promise.resolve(null),
       ]);
+
+      const { attachments: mediaAttachments, mediaInventory } = allowPostMedia
+        ? await extractMediaAttachmentsForAi(threadContext, {
+            provider: agent.provider,
+            isProd,
+            rawDossierPosts: booContext?._rawDossierPosts || [],
+          })
+        : { attachments: [], mediaInventory: [] };
+
+      const webhookMedia = allowPostMedia ? buildWebhookMediaPayload(mediaAttachments, mediaInventory) : [];
+      const safeThreadPayload = {
+        ...sanitizeThreadContextForWebhook(threadContext, { includeMedia: allowPostMedia }),
+        ...(webhookMedia.length > 0 ? { media: webhookMedia } : {}),
+      };
 
       const eventPayload = {
         event: 'mention',
@@ -813,7 +1835,7 @@ export async function processAiMentions(db, { postId, commentId = null, content,
           ...(approxUserLocation ? { approx_location: approxUserLocation } : {}),
         },
         trigger: { post_id: postId, comment_id: commentId, content, quoted_post_id: quotedPostId, quoted_comment_id: quotedCommentId },
-        thread: threadContext,
+        thread: safeThreadPayload,
         ...(booContext ? { boo_context: booContext } : {}),
         ...(liveWebContext ? { live_web_context: liveWebContext } : {}),
       };
@@ -823,6 +1845,8 @@ export async function processAiMentions(db, { postId, commentId = null, content,
         booContext,
         liveWebContext,
         approxUserLocation,
+        mediaAttachments,
+        mediaInventory,
         triggerText: content || '(Quoted your post/reply)',
         eventPayload,
         webhookSecret: agent.app_webhook_secret || '',

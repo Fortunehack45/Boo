@@ -6,7 +6,7 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   server: {
     androidScheme: 'https',
-    allowNavigation: ['*'],
+    allowNavigation: ['boo.ng', '*.boo.ng', 'booapp-gamma.vercel.app', 'localhost', '127.0.0.1'],
   },
   android: {
     allowMixedContent: false,

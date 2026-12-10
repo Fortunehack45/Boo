@@ -11,6 +11,12 @@
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client run dev",
     "build": "npm --prefix client install && npm --prefix client run build",
-    "test": "npm --prefix server test"
+    "build:admin": "npm --prefix admin run build",
+    "build:developer": "npm --prefix developer-portal run build",
+    "test": "npm --prefix server test",
+    "engine:wasm": "./boo-engine/scripts/build-wasm.sh",
+    "engine:android": "./boo-engine/scripts/build-android.sh",
+    "engine:test": "cargo test --manifest-path boo-engine/Cargo.toml --workspace && node --test boo-engine/tests/cross_platform_test.mjs",
+    "engine:bench": "node boo-engine/benches/engine_bench.mjs"
   }
 }

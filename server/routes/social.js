@@ -1,10 +1,19 @@
+import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { decryptMessage, encryptMessage, generateId, hashSecret } from '../utils/crypto.js';
+import { decryptMessage, encryptMessage, generateId, hashSecret, verifyToken } from '../utils/crypto.js';
 import { inspectAudioPayload, inspectImagePayloadStrong, inspectVideoPayloadStrong } from '../utils/mediaGuard.js';
+import {
+  escapeScriptJson,
+  isSafeMediaMime,
+  sanitizePublicOrigin,
+  timingSafeStringEqual,
+  validateOutboundUrl,
+  validateSafeBrowserUrl,
+} from '../utils/urlSecurity.js';
 import {
   rankForYouFeed,
   rankSuggestedCreators,
@@ -18,6 +27,38 @@ import { isPeerDmTyping, setDmTyping } from '../services/typing.js';
 import { logSecurityEvent } from '../services/securityLogger.js';
 import { processAiMentions, extractRequestGeoHints } from '../services/aiAgentService.js';
 import { publishDraftRow } from '../services/scheduledPosts.js';
+
+const PROTECTED_MEDIA_KEY = crypto
+  .createHmac(
+    'sha256',
+    process.env.BOO_TOKEN_SECRET || process.env.AEGIS_TOKEN_SECRET || 'aegis-ng-dev-secret-change-in-production'
+  )
+  .update('boo-protected-media-v1')
+  .digest();
+
+function signProtectedMediaParams(postId, idx, ttlSec = 300) {
+  const exp = Math.floor(Date.now() / 1000) + ttlSec;
+  const sig = crypto
+    .createHmac('sha256', PROTECTED_MEDIA_KEY)
+    .update(`${postId}:${idx}:${exp}`)
+    .digest('base64url');
+  return `exp=${exp}&sig=${sig}`;
+}
+
+function verifyProtectedMediaSig(postId, idx, expRaw, sigRaw) {
+  const exp = Number(expRaw);
+  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return false;
+  const expected = crypto
+    .createHmac('sha256', PROTECTED_MEDIA_KEY)
+    .update(`${postId}:${idx}:${exp}`)
+    .digest('base64url');
+  return timingSafeStringEqual(String(sigRaw || ''), expected);
+}
+
+function safeDecryptDm(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  return decryptMessage(raw);
+}
 
 const USERNAME_REGEX = /^[a-z0-9_]{3,15}$/;
 
@@ -427,13 +468,20 @@ async function hydratePosts(db, rawPosts, viewerId, mediaOrigin = '') {
       const optimizedMedia = mediaOrigin
         ? mediaList.map((m, idx) =>
             m && typeof m.url === 'string' && m.url.startsWith('data:') && m.url.length > 2048
-              ? { ...m, url: `${mediaOrigin}/api/media/post/${row.id}/${idx}` }
+              ? {
+                  ...m,
+                  url: `${mediaOrigin}/api/media/post/${row.id}/${idx}${
+                    isSubsOnly ? `?${signProtectedMediaParams(row.id, idx)}` : ''
+                  }`,
+                }
               : m
           )
         : mediaList;
       const optimizedMediaUrl =
         mediaOrigin && typeof row.media_url === 'string' && row.media_url.startsWith('data:') && row.media_url.length > 2048
-          ? `${mediaOrigin}/api/media/post/${row.id}/0`
+          ? `${mediaOrigin}/api/media/post/${row.id}/0${
+              isSubsOnly ? `?${signProtectedMediaParams(row.id, 0)}` : ''
+            }`
           : row.media_url;
       return {
         ...row,
@@ -721,7 +769,12 @@ async function enrichAffiliations(db, body) {
   }
 }
 
-export function registerSocialRoutes(app, db, requireAuth) {
+export function registerSocialRoutes(app, db, requireAuth, options = {}) {
+  const passthrough = (_req, _res, next) => next();
+  const sensitiveLimiter = options.sensitiveLimiter || passthrough;
+  const isProd =
+    options.isProd ??
+    (process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL && process.env.VERCEL_ENV !== 'development'));
   // ---------------------------------------------------------------------------
   // Affiliation badges everywhere: every user object leaving the API (search, lists, mentions,
   // shares, notifications…) is enriched with the organization it is affiliated with, so the
@@ -986,13 +1039,14 @@ export function registerSocialRoutes(app, db, requireAuth) {
           return res.status(422).json({ error: verdict.error, code: verdict.code });
         }
         if (verdict.isAi) autoDetectedAi = true;
+        const posterMatch =
+          typeof item.poster === 'string' ? /^data:(image\/[a-z0-9+.-]+);base64,/i.exec(item.poster) : null;
+        const safePoster = posterMatch && isSafeMediaMime(posterMatch[1]) ? item.poster.slice(0, 600_000) : null;
         cleanMedia.push({
           type: 'video',
           url: item.url,
           ...(item.isGif ? { isGif: true } : {}),
-          ...(typeof item.poster === 'string' && item.poster.startsWith('data:image/')
-            ? { poster: item.poster.slice(0, 600_000) }
-            : {}),
+          ...(safePoster ? { poster: safePoster } : {}),
         });
       }
     }
@@ -2008,7 +2062,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     });
 
     const message = await db.get('SELECT * FROM messages WHERE id = ?', msgId);
-    res.status(201).json({ message });
+    res.status(201).json({ message: message ? { ...message, body: note } : message });
   });
 
   // ---------------------------------------------------------------------------
@@ -4216,13 +4270,14 @@ export function registerSocialRoutes(app, db, requireAuth) {
           SELECT COUNT(*) as c FROM messages WHERE sender_id = ? AND recipient_id = ? AND is_read = 0
         `, r.peer_id, req.user.id);
         const unread = Number(unreadRow?.c || 0);
+        const plainBody = r.deleted_for_everyone ? '' : safeDecryptDm(r.body);
         const previewText = r.deleted_for_everyone
           ? 'This message was deleted'
           : r.media_type === 'payment'
-            ? `₦ Payment: ${r.body || 'Sent payment'}`
+            ? `₦ Payment: ${plainBody || 'Sent payment'}`
             : r.media_type === 'shared_post'
-              ? `Shared a post${r.body ? `: ${r.body}` : ''}`
-              : r.body ||
+              ? `Shared a post${plainBody ? `: ${plainBody}` : ''}`
+              : plainBody ||
                 (r.media_type === 'voice'
                   ? '🎤 Voice note'
                   : r.media_type === 'image'
@@ -4324,8 +4379,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
     );
     const getEscrowByMsg = { get: (...a) => db.get('SELECT * FROM escrow_payments WHERE message_id = ?', ...a), all: (...a) => db.all('SELECT * FROM escrow_payments WHERE message_id = ?', ...a), run: (...a) => db.run('SELECT * FROM escrow_payments WHERE message_id = ?', ...a) };
     const messages = await Promise.all(rawMessages.map(async (m) => {
+      const decryptedBody = m.deleted_for_everyone ? '' : safeDecryptDm(m.body);
       let enriched = {
         ...m,
+        body: decryptedBody,
         is_pinned: Boolean(m.is_pinned),
         deleted_for_everyone: Boolean(m.deleted_for_everyone),
         reactions: dmReactionsMap.get(m.id) || [],
@@ -4355,14 +4412,14 @@ export function registerSocialRoutes(app, db, requireAuth) {
       if (m.reply_to_id) {
         const target =
           msgById.get(m.reply_to_id) ||
-          (await db.get('SELECT id, sender_id, body, media_type FROM messages WHERE id = ?', m.reply_to_id));
+          (await db.get('SELECT id, sender_id, body, media_type, deleted_for_everyone FROM messages WHERE id = ?', m.reply_to_id));
         if (target) {
           enriched = {
             ...enriched,
             reply_to: {
               id: target.id,
               sender_id: target.sender_id,
-              body: target.body || '',
+              body: target.deleted_for_everyone ? '' : safeDecryptDm(target.body || ''),
               media_type: target.media_type || 'text',
             },
           };
@@ -4497,7 +4554,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
   app.post('/api/messages/:peerId', requireAuth, async (req, res) => {
     const body = String(req.body?.body || '').trim();
     const mediaType = ['text', 'image', 'video', 'voice'].includes(req.body?.mediaType) ? req.body.mediaType : 'text';
-    const mediaData = typeof req.body?.mediaData === 'string' ? req.body.mediaData : '';
+    let mediaData = typeof req.body?.mediaData === 'string' ? req.body.mediaData : '';
     const durationSec = typeof req.body?.durationSec === 'number' ? Math.max(1, Math.round(req.body.durationSec)) : null;
     const rawReplyToId = typeof req.body?.replyToId === 'string' ? req.body.replyToId.trim() : '';
 
@@ -4510,6 +4567,13 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const isRemoteMedia = mediaData.startsWith('https://') || mediaData.startsWith('http://');
     if (mediaData && !mediaData.startsWith('data:') && !(mediaType === 'image' && isRemoteMedia)) {
       return res.status(400).json({ error: 'Invalid media payload.' });
+    }
+    if (isRemoteMedia) {
+      const urlCheck = validateSafeBrowserUrl(mediaData);
+      if (!urlCheck.ok) {
+        return res.status(400).json({ error: 'Invalid remote media URL.' });
+      }
+      mediaData = urlCheck.normalized;
     }
     if (mediaData && mediaData.startsWith('data:')) {
       const clientAudit = req.body?.mediaAudit || null;
@@ -4579,11 +4643,12 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const tSet = await db.get('SELECT disappearing_seconds FROM dm_thread_settings WHERE thread_key = ?', tKey).catch(() => null);
     const ttl = Number(tSet?.disappearing_seconds || 0);
     const expiresAt = ttl > 0 ? new Date(Date.now() + ttl * 1000).toISOString() : null;
+    const encryptedBody = body ? encryptMessage(body) : '';
 
     await db.run(`
       INSERT INTO messages (id, sender_id, recipient_id, body, media_type, media_data, duration_sec, reply_to_id, edited_at, is_read, expires_at, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?)
-    `, id, req.user.id, peer.id, body, mediaType, mediaData, durationSec, validReplyToId, expiresAt, now);
+    `, id, req.user.id, peer.id, encryptedBody, mediaType, mediaData, durationSec, validReplyToId, expiresAt, now);
 
     setDmTyping(req.user.id, peer.id, false);
 
@@ -4601,7 +4666,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
     });
 
     const message = await db.get('SELECT * FROM messages WHERE id = ?', id);
-    res.status(201).json({ message });
+    res.status(201).json({
+      message: message ? { ...message, body: body } : message,
+    });
   });
 
   app.patch('/api/messages/:messageId', requireAuth, async (req, res) => {
@@ -4622,9 +4689,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
       return res.status(400).json({ error: 'Edited message must be 1–1000 characters.' });
     }
     const now = new Date().toISOString();
-    await db.run('UPDATE messages SET body = ?, edited_at = ? WHERE id = ?', body, now, msg.id);
+    await db.run('UPDATE messages SET body = ?, edited_at = ? WHERE id = ?', encryptMessage(body), now, msg.id);
     const updated = await db.get('SELECT * FROM messages WHERE id = ?', msg.id);
-    res.json({ message: updated });
+    res.json({ message: updated ? { ...updated, body } : updated });
   });
 
   app.delete('/api/messages/:messageId', requireAuth, async (req, res) => {
@@ -4778,7 +4845,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     accountName: z.string().min(2).max(80),
   });
 
-  app.post('/api/wallet/withdraw', requireAuth, async (req, res) => {
+  app.post('/api/wallet/withdraw', requireAuth, sensitiveLimiter, async (req, res) => {
     const idemp = await readWalletIdempotency(req, 'withdraw');
     if (idemp?.hit) return res.status(idemp.statusCode).json(idemp.payload);
 
@@ -5052,7 +5119,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     res.json({ user: updated });
   });
 
-  app.post('/api/settings/pins', requireAuth, async (req, res) => {
+  app.post('/api/settings/pins', requireAuth, sensitiveLimiter, async (req, res) => {
     const { safePin, duressPin } = req.body || {};
     if (!/^\d{4,6}$/.test(String(safePin || '')) || !/^\d{4,6}$/.test(String(duressPin || ''))) {
       return res.status(400).json({ error: 'Both Safe PIN and Duress PIN must be 4–6 digits.' });
@@ -5066,6 +5133,12 @@ export function registerSocialRoutes(app, db, requireAuth) {
       hashSecret(String(duressPin)),
       req.user.id
     );
+    await logSecurityEvent(db, {
+      eventType: 'SAFETY_PINS_UPDATED',
+      severity: 'info',
+      userId: req.user.id,
+      req,
+    });
     res.json({ updated: true, safety_pins_configured: true });
   });
 
@@ -5119,7 +5192,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
     note: z.string().max(140).optional().default(''),
   });
 
-  app.post('/api/wallet/transfer', requireAuth, async (req, res) => {
+  app.post('/api/wallet/transfer', requireAuth, sensitiveLimiter, async (req, res) => {
     const idemp = await readWalletIdempotency(req, 'transfer');
     if (idemp?.hit) return res.status(idemp.statusCode).json(idemp.payload);
 
@@ -5248,17 +5321,22 @@ export function registerSocialRoutes(app, db, requireAuth) {
   });
 
   // Recipient marks service as delivered/rendered (notifies payer to confirm & release)
-  app.post('/api/escrow/:id/deliver', requireAuth, async (req, res) => {
+  app.post('/api/escrow/:id/deliver', requireAuth, sensitiveLimiter, async (req, res) => {
     const escrow = await db.get('SELECT * FROM escrow_payments WHERE id = ?', req.params.id);
     if (!escrow) return res.status(404).json({ error: 'Escrow payment not found.' });
     if (escrow.recipient_id !== req.user.id) {
       return res.status(403).json({ error: 'Only the service provider can mark service as delivered.' });
     }
-    if (escrow.status !== 'HELD') {
+    const now = new Date().toISOString();
+    const upd = await db.run(
+      `UPDATE escrow_payments SET status = 'DELIVERED', delivered_at = ? WHERE id = ? AND recipient_id = ? AND status = 'HELD'`,
+      now,
+      escrow.id,
+      req.user.id
+    );
+    if (!upd?.changes) {
       return res.status(400).json({ error: `Cannot mark delivered from status ${escrow.status}.` });
     }
-    const now = new Date().toISOString();
-    await db.run(`UPDATE escrow_payments SET status = 'DELIVERED', delivered_at = ? WHERE id = ?`, now, escrow.id);
 
     await createNotification(db, {
       userId: escrow.payer_id,
@@ -5274,36 +5352,39 @@ export function registerSocialRoutes(app, db, requireAuth) {
   });
 
   // Payer confirms service was rendered and releases pending escrow funds to recipient's available wallet
-  app.post('/api/escrow/:id/release', requireAuth, async (req, res) => {
+  app.post('/api/escrow/:id/release', requireAuth, sensitiveLimiter, async (req, res) => {
     const escrow = await db.get('SELECT * FROM escrow_payments WHERE id = ?', req.params.id);
     if (!escrow) return res.status(404).json({ error: 'Escrow payment not found.' });
     if (escrow.payer_id !== req.user.id) {
       return res.status(403).json({ error: 'Only the payer can confirm service and release escrow funds.' });
     }
-    if (!['HELD', 'DELIVERED'].includes(escrow.status)) {
+
+    const now = new Date().toISOString();
+    // Atomic conditional transition FIRST prevents concurrent release race conditions
+    const claim = await db.run(
+      `UPDATE escrow_payments SET status = 'RELEASED', released_at = ?, resolved_at = ? WHERE id = ? AND payer_id = ? AND status IN ('HELD', 'DELIVERED')`,
+      now,
+      now,
+      escrow.id,
+      req.user.id
+    );
+    if (!claim?.changes) {
       return res.status(400).json({ error: `Escrow cannot be released from status ${escrow.status}.` });
     }
 
-    const now = new Date().toISOString();
     await ensureWallet(escrow.recipient_id);
     await db.run(`
       UPDATE wallets
-      SET pending_balance_ngn = MAX(0, pending_balance_ngn - ?),
+      SET pending_balance_ngn = CASE WHEN pending_balance_ngn > ? THEN pending_balance_ngn - ? ELSE 0 END,
           available_balance_ngn = available_balance_ngn + ?,
           updated_at = ?
       WHERE user_id = ?
-    `, escrow.amount_ngn, escrow.amount_ngn, now, escrow.recipient_id);
-
-    await db.run(`UPDATE escrow_payments SET status = 'RELEASED', released_at = ?, resolved_at = ? WHERE id = ?`, 
-      now,
-      now,
-      escrow.id
-    );
+    `, escrow.amount_ngn, escrow.amount_ngn, escrow.amount_ngn, now, escrow.recipient_id);
 
     await db.run(`
       INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
       VALUES (?, ?, 'ESCROW_RELEASE', ?, 'COMPLETED', ?, ?, 'Safety Escrow', ?)
-    `, 
+    `,
       generateId(),
       escrow.recipient_id,
       escrow.amount_ngn,
@@ -5326,22 +5407,23 @@ export function registerSocialRoutes(app, db, requireAuth) {
   });
 
   // Either party can dispute an escrow payment to freeze funds and prevent scamming
-  app.post('/api/escrow/:id/dispute', requireAuth, async (req, res) => {
+  app.post('/api/escrow/:id/dispute', requireAuth, sensitiveLimiter, async (req, res) => {
     const escrow = await db.get('SELECT * FROM escrow_payments WHERE id = ?', req.params.id);
     if (!escrow) return res.status(404).json({ error: 'Escrow payment not found.' });
     if (escrow.payer_id !== req.user.id && escrow.recipient_id !== req.user.id) {
       return res.status(403).json({ error: 'Not authorized for this escrow payment.' });
     }
-    if (!['HELD', 'DELIVERED'].includes(escrow.status)) {
-      return res.status(400).json({ error: `Escrow cannot be disputed from status ${escrow.status}.` });
-    }
     const reason = String(req.body?.reason || 'Service not rendered / dispute opened').trim().slice(0, 300);
     const now = new Date().toISOString();
-    await db.run(`UPDATE escrow_payments SET status = 'DISPUTED', dispute_reason = ?, disputed_at = ? WHERE id = ?`, 
+    const claim = await db.run(
+      `UPDATE escrow_payments SET status = 'DISPUTED', dispute_reason = ?, disputed_at = ? WHERE id = ? AND status IN ('HELD', 'DELIVERED')`,
       reason,
       now,
       escrow.id
     );
+    if (!claim?.changes) {
+      return res.status(400).json({ error: `Escrow cannot be disputed from status ${escrow.status}.` });
+    }
 
     const otherId = escrow.payer_id === req.user.id ? escrow.recipient_id : escrow.payer_id;
     await db.run(`
@@ -5363,24 +5445,32 @@ export function registerSocialRoutes(app, db, requireAuth) {
   });
 
   // Recipient can refund a pending escrow payment back to the payer
-  app.post('/api/escrow/:id/refund', requireAuth, async (req, res) => {
+  app.post('/api/escrow/:id/refund', requireAuth, sensitiveLimiter, async (req, res) => {
     const escrow = await db.get('SELECT * FROM escrow_payments WHERE id = ?', req.params.id);
     if (!escrow) return res.status(404).json({ error: 'Escrow payment not found.' });
     if (escrow.recipient_id !== req.user.id) {
       return res.status(403).json({ error: 'Only the recipient can issue a direct escrow refund.' });
     }
-    if (!['HELD', 'DELIVERED', 'DISPUTED'].includes(escrow.status)) {
+    const now = new Date().toISOString();
+    // Atomic conditional transition FIRST prevents concurrent refund race conditions
+    const claim = await db.run(
+      `UPDATE escrow_payments SET status = 'REFUNDED', resolved_at = ? WHERE id = ? AND recipient_id = ? AND status IN ('HELD', 'DELIVERED', 'DISPUTED')`,
+      now,
+      escrow.id,
+      req.user.id
+    );
+    if (!claim?.changes) {
       return res.status(400).json({ error: `Escrow cannot be refunded from status ${escrow.status}.` });
     }
-    const now = new Date().toISOString();
+
     await ensureWallet(escrow.payer_id);
     await ensureWallet(escrow.recipient_id);
 
     await db.run(`
       UPDATE wallets
-      SET pending_balance_ngn = MAX(0, pending_balance_ngn - ?), updated_at = ?
+      SET pending_balance_ngn = CASE WHEN pending_balance_ngn > ? THEN pending_balance_ngn - ? ELSE 0 END, updated_at = ?
       WHERE user_id = ?
-    `, escrow.amount_ngn, now, escrow.recipient_id);
+    `, escrow.amount_ngn, escrow.amount_ngn, now, escrow.recipient_id);
 
     await db.run(`
       UPDATE wallets
@@ -5388,12 +5478,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
       WHERE user_id = ?
     `, escrow.amount_ngn, now, escrow.payer_id);
 
-    await db.run(`UPDATE escrow_payments SET status = 'REFUNDED', resolved_at = ? WHERE id = ?`, now, escrow.id);
-
     await db.run(`
       INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
       VALUES (?, ?, 'ESCROW_REFUND', ?, 'COMPLETED', ?, ?, 'Safety Escrow', ?)
-    `, 
+    `,
       generateId(),
       escrow.payer_id,
       escrow.amount_ngn,
@@ -5426,11 +5514,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
 
-  const getPublicOrigin = (req) => {
-    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
-    const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:4000').split(',')[0].trim();
-    return `${proto}://${host}`;
-  };
+  const getPublicOrigin = (req) => sanitizePublicOrigin(req, { isProd });
 
   const loadSharePost = async (postId) => {
     const raw = await db.get(`
@@ -5440,7 +5524,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
         u.display_alias as author_alias, u.username as author_username, u.avatar_url as author_avatar, u.org_verified as author_org_verified
       FROM posts p
       JOIN users u ON u.id = p.author_id
-      WHERE p.id = ?
+      WHERE p.id = ? AND COALESCE(p.is_deleted, 0) = 0
     `, postId);
     if (!raw) return null;
     if (raw.post_type === 'REPOST' && raw.original_post_id) {
@@ -5451,9 +5535,10 @@ export function registerSocialRoutes(app, db, requireAuth) {
           u.display_alias as author_alias, u.username as author_username, u.avatar_url as author_avatar, u.org_verified as author_org_verified
         FROM posts p
         JOIN users u ON u.id = p.author_id
-        WHERE p.id = ?
+        WHERE p.id = ? AND COALESCE(p.is_deleted, 0) = 0
       `, raw.original_post_id);
-      if (orig) return orig;
+      if (!orig) return null;
+      return orig;
     }
     return raw;
   };
@@ -5462,15 +5547,20 @@ export function registerSocialRoutes(app, db, requireAuth) {
     if (!url) return false;
     const match = /^data:((?:image|video)\/[a-zA-Z0-9.+-]+);base64,(.+)$/s.exec(url);
     if (match) {
-      const mime = match[1];
+      const mime = match[1].toLowerCase();
+      if (!isSafeMediaMime(mime)) return false;
       const buf = Buffer.from(match[2], 'base64');
       res.setHeader('Content-Type', mime);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
       res.setHeader('Cache-Control', 'public, max-age=3600');
       res.send(buf);
       return true;
     }
     if (url.startsWith('http://') || url.startsWith('https://')) {
-      res.redirect(302, url);
+      const check = validateSafeBrowserUrl(url);
+      if (!check.ok) return false;
+      res.redirect(302, check.normalized);
       return true;
     }
     return false;
@@ -5499,22 +5589,31 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const outPath = path.join(tmpDir, 'cover.jpg');
     try {
       let inputPath = videoUrl;
+      let isLocalTempFile = false;
       if (videoUrl.startsWith('data:video/')) {
         const m = videoUrl.match(/^data:video\/([a-z0-9.+-]+);base64,(.+)$/i);
         if (!m) return null;
         const ext = m[1].includes('webm') ? 'webm' : 'mp4';
         inputPath = path.join(tmpDir, `in.${ext}`);
         await fs.writeFile(inputPath, Buffer.from(m[2], 'base64'));
-      } else if (!/^https?:\/\//i.test(videoUrl)) {
+        isLocalTempFile = true;
+      } else if (/^https?:\/\//i.test(videoUrl)) {
+        const check = await validateOutboundUrl(videoUrl, { isProd, allowLocalhostInTest: false, resolveDns: true });
+        if (!check.ok) return null;
+        inputPath = check.normalized;
+      } else {
         return null;
       }
 
+      const protocolWhitelist = isLocalTempFile ? 'file,pipe' : 'file,http,https,tcp,tls';
       const runFfmpeg = (seekSec) =>
         new Promise((resolve) => {
           execFile(
             'ffmpeg',
             [
               '-y',
+              '-protocol_whitelist',
+              protocolWhitelist,
               ...(seekSec > 0 ? ['-ss', String(seekSec)] : []),
               '-i',
               inputPath,
@@ -5576,6 +5675,7 @@ export function registerSocialRoutes(app, db, requireAuth) {
       const extractedJpeg = await extractServerVideoPosterJpeg(post.id, firstMedia.url);
       if (extractedJpeg) {
         res.setHeader('Content-Type', 'image/jpeg');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', 'public, max-age=86400');
         return res.send(extractedJpeg);
       }
@@ -5605,6 +5705,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
         <text x="${cx}" y="${cy + 150}" text-anchor="middle" fill="#10B981" font-family="Inter,Arial,sans-serif" font-size="28" font-weight="600">${handle} · Watch on Boo</text>
       </svg>`;
       res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
       res.setHeader('Cache-Control', 'public, max-age=3600');
       return res.send(svg);
     }
@@ -5621,6 +5723,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
       <text x="200" y="226" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Arial,sans-serif" font-size="148" font-weight="800">${initials}</text>
     </svg>`;
     res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     res.setHeader('Cache-Control', 'public, max-age=3600');
     return res.send(avatarSvg);
   });
@@ -5715,9 +5819,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
       if (isBot) return;
       var isAndroid = /Android/i.test(ua);
       if (isAndroid) {
-        window.location.replace(${JSON.stringify(androidIntentUrl)});
+        window.location.replace(${escapeScriptJson(androidIntentUrl)});
       } else {
-        window.location.replace(${JSON.stringify(webUrl)});
+        window.location.replace(${escapeScriptJson(webUrl)});
       }
     })();
   </script>
@@ -5875,16 +5979,21 @@ export function registerSocialRoutes(app, db, requireAuth) {
   // ---------------------------------------------------------------------------
   // 11b. FAST CACHEABLE BINARY MEDIA STREAMING (/api/media/post & /api/media/avatar)
   // ---------------------------------------------------------------------------
-  const sendDataUriBinary = (req, res, dataUri, cacheControl) => {
+  const sendDataUriBinary = (req, res, dataUri, cacheControl, { isPrivate = false } = {}) => {
     const match = /^data:([a-z0-9+.-]+\/[a-z0-9+.-]+);base64,(.+)$/i.exec(dataUri);
     if (!match) return false;
-    const mime = match[1];
+    const mime = match[1].toLowerCase();
+    if (!isSafeMediaMime(mime)) return false;
     const buf = Buffer.from(match[2], 'base64');
     res.setHeader('Content-Type', mime);
-    res.setHeader('Cache-Control', cacheControl);
+    res.setHeader('Cache-Control', isPrivate ? 'private, no-store' : cacheControl);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cross-Origin-Resource-Policy', isPrivate ? 'same-site' : 'cross-origin');
+    if (!isPrivate) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    }
 
     const range = req.headers.range;
     if (range) {
@@ -5909,19 +6018,55 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const postId = String(req.params.postId || '').trim();
     const idx = Math.max(0, Math.min(20, Number.parseInt(req.params.index, 10) || 0));
     const row = postId
-      ? await db.get('SELECT media_items, media_url FROM posts WHERE id = ?', postId)
+      ? await db.get(
+          'SELECT media_items, media_url, subscribers_only, COALESCE(is_deleted, 0) as is_deleted, author_id, collab_user_id FROM posts WHERE id = ?',
+          postId
+        )
       : null;
-    if (!row) return res.status(404).end();
+    if (!row || Number(row.is_deleted) === 1) return res.status(404).end();
+
+    const isLockedMedia = Boolean(row.subscribers_only);
+    if (isLockedMedia) {
+      let authorized = verifyProtectedMediaSig(postId, idx, req.query?.exp, req.query?.sig);
+      if (!authorized) {
+        const authHeader = String(req.headers?.authorization || '');
+        const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+        if (bearer) {
+          const payload = verifyToken(bearer);
+          const viewerId = payload?.sub;
+          if (viewerId) {
+            if (viewerId === row.author_id || viewerId === row.collab_user_id) {
+              authorized = true;
+            } else {
+              const sub = await db.get(
+                'SELECT 1 FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ? AND (expires_at IS NULL OR expires_at > ?)',
+                viewerId,
+                row.author_id,
+                new Date().toISOString()
+              );
+              authorized = Boolean(sub);
+            }
+          }
+        }
+      }
+      if (!authorized) {
+        return res.status(403).end();
+      }
+    }
 
     const items = parseMediaItems(row.media_items, row.media_url);
     const targetUrl = String(items[idx]?.url || (idx === 0 ? row.media_url : '') || '').trim();
     if (!targetUrl) return res.status(404).end();
 
     if (targetUrl.startsWith('http://') || targetUrl.startsWith('https://')) {
-      return res.redirect(302, targetUrl);
+      const check = validateSafeBrowserUrl(targetUrl);
+      if (!check.ok) return res.status(400).end();
+      return res.redirect(302, check.normalized);
     }
     if (targetUrl.startsWith('data:')) {
-      const sent = sendDataUriBinary(req, res, targetUrl, 'public, max-age=31536000, immutable');
+      const sent = sendDataUriBinary(req, res, targetUrl, 'public, max-age=31536000, immutable', {
+        isPrivate: isLockedMedia,
+      });
       if (sent !== false) return;
     }
     return res.status(404).end();
@@ -5933,7 +6078,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const av = String(row?.avatar_url || '').trim();
     if (!av) return res.status(404).end();
     if (av.startsWith('http://') || av.startsWith('https://')) {
-      return res.redirect(302, av);
+      const check = validateSafeBrowserUrl(av);
+      if (!check.ok) return res.status(400).end();
+      return res.redirect(302, check.normalized);
     }
     if (av.startsWith('data:')) {
       const sent = sendDataUriBinary(req, res, av, 'public, max-age=300, stale-while-revalidate=3600');
@@ -5956,7 +6103,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const img = String(opts[idx]?.image_url || '').trim();
     if (!img) return res.status(404).end();
     if (img.startsWith('http://') || img.startsWith('https://')) {
-      return res.redirect(302, img);
+      const check = validateSafeBrowserUrl(img);
+      if (!check.ok) return res.status(400).end();
+      return res.redirect(302, check.normalized);
     }
     if (img.startsWith('data:')) {
       const sent = sendDataUriBinary(req, res, img, 'public, max-age=31536000, immutable');
@@ -6143,14 +6292,19 @@ export function registerSocialRoutes(app, db, requireAuth) {
     const av = String(user?.avatar_url || '').trim();
     if (av.startsWith('data:image/')) {
       const match = /^data:(image\/[a-z0-9+.-]+);base64,(.+)$/i.exec(av);
-      if (match) {
-        res.setHeader('Content-Type', match[1]);
+      if (match && isSafeMediaMime(match[1])) {
+        res.setHeader('Content-Type', match[1].toLowerCase());
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
         res.setHeader('Cache-Control', 'public, max-age=300');
         return res.send(Buffer.from(match[2], 'base64'));
       }
     }
     if (av.startsWith('http://') || av.startsWith('https://')) {
-      return res.redirect(302, av);
+      const urlCheck = validateSafeBrowserUrl(av);
+      if (urlCheck.ok) {
+        return res.redirect(302, urlCheck.normalized);
+      }
     }
 
     const initial = escapeHtml(((user?.display_alias || user?.username || 'B').slice(0, 1)).toUpperCase());
@@ -6165,6 +6319,8 @@ export function registerSocialRoutes(app, db, requireAuth) {
       <text x="256" y="316" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Arial,sans-serif" font-size="220" font-weight="800">${initial}</text>
     </svg>`;
     res.setHeader('Content-Type', 'image/svg+xml');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     res.setHeader('Cache-Control', 'public, max-age=300');
     return res.send(svg);
   });
@@ -6232,9 +6388,9 @@ export function registerSocialRoutes(app, db, requireAuth) {
       if (isBot) return;
       var isAndroid = /Android/i.test(ua);
       if (isAndroid) {
-        window.location.replace(${JSON.stringify(androidIntentUrl)});
+        window.location.replace(${escapeScriptJson(androidIntentUrl)});
       } else {
-        window.location.replace(${JSON.stringify(webUrl)});
+        window.location.replace(${escapeScriptJson(webUrl)});
       }
     })();
   </script>
@@ -6242,32 +6398,40 @@ export function registerSocialRoutes(app, db, requireAuth) {
 </html>`);
   });
 
-  app.get('/api/link-preview', requireAuth, async (req, res) => {
+  app.get('/api/link-preview', requireAuth, sensitiveLimiter, async (req, res) => {
     const rawUrl = String(req.query?.url || '').trim();
     if (!rawUrl || rawUrl.length > 2000) {
       return res.json({ preview: null });
     }
+    const check = await validateOutboundUrl(rawUrl, { isProd, allowLocalhostInTest: false, resolveDns: true });
+    if (!check.ok) {
+      return res.json({ preview: null });
+    }
     try {
-      const preview = await fetchExternalLinkPreview(rawUrl);
+      const preview = await fetchExternalLinkPreview(check.normalized);
       return res.json({ preview: preview || null });
     } catch {
       return res.json({ preview: null });
     }
   });
 
-  app.get('/api/link-reader', requireAuth, async (req, res) => {
+  app.get('/api/link-reader', requireAuth, sensitiveLimiter, async (req, res) => {
     const rawUrl = String(req.query?.url || '').trim();
     if (!rawUrl || rawUrl.length > 2000) {
       return res.json({ article: null });
     }
+    const check = await validateOutboundUrl(rawUrl, { isProd, allowLocalhostInTest: false, resolveDns: true });
+    if (!check.ok) {
+      return res.json({ article: null });
+    }
     try {
-      const article = await fetchReaderArticle(rawUrl);
+      const article = await fetchReaderArticle(check.normalized);
       return res.json({ article: article || null });
     } catch {
       return res.json({ article: null });
     }
   });
 
-  registerCommunityGroupRoutes(app, db, requireAuth, { createNotification, hydratePosts });
+  registerCommunityGroupRoutes(app, db, requireAuth, { createNotification, hydratePosts, isProd });
 }
 

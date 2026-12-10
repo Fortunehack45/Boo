@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { createDatabase, seedDemoData } from '../db/database.js';
 import { createApp } from '../app.js';
 import { signToken } from '../utils/crypto.js';
@@ -298,3 +300,472 @@ test('WALLET: production blocks sandbox deposit/release, atomic debit blocks dou
   });
   assert.equal(w2.status, 400);
 });
+
+function makeValidPngDataUrl(minBytes = 2400) {
+  const crcTable = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    crcTable[n] = c >>> 0;
+  }
+  const crc32 = (buf) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const t = Buffer.from(type, 'ascii');
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
+    return Buffer.concat([len, t, data, crc]);
+  };
+  const width = 40;
+  const height = 40;
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const raw = Buffer.alloc(height * (1 + width * 3));
+  for (let y = 0; y < height; y++) {
+    const row = y * (1 + width * 3);
+    for (let x = 0; x < width; x++) {
+      const idx = row + 1 + x * 3;
+      raw[idx] = (x * 7) & 0xff;
+      raw[idx + 1] = (y * 9) & 0xff;
+      raw[idx + 2] = ((x + y) * 5) & 0xff;
+    }
+  }
+  const idat = zlib.deflateSync(raw);
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  let png = Buffer.concat([sig, chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]);
+  if (png.length < minBytes) {
+    const pad = Buffer.alloc(minBytes - png.length, 0x42);
+    png = Buffer.concat([
+      sig,
+      chunk('IHDR', ihdr),
+      chunk('tEXt', Buffer.concat([Buffer.from('Comment\0'), pad])),
+      chunk('IDAT', idat),
+      chunk('IEND', Buffer.alloc(0)),
+    ]);
+  }
+  return `data:image/png;base64,${png.toString('base64')}`;
+}
+
+test('SSRF: production blocks internal IPs, metadata endpoints, localhost, and javascript: URIs across apps, agents, and link proxies', async () => {
+  const login = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'sec_user1@boo.test', password: 'StrongPassword2026!' },
+  });
+  const token = login.data.token;
+
+  let trapHits = 0;
+  const trapServer = http.createServer((_req, res) => {
+    trapHits += 1;
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end('<title>Internal Trap</title>');
+  });
+  await new Promise((resolve) => trapServer.listen(0, '127.0.0.1', resolve));
+  const trapPort = trapServer.address().port;
+
+  try {
+    const unsafeUrls = [
+      'http://169.254.169.254/latest/meta-data/',
+      `http://127.0.0.1:${trapPort}/internal`,
+      'http://[::1]/secret',
+      'http://localhost/admin',
+    ];
+
+    for (const badUrl of unsafeUrls) {
+      const appFail = await api('/api/developer/apps', {
+        method: 'POST',
+        token,
+        body: {
+          name: 'Bad SSRF App',
+          websiteUrl: badUrl,
+          redirectUris: ['https://example.com/cb'],
+          scopes: 'profile:read',
+        },
+      });
+      assert.equal(appFail.status, 400, `Expected 400 for app websiteUrl ${badUrl}`);
+
+      const agentWhFail = await api('/api/developer/ai-agents', {
+        method: 'POST',
+        token,
+        body: { mode: 'webhook', webhookUrl: badUrl },
+      });
+      assert.equal(agentWhFail.status, 400, `Expected 400 for agent webhookUrl ${badUrl}`);
+
+      const agentBaseFail = await api('/api/developer/ai-agents', {
+        method: 'POST',
+        token,
+        body: { mode: 'llm', provider: 'custom', apiBaseUrl: badUrl },
+      });
+      assert.equal(agentBaseFail.status, 400, `Expected 400 for agent apiBaseUrl ${badUrl}`);
+
+      const previewRes = await api(`/api/link-preview?url=${encodeURIComponent(badUrl)}`, { token });
+      assert.equal(previewRes.status, 200);
+      assert.equal(previewRes.data.preview, null, `Expected blocked preview for ${badUrl}`);
+
+      const readerRes = await api(`/api/link-reader?url=${encodeURIComponent(badUrl)}`, { token });
+      assert.equal(readerRes.status, 200);
+      assert.equal(readerRes.data.article, null, `Expected blocked article for ${badUrl}`);
+    }
+
+    const xssRedirectFail = await api('/api/developer/apps', {
+      method: 'POST',
+      token,
+      body: {
+        name: 'XSS Redirect App',
+        redirectUris: ['javascript:alert(1)'],
+        scopes: 'profile:read',
+      },
+    });
+    assert.equal(xssRedirectFail.status, 400);
+    assert.equal(trapHits, 0, 'SSRF protection must block requests before touching localhost HTTP server');
+  } finally {
+    await new Promise((resolve) => trapServer.close(resolve));
+  }
+});
+
+test('OAUTH 2.0: blocks invalid/unapproved scopes and enforces atomic single-use authorization codes and refresh token rotation', async () => {
+  const login = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'sec_user1@boo.test', password: 'StrongPassword2026!' },
+  });
+  const token = login.data.token;
+
+  const appCreate = await api('/api/developer/apps', {
+    method: 'POST',
+    token,
+    body: {
+      name: 'Hardened OAuth App',
+      websiteUrl: 'https://example.com',
+      redirectUris: ['https://example.com/callback'],
+      scopes: 'profile:read posts:read',
+    },
+  });
+  assert.equal(appCreate.status, 201);
+  const clientId = appCreate.data.app.client_id;
+  const clientSecret = appCreate.data.client_secret;
+
+  // Reject unsupported scope and unapproved scope escalation
+  const badScope1 = await api('/api/oauth/approve', {
+    method: 'POST',
+    token,
+    body: { client_id: clientId, redirect_uri: 'https://example.com/callback', scope: 'admin:all' },
+  });
+  assert.equal(badScope1.status, 400);
+
+  const badScope2 = await api('/api/oauth/approve', {
+    method: 'POST',
+    token,
+    body: { client_id: clientId, redirect_uri: 'https://example.com/callback', scope: 'posts:write' },
+  });
+  assert.equal(badScope2.status, 400);
+
+  const verifier = 'secure_pkce_verifier_string_1234567890_abcdefg';
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  const approveRes = await api('/api/oauth/approve', {
+    method: 'POST',
+    token,
+    body: {
+      client_id: clientId,
+      redirect_uri: 'https://example.com/callback',
+      scope: 'profile:read',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+    },
+  });
+  assert.equal(approveRes.status, 200);
+  const code = approveRes.data.code;
+
+  // Concurrent code replay race: only 1 exchange may succeed
+  const [ex1, ex2] = await Promise.all([
+    api('/api/oauth/token', {
+      method: 'POST',
+      body: {
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        client_secret: clientSecret,
+        code,
+        redirect_uri: 'https://example.com/callback',
+        code_verifier: verifier,
+      },
+    }),
+    api('/api/oauth/token', {
+      method: 'POST',
+      body: {
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        client_secret: clientSecret,
+        code,
+        redirect_uri: 'https://example.com/callback',
+        code_verifier: verifier,
+      },
+    }),
+  ]);
+  const exStatuses = [ex1.status, ex2.status].sort();
+  assert.deepEqual(exStatuses, [200, 400]);
+
+  const rt = (ex1.status === 200 ? ex1 : ex2).data.refresh_token;
+  assert.ok(rt);
+
+  // Concurrent refresh_token replay race: only 1 rotation may succeed
+  const [rf1, rf2] = await Promise.all([
+    api('/api/oauth/token', {
+      method: 'POST',
+      body: { grant_type: 'refresh_token', client_id: clientId, client_secret: clientSecret, refresh_token: rt },
+    }),
+    api('/api/oauth/token', {
+      method: 'POST',
+      body: { grant_type: 'refresh_token', client_id: clientId, client_secret: clientSecret, refresh_token: rt },
+    }),
+  ]);
+  const rfStatuses = [rf1.status, rf2.status].sort();
+  assert.deepEqual(rfStatuses, [200, 400]);
+});
+
+test('MEDIA & PAYWALL: blocks SVG emoji XSS, restricts subscriber-only media with signed capability tokens, and returns 404 after delete', async () => {
+  const login = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'sec_user1@boo.test', password: 'StrongPassword2026!' },
+  });
+  const token = login.data.token;
+  const userId = login.data.user.id;
+  await db.run("UPDATE users SET kyc_status = 'VERIFIED' WHERE id = ?", userId);
+
+  const svgEmoji = await api('/api/emojis', {
+    method: 'POST',
+    token,
+    body: {
+      shortcode: 'xss_svg',
+      imageUrl: `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString('base64')}`,
+    },
+  });
+  assert.equal(svgEmoji.status, 400);
+
+  const pngDataUrl = makeValidPngDataUrl(2400);
+  const postRes = await api('/api/posts', {
+    method: 'POST',
+    token,
+    body: {
+      content: 'Paywalled Exclusive Asset',
+      subscribersOnly: true,
+      mediaItems: [{ type: 'image', url: pngDataUrl }],
+    },
+  });
+  assert.equal(postRes.status, 201);
+  const postId = postRes.data.id;
+
+  // Unsigned direct media access must be rejected with 403
+  const blockedUnauth = await fetch(`${baseUrl}/api/media/post/${postId}/0`);
+  assert.equal(blockedUnauth.status, 403);
+
+  const bystanderReg = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'sec_bystander@boo.test',
+      phone: '+2348011199944',
+      password: 'StrongPassword2026!',
+      role: 'client',
+      displayAlias: 'Bystander',
+      username: 'sec_bystander',
+      city: 'Lagos',
+      dob: '1995-03-10',
+    },
+  });
+  assert.equal(bystanderReg.status, 201);
+  const blockedBystander = await fetch(`${baseUrl}/api/media/post/${postId}/0`, {
+    headers: { Authorization: `Bearer ${bystanderReg.data.token}` },
+  });
+  assert.equal(blockedBystander.status, 403);
+
+  // Authorized author receives signed capability URL (?exp=...&sig=...) that streams with strict headers
+  const authorPostRes = await api(`/api/posts/${postId}`, { token });
+  assert.equal(authorPostRes.status, 200);
+  const signedMediaUrl = authorPostRes.data.post.media_items?.[0]?.url || authorPostRes.data.post.media_url;
+  assert.ok(signedMediaUrl.includes('exp=') && signedMediaUrl.includes('sig='), `Expected signed media URL, got ${signedMediaUrl}`);
+
+  const mediaPath = new URL(signedMediaUrl).pathname + new URL(signedMediaUrl).search;
+  const okMedia = await fetch(`${baseUrl}${mediaPath}`);
+  assert.equal(okMedia.status, 200);
+  assert.equal(okMedia.headers.get('x-content-type-options'), 'nosniff');
+  assert.ok((okMedia.headers.get('content-security-policy') || '').includes('sandbox'));
+
+  // Deleting post immediately turns media access into 404 even with valid capability signature
+  await db.run('UPDATE posts SET is_deleted = 1, deleted_at = ? WHERE id = ?', new Date().toISOString(), postId);
+  const afterDelete = await fetch(`${baseUrl}${mediaPath}`);
+  assert.equal(afterDelete.status, 404);
+});
+
+test('ESCROW & DM CRYPTO: atomic escrow blocks double-release race and DMs store AES-256-GCM ciphertext at rest', async () => {
+  const login = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'sec_user1@boo.test', password: 'StrongPassword2026!' },
+  });
+  const payerToken = login.data.token;
+  const payerId = login.data.user.id;
+
+  const sellerReg = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'sec_seller@boo.test',
+      phone: '+2348011199955',
+      password: 'StrongPassword2026!',
+      role: 'provider',
+      displayAlias: 'SecSeller',
+      username: 'sec_seller',
+      city: 'Lagos',
+      dob: '1991-06-15',
+    },
+  });
+  assert.equal(sellerReg.status, 201);
+  const recipientId = sellerReg.data.user.id;
+
+  await db.run(
+    'INSERT INTO wallets (user_id, available_balance_ngn, pending_balance_ngn, updated_at) VALUES (?, 50000, 0, ?) ON CONFLICT(user_id) DO UPDATE SET available_balance_ngn = 50000',
+    payerId,
+    new Date().toISOString()
+  );
+
+  const transfer = await api('/api/wallet/transfer', {
+    method: 'POST',
+    token: payerToken,
+    body: { recipientId, amountNgn: 10000, mode: 'ESCROW', note: 'Concurrent release race test' },
+  });
+  assert.equal(transfer.status, 201);
+  const escrowId = transfer.data.escrow.id;
+
+  // Concurrent double-release must release only ONCE and credit recipient exactly ₦10,000
+  const [rel1, rel2] = await Promise.all([
+    api(`/api/escrow/${escrowId}/release`, { method: 'POST', token: payerToken }),
+    api(`/api/escrow/${escrowId}/release`, { method: 'POST', token: payerToken }),
+  ]);
+  const relStatuses = [rel1.status, rel2.status].sort();
+  assert.deepEqual(relStatuses, [200, 400]);
+
+  const sellerWallet = await db.get('SELECT available_balance_ngn, pending_balance_ngn FROM wallets WHERE user_id = ?', recipientId);
+  assert.equal(sellerWallet.available_balance_ngn, 10000);
+  assert.equal(sellerWallet.pending_balance_ngn, 0);
+
+  // DM encryption at rest
+  const secretText = 'Confidential safety handoff code 7742';
+  const sendDm = await api(`/api/messages/${recipientId}`, {
+    method: 'POST',
+    token: payerToken,
+    body: { body: secretText, mediaType: 'text' },
+  });
+  assert.equal(sendDm.status, 201);
+
+  const rawRow = await db.get(
+    'SELECT body FROM messages WHERE sender_id = ? AND recipient_id = ? ORDER BY created_at DESC LIMIT 1',
+    payerId,
+    recipientId
+  );
+  assert.ok(rawRow.body.startsWith('enc:v1:'), `Expected AES-GCM enc:v1: ciphertext at rest, got ${rawRow.body}`);
+  assert.ok(!rawRow.body.includes(secretText));
+
+  const threadRes = await api(`/api/messages/${recipientId}`, { token: payerToken });
+  assert.equal(threadRes.status, 200);
+  assert.ok(threadRes.data.messages.some((m) => m.body === secretText));
+});
+
+test('ADMIN & CONTROL PLANE: owner-only role grants, immediate session revocation, header-only DM audit, no-store headers, and prototype-pollution blocking', async () => {
+  const victimReg = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'sec_victim@boo.test',
+      phone: '+2348011199966',
+      password: 'StrongPassword2026!',
+      role: 'client',
+      displayAlias: 'SecVictim',
+      username: 'sec_victim',
+      city: 'Lagos',
+      dob: '1996-01-20',
+    },
+  });
+  assert.equal(victimReg.status, 201);
+  const victimToken = victimReg.data.token;
+  const victimId = victimReg.data.user.id;
+
+  const nonOwnerReg = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'sec_staff_admin@boo.test',
+      phone: '+2348011199977',
+      password: 'StrongPassword2026!',
+      role: 'client',
+      displayAlias: 'StaffAdmin',
+      username: 'sec_staff_admin',
+      city: 'Lagos',
+      dob: '1990-02-11',
+    },
+  });
+  assert.equal(nonOwnerReg.status, 201);
+  await db.run("UPDATE users SET role = 'admin' WHERE id = ?", nonOwnerReg.data.user.id);
+  const nonOwnerLogin = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'sec_staff_admin@boo.test', password: 'StrongPassword2026!' },
+  });
+  const staffToken = nonOwnerLogin.data.token;
+
+  // Admin endpoints must return Cache-Control: no-store
+  const overviewRes = await api('/api/admin/stats', { token: staffToken });
+  assert.equal(overviewRes.status, 200);
+  assert.ok((overviewRes.headers.get('cache-control') || '').toLowerCase().includes('no-store'));
+
+  // Query-string passphrase on DM audit endpoint must return 400
+  const qsAuditFail = await api('/api/admin/messages?passphrase=leak-in-url', { token: staffToken });
+  assert.equal(qsAuditFail.status, 400);
+
+  // Header-based DM audit succeeds and records ADMIN_DM_DECRYPT_AUDIT telemetry
+  const hdrAuditOk = await api('/api/admin/messages?limit=10', {
+    token: staffToken,
+    headers: { 'X-Boo-Audit-Passphrase': 'audit-header-passphrase' },
+  });
+  assert.equal(hdrAuditOk.status, 200);
+  const auditEv = await db.get(
+    "SELECT * FROM security_events WHERE event_type = 'ADMIN_DM_DECRYPT_AUDIT' AND user_id = ?",
+    nonOwnerReg.data.user.id
+  );
+  assert.ok(auditEv);
+
+  // Non-owner admin cannot grant role = 'admin' (403)
+  const escalateBlocked = await api(`/api/admin/users/${victimId}`, {
+    method: 'PATCH',
+    token: staffToken,
+    body: { role: 'admin' },
+  });
+  assert.equal(escalateBlocked.status, 403);
+
+  // Delete victim via admin: active victim session must immediately fail with 401
+  const meBefore = await api('/api/auth/me', { token: victimToken });
+  assert.equal(meBefore.status, 200);
+
+  const delVictim = await api(`/api/admin/users/${victimId}`, {
+    method: 'DELETE',
+    token: staffToken,
+  });
+  assert.equal(delVictim.status, 200);
+
+  const meAfterDelete = await api('/api/auth/me', { token: victimToken });
+  assert.equal(meAfterDelete.status, 401);
+
+  // Prototype-pollution variation keys in control experiments must be rejected with 400
+  const now = new Date().toISOString();
+  await db.run(
+    `INSERT INTO control_experiments (id, experiment_key, name, flag_key, variations_json, status, exposures_json, created_by, created_at)
+     VALUES (?, 'sec-test-exp', 'Sec Exp', 'none', '[]', 'running', '{}', 'sec', ?)`,
+    crypto.randomUUID(),
+    now
+  );
+  const protoAttempt = await api('/api/control/experiments/sec-test-exp/track', {
+    method: 'POST',
+    body: { variation: '__proto__' },
+  });
+  assert.equal(protoAttempt.status, 400);
+});
+

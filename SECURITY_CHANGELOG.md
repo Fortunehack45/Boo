@@ -1,32 +1,52 @@
-# Boo — Security Hardening Changelog (`SECURITY_CHANGELOG.md`)
+# Boo Platform Security Hardening Changelog
 
-**Date:** 2026-12-07
+**Date:** 2026-12-10  
+**Scope:** Full-Stack Defense-in-Depth (`server/`, `client/`, `admin/`, `developer-portal/`, `client/android/`, `vercel.json`, Live Supabase `uprkyhbwxtatbzmfxkkp`)  
+**Status:** Verified Locally & Migrated on Live Supabase (`0 WARN / 0 ERROR` security advisor lints) — *(pending git commit)*
 
-## Implemented Security Changes
+---
 
-### 1. Authentication, Rotating Sessions & Secure Storage (`SEC-01`, `SEC-02`)
-- **`server/utils/crypto.js`**: Reduced JWT access token TTL to 15 minutes (`900s`) with `jti`/`iat` claims; added opaque 256-bit refresh tokens (`brt_*`) hashed with HMAC-SHA256; added IP hashing & cookie parsing; added production secret validation (`BOO_TOKEN_SECRET`, `BOO_KYC_PEPPER`, `BOO_DM_KEY`).
-- **`server/services/sessionService.js` (NEW)**: Implemented server-side session issuance, refresh-token rotation, **refresh-token reuse detection** (revokes entire token family on replay and logs `REFRESH_TOKEN_REUSE_DETECTED`), `HttpOnly; Secure; SameSite=None` refresh cookies, and single/all session revocation.
-- **`server/middleware/auth.js`**: Enforced server-side `user_sessions` revocation checks on `sid`-bound access tokens; removed 90-day stateless sliding re-issuance.
-- **`server/app.js`**: Added `POST /api/auth/refresh`, `POST /api/auth/migrate-session`, `POST /api/auth/logout`, `POST /api/auth/logout-all`, `GET /api/auth/sessions`, `DELETE /api/auth/sessions/:sessionId`, and `POST /api/integrity/verify`.
-- **`client/src/api.ts`, `client/src/components/AuthView.tsx`, `client/src/App.tsx`**: Eliminated `localStorage` and plaintext Capacitor `Preferences` token persistence. Access tokens now live strictly in JS memory; refresh tokens use Android Keystore (`BooSecureStorage`) on Android and `HttpOnly` cookies on Web. Added automatic `401` refresh retry and one-time legacy `aegis_ng_token` / `boo_saved_accounts` migration & scrubbing.
+## Executive Summary
 
-### 2. Backend Authorization, Rate Limiting, CSP & Logging (`SEC-07`, `SEC-08`)
-- **`server/services/securityLogger.js` (NEW)**: Added structured `security_events` logger with `X-Request-Id` tracing, hashed IPs, and strict secret/PII redaction.
-- **`server/middleware/rateLimit.js` (NEW)**: Added tiered sliding-window rate limiters (`auth`, `sensitive`, `tracking`, `location`) plus non-blocking `sosMonitor` so emergency SOS is never blocked.
-- **`server/app.js`**: Scoped `110mb` JSON body parser strictly to media-capable paths (`2mb` global default); configured Helmet Content Security Policy; disabled `x-powered-by`; sanitized `/api/health` in production.
-- **`server/routes/admin.js`**: Logged all `403` unauthorized admin attempts (`ADMIN_ACCESS_DENIED`) and restricted bootstrap fallback email when `ADMIN_EMAILS` is explicitly set.
+Every externally reachable surface across Boo Web PWA, Boo Android (`ng.boo.app`), the Express 5 API, the Developer Portal & OAuth 2.0 platform, the Staff Admin Console & Control Plane, and the live Supabase PostgreSQL database was hardened against modern web, API, mobile, and infrastructure attack classes without breaking existing UI/UX, light/dark modes, or Android Keystore session behavior.
 
-### 3. KYC, Location & Wallet Hardening (`SEC-03`, `SEC-04`, `SEC-05`)
-- **KYC (`server/app.js`, `client/src/components/KycPanel.tsx`)**: Rejected `sandboxAutoApprove: true` and `POST /api/kyc/sandbox-approve` with `403` in production (logging `KYC_MANIPULATION_ATTEMPT`); stripped sandbox controls from production JS bundles via `import.meta.env.DEV`.
-- **Location (`server/app.js`, `client/src/App.tsx`)**: Stripped `Sim GPS` UI & loop from production bundles (`import.meta.env.DEV`); rejected `source: 'SIMULATED'` with `403` in production; enforced active check-in status on `/api/appointments/:id/location`; added Haversine impossible-travel jump detection (`SUSPICIOUS_JUMP`); expired `/api/track/:shareToken` (`410 Gone`) after checkout/cancellation.
-- **Wallet (`server/routes/social.js`)**: Gated `/api/wallet/deposit` and `/api/wallet/release-pending` behind `ALLOW_SANDBOX_WALLET=true` in non-prod; converted `withdraw` and `transfer` to atomic conditional SQL debits (`WHERE user_id = ? AND available_balance_ngn >= ?`); added `Idempotency-Key` deduplication backed by `wallet_idempotency_keys`; rebranded refs to `BOO-*`.
+---
 
-### 4. Android, Capacitor & Frontend Release Hardening (`SEC-06`, `SEC-09`)
-- **`BooSecureStorage.java` & `BooSecureStoragePlugin.java` (NEW)**: Android Keystore-backed `EncryptedSharedPreferences` (`androidx.security:security-crypto`) for refresh tokens, per-account credentials, and background notification auth tokens (`MainActivity.java`, `BooNotificationJobService.java`, `BooNotificationAlarmReceiver.java`, `BooNotificationActionReceiver.java`).
-- **`build.gradle`, `proguard-rules.pro`, `AndroidManifest.xml`, `network_security_config.xml`, `capacitor.config.ts`, `.github/workflows/android-apk.yml`**: Enabled R8 `minifyEnabled true` & `shrinkResources true`; set `debuggable false`, `allowBackup="false"`, `usesCleartextTraffic="false"`, HTTPS-only Network Security Config, runtime `FLAG_DEBUGGABLE` WebView debugging guard, trusted `allowNavigation` origins, env-driven release signing, and hardened CI release APK workflow.
-- **`client/vite.config.ts`**: Disabled production source maps (`sourcemap: false`) and verified `0` dev-only strings in `client/dist`.
+## Vulnerability Classes Eliminated & Controls Added
 
-### 5. Database & Supabase RLS
-- Added non-destructive `user_sessions`, `wallet_idempotency_keys`, and `security_events` tables to `server/db/schema.sql`, `server/db/adapter.js`, and live Supabase Postgres (`boo` schema).
-- Enabled Row-Level Security (`RLS`) on 100% of `boo.*` tables in Supabase Postgres.
+| Category | Risk Addressed | Hardening Implemented | Key Files |
+|---|---|---|---|
+| **SSRF & Open Redirect** | Cloud metadata (`169.254.169.254`), loopback (`127.0.0.1`, `::1`, `localhost`), RFC1918/internal DNS pivots, redirect chasing, `javascript:`/`data:`/`file:` URIs | `validateOutboundUrl` (scheme/port allowlist, IPv4/IPv6/CGNAT/NAT64/Teredo/DNS lookup checks, `redirect: 'error'`); `validateSafeBrowserUrl`; enforced on developer apps (`websiteUrl`, `redirectUris`, `webhookUrl`), AI agents (`apiBaseUrl`, `webhookUrl`, website snapshots, remote media), `/api/link-preview`, `/api/link-reader`, `/api/og/*`, and OAuth authorize UI | [`server/utils/urlSecurity.js`](./server/utils/urlSecurity.js), [`server/routes/developer.js`](./server/routes/developer.js), [`server/services/aiAgentService.js`](./server/services/aiAgentService.js), [`server/routes/social.js`](./server/routes/social.js), [`client/src/components/OAuthAuthorizeView.tsx`](./client/src/components/OAuthAuthorizeView.tsx) |
+| **OAuth 2.0 & Token Security** | Authorization code/refresh replay races, timing leaks, scope escalation, unvalidated redirects | Atomic `UPDATE ... WHERE used_at IS NULL` & `revoked_at IS NULL`, constant-time `timingSafeStringEqual` for PKCE `code_challenge` & `client_secret_hash`, strict `ALLOWED_OAUTH_SCOPES` subset enforcement | [`server/routes/developer.js`](./server/routes/developer.js), [`server/utils/urlSecurity.js`](./server/utils/urlSecurity.js) |
+| **Media XSS, Paywall Bypass & Deleted Media Leaks** | Stored XSS via inline SVG (`image/svg+xml`), unauthorized direct `/api/media/post/*` access on `subscribers_only` posts, stale media access after post deletion | Strict raster/video/audio `SAFE_MEDIA_MIME_SET` (SVG blocked everywhere including `/api/emojis`), `X-Content-Type-Options: nosniff`, sandbox `Content-Security-Policy`, HMAC-signed `?exp=&sig=` capability URLs + viewer JWT `payload.sub` subscription/author check, immediate `404` when `is_deleted = 1` | [`server/utils/urlSecurity.js`](./server/utils/urlSecurity.js), [`server/routes/social.js`](./server/routes/social.js), [`server/routes/community_group.js`](./server/routes/community_group.js) |
+| **Financial & Escrow Races** | Double-spend / double-release TOCTOU races on escrow settle, negative/float edge arithmetic, brute-force safety/wallet PIN guessing | Atomic conditional SQL state transitions (`UPDATE escrow_payments SET status = 'RELEASED' ... WHERE status IN ('HELD', 'DELIVERED')`) BEFORE wallet credit, ANSI `CASE` SQL clamping, `sensitiveLimiter` on escrow/transfer/withdraw/PIN/SOS/checkout endpoints + `SAFETY_PIN_FAILED` telemetry | [`server/routes/social.js`](./server/routes/social.js), [`server/app.js`](./server/app.js) |
+| **DM Confidentiality at Rest** | Plaintext DM storage inside `messages.body` | AES-256-GCM encryption at rest (`enc:v1:<iv>:<tag>:<ciphertext>`) across send/edit/share, transparent authenticated participant decryption on thread/list reads, redacted audit telemetry | [`server/routes/social.js`](./server/routes/social.js), [`server/utils/crypto.js`](./server/utils/crypto.js) |
+| **XSS & Header / Origin / SSR Spoofing** | Script breakout in SSR HTML/OG meta tags (`</script>`, attributes), spoofed `X-Forwarded-Host` / `X-Forwarded-For`, cacheable private API responses, browser framing/MIB sniffing | `escapeScriptJson`, `sanitizePublicOrigin` allowlist, Express `trust proxy` aligned to edge proxy headers (`x-vercel-forwarded-for`, `cf-connecting-ip`, `true-client-ip`), global `Cache-Control: no-store, no-cache, must-revalidate, private` on sensitive endpoints, strict Vercel CSP + `X-Frame-Options` + HSTS + `Permissions-Policy` | [`server/app.js`](./server/app.js), [`server/services/securityLogger.js`](./server/services/securityLogger.js), [`server/routes/social.js`](./server/routes/social.js), [`server/routes/community_group.js`](./server/routes/community_group.js), [`vercel.json`](./vercel.json), [`admin/vercel.json`](./admin/vercel.json), [`developer-portal/vercel.json`](./developer-portal/vercel.json) |
+| **Admin Console & Control Plane RBAC** | Non-owner admin privilege escalation, stale sessions after demotion/deletion, URL query-string DM passphrases leaking into logs, prototype pollution, timing attacks on cron secret | Owner-only (`ADMIN_EMAILS`) gate on granting/revoking `role = 'admin'`, self-demotion block, immediate `revokeAllUserSessions` + OAuth revocation on role change/delete, blocked `?passphrase=`/`?decryptKey=` query params (`400`) in favor of `X-Boo-Audit-Passphrase` + `ADMIN_DM_DECRYPT_AUDIT` log, hashed admin IP audit, `Object.create(null)` + `/^[a-zA-Z0-9_-]{1,64}$/` blocking `__proto__` on experiment tracking, `timingSafeStringEqual` for `CRON_SECRET`, login scrypt dummy hash timing equalization | [`server/routes/admin.js`](./server/routes/admin.js), [`server/routes/control.js`](./server/routes/control.js), [`server/app.js`](./server/app.js) |
+| **SPA Token & Snapshot Hygiene** | Persistent `localStorage` tokens & PII caches exposed to XSS in Admin Console & Developer Portal | In-memory-only access tokens, automatic `HttpOnly` refresh-cookie session restore (`restoreAdminSession`, `restoreDevSession`), server cookie revocation on logout (`adminLogout`, `devLogout`), `sessionStorage`-scoped non-PII overview snapshots, automatic scrubbing of legacy `boo_admin_*` / `boo_dev_*` keys from `localStorage` (preserving theme), `X-Boo-Audit-Passphrase` header in Admin UI | [`admin/src/api.ts`](./admin/src/api.ts), [`admin/src/App.tsx`](./admin/src/App.tsx), [`developer-portal/src/api.ts`](./developer-portal/src/api.ts), [`developer-portal/src/App.tsx`](./developer-portal/src/App.tsx) |
+| **Android Capacitor Surface** | Arbitrary external origin navigation inside Capacitor WebView | Restricted `server.allowNavigation` allowlist (`boo.ng`, `*.boo.ng`, Vercel backend) | [`client/capacitor.config.ts`](./client/capacitor.config.ts) |
+| **Supabase PostgreSQL Least Privilege** | Public/anon/authenticated `EXECUTE` permission on `SECURITY DEFINER` function `public.rls_auto_enable()` | Revoked `EXECUTE` from `PUBLIC`, `anon`, and `authenticated` via live migration; added default-`0` AI access columns to `boo.ai_agents` | Live Supabase [`uprkyhbwxtatbzmfxkkp`](https://supabase.com/dashboard/project/uprkyhbwxtatbzmfxkkp) |
+
+---
+
+## Developer-Gated AI Multimodal & Account Intelligence Architecture
+
+All deep Boo context & visual inspection capabilities default **OFF (`0` / `false`)** and are independently switchable in the Developer Portal (`developer-portal/src/App.tsx`) and enforced server-side in `server/services/aiAgentService.js` + `server/routes/developer.js`:
+
+| Column / Flag | Default | Scope Granted When Enabled | Safety Guarantees |
+|---|---|---|---|
+| `allow_boo_context` | `0` (`false`) | Public feed search, recent public posts, stats, trending hashtags | Excludes `subscribers_only = 1` and `is_deleted = 1` posts |
+| `allow_post_media` | `0` (`false`) | Inline image inspection (OpenAI/Grok/Groq/DeepSeek/Custom Vision, Gemini `inlineData`, Anthropic `image`) + video inspection (`gemini` inline video, `ffmpeg` keyframes when available, poster frame fallback, webhook `thread.media`) + automatic 400/422 text fallback | SSRF-validated remote media (`redirect: 'error'`), strict `SAFE_MEDIA_MIME_SET`, byte caps, media stripped completely from prompts/webhooks when OFF |
+| `allow_account_profiles` | `0` (`false`) | Account bios, badges, affiliations, counts, and recent public posts (`ownPosts`) | Never includes `email`, `phone`, `dob`, credentials, or subscriber/deleted posts; `_rawDossierPosts` is non-enumerable |
+| `allow_bio_websites` | `0` (`false`) | Account `website_url`, `profile_links`, bio URLs & SSRF-safe live HTML title/meta/excerpt snapshots | Validated through `validateOutboundUrl(..., { isProd, resolveDns: true })` with `redirect: 'error'` and 1.8s timeout |
+| `allow_account_mentions` | `0` (`false`) | Searches posts & comments across Boo where accounts are `@mentioned`, tagged (`post_tags`), or discussed | Public posts/comments only (`subscribers_only = 0`, `is_deleted = 0`) |
+
+---
+
+## Verification Evidence
+
+- **Supabase Security Advisors (`uprkyhbwxtatbzmfxkkp`):** **0 `WARN`**, **0 `ERROR`** (only intentional `INFO` `rls_enabled_no_policy` across 60 backend-only tables).
+- **Server Security Suite (`NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test server/test/security.test.js`):** **12/12 passed, 0 failed**.
+- **Server Functional & AI Suite (`DISABLE_RATE_LIMITS=1 npm --prefix server test`):** **12/12 passed, 0 failed**.
+- **Boo Engine Rust + WASM Suite (`npm run engine:test`):** All Rust workspace unit tests + **6/6** WASM cross-platform contract tests passed.
+- **Frontend Builds & Android Sync:** `client` (`npm run lint && npm run build`), `admin` (`tsc --noEmit && vite build`), `developer-portal` (`tsc --noEmit && vite build`), `npx cap sync android`, and `jq empty vercel.json admin/vercel.json developer-portal/vercel.json` all exited `0`.

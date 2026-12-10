@@ -27,14 +27,17 @@ import {
   X,
 } from 'lucide-react';
 import {
+  adminLogout,
   API_BASE_URL,
   apiRequest,
   formatNgn,
   formatRelativeTime,
   getAdminToken,
+  restoreAdminSession,
   setAdminToken,
 } from './api';
 import { OrgBadge } from './components/OrgBadge';
+import { booEngine } from './engine';
 
 interface OverviewData {
   stats: {
@@ -205,11 +208,109 @@ interface AdminWalletTx {
 
 type OpsTab = 'overview' | 'users' | 'orgs' | 'content' | 'safety' | 'spaces' | 'tools';
 
-function downloadCsv(filename: string, rows: Array<Record<string, unknown>>) {
+const ADMIN_CACHE_PREFIX = 'boo_admin_cache:v1:';
+const ADMIN_SNAPSHOT_KEY = `${ADMIN_CACHE_PREFIX}snapshot`;
+const ADMIN_SNAPSHOT_MAX_AGE_MS = 5 * 60 * 1000;
+
+interface AdminSnapshot {
+  ts: number;
+  overview?: OverviewData | null;
+  users?: AdminUser[];
+  orgs?: AdminOrg[];
+  posts?: AdminPost[];
+  comments?: AdminComment[];
+  reports?: AdminReport[];
+  sosAlerts?: AdminSos[];
+  communities?: AdminSpaceCommunity[];
+  groups?: AdminSpaceGroup[];
+  walletTxs?: AdminWalletTx[];
+  auditLogs?: AdminAuditLog[];
+}
+
+function scrubLegacyAdminLocalStorage() {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('boo_admin_') && k !== 'boo_admin_theme') {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
+scrubLegacyAdminLocalStorage();
+
+function readAdminSnapshot(): AdminSnapshot | null {
+  try {
+    const raw = sessionStorage.getItem(ADMIN_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AdminSnapshot;
+    if (!parsed || typeof parsed.ts !== 'number' || Date.now() - parsed.ts > ADMIN_SNAPSHOT_MAX_AGE_MS) {
+      return null;
+    }
+    return parsed.overview ? { ts: parsed.ts, overview: parsed.overview } : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeAdminSnapshot(patch: Partial<AdminSnapshot>) {
+  if (!patch.overview) return;
+  try {
+    const next: AdminSnapshot = { ts: Date.now(), overview: patch.overview };
+    sessionStorage.setItem(ADMIN_SNAPSHOT_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function clearAdminSnapshots() {
+  scrubLegacyAdminLocalStorage();
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const k = sessionStorage.key(i);
+      if (k && k.startsWith(ADMIN_CACHE_PREFIX)) {
+        sessionStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function scheduleAdminCacheHousekeeping() {
+  scrubLegacyAdminLocalStorage();
+  try {
+    const entries: { key: string; timestamp_ms: number; byte_size: number; ttl_ms: number }[] = [];
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const key = sessionStorage.key(i);
+      if (!key || !key.startsWith(ADMIN_CACHE_PREFIX)) continue;
+      const val = sessionStorage.getItem(key) || '';
+      entries.push({
+        key,
+        timestamp_ms: Date.now(),
+        byte_size: val.length * 2,
+        ttl_ms: ADMIN_SNAPSHOT_MAX_AGE_MS,
+      });
+    }
+    if (entries.length === 0) return;
+    void booEngine.planCacheEviction(entries, 1_048_576, 8).then((plan) => {
+      for (const k of plan.evict_keys) {
+        if (k.startsWith(ADMIN_CACHE_PREFIX)) sessionStorage.removeItem(k);
+      }
+    });
+  } catch {
+    // ignore
+  }
+}
+
+async function downloadCsv(filename: string, rows: Array<Record<string, unknown>>) {
   if (!rows.length) return;
   const headers = Object.keys(rows[0]);
-  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const csv = [headers.join(','), ...rows.map((r) => headers.map((h) => esc(r[h])).join(','))].join('\n');
+  const stringRows = rows.map((r) => headers.map((h) => String(r[h] ?? '')));
+  const csv = await booEngine.serializeCsv(headers, stringRows);
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -221,10 +322,30 @@ function downloadCsv(filename: string, rows: Array<Record<string, unknown>>) {
 
 export default function App() {
   const [token, setToken] = useState<string | null>(() => getAdminToken());
+  const [booting, setBooting] = useState<boolean>(() => !getAdminToken());
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('boo_admin_theme');
     return saved === 'light' ? 'light' : 'dark';
   });
+
+  useEffect(() => {
+    if (token) {
+      setBooting(false);
+      return;
+    }
+    let active = true;
+    restoreAdminSession()
+      .then((restored) => {
+        if (!active) return;
+        if (restored) setToken(restored);
+      })
+      .finally(() => {
+        if (active) setBooting(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -284,61 +405,153 @@ export default function App() {
   }, []);
 
   const handleLogout = useCallback(() => {
-    setAdminToken(null);
+    clearAdminSnapshots();
+    void adminLogout();
     setToken(null);
     setOverview(null);
   }, []);
 
+  useEffect(() => {
+    if (!token) return;
+    const timer = window.setTimeout(() => {
+      void booEngine.initialize();
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [token]);
+
   const loadAll = useCallback(async () => {
     if (!token) return;
+    const cached = readAdminSnapshot();
+    if (cached && !overview && users.length === 0) {
+      if (cached.overview) setOverview(cached.overview);
+      if (cached.users) setUsers(cached.users);
+      if (cached.orgs) setOrgs(cached.orgs);
+      if (cached.posts) setPosts(cached.posts);
+      if (cached.comments) setComments(cached.comments);
+      if (cached.reports) setReports(cached.reports);
+      if (cached.sosAlerts) setSosAlerts(cached.sosAlerts);
+      if (cached.communities) setCommunities(cached.communities);
+      if (cached.groups) setGroups(cached.groups);
+      if (cached.walletTxs) setWalletTxs(cached.walletTxs);
+      if (cached.auditLogs) setAuditLogs(cached.auditLogs);
+    }
     setLoading(true);
     try {
-      const [ov, uRes, oRes, pRes, cRes, mRes, rRes, sRes, commRes, grpRes, wRes, aRes] = await Promise.all([
-        apiRequest<OverviewData>('/api/admin/stats'),
-        apiRequest<{ users: AdminUser[] }>('/api/admin/users?limit=150'),
-        apiRequest<{ organizations: AdminOrg[] }>('/api/admin/organizations').catch(() => ({ organizations: [] })),
-        apiRequest<{ posts: AdminPost[] }>('/api/admin/posts?limit=80').catch(() => ({ posts: [] })),
-        apiRequest<{ comments: AdminComment[] }>('/api/admin/comments?limit=80').catch(() => ({ comments: [] })),
+      const statsP = apiRequest<OverviewData>('/api/admin/stats').then((ov) => {
+        if (ov) {
+          setOverview(ov);
+          writeAdminSnapshot({ overview: ov });
+        }
+        return ov;
+      });
+      const usersP = apiRequest<{ users: AdminUser[] }>('/api/admin/users?limit=150').then((uRes) => {
+        const nextUsers = uRes.users || [];
+        setUsers(nextUsers);
+        writeAdminSnapshot({ users: nextUsers });
+        return uRes;
+      });
+
+      const secondaryPromises: Promise<unknown>[] = [
+        apiRequest<{ organizations: AdminOrg[] }>('/api/admin/organizations')
+          .then((oRes) => {
+            const next = oRes.organizations || [];
+            setOrgs(next);
+            writeAdminSnapshot({ orgs: next });
+          })
+          .catch(() => setOrgs([])),
+        apiRequest<{ posts: AdminPost[] }>('/api/admin/posts?limit=80')
+          .then((pRes) => {
+            const next = pRes.posts || [];
+            setPosts(next);
+            writeAdminSnapshot({ posts: next });
+          })
+          .catch(() => setPosts([])),
+        apiRequest<{ comments: AdminComment[] }>('/api/admin/comments?limit=80')
+          .then((cRes) => {
+            const next = cRes.comments || [];
+            setComments(next);
+            writeAdminSnapshot({ comments: next });
+          })
+          .catch(() => setComments([])),
         apiRequest<{ messages: AdminMessage[] }>(
-          `/api/admin/messages?limit=60${auditKey.trim() ? `&passphrase=${encodeURIComponent(auditKey.trim())}` : ''}`
-        ).catch(() => ({ messages: [] })),
-        apiRequest<{ reports: AdminReport[] }>('/api/admin/reports').catch(() => ({ reports: [] })),
-        apiRequest<{ alerts: AdminSos[] }>('/api/admin/sos').catch(() => ({ alerts: [] })),
-        apiRequest<{ communities: AdminSpaceCommunity[] }>('/api/admin/communities').catch(() => ({ communities: [] })),
-        apiRequest<{ groups: AdminSpaceGroup[] }>('/api/admin/groups').catch(() => ({ groups: [] })),
-        apiRequest<{ transactions: AdminWalletTx[] }>('/api/admin/transactions?limit=60').catch(() => ({
-          transactions: [],
-        })),
-        apiRequest<{ logs: AdminAuditLog[] }>('/api/admin/audit-logs?limit=60').catch(() => ({ logs: [] })),
-      ]);
-      if (ov) setOverview(ov);
-      setUsers(uRes.users || []);
-      setOrgs(oRes.organizations || []);
-      setPosts(pRes.posts || []);
-      setComments(cRes.comments || []);
-      setMessages(mRes.messages || []);
-      setReports(rRes.reports || []);
-      setSosAlerts(sRes.alerts || []);
-      setCommunities(commRes.communities || []);
-      setGroups(grpRes.groups || []);
-      setWalletTxs(wRes.transactions || []);
-      setAuditLogs(aRes.logs || []);
+          '/api/admin/messages?limit=60',
+          auditKey.trim() ? { headers: { 'X-Boo-Audit-Passphrase': auditKey.trim() } } : {}
+        )
+          .then((mRes) => {
+            setMessages(mRes.messages || []);
+          })
+          .catch(() => setMessages([])),
+        apiRequest<{ reports: AdminReport[] }>('/api/admin/reports')
+          .then((rRes) => {
+            const next = rRes.reports || [];
+            setReports(next);
+            writeAdminSnapshot({ reports: next });
+          })
+          .catch(() => setReports([])),
+        apiRequest<{ alerts: AdminSos[] }>('/api/admin/sos')
+          .then((sRes) => {
+            const next = sRes.alerts || [];
+            setSosAlerts(next);
+            writeAdminSnapshot({ sosAlerts: next });
+          })
+          .catch(() => setSosAlerts([])),
+        apiRequest<{ communities: AdminSpaceCommunity[] }>('/api/admin/communities')
+          .then((commRes) => {
+            const next = commRes.communities || [];
+            setCommunities(next);
+            writeAdminSnapshot({ communities: next });
+          })
+          .catch(() => setCommunities([])),
+        apiRequest<{ groups: AdminSpaceGroup[] }>('/api/admin/groups')
+          .then((grpRes) => {
+            const next = grpRes.groups || [];
+            setGroups(next);
+            writeAdminSnapshot({ groups: next });
+          })
+          .catch(() => setGroups([])),
+        apiRequest<{ transactions: AdminWalletTx[] }>('/api/admin/transactions?limit=60')
+          .then((wRes) => {
+            const next = wRes.transactions || [];
+            setWalletTxs(next);
+            writeAdminSnapshot({ walletTxs: next });
+          })
+          .catch(() => setWalletTxs([])),
+        apiRequest<{ logs: AdminAuditLog[] }>('/api/admin/audit-logs?limit=60')
+          .then((aRes) => {
+            const next = aRes.logs || [];
+            setAuditLogs(next);
+            writeAdminSnapshot({ auditLogs: next });
+          })
+          .catch(() => setAuditLogs([])),
+      ];
+
+      await Promise.all([statsP, usersP]);
+      setLoading(false);
+
+      void Promise.allSettled(secondaryPromises).then(() => {
+        scheduleAdminCacheHousekeeping();
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to load console data';
-      if (msg.toLowerCase().includes('unauthorized') || msg.toLowerCase().includes('admin') || msg.toLowerCase().includes('session') || msg.toLowerCase().includes('expired')) {
+      if (
+        msg.toLowerCase().includes('unauthorized') ||
+        msg.toLowerCase().includes('admin') ||
+        msg.toLowerCase().includes('session') ||
+        msg.toLowerCase().includes('expired')
+      ) {
         handleLogout();
         showToast(msg, true);
       } else {
         showToast(msg, true);
       }
-    } finally {
       setLoading(false);
     }
-  }, [token, auditKey, handleLogout, showToast]);
+  }, [token, auditKey, handleLogout, showToast, overview, users.length]);
 
   useEffect(() => {
     if (token) void loadAll();
-  }, [token, loadAll]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, auditKey]);
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -347,6 +560,7 @@ export default function App() {
     try {
       const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), password }),
       });
@@ -365,12 +579,68 @@ export default function App() {
     }
   };
 
+  const [wasmUserOrder, setWasmUserOrder] = useState<number[] | null>(null);
+  const [wasmPostOrder, setWasmPostOrder] = useState<number[] | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const q = userQuery.trim();
+    if (!q || q.length < 2 || users.length < 2500 || /[@.]/.test(q)) {
+      setWasmUserOrder(null);
+      return;
+    }
+    const docs = users.map(
+      (u) => `${u.display_alias || ''} ${u.username || ''} ${u.email || ''} ${u.city || ''}`
+    );
+    void booEngine
+      .searchDocuments(q, docs)
+      .then((matches) => {
+        if (!cancelled) setWasmUserOrder(matches.map((m) => m.index));
+      })
+      .catch(() => {
+        if (!cancelled) setWasmUserOrder(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [users, userQuery]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const q = contentSearch.trim();
+    if (!q || q.length < 2 || posts.length < 2500) {
+      setWasmPostOrder(null);
+      return;
+    }
+    const docs = posts.map(
+      (p) => `${p.content || ''} ${p.author_username || ''} ${p.author_alias || ''}`
+    );
+    void booEngine
+      .searchDocuments(q, docs)
+      .then((matches) => {
+        if (!cancelled) setWasmPostOrder(matches.map((m) => m.index));
+      })
+      .catch(() => {
+        if (!cancelled) setWasmPostOrder(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [posts, contentSearch]);
+
   const filteredUsers = useMemo(() => {
     const q = userQuery.trim().toLowerCase();
-    return users.filter((u) => {
+    const matchesFilter = (u: AdminUser) => {
       if (userFilter === 'verified' && u.kyc_status !== 'VERIFIED') return false;
       if (userFilter === 'orgs' && !u.is_organization) return false;
       if (userFilter === 'admins' && u.role !== 'admin') return false;
+      return true;
+    };
+    if (q && wasmUserOrder) {
+      return wasmUserOrder.map((idx) => users[idx]).filter((u): u is AdminUser => Boolean(u) && matchesFilter(u));
+    }
+    return users.filter((u) => {
+      if (!matchesFilter(u)) return false;
       if (!q) return true;
       return (
         u.display_alias?.toLowerCase().includes(q) ||
@@ -379,18 +649,21 @@ export default function App() {
         u.city?.toLowerCase().includes(q)
       );
     });
-  }, [users, userQuery, userFilter]);
+  }, [users, userQuery, userFilter, wasmUserOrder]);
 
   const filteredPosts = useMemo(() => {
     const q = contentSearch.trim().toLowerCase();
     if (!q) return posts;
+    if (wasmPostOrder) {
+      return wasmPostOrder.map((idx) => posts[idx]).filter((p): p is AdminPost => Boolean(p));
+    }
     return posts.filter(
       (p) =>
         p.content?.toLowerCase().includes(q) ||
         p.author_username?.toLowerCase().includes(q) ||
         p.author_alias?.toLowerCase().includes(q)
     );
-  }, [posts, contentSearch]);
+  }, [posts, contentSearch, wasmPostOrder]);
 
   const openUserDrawer = (u: AdminUser) => {
     setSelectedUser(u);
@@ -402,6 +675,26 @@ export default function App() {
     setNotifyTitle('');
     setNotifyBody('');
   };
+
+  if (booting) {
+    return (
+      <div
+        style={{
+          minHeight: '100dvh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 20,
+          background: 'var(--bg)',
+          color: 'var(--muted)',
+          fontSize: 13.5,
+          fontWeight: 600,
+        }}
+      >
+        Restoring staff session…
+      </div>
+    );
+  }
 
   // Staff Sign-In Gate (clean Boo branding, zero phishing heuristics)
   if (!token) {

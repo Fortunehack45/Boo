@@ -5,9 +5,13 @@ const REDACTED_KEYS = new Set([
   'password',
   'newpassword',
   'currentpassword',
+  'passphrase',
+  'auditpassphrase',
   'token',
   'accesstoken',
+  'access_token',
   'refreshtoken',
+  'refresh_token',
   'authorization',
   'cookie',
   'otp',
@@ -16,6 +20,15 @@ const REDACTED_KEYS = new Set([
   'duresspin',
   'documentnumber',
   'secret',
+  'clientsecret',
+  'client_secret',
+  'webhooksecret',
+  'apikey',
+  'api_key',
+  'verifier',
+  'codeverifier',
+  'code_verifier',
+  'signature',
   'body',
   'message',
   'lat',
@@ -27,7 +40,14 @@ function sanitizeDetail(obj, depth = 0) {
   const out = {};
   for (const [k, v] of Object.entries(obj)) {
     const lower = k.toLowerCase();
-    if (REDACTED_KEYS.has(lower) || lower.includes('token') || lower.includes('secret') || lower.includes('password')) {
+    if (
+      REDACTED_KEYS.has(lower) ||
+      lower.includes('token') ||
+      lower.includes('secret') ||
+      lower.includes('password') ||
+      lower.includes('passphrase') ||
+      (lower.includes('api') && lower.includes('key'))
+    ) {
       out[k] = '[REDACTED]';
     } else if (v && typeof v === 'object' && !Array.isArray(v)) {
       out[k] = sanitizeDetail(v, depth + 1);
@@ -52,6 +72,21 @@ export function attachRequestId(req, res, next) {
 }
 
 export function getClientIp(req) {
+  const vercelFwd = req.headers?.['x-vercel-forwarded-for'];
+  if (typeof vercelFwd === 'string' && vercelFwd.trim()) {
+    return vercelFwd.split(',')[0].trim();
+  }
+  const cfIp = req.headers?.['cf-connecting-ip'];
+  if (typeof cfIp === 'string' && cfIp.trim()) {
+    return cfIp.trim();
+  }
+  const trueClientIp = req.headers?.['true-client-ip'];
+  if (typeof trueClientIp === 'string' && trueClientIp.trim()) {
+    return trueClientIp.trim();
+  }
+  if (req.ip && req.ip !== '127.0.0.1' && req.ip !== '::1' && req.ip !== '::ffff:127.0.0.1') {
+    return req.ip;
+  }
   const fwd = req.headers?.['x-forwarded-for'];
   if (typeof fwd === 'string' && fwd.trim()) {
     return fwd.split(',')[0].trim();

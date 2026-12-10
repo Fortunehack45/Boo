@@ -87,6 +87,43 @@ export function getCached<T>(key: string, maxAgeMs = 15 * 60_000): T | null {
   }
 }
 
+let cacheSweepScheduled = false;
+
+function scheduleBooCacheHousekeeping(): void {
+  if (cacheSweepScheduled || typeof window === 'undefined') return;
+  cacheSweepScheduled = true;
+  window.setTimeout(async () => {
+    try {
+      const entries: Array<{ key: string; timestamp_ms: number; byte_size: number; ttl_ms: number }> = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith('boo_cache:')) continue;
+        const raw = localStorage.getItem(k);
+        if (!raw) continue;
+        let ts = 0;
+        try {
+          const idx = raw.lastIndexOf('"ts":');
+          if (idx !== -1) ts = Number.parseInt(raw.slice(idx + 5), 10) || 0;
+        } catch {
+          ts = 0;
+        }
+        entries.push({ key: k, timestamp_ms: ts, byte_size: raw.length * 2, ttl_ms: 15 * 60_000 });
+      }
+      if (entries.length >= 25) {
+        const { booEngine } = await import('./engine');
+        const plan = await booEngine.planCacheEviction(entries, 1_800_000, 48, Date.now());
+        for (const k of plan.evict_keys) {
+          localStorage.removeItem(k);
+        }
+      }
+    } catch {
+      // ignore housekeeping errors
+    } finally {
+      cacheSweepScheduled = false;
+    }
+  }, 400);
+}
+
 export function setCached(key: string, data: unknown): void {
   const fullKey = scopedCacheKey(key);
   const entry = { data, ts: Date.now() };
@@ -95,9 +132,11 @@ export function setCached(key: string, data: unknown): void {
     const json = JSON.stringify(entry);
     if (json.length <= 260_000) {
       localStorage.setItem(`boo_cache:${fullKey}`, json);
+      scheduleBooCacheHousekeeping();
     }
   } catch {
-    // ignore quota errors
+    // On quota exhaustion, schedule Boo Engine cache eviction and ignore cleanly
+    scheduleBooCacheHousekeeping();
   }
 }
 

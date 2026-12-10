@@ -1,0 +1,136 @@
+{
+  "metadataScans": [
+    {
+      "name": "image_synthid_with_iphone_exif",
+      "kind": 0,
+      "filename": "IMG_9012.JPG",
+      "asciiPayload": "Exif\u0000\u0000iPhone 15 Pro...SynthID embedded",
+      "expectedAiTag": "SynthID Watermark",
+      "expectedHasExif": true
+    },
+    {
+      "name": "image_filename_midjourney",
+      "kind": 0,
+      "filename": "midjourney_portrait_01.png",
+      "asciiPayload": "PNG clean binary header without tags",
+      "expectedAiTag": "AI Generator Filename Signature",
+      "expectedHasExif": false
+    },
+    {
+      "name": "video_google_veo",
+      "kind": 1,
+      "filename": "clip.mp4",
+      "asciiPayload": "ftypmp42moov...Google Veo encoder",
+      "expectedAiTag": "Google Veo / SynthID",
+      "expectedHasExif": false
+    },
+    {
+      "name": "audio_elevenlabs",
+      "kind": 2,
+      "filename": "voice.ogg",
+      "asciiPayload": "OggS...ElevenLabs Voice Synthesis",
+      "expectedAiTag": "ElevenLabs AI Voice",
+      "expectedHasExif": false
+    },
+    {
+      "name": "clean_samsung_camera_photo",
+      "kind": 0,
+      "filename": "20261210_120000.jpg",
+      "asciiPayload": "Exif\u0000\u0000Samsung SM-S928B DateTimeOriginal",
+      "expectedAiTag": null,
+      "expectedHasExif": true
+    }
+  ],
+  "feedRanking": {
+    "items": [
+      {
+        "id": "p1",
+        "created_at_ms": 1000,
+        "views_count": 20,
+        "likes_count": 1,
+        "reposts_count": 0,
+        "comments_count": 0,
+        "author_verified": true,
+        "subscribers_only": false
+      },
+      {
+        "id": "p2",
+        "created_at_ms": 900,
+        "views_count": 10,
+        "likes_count": 10,
+        "reposts_count": 2,
+        "comments_count": 1,
+        "author_verified": false,
+        "subscribers_only": false
+      },
+      {
+        "id": "p2_repost",
+        "original_post_id": "p2",
+        "created_at_ms": 2000,
+        "views_count": 10,
+        "likes_count": 10,
+        "reposts_count": 2,
+        "comments_count": 1,
+        "author_verified": false,
+        "subscribers_only": false
+      },
+      {
+        "id": "p3",
+        "created_at_ms": 1500,
+        "views_count": 5,
+        "likes_count": 2,
+        "reposts_count": 0,
+        "comments_count": 0,
+        "author_verified": true,
+        "subscribers_only": true
+      }
+    ],
+    "options": {
+      "mode": "trending",
+      "dedupe": true,
+      "verified_only": false,
+      "exclude_subscribers_only": false,
+      "limit": 0
+    },
+    "expectedIndices": [1, 0, 3]
+  },
+  "search": {
+    "query": "  lagos  nigeria ",
+    "documents": [
+      "Abuja, Nigeria",
+      "Lagos, Nigeria",
+      "Lagos Mainland, Lagos, Nigeria",
+      "London, England"
+    ],
+    "limit": 5,
+    "expectedIndices": [1, 2]
+  },
+  "tokenize": {
+    "text": "Yo @Fortune check $btc #Boo_App :party_blob: https://boo.ng/p/42!",
+    "expectedKinds": ["text", "mention", "text", "cashtag", "text", "hashtag", "text", "custom_emoji", "text", "url"]
+  },
+  "cacheEviction": {
+    "nowMs": 1000,
+    "maxTotalBytes": 500,
+    "maxEntries": 2,
+    "entries": [
+      { "key": "k_expired", "timestamp_ms": 100, "byte_size": 100, "ttl_ms": 200 },
+      { "key": "k_old", "timestamp_ms": 800, "byte_size": 300, "ttl_ms": 5000 },
+      { "key": "k_new1", "timestamp_ms": 950, "byte_size": 250, "ttl_ms": 5000 },
+      { "key": "k_new2", "timestamp_ms": 990, "byte_size": 200, "ttl_ms": 5000 }
+    ],
+    "expectedEvictKeys": ["k_expired", "k_old"]
+  },
+  "diffSets": {
+    "prev": ["u1", "u2", "u3"],
+    "next": ["u2", "u3", "u4"],
+    "expectedAdded": [2],
+    "expectedRemoved": [0],
+    "expectedUnchanged": 2
+  },
+  "csv": {
+    "headers": ["username", "note"],
+    "rows": [["fortune", "hello, \"boo\""]],
+    "expected": "\"username\",\"note\"\n\"fortune\",\"hello, \"\"boo\"\"\""
+  }
+}

@@ -1,56 +1,75 @@
-const TOKEN_KEY = 'boo_dev_token';
-const REFRESH_KEY = 'boo_dev_refresh_token';
+const LEGACY_TOKEN_KEY = 'boo_dev_token';
+const LEGACY_REFRESH_KEY = 'boo_dev_refresh_token';
 const API_BASE = String(import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
+
+try {
+  localStorage.removeItem(LEGACY_TOKEN_KEY);
+  localStorage.removeItem(LEGACY_REFRESH_KEY);
+} catch {
+  // ignore
+}
+
+let inMemoryDevToken = '';
 
 export function getApiBase() {
   return API_BASE;
 }
 
 export function getDevToken(): string {
-  try {
-    return localStorage.getItem(TOKEN_KEY) || '';
-  } catch {
-    return '';
-  }
+  return inMemoryDevToken;
 }
 
-export function setDevToken(token: string, refreshToken?: string) {
+export function setDevToken(token: string) {
+  inMemoryDevToken = token || '';
   try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
-    if (refreshToken !== undefined) {
-      if (refreshToken) localStorage.setItem(REFRESH_KEY, refreshToken);
-      else localStorage.removeItem(REFRESH_KEY);
-    }
+    localStorage.removeItem(LEGACY_TOKEN_KEY);
+    localStorage.removeItem(LEGACY_REFRESH_KEY);
   } catch {
     // ignore storage errors
   }
 }
 
 async function tryRefreshDevToken(): Promise<string> {
-  let rt = '';
-  try {
-    rt = localStorage.getItem(REFRESH_KEY) || '';
-  } catch {
-    return '';
-  }
-  if (!rt) return '';
   try {
     const res = await fetch(`${API_BASE}/api/auth/refresh`, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken: rt }),
+      body: JSON.stringify({}),
     });
     if (!res.ok) return '';
     const data = await res.json().catch(() => ({}));
     if (data.token) {
-      setDevToken(data.token, data.refreshToken || rt);
+      setDevToken(String(data.token));
       return String(data.token);
     }
   } catch {
     // ignore
   }
   return '';
+}
+
+export async function restoreDevSession(): Promise<string> {
+  if (inMemoryDevToken) return inMemoryDevToken;
+  return tryRefreshDevToken();
+}
+
+export async function devLogout(): Promise<void> {
+  const token = getDevToken();
+  setDevToken('');
+  try {
+    await fetch(`${API_BASE}/api/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({}),
+    });
+  } catch {
+    // ignore logout errors
+  }
 }
 
 export async function devApiRequest<T>(
@@ -61,6 +80,7 @@ export async function devApiRequest<T>(
   const token = getDevToken();
   const res = await fetch(`${API_BASE}${path}`, {
     method: options.method || 'GET',
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -124,6 +144,10 @@ export interface AiAgent {
   allow_web_search: boolean;
   only_verified_users: boolean;
   allow_user_location: boolean;
+  allow_post_media?: boolean;
+  allow_account_profiles?: boolean;
+  allow_bio_websites?: boolean;
+  allow_account_mentions?: boolean;
   created_at: string;
 }
 

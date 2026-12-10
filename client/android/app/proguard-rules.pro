@@ -9,6 +9,11 @@
 
 # Preserve Boo native Capacitor plugins & WebView @JavascriptInterface bridges
 -keep class ng.boo.app.BooSecureStoragePlugin { *; }
+-keep class ng.boo.app.BooEnginePlugin { *; }
+-keep class ng.boo.app.BooEngineNative { *; }
+-keepclasseswithmembernames class ng.boo.app.BooEngineNative {
+    native <methods>;
+}
 -keepclassmembers class ng.boo.app.MainActivity$* {
     @android.webkit.JavascriptInterface <methods>;
 }

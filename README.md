@@ -12,14 +12,17 @@
   <a href="#core-capabilities">Capabilities</a> &bull;
   <a href="#getting-started">Quick Start</a> &bull;
   <a href="./DEVELOPER_GUIDE.md">Developer Guide</a> &bull;
+  <a href="./boo-engine/README.md">Boo Engine (Rust)</a> &bull;
   <a href="#deployment">Deployment</a>
 </p>
 
 [![React](https://img.shields.io/badge/React-19.3-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Vite](https://img.shields.io/badge/Vite-8.4-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev)
+[![Rust](https://img.shields.io/badge/Rust-1.100-000000?style=flat-square&logo=rust&logoColor=white)](./boo-engine/README.md)
+[![WebAssembly](https://img.shields.io/badge/WebAssembly-wasm32-654FF0?style=flat-square&logo=webassembly&logoColor=white)](./boo-engine/README.md)
 [![Capacitor](https://img.shields.io/badge/Capacitor-9.0-119EFF?style=flat-square&logo=capacitor&logoColor=white)](https://capacitorjs.com)
-[![Android](https://img.shields.io/badge/Android-ng.boo.app-3DDC84?style=flat-square&logo=android&logoColor=black)](#android--native-mobile)
+[![Android](https://img.shields.io/badge/Android-ng.boo.app-3DDC84?style=flat-square&logo=android&logoColor=black)](#4-build-the-native-android-release-apk)
 [![Express](https://img.shields.io/badge/Express-5.3-000000?style=flat-square&logo=express&logoColor=white)](https://expressjs.com)
 [![Node.js](https://img.shields.io/badge/Node.js-22.x-339933?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![PostgreSQL](https://img.shields.io/badge/Supabase-PostgreSQL-3FCF8E?style=flat-square&logo=supabase&logoColor=black)](https://supabase.com)
@@ -63,8 +66,9 @@ The repository is organized as four decoupled applications sharing a unified Exp
 |---|---|---|---|
 | **Boo Client (PWA & Android)** | [`client/`](./client) | React 19 + TypeScript mobile-first app & Capacitor 9 Android shell (`ng.boo.app`) | `5173` |
 | **Backend API & Safety Engine** | [`server/`](./server) | Express 5 REST API, auth/session engine, AI agent orchestrator, escrow & safety services | `4000` |
-| **Boo Developer Portal** | [`developer-portal/`](./developer-portal) | Standalone developer console for AI Agent Connectors, OAuth 2.0 apps, API keys & logs | `5174` |
+| **Developer Portal** | [`developer-portal/`](./developer-portal) | Standalone developer console for AI Agent Connectors, OAuth 2.0 apps, API keys & logs | `5174` |
 | **Admin Control Plane** | [`admin/`](./admin) | Standalone RBAC admin SPA for feature flags, SDUI, user/org management & security logs | `5174` |
+| **Boo Engine (Rust Core)** | [`boo-engine/`](./boo-engine) | Shared Rust performance core compiled to WebAssembly (Web/Workers) & Android JNI (`.so`) | `—` |
 
 ---
 
@@ -108,12 +112,13 @@ The repository is organized as four decoupled applications sharing a unified Exp
 | Layer | Technologies |
 |---|---|
 | **Frontend (Web / PWA)** | React `19.3`, TypeScript `~7.0`, Vite `8.4`, Custom CSS Design Tokens (Light & Dark), Lucide Icons (`lucide-react`), `gifenc`, `unicode-emoji-json`, Oxlint |
-| **Native Mobile (Android)** | Capacitor `9.0` (`@capacitor/android`, `@capacitor/browser`, `@capacitor/preferences`), Native Java (`BooSecureStorage`, `EncryptedSharedPreferences` via Android Keystore, `JobService`), Gradle + R8 Minification |
+| **Performance Engine (Rust)** | Rust `1.100.0` (`boo-engine/` Cargo workspace), WebAssembly (`wasm32-unknown-unknown` + `wasm-bindgen 0.2.130` + Web Workers), Native Android JNI (`cargo-ndk 4.1.2` + `jni 0.21`) |
+| **Native Mobile (Android)** | Capacitor `9.0` (`@capacitor/android`, `@capacitor/browser`, `@capacitor/preferences`), Native Java (`BooEnginePlugin`, `BooSecureStorage`, `EncryptedSharedPreferences` via Android Keystore, `JobService`), Gradle + R8 Minification |
 | **Backend API** | Node.js `22.x`, Express `5.3`, Helmet `8.3`, CORS `2.8`, Zod `4.6` |
 | **Database & Persistence** | Supabase PostgreSQL (`pg` `8.23` with serverless-safe pooling & 100% Row-Level Security on `boo.*`), built-in Node SQLite adapter (`node:sqlite`) for local dev & automated tests |
-| **Developer & Admin Portals** | Standalone React `19.3` + TypeScript `~7.0` + Vite `8.4` SPAs (`developer-portal/`, `admin/`) |
+| **Developer & Admin Portals** | Standalone React `19.3` + TypeScript `~7.0` + Vite `8.4` SPAs (`developer-portal/`, `admin/`) with Boo Engine WASM Workers & progressive snapshot hydration |
 | **Security & Auth** | 15-min in-memory JWTs (`jti`/`sid`), rotating refresh tokens with reuse detection (`user_sessions`), `HttpOnly; Secure` cookies, Android Keystore AES-256 storage, tiered rate limiting, redacted `security_events` logging, Play Integrity hook |
-| **Testing & CI/CD** | Node.js native test runner (`node --test`), API & security regression suites, Gradle Android unit tests, Vercel Multi-Service, GitHub Actions APK CI/CD |
+| **Testing & CI/CD** | Cargo test suite, Node.js WASM cross-platform contract tests, Node.js API & security regression suites, Gradle Android unit tests, Vercel Multi-Service, GitHub Actions APK & Boo Engine CI/CD |
 
 ---
 
@@ -121,16 +126,25 @@ The repository is organized as four decoupled applications sharing a unified Exp
 
 ```text
 OS/
+├── boo-engine/                     # Shared Rust performance workspace (WASM + Android JNI)
+│   ├── crates/                     # boo-core, boo-media, boo-feed, boo-search, boo-cache, boo-data
+│   ├── bindings/web/               # wasm-bindgen WebAssembly bindings & contract_tests.rs
+│   ├── bindings/android/           # JNI native bindings (libboo_engine_android.so)
+│   ├── scripts/                    # build-wasm.sh & build-android.sh
+│   ├── fixtures/, tests/, benches/ # Cross-platform contract tests & JS vs WASM benchmarks
+│   └── README.md                   # Complete Boo Engine setup, ABI, and benchmark docs
 ├── client/                         # Mobile-first React + TypeScript PWA & Capacitor Android project
-│   ├── public/                     # App icons, manifest, and boo-logo.svg
+│   ├── public/                     # App icons, manifest, sw.js, and boo-logo.svg
 │   ├── src/
 │   │   ├── api.ts                  # API client, in-memory token manager, auto-refresh & secure storage
+│   │   ├── engine/                 # Typed BooEngine router, WASM Web Worker, Capacitor JNI bridge & JS fallbacks
 │   │   ├── index.css               # Custom CSS design system & safe-area tokens (no Tailwind)
 │   │   ├── components/             # Feeds, PostDetail, Reels, BooBrowserSheet, Wallet, SOS, DMs, etc.
 │   │   └── lib/                    # Control Plane client & utilities
 │   ├── android/                    # Native Android project (ng.boo.app)
 │   │   └── app/src/main/java/ng/boo/app/
 │   │       ├── MainActivity.java
+│   │       ├── BooEnginePlugin.java & BooEngineNative.java # Async native Rust bridge
 │   │       ├── BooSecureStorage.java         # Android Keystore EncryptedSharedPreferences
 │   │       ├── BooSecureStoragePlugin.java   # Capacitor bridge plugin
 │   │       └── BooNotification*.java         # Background notification jobs & action receivers
@@ -144,15 +158,16 @@ OS/
 │   ├── db/                         # schema.sql, adapter.js, database.js (PostgreSQL + SQLite)
 │   ├── utils/                      # crypto.js (JWT, opaque refresh tokens, HMAC-SHA256, cookies)
 │   └── test/                       # api.test.js & security.test.js
-├── developer-portal/               # Standalone Boo Developer Portal (React + Vite)
-├── admin/                          # Standalone Boo Admin Console (React + Vite)
+├── developer-portal/               # Standalone Boo Developer Portal (React + Vite + WASM Worker)
+├── admin/                          # Standalone Boo Admin Console (React + Vite + WASM Worker)
 ├── .github/workflows/
-│   └── android-apk.yml             # Hardened Android Release APK CI/CD workflow
+│   ├── android-apk.yml             # Hardened Android Release APK + Rust NDK/WASM CI/CD workflow
+│   └── boo-engine-ci.yml           # Rust workspace, WASM contract, Web & Server CI
 ├── DEVELOPER_GUIDE.md              # Full onboarding guide, stack deep-dive & living feature log
 ├── DEVELOPMENT_RULES.md            # Mandatory UI, safe-area, design, Git & doc rules
 ├── SECURITY_*.md                   # Security audit, architecture, changelog, test report & release guides
 ├── render.yaml                     # Render unified deployment blueprint
-└── vercel.json                     # Vercel multi-service routing & security headers
+└── vercel.json                     # Vercel multi-service routing, WASM headers & security headers
 ```
 
 ---
@@ -161,7 +176,8 @@ OS/
 
 ### Prerequisites
 - **Node.js** `22.x` and **npm**
-- **Java 21** & **Android SDK** *(only required for native Android APK builds)*
+- **Rust Toolchain `1.100.0` + `wasm-bindgen-cli` (`0.2.130`)** *(required only when modifying or rebuilding [`boo-engine/`](./boo-engine/README.md); pre-built `wasm-pkg/` artifacts are bundled in web apps)*
+- **Java 21**, **Android SDK** & **Android NDK (`28.2.13676358`) + `cargo-ndk` (`4.1.2`)** *(only required for native Android `.so` & APK builds)*
 - **PostgreSQL / Supabase** connection string *(optional locally — defaults to built-in SQLite when `DATABASE_URL` is unset)*
 
 ### 1. Start the Backend API (`http://localhost:4000`)
@@ -187,8 +203,16 @@ cd developer-portal && npm install && npm run dev
 cd admin && npm install && npm run dev
 ```
 
-### 4. Build the Native Android Release APK
+### 4. Build Boo Engine (WASM & Android Native `.so`) and Native Release APK
+See [`boo-engine/README.md`](./boo-engine/README.md) for full Rust target setup instructions.
 ```bash
+# Rebuild WebAssembly package for client/, admin/, and developer-portal/
+./boo-engine/scripts/build-wasm.sh
+
+# Compile arm64-v8a & armeabi-v7a shared libraries into client/android/app/src/main/jniLibs/
+./boo-engine/scripts/build-android.sh
+
+# Build web bundle, sync Capacitor Android, run Android unit tests & assemble Release APK
 cd client
 npm run build
 npx cap sync android
@@ -200,15 +224,18 @@ cd android
 
 ## Automated Testing
 
-Run the backend functional and production-security test suites from `server/`:
+Run Boo Engine, backend API, and production-security test suites from the repo root:
 
 ```bash
+# 1. Boo Engine: Rust workspace unit/contract tests + Node WASM cross-platform parity tests
+npm run engine:test
+
+# 2. Boo Engine: Comparative JS vs WASM performance benchmarks
+npm run engine:bench
+
+# 3. Backend API lifecycle + production security regression tests
 cd server
-
-# Full API lifecycle tests (auth, KYC, safety check-in, GPS, duress PIN, feed, escrow, control plane)
 DISABLE_RATE_LIMITS=1 node --test test/api.test.js
-
-# Production security regression tests (401/revocation, refresh reuse, IDOR, KYC/GPS/wallet prod blocks)
 NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 ```
 
@@ -236,11 +263,11 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 Unified Node 22 Web Service (`boo-app`) that builds `client/dist` and serves both the Express 5 API (`/api/*`) and the React PWA (`/*`) from a single origin with auto-generated production secrets.
 
 ### Vercel Multi-Service (`vercel.json`)
-- **`client`** (`client/`, Vite SPA) — routed on `/(.*)`
+- **`client`** (`client/`, Vite SPA) — routed on `/(.*)`, serving `.wasm` assets with `Content-Type: application/wasm` and immutable cache headers (`admin/vercel.json` and `developer-portal/vercel.json` carry matching `.wasm` headers).
 - **`server`** (`server/`, Express 5 API) — routed on `/api/(.*)`, `/p/(.*)`, `/u/(.*)`
 
 ### Android Release CI/CD
-[`.github/workflows/android-apk.yml`](./.github/workflows/android-apk.yml) builds the production Vite bundle, syncs Capacitor, verifies zero sourcemaps and zero dev-only strings, compiles the R8-minified Release APK, and signs it when keystore secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) are configured.
+[`.github/workflows/android-apk.yml`](./.github/workflows/android-apk.yml) installs Rust `1.100.0`, compiles Boo Engine WASM and Android NDK `.so` libraries (`arm64-v8a` & `armeabi-v7a`), builds the production Vite bundle, syncs Capacitor, runs Gradle unit tests, verifies native `.so` + `.wasm` packaging inside the APK, and signs the R8-minified Release APK when keystore secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) are configured.
 
 ---
 

@@ -36,6 +36,8 @@
    - [4.6 Creator Economy & Anti-Scam Escrow Wallet](#46-creator-economy--anti-scam-escrow-wallet)
    - [4.7 Admin Console & SDUI Control Plane](#47-admin-console--sdui-control-plane)
    - [4.8 Native Android (`ng.boo.app`) & CI/CD APK Builds](#48-native-android-ngbooapp--cicd-apk-builds)
+   - [4.9 Boo Engine (Shared Rust WASM & Android Native Performance Engine)](#49-boo-engine-shared-rust-wasm--android-native-performance-engine)
+   - [4.10 Security Architecture & AI Multimodal / Account-Intelligence Controls](#410-security-architecture--ai-multimodal--account-intelligence-controls)
 5. [UI/UX & Engineering Rules](#5-uiux--engineering-rules)
 6. [Local Development & Testing Workflow](#6-local-development--testing-workflow)
 7. [Feature & Architecture Decision Log](#7-feature--architecture-decision-log)
@@ -59,11 +61,12 @@ Unlike a typical CRUD social app, Boo combines five tightly integrated pillars o
 
 ```text
 OS/
+├── boo-engine/         # Shared Rust Performance Core (Cargo workspace: WASM + Android JNI)
 ├── client/             # Main Boo Social + Safety PWA & Capacitor Android App (Port 5173)
 ├── server/             # Unified Express 5 REST API & Background Engines (Port 4000)
 ├── developer-portal/   # Standalone Boo Developer Portal SPA (Port 5174)
 ├── admin/              # Standalone Boo Admin Console SPA (Port 5174)
-├── .github/workflows/  # CI/CD: android-apk.yml (hardened release APK builds)
+├── .github/workflows/  # CI/CD: android-apk.yml & boo-engine-ci.yml
 ├── vercel.json         # Production multi-service routing (/api/* -> server, /* -> client)
 └── render.yaml         # Single-origin Node 22 deployment blueprint
 ```
@@ -72,6 +75,7 @@ OS/
 - **Web (`client/`)** talks to `/api/*` on the same origin (rewritten by `vercel.json` or served directly by `server/index.js` on Render).
 - **Android (`ng.boo.app`)** runs the built `client/dist` inside a Capacitor WebView and sends requests over HTTPS to the production API with `Authorization: Bearer <accessToken>` + native Android Keystore refresh tokens.
 - **Developer Portal (`developer-portal/`)** and **Admin Console (`admin/`)** are independent Vite + React SPAs that authenticate against the same `server/` API (`/api/developer/*`, `/api/admin/*`).
+- **Boo Engine (`boo-engine/`)** runs natively on Android via JNI (`BooEnginePlugin` + `libboo_engine_android.so`) and in web browsers via WebAssembly Workers (`wasm-pkg/boo_engine_web_bg.wasm`), with automatic JS/TS fallbacks across all 3 frontends.
 
 ---
 
@@ -80,8 +84,9 @@ OS/
 | Area | Choice | Why We Chose It |
 |---|---|---|
 | **Frontend** | React `19.3` + TypeScript `~7.0` + Vite `8.4` | Fast HMR, strict typing across complex post/comment/safety state, minimal bundle overhead. |
+| **Performance Engine** | Rust `1.100.0` (`boo-engine/` + `wasm-bindgen 0.2.130` + `cargo-ndk 4.1.2`) | Additive cross-platform core compiled once to WebAssembly (off-main-thread Web Workers) and Android JNI `.so` (`arm64-v8a`, `armeabi-v7a`) for zero-copy media metadata scanning, pixel forensics, and CPU-bound tasks without replacing React, TypeScript, Java, or Capacitor. |
 | **Styling** | Custom CSS tokens in `client/src/index.css` (**No Tailwind**) | Gives exact native Light/Dark theming, safe-area inset math (`--safe-top`, `--safe-bottom`), and Boo's clean tonal surface design without utility-class bloat. |
-| **Mobile Shell** | Capacitor `9.0` + Custom Java Plugins | Lets us ship one React codebase as a PWA and a native Android app (`ng.boo.app`), while dropping down to Java (`BooSecureStorage`, `JobService`) where WebView/JS APIs are insecure or limited. |
+| **Mobile Shell** | Capacitor `9.0` + Custom Java Plugins | Lets us ship one React codebase as a PWA and a native Android app (`ng.boo.app`), while dropping down to Java (`BooEnginePlugin`, `BooSecureStorage`, `JobService`) where WebView/JS APIs are insecure or limited. |
 | **Backend** | Node.js `22.x` + Express `5.3` + Zod `4.6` | Native async error handling in Express 5, strict request validation with Zod, and built-in `node:sqlite` + `node --test` with zero heavy ORM overhead. |
 | **Database** | Dual Adapter: SQLite (dev/test) + Supabase PostgreSQL (`pg`, prod) | Developers can run the entire backend + test suite locally in 1 second with **zero database setup**, while production runs on Supabase PostgreSQL (`boo.*` schema) with 100% Row-Level Security (RLS). |
 
@@ -155,6 +160,32 @@ OS/
   - Builds `client/dist` (verifying zero `.map` sourcemaps), runs `npx cap sync android`, and compiles an R8-minified Release APK (`minifyEnabled true`, `shrinkResources true`).
   - Background notifications use `BooNotificationJobService` + `BootReceiver` + `NotificationActionReceiver`, reading encrypted credentials from Android Keystore.
 
+### 4.9 Boo Engine (Shared Rust WASM & Android Native Performance Engine)
+
+- **Key files**:
+  - Rust workspace: [`boo-engine/`](./boo-engine/README.md) (`Cargo.toml`, `rust-toolchain.toml` pinned to `1.100.0`, `crates/boo-{core,media,feed,search,cache,data}`, `bindings/web`, `bindings/android`)
+  - Web TypeScript facades & ES Workers: `client/src/engine/`, `admin/src/engine/`, `developer-portal/src/engine/`
+  - Android JNI/Capacitor plugin: `BooEngineNative.java`, `BooEnginePlugin.java`, registered in `MainActivity.java`, ProGuard keep rules in `proguard-rules.pro`
+- **Architecture & Fallback Design**:
+  - **One shared Rust core** compiles once into `boo_engine_web_bg.wasm` (`wasm32-unknown-unknown`, `269.76 kB` raw / `103.60 kB` gzip) for browsers/PWAs and `libboo_engine_android.so` (`arm64-v8a` `579 KB` & `armeabi-v7a` `420 KB`, 16 KB ELF page-aligned) for Android via `cargo-ndk`.
+  - **Runtime capability router (`BooPerformanceEngine`)**: On Android Capacitor, `nativeAvailable` routes heavy binary/pixel operations asynchronously through `BooEnginePlugin` (2-thread background executor -> JNI `BooEngineNative` -> Rust). On web browsers, an off-main-thread **ES Web Worker** initializes WASM lazily (`wasmWorkerClient`) using transferable `ArrayBuffer` slices. If WASM/Worker or native `.so` loading fails, pure TypeScript fallbacks handle every call with zero crashes.
+  - **Panic & Auth Safety**: `boo-engine/Cargo.toml` uses `panic = "unwind"` so every Android JNI entrypoint wraps execution in `std::panic::catch_unwind` (never crashing ART). Access/refresh tokens, Android Keystore secrets, webhook secrets, and E2EE passphrases never enter Rust/WASM or persisted UI snapshot caches.
+  - **Measured Benchmarks & Dispatch Thresholds** (`Node v22.23.5` + `rustc 1.100.0 --release`):
+    - **Active in Rust/WASM & JNI:** `scanMediaMetadata` (`23.725 ms` JS -> `11.005 ms` WASM [**2.16x**] / `7.242 ms` Native [**3.28x**]) and `analyzePixelForensics` (`1.092 ms` JS -> `0.802 ms` WASM [**1.36x**] / `0.468 ms` Native [**2.33x**]), plus off-main-thread `analyzePortraitFace` (`0.513 ms` JS / `0.710 ms` WASM / `0.459 ms` Native). `readHeadTailBytes` in `mediaAuthenticity.ts` slices only head/tail bytes (`~270 KB`) instead of loading 75 MB videos into RAM.
+    - **Retained JS fast-path below break-even:** JSON serialization across JS <-> WASM makes small/medium batches slower than V8 JIT (`rankFeed` `n=2000`: `0.561 ms` JS vs `3.485 ms` WASM JSON vs `0.107 ms` Native; `searchDocuments` `n=2000`: `0.271 ms` JS vs `3.902 ms` WASM JSON; `planCacheEviction` `n=200`: `0.020 ms` JS vs `0.226 ms` WASM JSON). Dispatch guards (`rankFeed < 5000`, `searchDocuments < 2500`, `planCacheEviction < 500`, `serializeCsv < 1500`) retain zero-lag JS execution for typical UI slices and offload massive corpora cleanly.
+
+### 4.10 Security Architecture & AI Multimodal / Account-Intelligence Controls
+
+- **Key files**: [`server/utils/urlSecurity.js`](./server/utils/urlSecurity.js), [`server/app.js`](./server/app.js), [`server/routes/admin.js`](./server/routes/admin.js), [`server/routes/control.js`](./server/routes/control.js), [`server/routes/developer.js`](./server/routes/developer.js), [`server/routes/social.js`](./server/routes/social.js), [`server/routes/community_group.js`](./server/routes/community_group.js), [`server/services/aiAgentService.js`](./server/services/aiAgentService.js), [`server/services/securityLogger.js`](./server/services/securityLogger.js), [`SECURITY_CHANGELOG.md`](./SECURITY_CHANGELOG.md)
+- **Zero-Trust Security Stack**:
+  - **SSRF & Open-Redirect Defense**: `validateOutboundUrl` and `validateSafeBrowserUrl` block cloud metadata hosts (`169.254.169.254`), loopback/private/CGNAT/NAT64 IPs, DNS rebinding pivots, and dangerous schemes (`javascript:`, `file:`, `data:`) with `redirect: 'error'` across developer apps (`websiteUrl`, `redirectUris`, `webhookUrl`), AI agent endpoints, bio website fetches, `/api/link-preview`, `/api/link-reader`, `/api/og/*`, and OAuth authorize redirects.
+  - **OAuth 2.0 Hardening**: Atomic `used_at IS NULL` & `revoked_at IS NULL` updates, constant-time `timingSafeStringEqual` for PKCE & secrets, and `ALLOWED_OAUTH_SCOPES` subset checks.
+  - **Media XSS, Paywalls & Deleted Media**: `SAFE_MEDIA_MIME_SET` rejects SVG everywhere; `/api/media/*` streams with `nosniff` + sandbox CSP, HMAC-signed `?exp=&sig=` capability tokens (`subscribers_only = 1`), and `404` when `is_deleted = 1`.
+  - **Atomic Escrow & DM Crypto**: Escrow settlement runs conditional SQL transitions before crediting wallets; DMs encrypt plaintext at rest in `messages.body` with AES-256-GCM (`enc:v1:...`); admin DM decryption accepts header/POST passphrases only (`X-Boo-Audit-Passphrase`) and logs `ADMIN_DM_DECRYPT_AUDIT`.
+  - **Admin / Control RBAC & SPA Hygiene**: Owner-only admin role modifications, immediate `revokeAllUserSessions` + OAuth token revocation on role change/delete, `Cache-Control: no-store`, `Object.create(null)` prototype-pollution guards, in-memory Admin/Developer tokens + `HttpOnly` refresh cookies + `sessionStorage`-only non-PII overview caches, strict Vercel CSP, Capacitor `allowNavigation` allowlist, and revoked `EXECUTE` on `public.rls_auto_enable()`.
+- **Developer-Gated AI Multimodal & Account Dossiers (Default OFF)**:
+  - Developers control `allow_post_media` (pictures + video inline/keyframe/poster inspection across Vision LLMs and webhooks), `allow_account_profiles` (public bio, badges, affiliations, stats, and recent public posts), `allow_bio_websites` (SSRF-safe bio & `profile_links` website snapshots), and `allow_account_mentions` (all public posts/comments `@mentioning`, tagging, or discussing an account) from **Developer Portal -> Context & Tools** (each defaults OFF/`0` and strictly excludes private/deleted/`subscribers_only` records).
+
 ---
 
 ## 5. UI/UX & Engineering Rules
@@ -184,6 +215,15 @@ cd developer-portal && npm install && npm run dev
 
 Run automated tests before every commit:
 ```bash
+# 1. Boo Engine (Rust unit/contract tests + Node WASM cross-platform parity)
+npm run engine:test
+npm run engine:bench
+
+# 2. Rebuild WASM / Android native libraries (when modifying boo-engine/)
+./boo-engine/scripts/build-wasm.sh
+./boo-engine/scripts/build-android.sh
+
+# 3. Server API & security regression tests
 cd server
 DISABLE_RATE_LIMITS=1 node --test test/api.test.js
 NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
@@ -194,6 +234,26 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 ## 7. Feature & Architecture Decision Log
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
+
+### 2026-12-10 — End-to-End Platform Security Hardening, AI Multimodal Vision & Developer-Gated Account Dossiers *(pending commit)*
+- **Commit:** *(pending commit)*
+- **What:**
+  1. Hardened every backend, frontend, mobile, deployment, and live Supabase layer against SSRF, open redirects, OAuth race/scope attacks, media SVG XSS & paywall bypass, escrow double-release races, DM plaintext leaks, prototype pollution, timing attacks, admin RBAC escalation, and SPA `localStorage` token/PII persistence (`SECURITY_CHANGELOG.md`).
+  2. Expanded AI agents (`aiAgentService.js`, `developer.js`, `schema.sql`, `database.js`, live Supabase `boo.ai_agents`) with full access to public post pictures & videos (Gemini `inlineData` images/videos, Anthropic `image`, OpenAI-compatible `image_url` + automatic HTTP `400`/`422` text fallback, `ffmpeg`/poster fallback, and webhook `thread.media`) plus rich per-account intelligence dossiers (public bios, badges/affiliations, own public posts, SSRF-safe live bio/profile website snapshots, and everywhere accounts are `@mentioned`, tagged, or discussed).
+  3. Added 4 independent Developer Panel `SettingRow` toggles defaulting **OFF (`0` / `false`)** — `allow_post_media`, `allow_account_profiles`, `allow_bio_websites`, `allow_account_mentions` — across `developer-portal/src/App.tsx`, `developer-portal/src/api.ts`, `developer.js`, `schema.sql`, `database.js`, and live Supabase Postgres.
+  4. Documented all platform security invariants in `DEVELOPMENT_RULES.md` Section 7, `DEVELOPER_GUIDE.md` Section 4.10, and `SECURITY_CHANGELOG.md`.
+- **Why:** Eliminates critical exploit vectors across OAuth, SSRF proxies, paywalled/deleted media, escrow wallets, admin operations, and SPA storage while letting developers grant AI agents deep visual and account intelligence cleanly on an explicit opt-in per-capability basis.
+- **How:** Added `server/utils/urlSecurity.js`, hardened `server/app.js`, `server/routes/{admin,control,developer,social,community_group}.js`, `server/services/{aiAgentService,securityLogger}.js`, `admin/src/{api.ts,App.tsx}`, `developer-portal/src/{api.ts,App.tsx}`, `client/src/components/OAuthAuthorizeView.tsx`, `client/capacitor.config.ts`, `*vercel.json`, applied live Supabase migration `harden_rls_auto_enable_and_ai_agent_access_toggles` (`0 WARN / 0 ERROR`), and verified with adversarial security tests (`server/test/security.test.js` 12/12) and multimodal/dossier tests (`server/test/api.test.js` 12/12).
+
+### 2026-12-10 — Integrate Boo Engine (Shared Rust WebAssembly + Native Android Performance Engine) & Fast-Load Admin / Developer Portals *(pending commit)*
+- **Commit:** *(pending commit)*
+- **What:**
+  1. Built the shared **Boo Engine** Rust Cargo workspace (`boo-engine/`) compiling both WebAssembly (`wasm32-unknown-unknown`, `269.76 kB` raw / `103.60 kB` gzip) and native 16 KB page-aligned Android shared libraries (`arm64-v8a` `579 KB` & `armeabi-v7a` `420 KB`) via `wasm-bindgen 0.2.130` and `cargo-ndk 4.1.2`.
+  2. Added off-main-thread **ES Web Workers** + runtime capability routers (`wasm -> JS fallback`) across `client/`, `admin/`, and `developer-portal/`, plus the native Java/JNI Capacitor plugin (`BooEnginePlugin`, `BooEngineNative`) in `client/android/app/src/main/java/ng/boo/app/`.
+  3. Eliminated serial waterfalls and full-file memory allocations: switched `mediaAuthenticity.ts` to `Blob.slice()` head/tail reading (`readHeadTailBytes`), switched `admin/src/App.tsx` to progressive endpoint hydration + non-secret snapshot caching + WASM CSV export, and switched `developer-portal/src/App.tsx` to `Promise.all` parallel loading + non-secret snapshot caching (stripping `webhook_secret`) + optimistic toggle updates.
+  4. Added cross-platform contract tests (`boo-engine/tests/cross_platform_test.mjs`), comparative JS vs WASM & Native Rust benchmarks (`engine_bench.mjs`, `native_bench.rs`), Vercel `.wasm` MIME/cache headers, service worker `.wasm` bypass, and CI workflows (`boo-engine-ci.yml` + `android-apk.yml`).
+- **Why:** Media forensics (270 KB binary signature scanning & Laplacian pixel variance), portrait checks, and heavy admin exports ran on JavaScript's main thread without cross-platform native acceleration, while `admin/` (12-call blocking `Promise.all`) and `developer-portal/` (serial `/api/auth/me` -> `/api/developer/overview`) stalled first paint on every launch.
+- **How:** Benchmarks showed `scanMediaMetadata` (`2.16x` WASM / `3.28x` Native) and `analyzePixelForensics` (`1.36x` WASM / `2.33x` Native) win decisively in Rust/WASM off the main thread, whereas JSON-bound collection tasks (`rankFeed`, `searchDocuments`, `planCacheEviction`, `serializeCsv`) are faster in V8 below break-even thresholds (`5000 / 2500 / 500 / 1500` items). Tuned capability guards to route heavy media/binary/large-batch tasks to Rust and keep small UI slices in instant JS. Updated `boo-engine/*`, `client/src/engine/*`, `admin/src/*`, `developer-portal/src/*`, `client/android/*`, `.github/workflows/*`, `vercel.json`, `README.md`, and `DEVELOPER_GUIDE.md`.
 
 ### 2026-12-09 — Disable Replies & Comments on Deleted Posts (`b6a7546`)
 - **Commit:** [`b6a7546`](https://github.com/Fortunehack45/OS/commit/b6a7546)

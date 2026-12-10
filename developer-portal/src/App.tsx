@@ -17,14 +17,17 @@ import {
 } from 'lucide-react';
 import {
   devApiRequest,
+  devLogout,
   getApiBase,
   getDevToken,
+  restoreDevSession,
   setDevToken,
   type AiAgent,
   type DeveloperApp,
   type DeveloperOverview,
   type DevUser,
 } from './api';
+import { booEngine } from './engine';
 
 type TabKey = 'agents' | 'apps' | 'docs';
 type AiProvider = 'openai' | 'gemini' | 'anthropic' | 'deepseek' | 'xai' | 'groq' | 'custom';
@@ -180,6 +183,87 @@ function SettingRow({
   );
 }
 
+const DEV_CACHE_PREFIX = 'boo_dev_cache:v1:';
+const DEV_SNAPSHOT_KEY = `${DEV_CACHE_PREFIX}overview`;
+const DEV_SNAPSHOT_MAX_AGE_MS = 5 * 60 * 1000;
+
+interface DevSnapshot {
+  ts: number;
+  user: DevUser;
+  overview: DeveloperOverview;
+}
+
+function scrubLegacyDevLocalStorage() {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('boo_dev_') && k !== 'boo_dev_theme') {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
+scrubLegacyDevLocalStorage();
+
+function readDevSnapshot(): DevSnapshot | null {
+  try {
+    const raw = sessionStorage.getItem(DEV_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as DevSnapshot;
+    if (!parsed || typeof parsed.ts !== 'number' || Date.now() - parsed.ts > DEV_SNAPSHOT_MAX_AGE_MS) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeDevSnapshot(user: DevUser, overview: DeveloperOverview) {
+  try {
+    const sanitizedOverview: DeveloperOverview = {
+      apps: overview.apps.map((app) => ({ ...app, webhook_secret: '' })),
+      agents: overview.agents,
+      logs: overview.logs.slice(0, 60),
+    };
+    const next: DevSnapshot = { ts: Date.now(), user, overview: sanitizedOverview };
+    sessionStorage.setItem(DEV_SNAPSHOT_KEY, JSON.stringify(next));
+    const entries = [];
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const key = sessionStorage.key(i);
+      if (!key || !key.startsWith(DEV_CACHE_PREFIX)) continue;
+      const val = sessionStorage.getItem(key) || '';
+      entries.push({ key, timestamp_ms: next.ts, byte_size: val.length * 2, ttl_ms: DEV_SNAPSHOT_MAX_AGE_MS });
+    }
+    if (entries.length > 0) {
+      void booEngine.planCacheEviction(entries, 524_288, 4).then((plan) => {
+        for (const k of plan.evict_keys) {
+          if (k.startsWith(DEV_CACHE_PREFIX)) sessionStorage.removeItem(k);
+        }
+      });
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function clearDevSnapshots() {
+  scrubLegacyDevLocalStorage();
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const k = sessionStorage.key(i);
+      if (k && k.startsWith(DEV_CACHE_PREFIX)) {
+        sessionStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export default function App() {
   const [user, setUser] = useState<DevUser | null>(null);
   const [booting, setBooting] = useState(true);
@@ -225,6 +309,10 @@ export default function App() {
   const [allowWebSearch, setAllowWebSearch] = useState(true);
   const [onlyVerifiedUsers, setOnlyVerifiedUsers] = useState(false);
   const [allowUserLocation, setAllowUserLocation] = useState(false);
+  const [allowPostMedia, setAllowPostMedia] = useState(false);
+  const [allowAccountProfiles, setAllowAccountProfiles] = useState(false);
+  const [allowBioWebsites, setAllowBioWebsites] = useState(false);
+  const [allowAccountMentions, setAllowAccountMentions] = useState(false);
   const [savingAgent, setSavingAgent] = useState(false);
 
   // Test Agent state
@@ -244,37 +332,66 @@ export default function App() {
   }, []);
 
   const loadData = useCallback(async () => {
-    const me = await devApiRequest<{ user: DevUser }>('/api/auth/me');
+    const [me, data] = await Promise.all([
+      devApiRequest<{ user: DevUser }>('/api/auth/me'),
+      devApiRequest<DeveloperOverview>('/api/developer/overview'),
+    ]);
     setUser(me.user);
-    const data = await devApiRequest<DeveloperOverview>('/api/developer/overview');
     setOverview(data);
+    writeDevSnapshot(me.user, data);
   }, []);
 
   useEffect(() => {
-    if (!getDevToken()) {
-      setBooting(false);
-      return;
-    }
-    loadData()
-      .catch(() => {
-        setDevToken('', '');
+    const timer = window.setTimeout(() => {
+      void booEngine.initialize();
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const token = getDevToken() || (await restoreDevSession());
+        if (!active) return;
+        if (!token) {
+          setBooting(false);
+          return;
+        }
+        const cached = readDevSnapshot();
+        if (cached) {
+          setUser(cached.user);
+          setOverview(cached.overview);
+          setBooting(false);
+        }
+        await loadData();
+      } catch {
+        if (!active) return;
+        clearDevSnapshots();
+        void devLogout();
         setUser(null);
-      })
-      .finally(() => setBooting(false));
+      } finally {
+        if (active) setBooting(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [loadData]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthBusy(true);
     try {
-      const res = await devApiRequest<{ token: string; refreshToken?: string; user: DevUser }>('/api/auth/login', {
+      const res = await devApiRequest<{ token: string; user: DevUser }>('/api/auth/login', {
         method: 'POST',
         body: { email: identifier.trim(), password },
       });
-      setDevToken(res.token, res.refreshToken || '');
+      setDevToken(res.token);
       setUser(res.user);
       const data = await devApiRequest<DeveloperOverview>('/api/developer/overview');
       setOverview(data);
+      writeDevSnapshot(res.user, data);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Sign-in failed', true);
     } finally {
@@ -310,6 +427,10 @@ export default function App() {
     setAllowWebSearch(true);
     setOnlyVerifiedUsers(false);
     setAllowUserLocation(false);
+    setAllowPostMedia(false);
+    setAllowAccountProfiles(false);
+    setAllowBioWebsites(false);
+    setAllowAccountMentions(false);
     setAgentModalOpen(true);
   };
 
@@ -330,6 +451,10 @@ export default function App() {
     setAllowWebSearch(ag.allow_web_search ?? true);
     setOnlyVerifiedUsers(Boolean(ag.only_verified_users));
     setAllowUserLocation(Boolean(ag.allow_user_location));
+    setAllowPostMedia(Boolean(ag.allow_post_media));
+    setAllowAccountProfiles(Boolean(ag.allow_account_profiles));
+    setAllowBioWebsites(Boolean(ag.allow_bio_websites));
+    setAllowAccountMentions(Boolean(ag.allow_account_mentions));
     setAgentModalOpen(true);
   };
 
@@ -356,6 +481,10 @@ export default function App() {
             allowWebSearch,
             onlyVerifiedUsers,
             allowUserLocation,
+            allowPostMedia,
+            allowAccountProfiles,
+            allowBioWebsites,
+            allowAccountMentions,
           },
         });
         notify('AI settings saved');
@@ -381,6 +510,10 @@ export default function App() {
             allowWebSearch,
             onlyVerifiedUsers,
             allowUserLocation,
+            allowPostMedia,
+            allowAccountProfiles,
+            allowBioWebsites,
+            allowAccountMentions,
           },
         });
         notify('AI connected to account');
@@ -397,14 +530,34 @@ export default function App() {
   };
 
   const handleToggleAgentField = async (agent: AiAgent, patch: Record<string, unknown>) => {
+    const previous = overview;
+    const optimisticPatch: Partial<AiAgent> = {};
+    if ('isActive' in patch) optimisticPatch.is_active = Boolean(patch.isActive);
+    if ('replyInPosts' in patch) optimisticPatch.reply_in_posts = Boolean(patch.replyInPosts);
+    if ('replyInComments' in patch) optimisticPatch.reply_in_comments = Boolean(patch.replyInComments);
+    if ('replyInCollabs' in patch) optimisticPatch.reply_in_collabs = Boolean(patch.replyInCollabs);
+    if ('replyInQuotes' in patch) optimisticPatch.reply_in_quotes = Boolean(patch.replyInQuotes);
+    if ('allowBooContext' in patch) optimisticPatch.allow_boo_context = Boolean(patch.allowBooContext);
+    if ('allowWebSearch' in patch) optimisticPatch.allow_web_search = Boolean(patch.allowWebSearch);
+    if ('onlyVerifiedUsers' in patch) optimisticPatch.only_verified_users = Boolean(patch.onlyVerifiedUsers);
+    if ('allowUserLocation' in patch) optimisticPatch.allow_user_location = Boolean(patch.allowUserLocation);
+    if ('allowPostMedia' in patch) optimisticPatch.allow_post_media = Boolean(patch.allowPostMedia);
+    if ('allowAccountProfiles' in patch) optimisticPatch.allow_account_profiles = Boolean(patch.allowAccountProfiles);
+    if ('allowBioWebsites' in patch) optimisticPatch.allow_bio_websites = Boolean(patch.allowBioWebsites);
+    if ('allowAccountMentions' in patch) optimisticPatch.allow_account_mentions = Boolean(patch.allowAccountMentions);
+    setOverview((prev) => ({
+      ...prev,
+      agents: prev.agents.map((a) => (a.id === agent.id ? { ...a, ...optimisticPatch } : a)),
+    }));
     try {
       await devApiRequest(`/api/developer/ai-agents/${agent.id}`, {
         method: 'PATCH',
         body: patch,
       });
-      await loadData();
       notify('Setting updated');
+      void loadData();
     } catch (err) {
+      setOverview(previous);
       notify(err instanceof Error ? err.message : 'Update failed', true);
     }
   };
@@ -625,7 +778,8 @@ export default function App() {
             className="dp-icon-btn"
             title="Sign out"
             onClick={() => {
-              setDevToken('', '');
+              clearDevSnapshots();
+              void devLogout();
               setUser(null);
             }}
           >
@@ -661,7 +815,8 @@ export default function App() {
                 className="dp-icon-btn"
                 title="Sign out"
                 onClick={() => {
-                  setDevToken('', '');
+                  clearDevSnapshots();
+                  void devLogout();
                   setUser(null);
                 }}
               >
@@ -804,9 +959,33 @@ export default function App() {
                     <div className="dp-group">
                       <SettingRow
                         title="Public Boo Data"
-                        desc="Read public posts, profiles, and trending tags"
+                        desc="Search recent public posts and trending tags across Boo"
                         checked={ag.allow_boo_context}
                         onChange={(v) => void handleToggleAgentField(ag, { allowBooContext: v })}
+                      />
+                      <SettingRow
+                        title="Post Pictures & Videos"
+                        desc="Inspect photos and video frames inside posts, quotes, and comments"
+                        checked={Boolean(ag.allow_post_media)}
+                        onChange={(v) => void handleToggleAgentField(ag, { allowPostMedia: v })}
+                      />
+                      <SettingRow
+                        title="Account Bios & Own Posts"
+                        desc="Read account bios, badges, stats, and each account's public posts"
+                        checked={Boolean(ag.allow_account_profiles)}
+                        onChange={(v) => void handleToggleAgentField(ag, { allowAccountProfiles: v })}
+                      />
+                      <SettingRow
+                        title="Bio Website Links"
+                        desc="Fetch public summaries of websites and links in account bios"
+                        checked={Boolean(ag.allow_bio_websites)}
+                        onChange={(v) => void handleToggleAgentField(ag, { allowBioWebsites: v })}
+                      />
+                      <SettingRow
+                        title="Account Mentions & About"
+                        desc="Search everywhere an account is @mentioned, tagged, or posted about"
+                        checked={Boolean(ag.allow_account_mentions)}
+                        onChange={(v) => void handleToggleAgentField(ag, { allowAccountMentions: v })}
                       />
                       <SettingRow
                         title="Live Web & News"
@@ -1227,9 +1406,33 @@ POST   ${getApiBase()}/api/v1/comments`}
                   />
                   <SettingRow
                     title="Public Boo Data"
-                    desc="Access public Boo posts & profiles"
+                    desc="Search recent public posts & trending tags"
                     checked={allowBooContext}
                     onChange={setAllowBooContext}
+                  />
+                  <SettingRow
+                    title="Post Pictures & Videos"
+                    desc="Inspect photos & video frames inside posts, quotes, and comments"
+                    checked={allowPostMedia}
+                    onChange={setAllowPostMedia}
+                  />
+                  <SettingRow
+                    title="Account Bios & Own Posts"
+                    desc="Read account bios, badges, stats & each account's public posts"
+                    checked={allowAccountProfiles}
+                    onChange={setAllowAccountProfiles}
+                  />
+                  <SettingRow
+                    title="Bio Website Links"
+                    desc="Fetch public summaries of websites & links in account bios"
+                    checked={allowBioWebsites}
+                    onChange={setAllowBioWebsites}
+                  />
+                  <SettingRow
+                    title="Account Mentions & About"
+                    desc="Search everywhere an account is @mentioned, tagged, or posted about"
+                    checked={allowAccountMentions}
+                    onChange={setAllowAccountMentions}
                   />
                   <SettingRow
                     title="Live Web & News"

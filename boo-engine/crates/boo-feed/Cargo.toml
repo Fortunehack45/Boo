@@ -1,0 +1,9 @@
+[package]
+name = "boo-feed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+boo-core.workspace = true
+serde.workspace = true

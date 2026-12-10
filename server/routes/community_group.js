@@ -2,17 +2,18 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import { generateId } from '../utils/crypto.js';
 import { inspectImagePayloadStrong, inspectVideoPayloadStrong } from '../utils/mediaGuard.js';
+import { isSafeMediaMime, sanitizePublicOrigin, validateSafeBrowserUrl } from '../utils/urlSecurity.js';
 import { loadMessageReactionDetails, loadMessageReactionsMap, toggleMessageReaction } from '../services/reactions.js';
 import { getGroupTypingUsers, setGroupTyping } from '../services/typing.js';
+
+let runtimeIsProd = process.env.NODE_ENV === 'production';
 
 function isVerifiedUser(user) {
   return Boolean(user && (user.kyc_status === 'VERIFIED' || Number(user.org_verified) === 1 || user.org_verified === true));
 }
 
 function getPublicOrigin(req) {
-  const host = req.get('x-forwarded-host') || req.get('host') || 'boo.ng';
-  const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
-  return `${proto}://${host}`;
+  return sanitizePublicOrigin(req, { isProd: runtimeIsProd });
 }
 
 function formatGroupPoll(pollJson, currentUserId) {
@@ -66,7 +67,8 @@ function slugifyCommunity(name) {
   return `${base || 'community'}-${rand}`;
 }
 
-export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotification, hydratePosts } = {}) {
+export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotification, hydratePosts, isProd } = {}) {
+  if (typeof isProd === 'boolean') runtimeIsProd = isProd;
   // ---------------------------------------------------------------------------
   // 1. COMMUNITIES (Verified users create; everyone can discover/join/post)
   // ---------------------------------------------------------------------------
@@ -134,14 +136,24 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
     const av = String(c?.avatar_url || '').trim();
     if (av.startsWith('data:image/')) {
       const m = /^data:(image\/[a-z0-9+.-]+);base64,(.+)$/i.exec(av);
-      if (m) {
-        res.setHeader('Content-Type', m[1]);
+      if (m && isSafeMediaMime(m[1])) {
+        res.setHeader('Content-Type', m[1].toLowerCase());
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
         res.setHeader('Cache-Control', 'public, max-age=300');
         return res.send(Buffer.from(m[2], 'base64'));
       }
     }
+    if (av.startsWith('http://') || av.startsWith('https://')) {
+      const check = validateSafeBrowserUrl(av);
+      if (check.ok) {
+        return res.redirect(302, check.normalized);
+      }
+    }
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><rect width="400" height="400" rx="80" fill="#10B981"/><text x="200" y="225" text-anchor="middle" font-family="Inter, sans-serif" font-size="140" font-weight="800" fill="#FFFFFF">B</text></svg>`;
     res.setHeader('Content-Type', 'image/svg+xml');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     return res.send(svg);
   });
 
@@ -568,14 +580,24 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
     const av = String(g?.avatar_url || '').trim();
     if (av.startsWith('data:image/')) {
       const m = /^data:(image\/[a-z0-9+.-]+);base64,(.+)$/i.exec(av);
-      if (m) {
-        res.setHeader('Content-Type', m[1]);
+      if (m && isSafeMediaMime(m[1])) {
+        res.setHeader('Content-Type', m[1].toLowerCase());
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
         res.setHeader('Cache-Control', 'public, max-age=300');
         return res.send(Buffer.from(m[2], 'base64'));
       }
     }
+    if (av.startsWith('http://') || av.startsWith('https://')) {
+      const check = validateSafeBrowserUrl(av);
+      if (check.ok) {
+        return res.redirect(302, check.normalized);
+      }
+    }
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><rect width="400" height="400" rx="200" fill="#10B981"/><text x="200" y="225" text-anchor="middle" font-family="Inter, sans-serif" font-size="140" font-weight="800" fill="#FFFFFF">G</text></svg>`;
     res.setHeader('Content-Type', 'image/svg+xml');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     return res.send(svg);
   });
 
@@ -1379,9 +1401,21 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
     if (!/^[a-z0-9_]{2,24}$/.test(rawCode)) {
       return res.status(400).json({ error: 'Emoji name must be 2-24 lowercase letters, numbers, or underscores.' });
     }
-    const imageUrl = String(req.body?.imageUrl || '').trim();
+    let imageUrl = String(req.body?.imageUrl || '').trim();
     if (!imageUrl || (!imageUrl.startsWith('data:image/') && !imageUrl.startsWith('https://'))) {
       return res.status(400).json({ error: 'Upload a PNG, WebP, or animated GIF emoji.' });
+    }
+    if (imageUrl.startsWith('data:image/')) {
+      const m = /^data:(image\/[a-z0-9+.-]+);base64,/i.exec(imageUrl);
+      if (!m || !isSafeMediaMime(m[1])) {
+        return res.status(400).json({ error: 'Unsupported emoji image format. Use PNG, WebP, or GIF (SVG is not allowed).' });
+      }
+    } else if (imageUrl.startsWith('https://')) {
+      const urlCheck = validateSafeBrowserUrl(imageUrl);
+      if (!urlCheck.ok || urlCheck.url?.protocol !== 'https:') {
+        return res.status(400).json({ error: 'Invalid emoji image URL.' });
+      }
+      imageUrl = urlCheck.normalized;
     }
     if (imageUrl.length > 850_000) {
       return res.status(400).json({ error: 'Emoji image must be under 600 KB.' });

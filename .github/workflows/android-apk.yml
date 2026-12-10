@@ -39,6 +39,41 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Setup Android NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 28.2.13676358
+        run: sdkmanager "ndk;28.2.13676358"
+
+      - name: Setup Pinned Rust Toolchain (1.100.0)
+        uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: wasm32-unknown-unknown,aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Cache Rust Engine Dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: boo-engine
+
+      - name: Install wasm-bindgen-cli and cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.130,cargo-ndk@4.1.2
+
+      - name: Run Rust Workspace Unit Tests
+        run: cargo test --manifest-path boo-engine/Cargo.toml --workspace
+
+      - name: Build Boo Engine WebAssembly Package
+        run: ./boo-engine/scripts/build-wasm.sh
+
+      - name: Run Cross-Platform WASM Contract Tests
+        run: node --test boo-engine/tests/cross_platform_test.mjs
+
+      - name: Build Boo Engine Android Native Libraries (.so)
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+        run: ./boo-engine/scripts/build-android.sh
+
       - name: Install client dependencies
         working-directory: client
         run: npm ci
@@ -54,6 +89,10 @@ jobs:
       - name: Sync Capacitor Android
         working-directory: client
         run: npx cap sync android
+
+      - name: Run Android Native Unit Tests
+        working-directory: client/android
+        run: ./gradlew testDebugUnitTest
 
       - name: Prepare Release Keystore
         id: keystore
@@ -101,18 +140,23 @@ jobs:
           VERSION_NAME: 1.0.${{ github.run_number }}
         run: ./gradlew assembleDebug
 
-      - name: Select APK Output
+      - name: Select and Verify APK Contents
         id: apk
         run: |
           if [ "${{ github.event.inputs.build_type || 'release' }}" = "release" ]; then
             if [ -f "client/android/app/build/outputs/apk/release/app-release.apk" ]; then
-              echo "path=client/android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_OUTPUT"
+              APK_PATH="client/android/app/build/outputs/apk/release/app-release.apk"
             else
-              echo "path=client/android/app/build/outputs/apk/release/app-release-unsigned.apk" >> "$GITHUB_OUTPUT"
+              APK_PATH="client/android/app/build/outputs/apk/release/app-release-unsigned.apk"
             fi
           else
-            echo "path=client/android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_OUTPUT"
+            APK_PATH="client/android/app/build/outputs/apk/debug/app-debug.apk"
           fi
+          echo "path=$APK_PATH" >> "$GITHUB_OUTPUT"
+          ls -lh "$APK_PATH"
+          unzip -l "$APK_PATH" | grep "lib/arm64-v8a/libboo_engine_android.so"
+          unzip -l "$APK_PATH" | grep "lib/armeabi-v7a/libboo_engine_android.so"
+          unzip -l "$APK_PATH" | grep "\.wasm"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4

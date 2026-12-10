@@ -60,6 +60,15 @@ export function OAuthAuthorizeView({
 
   const requestedScopes = scope.split(/[\s,]+/).filter(Boolean);
 
+  const isSafeOAuthRedirect = (rawUrl: string): boolean => {
+    try {
+      const u = new URL(String(rawUrl || '').trim());
+      return u.protocol === 'https:' || u.protocol === 'http:';
+    } catch {
+      return false;
+    }
+  };
+
   const handleApprove = async () => {
     setApproving(true);
     setError('');
@@ -75,6 +84,9 @@ export function OAuthAuthorizeView({
           code_challenge_method: codeChallengeMethod,
         },
       });
+      if (!isSafeOAuthRedirect(res.redirectUrl)) {
+        throw new Error('Blocked unsafe OAuth redirect URL returned by server.');
+      }
       window.location.href = res.redirectUrl;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authorization failed.');
@@ -83,7 +95,7 @@ export function OAuthAuthorizeView({
   };
 
   const handleCancel = () => {
-    if (!redirectUri) {
+    if (!redirectUri || !isSafeOAuthRedirect(redirectUri)) {
       window.location.href = '/';
       return;
     }

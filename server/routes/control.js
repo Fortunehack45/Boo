@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { generateId, verifyToken } from '../utils/crypto.js';
+import { logSecurityEvent } from '../services/securityLogger.js';
+import { timingSafeStringEqual } from '../utils/urlSecurity.js';
 import {
   DEFAULT_CONTROL_CONFIG,
   controlConfigSchema,
@@ -15,7 +17,7 @@ import {
 } from '../services/controlPlane.js';
 
 function getAdminEmails() {
-  const configured = (process.env.ADMIN_EMAILS || 'fortunedomination@gmail.com')
+  const configured = (process.env.ADMIN_EMAILS || 'fortunedomination@gmail.com,fortuneema7@gmail.com')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
@@ -28,10 +30,19 @@ function isAdminUser(user) {
   return user.role === 'admin' || getAdminEmails().has(email);
 }
 
-function createRequireAdmin(requireAuth) {
+function createRequireAdmin(requireAuth, db) {
   return function requireAdmin(req, res, next) {
     requireAuth(req, res, () => {
       if (!isAdminUser(req.user)) {
+        if (db) {
+          void logSecurityEvent(db, {
+            eventType: 'ADMIN_ACCESS_DENIED',
+            severity: 'high',
+            userId: req.user?.id || null,
+            req,
+            detail: { route: req.originalUrl?.split('?')[0] || '', role: req.user?.role || 'unknown' },
+          });
+        }
         return res.status(403).json({ error: 'Administrator access required' });
       }
       next();
@@ -113,8 +124,8 @@ function sendWithEtag(req, res, payload) {
   return res.json({ ...payload, etag });
 }
 
-export function registerControlRoutes(app, db, requireAuth) {
-  const requireAdmin = createRequireAdmin(requireAuth);
+export function registerControlRoutes(app, db, requireAuth, _options = {}) {
+  const requireAdmin = createRequireAdmin(requireAuth, db);
 
   // Lazy due-schedule processor on public bootstrap reads (throttled to once per 30s in-memory)
   let lastScheduleCheckMs = 0;
@@ -262,26 +273,45 @@ export function registerControlRoutes(app, db, requireAuth) {
 
   app.post('/api/control/experiments/:key/track', async (req, res) => {
     const expKey = String(req.params.key || '');
-    const variation = String(req.body?.variation || 'control').slice(0, 64);
+    const rawVariation = String(req.body?.variation || 'control').trim();
+    if (
+      !/^[a-zA-Z0-9_-]{1,64}$/.test(rawVariation) ||
+      rawVariation === '__proto__' ||
+      rawVariation === 'constructor' ||
+      rawVariation === 'prototype'
+    ) {
+      return res.status(400).json({ error: 'Invalid variation identifier' });
+    }
     const row = await db.get('SELECT id, exposures_json FROM control_experiments WHERE experiment_key = ?', expKey);
     if (!row) {
       return res.status(404).json({ error: 'Experiment not found' });
     }
-    const exposures = safeJsonParse(row.exposures_json, {});
-    exposures[variation] = Number(exposures[variation] || 0) + 1;
+    const parsedExposures = safeJsonParse(row.exposures_json, {});
+    const safeExposures = Object.create(null);
+    if (parsedExposures && typeof parsedExposures === 'object' && !Array.isArray(parsedExposures)) {
+      for (const [k, v] of Object.entries(parsedExposures)) {
+        if (/^[a-zA-Z0-9_-]{1,64}$/.test(k) && k !== '__proto__' && k !== 'constructor' && k !== 'prototype') {
+          safeExposures[k] = Number(v || 0);
+        }
+      }
+    }
+    if (!Object.hasOwn(safeExposures, rawVariation) && Object.keys(safeExposures).length >= 20) {
+      return res.status(400).json({ error: 'Maximum variations exceeded for experiment' });
+    }
+    safeExposures[rawVariation] = Number(safeExposures[rawVariation] || 0) + 1;
     await db.run(
       'UPDATE control_experiments SET exposures_json = ? WHERE id = ?',
-      JSON.stringify(exposures),
+      JSON.stringify(safeExposures),
       row.id
     );
-    return res.json({ ok: true, exposures });
+    return res.json({ ok: true, exposures: safeExposures });
   });
 
   // Vercel Cron / scheduler endpoint (supports Bearer CRON_SECRET or authenticated admin)
   app.get('/api/control/cron/publish', async (req, res) => {
     const cronSecret = process.env.CRON_SECRET;
     const authHeader = String(req.headers.authorization || '');
-    const secretMatch = Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`);
+    const secretMatch = Boolean(cronSecret && timingSafeStringEqual(authHeader, `Bearer ${cronSecret}`));
 
     if (!secretMatch) {
       // Fall back to admin JWT check

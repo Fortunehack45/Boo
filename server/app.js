@@ -32,6 +32,7 @@ import { runOverdueCheck } from './services/escalation.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sanitizePublicOrigin } from './utils/urlSecurity.js';
 import { registerSocialRoutes } from './routes/social.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerControlRoutes } from './routes/control.js';
@@ -42,6 +43,7 @@ import { registerDeveloperRoutes } from './routes/developer.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const INTL_PHONE_REGEX = /^\+[1-9]\d{6,14}$/;
+const DUMMY_SCRYPT_HASH = hashSecret('__boo_dummy_timing_constant__');
 
 function isProductionRuntime() {
   return (
@@ -64,6 +66,9 @@ function haversineKm(lat1, lng1, lat2, lng2) {
 export function createApp(db, options = {}) {
   const app = express();
   const isProd = options.isProduction ?? isProductionRuntime();
+  if (isProd || process.env.VERCEL || process.env.RENDER || process.env.TRUST_PROXY === '1') {
+    app.set('trust proxy', 1);
+  }
   const vercelUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
   const renderUrl = process.env.RENDER_EXTERNAL_URL;
   const fallbackBaseUrl =
@@ -71,15 +76,7 @@ export function createApp(db, options = {}) {
     process.env.CLIENT_URL ||
     renderUrl ||
     (vercelUrl ? `https://${vercelUrl}` : 'http://localhost:5173');
-  const getBaseUrl = (req) => {
-    if (process.env.CLIENT_URL) return process.env.CLIENT_URL;
-    const host = req?.headers?.['x-forwarded-host'] || req?.headers?.host;
-    if (host && !String(host).startsWith('127.0.0.1:')) {
-      const proto = req?.headers?.['x-forwarded-proto'] || (String(host).includes('localhost') ? 'http' : 'https');
-      return `${proto}://${host}`;
-    }
-    return fallbackBaseUrl;
-  };
+  const getBaseUrl = (req) => sanitizePublicOrigin(req, { fallback: fallbackBaseUrl, isProd });
   const requireAuth = createAuthMiddleware(db);
 
   // Tiered rate limiters (never hard-block legitimate SOS emergencies)
@@ -175,12 +172,24 @@ export function createApp(db, options = {}) {
         'X-Boo-Anon-Id',
         'X-Boo-Approx-Lat',
         'X-Boo-Approx-Lng',
+        'X-Boo-Audit-Passphrase',
         'X-Test-Rate-Limit',
       ],
       exposedHeaders: ['X-Refresh-Token', 'ETag', 'X-Request-Id'],
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     })
   );
+
+  // Prevent proxy/browser caching on sensitive authenticated/control endpoints
+  const SENSITIVE_NO_STORE_PATHS = /^\/api\/(auth|admin|developer|oauth|wallet|escrow|messages|settings|sos|trusted-contacts|kyc)(\/|$)/i;
+  app.use((req, res, next) => {
+    if (SENSITIVE_NO_STORE_PATHS.test(req.path)) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.setHeader('Pragma', 'no-cache');
+    }
+    next();
+  });
+
   // Keep large payload parsing scoped to media-capable paths; protect all other routes with a strict 2mb limit
   const largeJsonParser = express.json({ limit: '110mb' });
   const defaultJsonParser = express.json({ limit: '2mb' });
@@ -318,6 +327,9 @@ export function createApp(db, options = {}) {
       return res.status(400).json({ error: 'Email and password are required.' });
     }
     const row = await db.get('SELECT * FROM users WHERE email = ?', String(email).toLowerCase());
+    if (!row) {
+      verifySecret(String(password), DUMMY_SCRYPT_HASH);
+    }
     if (!row || !verifySecret(String(password), row.password_hash)) {
       await logSecurityEvent(db, {
         eventType: 'AUTH_LOGIN_FAILED',
@@ -1035,7 +1047,7 @@ export function createApp(db, options = {}) {
   });
 
   // Check-Out: Supports Safe PIN (normal completion) AND Silent Duress PIN (appears completed on screen while silently firing SOS!)
-  app.post('/api/appointments/:id/checkout', requireAuth, async (req, res) => {
+  app.post('/api/appointments/:id/checkout', requireAuth, sensitiveLimiter, async (req, res) => {
     const appt = await db.get('SELECT * FROM appointments WHERE id = ?', req.params.id);
     if (!appt || (appt.provider_id !== req.user.id && appt.client_id !== req.user.id)) {
       return res.status(404).json({ error: 'Appointment not found.' });
@@ -1077,6 +1089,13 @@ export function createApp(db, options = {}) {
 
     // If a PIN was provided and safe_pin_hash exists, verify it
     if (pin && userRow.safe_pin_hash && !verifySecret(String(pin), userRow.safe_pin_hash)) {
+      await logSecurityEvent(db, {
+        eventType: 'SAFETY_PIN_FAILED',
+        severity: 'warn',
+        userId: req.user.id,
+        req,
+        detail: { context: 'checkout', appointmentId: appt.id },
+      });
       return res.status(403).json({ error: 'Incorrect safety PIN.' });
     }
 
@@ -1212,7 +1231,7 @@ export function createApp(db, options = {}) {
     res.status(201).json({ alert, dispatched });
   });
 
-  app.post('/api/sos/:id/resolve', requireAuth, async (req, res) => {
+  app.post('/api/sos/:id/resolve', requireAuth, sensitiveLimiter, async (req, res) => {
     const alert = await db.get('SELECT * FROM sos_alerts WHERE id = ? AND user_id = ?', req.params.id, req.user.id);
     if (!alert) {
       return res.status(404).json({ error: 'SOS alert not found.' });
@@ -1220,6 +1239,13 @@ export function createApp(db, options = {}) {
     const { pin, resolution = 'RESOLVED' } = req.body || {};
     const userRow = await db.get('SELECT safe_pin_hash, display_alias FROM users WHERE id = ?', req.user.id);
     if (userRow.safe_pin_hash && (!pin || !verifySecret(String(pin), userRow.safe_pin_hash))) {
+      await logSecurityEvent(db, {
+        eventType: 'SAFETY_PIN_FAILED',
+        severity: 'warn',
+        userId: req.user.id,
+        req,
+        detail: { context: 'sos_resolve', alertId: alert.id },
+      });
       return res.status(403).json({ error: 'Enter your Safe PIN to confirm you are safe and stand down this SOS alert.' });
     }
 
@@ -1248,13 +1274,13 @@ export function createApp(db, options = {}) {
   });
 
   // Mount social feed, profile, search, notifications & messaging routes
-  registerSocialRoutes(app, db, requireAuth);
+  registerSocialRoutes(app, db, requireAuth, { sensitiveLimiter, authLimiter, isProd });
 
   // Mount Admin API
-  registerAdminRoutes(app, db, requireAuth);
+  registerAdminRoutes(app, db, requireAuth, { sensitiveLimiter, authLimiter, isProd });
 
   // Mount Boo Control Plane API (Remote Config, Feature Flags, SDUI, Releases)
-  registerControlRoutes(app, db, requireAuth);
+  registerControlRoutes(app, db, requireAuth, { sensitiveLimiter, isProd });
 
   // Mount Smart Cashtags Market Data API
   registerMarketRoutes(app);
@@ -1263,7 +1289,7 @@ export function createApp(db, options = {}) {
   registerDraftsRoutes(app, db, requireAuth);
 
   // Mount Boo Developer Portal, AI Agents, OAuth 2.0 & Public /api/v1/* API
-  registerDeveloperRoutes(app, db, { requireAuth });
+  registerDeveloperRoutes(app, db, { requireAuth, sensitiveLimiter, authLimiter, isProd });
 
   // Serve built React PWA directly when running on a unified Node host (e.g. Render, Railway, Fly.io)
   if (!process.env.VERCEL) {
@@ -1281,7 +1307,11 @@ export function createApp(db, options = {}) {
   app.use((err, _req, res, _next) => {
     console.error('[Boo API Error]', err?.message || err);
     if (res.headersSent) return;
-    res.status(err?.status || 500).json({ error: err?.message || 'Internal server error' });
+    const status = err?.status || 500;
+    const message = isProd && status >= 500
+      ? 'Internal server error'
+      : (err?.message || 'Internal server error');
+    res.status(status).json({ error: message });
   });
 
   return app;

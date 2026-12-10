@@ -1,11 +1,91 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { generateId, verifySecret } from '../utils/crypto.js';
+import { logSecurityEvent } from '../services/securityLogger.js';
+import {
+  sanitizePublicOrigin,
+  timingSafeStringEqual,
+  validateOutboundUrl,
+  validateSafeBrowserUrl,
+} from '../utils/urlSecurity.js';
 import {
   buildBooPlatformContext,
   encryptApiKey,
   invokeAiAgent,
 } from '../services/aiAgentService.js';
+
+const ALLOWED_OAUTH_SCOPES = new Set(['profile:read', 'posts:read', 'posts:write']);
+
+function parseValidatedScopes(rawScope) {
+  const list = Array.from(
+    new Set(
+      String(rawScope || '')
+        .split(/[\s,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  );
+  if (list.length === 0) {
+    return { ok: false, list: [], normalized: '', invalid: ['(empty)'] };
+  }
+  const invalid = list.filter((s) => !ALLOWED_OAUTH_SCOPES.has(s));
+  return {
+    ok: invalid.length === 0,
+    list,
+    normalized: list.join(' '),
+    invalid,
+  };
+}
+
+function formatV1Post(row, req, isProd) {
+  const origin = sanitizePublicOrigin(req, { isProd });
+  let rawMedia = [];
+  if (row.media_items && typeof row.media_items === 'string') {
+    try {
+      const parsed = JSON.parse(row.media_items);
+      if (Array.isArray(parsed)) rawMedia = parsed;
+    } catch {
+      rawMedia = [];
+    }
+  }
+  if (rawMedia.length === 0 && row.media_url) {
+    rawMedia = [
+      {
+        type: String(row.media_url).startsWith('data:video/') ? 'video' : 'image',
+        url: row.media_url,
+      },
+    ];
+  }
+  const media_items = rawMedia
+    .filter((m) => m && typeof m.url === 'string' && m.url.trim())
+    .map((m, idx) => {
+      const url = m.url.startsWith('data:') && m.url.length > 2048
+        ? `${origin}/api/media/post/${encodeURIComponent(row.id)}/${idx}`
+        : m.url;
+      return {
+        type: m.type === 'video' ? 'video' : 'image',
+        url,
+      };
+    });
+  const photoCount = media_items.filter((m) => m.type === 'image').length;
+  const videoCount = media_items.filter((m) => m.type === 'video').length;
+  return {
+    id: row.id,
+    author_id: row.author_id,
+    author_username: row.author_username,
+    author_alias: row.author_alias,
+    author_is_ai: Boolean(row.author_is_ai),
+    content: row.content || '',
+    post_type: row.post_type || 'POST',
+    location_tag: row.location_tag || '',
+    views_count: Number(row.views_count || 0),
+    created_at: row.created_at,
+    media_items,
+    media_count: media_items.length,
+    has_image: photoCount > 0,
+    has_video: videoCount > 0,
+  };
+}
 
 function sha256(val) {
   return crypto.createHash('sha256').update(String(val)).digest('hex');
@@ -28,7 +108,9 @@ let aiAgentColumnsEnsured = false;
 async function ensureAiAgentColumns(db) {
   if (aiAgentColumnsEnsured) return;
   try {
-    await db.get('SELECT reply_in_collabs, reply_in_quotes, allow_web_search, only_verified_users, allow_user_location FROM ai_agents LIMIT 1');
+    await db.get(
+      'SELECT reply_in_collabs, reply_in_quotes, allow_web_search, only_verified_users, allow_user_location, allow_post_media, allow_account_profiles, allow_bio_websites, allow_account_mentions FROM ai_agents LIMIT 1'
+    );
     aiAgentColumnsEnsured = true;
     return;
   } catch {
@@ -40,6 +122,10 @@ async function ensureAiAgentColumns(db) {
     'ALTER TABLE ai_agents ADD COLUMN allow_web_search INTEGER NOT NULL DEFAULT 1',
     'ALTER TABLE ai_agents ADD COLUMN only_verified_users INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE ai_agents ADD COLUMN allow_user_location INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE ai_agents ADD COLUMN allow_post_media INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE ai_agents ADD COLUMN allow_account_profiles INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE ai_agents ADD COLUMN allow_bio_websites INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE ai_agents ADD COLUMN allow_account_mentions INTEGER NOT NULL DEFAULT 0',
   ];
   for (const sql of alters) {
     try {
@@ -51,7 +137,15 @@ async function ensureAiAgentColumns(db) {
   aiAgentColumnsEnsured = true;
 }
 
-export function registerDeveloperRoutes(app, db, { requireAuth }) {
+export function registerDeveloperRoutes(app, db, options = {}) {
+  const passthrough = (_req, _res, next) => next();
+  const requireAuth = options.requireAuth;
+  const sensitiveLimiter = options.sensitiveLimiter || passthrough;
+  const authLimiter = options.authLimiter || passthrough;
+  const isProd =
+    options.isProd ??
+    (process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL && process.env.VERCEL_ENV !== 'development'));
+
   // ── Developer Portal: Overview ──────────────────────────────────────────────
   app.get('/api/developer/overview', requireAuth, async (req, res) => {
     await ensureAiAgentColumns(db);
@@ -67,7 +161,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       `SELECT a.id, a.app_id, a.bot_user_id, a.mode, a.provider, a.model, a.api_base_url,
               a.api_key_encrypted, a.system_prompt, a.webhook_url, a.is_active,
               a.reply_in_posts, a.reply_in_comments, a.reply_in_collabs, a.reply_in_quotes,
-              a.allow_boo_context, a.allow_web_search, a.only_verified_users, a.allow_user_location, a.created_at,
+              a.allow_boo_context, a.allow_web_search, a.only_verified_users, a.allow_user_location, a.allow_post_media, a.allow_account_profiles, a.allow_bio_websites, a.allow_account_mentions, a.created_at,
               u.username as bot_username, u.display_alias as bot_alias, u.avatar_url as bot_avatar
        FROM ai_agents a
        JOIN users u ON u.id = a.bot_user_id
@@ -122,6 +216,10 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
         allow_web_search: a.allow_web_search === undefined ? true : Boolean(a.allow_web_search),
         only_verified_users: Boolean(a.only_verified_users),
         allow_user_location: Boolean(a.allow_user_location),
+        allow_post_media: Boolean(a.allow_post_media),
+        allow_account_profiles: Boolean(a.allow_account_profiles),
+        allow_bio_websites: Boolean(a.allow_bio_websites),
+        allow_account_mentions: Boolean(a.allow_account_mentions),
         created_at: a.created_at,
       })),
       logs,
@@ -129,7 +227,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
   });
 
   // ── Developer Portal: Create App ────────────────────────────────────────────
-  app.post('/api/developer/apps', requireAuth, async (req, res) => {
+  app.post('/api/developer/apps', requireAuth, sensitiveLimiter, async (req, res) => {
     const schema = z.object({
       name: z.string().trim().min(2).max(60),
       description: z.string().trim().max(240).optional().default(''),
@@ -143,6 +241,45 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid app details' });
     }
     const { name, description, websiteUrl, redirectUris, scopes, webhookUrl } = parsed.data;
+
+    const cleanRedirects = [];
+    for (const uri of redirectUris) {
+      const check = validateSafeBrowserUrl(uri);
+      if (!check.ok) {
+        return res.status(400).json({ error: `Invalid redirect URI: ${check.error}` });
+      }
+      if (isProd && check.url.protocol === 'http:') {
+        const h = check.url.hostname.toLowerCase();
+        if (h !== 'localhost' && h !== '127.0.0.1') {
+          return res.status(400).json({ error: 'Production OAuth redirect URIs must use https:// (except localhost).' });
+        }
+      }
+      cleanRedirects.push(check.normalized);
+    }
+
+    let cleanWebsiteUrl = '';
+    if (websiteUrl) {
+      const webCheck = await validateOutboundUrl(websiteUrl, { isProd, allowLocalhostInTest: !isProd, resolveDns: false });
+      if (!webCheck.ok) {
+        return res.status(400).json({ error: `Invalid website URL: ${webCheck.error}` });
+      }
+      cleanWebsiteUrl = webCheck.normalized;
+    }
+
+    const parsedScopes = parseValidatedScopes(scopes);
+    if (!parsedScopes.ok) {
+      return res.status(400).json({ error: `Unsupported OAuth scope: ${parsedScopes.invalid.join(', ')}` });
+    }
+
+    let cleanWebhookUrl = '';
+    if (webhookUrl) {
+      const whCheck = await validateOutboundUrl(webhookUrl, { isProd, allowLocalhostInTest: !isProd, resolveDns: true });
+      if (!whCheck.ok) {
+        return res.status(400).json({ error: `Invalid webhook URL: ${whCheck.error}` });
+      }
+      cleanWebhookUrl = whCheck.normalized;
+    }
+
     const id = generateId();
     const clientId = randomToken('boo_app_', 12);
     const clientSecret = randomToken('boo_sec_', 24);
@@ -157,12 +294,12 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       req.user.id,
       name,
       description,
-      websiteUrl,
+      cleanWebsiteUrl,
       clientId,
       sha256(clientSecret),
-      JSON.stringify(redirectUris),
-      scopes,
-      webhookUrl,
+      JSON.stringify(cleanRedirects),
+      parsedScopes.normalized,
+      cleanWebhookUrl,
       webhookSecret,
       now
     );
@@ -172,11 +309,11 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
         id,
         name,
         description,
-        website_url: websiteUrl,
+        website_url: cleanWebsiteUrl,
         client_id: clientId,
-        redirect_uris: redirectUris,
-        scopes,
-        webhook_url: webhookUrl,
+        redirect_uris: cleanRedirects,
+        scopes: parsedScopes.normalized,
+        webhook_url: cleanWebhookUrl,
         webhook_secret: webhookSecret,
         is_active: true,
         created_at: now,
@@ -185,7 +322,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
     });
   });
 
-  app.patch('/api/developer/apps/:id', requireAuth, async (req, res) => {
+  app.patch('/api/developer/apps/:id', requireAuth, sensitiveLimiter, async (req, res) => {
     const existing = await db.get('SELECT id, owner_id FROM developer_apps WHERE id = ?', req.params.id);
     if (!existing) return res.status(404).json({ error: 'App not found' });
     if (existing.owner_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
@@ -203,18 +340,71 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
     if (!parsed.success) return res.status(400).json({ error: 'Invalid update payload' });
 
     const d = parsed.data;
+    let cleanRedirects;
+    if (d.redirectUris !== undefined) {
+      cleanRedirects = [];
+      for (const uri of d.redirectUris) {
+        const check = validateSafeBrowserUrl(uri);
+        if (!check.ok) {
+          return res.status(400).json({ error: `Invalid redirect URI: ${check.error}` });
+        }
+        if (isProd && check.url.protocol === 'http:') {
+          const h = check.url.hostname.toLowerCase();
+          if (h !== 'localhost' && h !== '127.0.0.1') {
+            return res.status(400).json({ error: 'Production OAuth redirect URIs must use https:// (except localhost).' });
+          }
+        }
+        cleanRedirects.push(check.normalized);
+      }
+    }
+
+    let cleanWebsiteUrl;
+    if (d.websiteUrl !== undefined) {
+      if (d.websiteUrl === '') {
+        cleanWebsiteUrl = '';
+      } else {
+        const webCheck = await validateOutboundUrl(d.websiteUrl, { isProd, allowLocalhostInTest: !isProd, resolveDns: false });
+        if (!webCheck.ok) {
+          return res.status(400).json({ error: `Invalid website URL: ${webCheck.error}` });
+        }
+        cleanWebsiteUrl = webCheck.normalized;
+      }
+    }
+
+    let cleanScopes;
+    if (d.scopes !== undefined) {
+      const parsedScopes = parseValidatedScopes(d.scopes);
+      if (!parsedScopes.ok) {
+        return res.status(400).json({ error: `Unsupported OAuth scope: ${parsedScopes.invalid.join(', ')}` });
+      }
+      cleanScopes = parsedScopes.normalized;
+    }
+
+    let cleanWebhookUrl;
+    if (d.webhookUrl !== undefined) {
+      if (d.webhookUrl === '') {
+        cleanWebhookUrl = '';
+      } else {
+        const whCheck = await validateOutboundUrl(d.webhookUrl, { isProd, allowLocalhostInTest: !isProd, resolveDns: true });
+        if (!whCheck.ok) {
+          return res.status(400).json({ error: `Invalid webhook URL: ${whCheck.error}` });
+        }
+        cleanWebhookUrl = whCheck.normalized;
+      }
+    }
+
     if (d.name !== undefined) await db.run('UPDATE developer_apps SET name = ? WHERE id = ?', d.name, existing.id);
     if (d.description !== undefined) await db.run('UPDATE developer_apps SET description = ? WHERE id = ?', d.description, existing.id);
-    if (d.websiteUrl !== undefined) await db.run('UPDATE developer_apps SET website_url = ? WHERE id = ?', d.websiteUrl, existing.id);
-    if (d.redirectUris !== undefined) await db.run('UPDATE developer_apps SET redirect_uris = ? WHERE id = ?', JSON.stringify(d.redirectUris), existing.id);
-    if (d.scopes !== undefined) await db.run('UPDATE developer_apps SET scopes = ? WHERE id = ?', d.scopes, existing.id);
-    if (d.webhookUrl !== undefined) await db.run('UPDATE developer_apps SET webhook_url = ? WHERE id = ?', d.webhookUrl, existing.id);
+    if (cleanWebsiteUrl !== undefined) await db.run('UPDATE developer_apps SET website_url = ? WHERE id = ?', cleanWebsiteUrl, existing.id);
+    if (cleanRedirects !== undefined) await db.run('UPDATE developer_apps SET redirect_uris = ? WHERE id = ?', JSON.stringify(cleanRedirects), existing.id);
+    if (cleanScopes !== undefined) await db.run('UPDATE developer_apps SET scopes = ? WHERE id = ?', cleanScopes, existing.id);
+    if (cleanWebhookUrl !== undefined) await db.run('UPDATE developer_apps SET webhook_url = ? WHERE id = ?', cleanWebhookUrl, existing.id);
     if (d.isActive !== undefined) await db.run('UPDATE developer_apps SET is_active = ? WHERE id = ?', d.isActive ? 1 : 0, existing.id);
 
     res.json({ ok: true });
   });
 
-  app.post('/api/developer/apps/:id/rotate-secret', requireAuth, async (req, res) => {
+  app.post('/api/developer/apps/:id/rotate-secret', requireAuth, sensitiveLimiter, async (req, res) => {
     const existing = await db.get('SELECT id, owner_id FROM developer_apps WHERE id = ?', req.params.id);
     if (!existing) return res.status(404).json({ error: 'App not found' });
     if (existing.owner_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
@@ -223,7 +413,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
     res.json({ client_secret: nextSecret });
   });
 
-  app.post('/api/developer/apps/:id/personal-token', requireAuth, async (req, res) => {
+  app.post('/api/developer/apps/:id/personal-token', requireAuth, sensitiveLimiter, async (req, res) => {
     const existing = await db.get('SELECT id, owner_id, client_id, scopes FROM developer_apps WHERE id = ? AND is_active = 1', req.params.id);
     if (!existing) return res.status(404).json({ error: 'App not found or inactive' });
     if (existing.owner_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
@@ -265,7 +455,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
   });
 
   // ── Developer Portal: Connect Boo Account to AI Agent ───────────────────────
-  app.post('/api/developer/ai-agents', requireAuth, async (req, res) => {
+  app.post('/api/developer/ai-agents', requireAuth, authLimiter, async (req, res) => {
     await ensureAiAgentColumns(db);
     const schema = z.object({
       appId: z.string().trim().optional().nullable(),
@@ -286,6 +476,10 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       allowWebSearch: z.boolean().optional().default(true),
       onlyVerifiedUsers: z.boolean().optional().default(false),
       allowUserLocation: z.boolean().optional().default(false),
+      allowPostMedia: z.boolean().optional().default(false),
+      allowAccountProfiles: z.boolean().optional().default(false),
+      allowBioWebsites: z.boolean().optional().default(false),
+      allowAccountMentions: z.boolean().optional().default(false),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -304,6 +498,13 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
         return res.status(404).json({ error: `Account @${targetUname} was not found on Boo.` });
       }
       if (!d.targetPassword || !verifySecret(d.targetPassword, targetUser.password_hash)) {
+        await logSecurityEvent(db, {
+          eventType: 'AI_AGENT_TARGET_AUTH_FAILED',
+          severity: 'warn',
+          userId: req.user.id,
+          req,
+          detail: { targetUsername: targetUname },
+        });
         return res.status(403).json({ error: 'Password verification failed for the target Boo account.' });
       }
       botUserId = targetUser.id;
@@ -317,8 +518,30 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
         return res.status(400).json({ error: 'An LLM API key is required for this provider.' });
       }
     }
-    if (d.mode === 'webhook' && !/^https?:\/\/.+/i.test(d.webhookUrl)) {
-      return res.status(400).json({ error: 'A valid https:// webhook URL is required for Webhook mode.' });
+    let cleanApiBaseUrl = '';
+    if (d.apiBaseUrl) {
+      const baseCheck = await validateOutboundUrl(d.apiBaseUrl, { isProd, allowLocalhostInTest: !isProd, resolveDns: true });
+      if (!baseCheck.ok) {
+        return res.status(400).json({ error: `Blocked unsafe API base URL: ${baseCheck.error}` });
+      }
+      cleanApiBaseUrl = baseCheck.normalized;
+    }
+    let cleanWebhookUrl = '';
+    if (d.mode === 'webhook') {
+      if (!/^https?:\/\/.+/i.test(d.webhookUrl)) {
+        return res.status(400).json({ error: 'A valid https:// webhook URL is required for Webhook mode.' });
+      }
+      const whCheck = await validateOutboundUrl(d.webhookUrl, { isProd, allowLocalhostInTest: !isProd, resolveDns: true });
+      if (!whCheck.ok) {
+        return res.status(400).json({ error: `Blocked unsafe webhook URL: ${whCheck.error}` });
+      }
+      cleanWebhookUrl = whCheck.normalized;
+    } else if (d.webhookUrl) {
+      const whCheck = await validateOutboundUrl(d.webhookUrl, { isProd, allowLocalhostInTest: !isProd, resolveDns: true });
+      if (!whCheck.ok) {
+        return res.status(400).json({ error: `Blocked unsafe webhook URL: ${whCheck.error}` });
+      }
+      cleanWebhookUrl = whCheck.normalized;
     }
     if (d.appId) {
       const appRow = await db.get('SELECT id, owner_id FROM developer_apps WHERE id = ?', d.appId);
@@ -338,8 +561,8 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
 
     await db.run(
       `INSERT INTO ai_agents
-       (id, app_id, bot_user_id, owner_id, mode, provider, model, api_base_url, api_key_encrypted, system_prompt, webhook_url, is_active, reply_in_posts, reply_in_comments, reply_in_collabs, reply_in_quotes, allow_boo_context, allow_web_search, only_verified_users, allow_user_location, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, app_id, bot_user_id, owner_id, mode, provider, model, api_base_url, api_key_encrypted, system_prompt, webhook_url, is_active, reply_in_posts, reply_in_comments, reply_in_collabs, reply_in_quotes, allow_boo_context, allow_web_search, only_verified_users, allow_user_location, allow_post_media, allow_account_profiles, allow_bio_websites, allow_account_mentions, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       d.appId || null,
       botUserId,
@@ -347,10 +570,10 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       d.mode,
       d.provider,
       d.model,
-      d.apiBaseUrl,
+      cleanApiBaseUrl,
       encryptedKey,
       d.systemPrompt,
-      d.webhookUrl,
+      cleanWebhookUrl,
       d.replyInPosts ? 1 : 0,
       d.replyInComments ? 1 : 0,
       d.replyInCollabs ? 1 : 0,
@@ -359,6 +582,10 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       d.allowWebSearch ? 1 : 0,
       d.onlyVerifiedUsers ? 1 : 0,
       d.allowUserLocation ? 1 : 0,
+      d.allowPostMedia ? 1 : 0,
+      d.allowAccountProfiles ? 1 : 0,
+      d.allowBioWebsites ? 1 : 0,
+      d.allowAccountMentions ? 1 : 0,
       now
     );
 
@@ -367,7 +594,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
     res.status(201).json({ id, bot_user_id: botUserId, created_at: now });
   });
 
-  app.patch('/api/developer/ai-agents/:id', requireAuth, async (req, res) => {
+  app.patch('/api/developer/ai-agents/:id', requireAuth, sensitiveLimiter, async (req, res) => {
     await ensureAiAgentColumns(db);
     const existing = await db.get('SELECT * FROM ai_agents WHERE id = ?', req.params.id);
     if (!existing) return res.status(404).json({ error: 'AI agent not found' });
@@ -390,18 +617,46 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       allowWebSearch: z.boolean().optional(),
       onlyVerifiedUsers: z.boolean().optional(),
       allowUserLocation: z.boolean().optional(),
+      allowPostMedia: z.boolean().optional(),
+      allowAccountProfiles: z.boolean().optional(),
+      allowBioWebsites: z.boolean().optional(),
+      allowAccountMentions: z.boolean().optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid AI agent update' });
 
     const d = parsed.data;
+    let cleanApiBaseUrl;
+    if (d.apiBaseUrl !== undefined) {
+      if (d.apiBaseUrl === '') {
+        cleanApiBaseUrl = '';
+      } else {
+        const baseCheck = await validateOutboundUrl(d.apiBaseUrl, { isProd, allowLocalhostInTest: !isProd, resolveDns: true });
+        if (!baseCheck.ok) {
+          return res.status(400).json({ error: `Blocked unsafe API base URL: ${baseCheck.error}` });
+        }
+        cleanApiBaseUrl = baseCheck.normalized;
+      }
+    }
+    let cleanWebhookUrl;
+    if (d.webhookUrl !== undefined) {
+      if (d.webhookUrl === '') {
+        cleanWebhookUrl = '';
+      } else {
+        const whCheck = await validateOutboundUrl(d.webhookUrl, { isProd, allowLocalhostInTest: !isProd, resolveDns: true });
+        if (!whCheck.ok) {
+          return res.status(400).json({ error: `Blocked unsafe webhook URL: ${whCheck.error}` });
+        }
+        cleanWebhookUrl = whCheck.normalized;
+      }
+    }
     if (d.mode !== undefined) await db.run('UPDATE ai_agents SET mode = ? WHERE id = ?', d.mode, existing.id);
     if (d.provider !== undefined) await db.run('UPDATE ai_agents SET provider = ? WHERE id = ?', d.provider, existing.id);
     if (d.model !== undefined) await db.run('UPDATE ai_agents SET model = ? WHERE id = ?', d.model, existing.id);
-    if (d.apiBaseUrl !== undefined) await db.run('UPDATE ai_agents SET api_base_url = ? WHERE id = ?', d.apiBaseUrl, existing.id);
+    if (cleanApiBaseUrl !== undefined) await db.run('UPDATE ai_agents SET api_base_url = ? WHERE id = ?', cleanApiBaseUrl, existing.id);
     if (d.apiKey) await db.run('UPDATE ai_agents SET api_key_encrypted = ? WHERE id = ?', encryptApiKey(d.apiKey), existing.id);
     if (d.systemPrompt !== undefined) await db.run('UPDATE ai_agents SET system_prompt = ? WHERE id = ?', d.systemPrompt, existing.id);
-    if (d.webhookUrl !== undefined) await db.run('UPDATE ai_agents SET webhook_url = ? WHERE id = ?', d.webhookUrl, existing.id);
+    if (cleanWebhookUrl !== undefined) await db.run('UPDATE ai_agents SET webhook_url = ? WHERE id = ?', cleanWebhookUrl, existing.id);
     if (d.isActive !== undefined) await db.run('UPDATE ai_agents SET is_active = ? WHERE id = ?', d.isActive ? 1 : 0, existing.id);
     if (d.replyInPosts !== undefined) await db.run('UPDATE ai_agents SET reply_in_posts = ? WHERE id = ?', d.replyInPosts ? 1 : 0, existing.id);
     if (d.replyInComments !== undefined) await db.run('UPDATE ai_agents SET reply_in_comments = ? WHERE id = ?', d.replyInComments ? 1 : 0, existing.id);
@@ -411,6 +666,10 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
     if (d.allowWebSearch !== undefined) await db.run('UPDATE ai_agents SET allow_web_search = ? WHERE id = ?', d.allowWebSearch ? 1 : 0, existing.id);
     if (d.onlyVerifiedUsers !== undefined) await db.run('UPDATE ai_agents SET only_verified_users = ? WHERE id = ?', d.onlyVerifiedUsers ? 1 : 0, existing.id);
     if (d.allowUserLocation !== undefined) await db.run('UPDATE ai_agents SET allow_user_location = ? WHERE id = ?', d.allowUserLocation ? 1 : 0, existing.id);
+    if (d.allowPostMedia !== undefined) await db.run('UPDATE ai_agents SET allow_post_media = ? WHERE id = ?', d.allowPostMedia ? 1 : 0, existing.id);
+    if (d.allowAccountProfiles !== undefined) await db.run('UPDATE ai_agents SET allow_account_profiles = ? WHERE id = ?', d.allowAccountProfiles ? 1 : 0, existing.id);
+    if (d.allowBioWebsites !== undefined) await db.run('UPDATE ai_agents SET allow_bio_websites = ? WHERE id = ?', d.allowBioWebsites ? 1 : 0, existing.id);
+    if (d.allowAccountMentions !== undefined) await db.run('UPDATE ai_agents SET allow_account_mentions = ? WHERE id = ?', d.allowAccountMentions ? 1 : 0, existing.id);
 
     res.json({ ok: true });
   });
@@ -424,7 +683,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
     res.json({ ok: true });
   });
 
-  app.post('/api/developer/ai-agents/:id/test', requireAuth, async (req, res) => {
+  app.post('/api/developer/ai-agents/:id/test', requireAuth, sensitiveLimiter, async (req, res) => {
     const agent = await db.get(
       `SELECT a.*, u.username as bot_username, app.webhook_secret as app_webhook_secret
        FROM ai_agents a
@@ -438,12 +697,30 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
 
     const prompt = String(req.body?.prompt || `Hello @${agent.bot_username}, summarize what is happening on Boo today.`).trim();
     try {
+      const mentioned = Array.from(
+        new Set(
+          Array.from(prompt.matchAll(/(?:^|[\s(])@([a-z0-9_]{3,24})/gi), (m) => m[1].toLowerCase())
+        )
+      );
+      const allowAllPosts = Number(agent.allow_boo_context) === 1;
+      const allowAccountProfiles = Number(agent.allow_account_profiles) === 1;
+      const allowBioWebsites = Number(agent.allow_bio_websites) === 1;
+      const allowAccountMentions = Number(agent.allow_account_mentions) === 1;
+      const allowPostMedia = Number(agent.allow_post_media) === 1;
       const booContext =
-        Number(agent.allow_boo_context) === 1
+        allowAllPosts || allowAccountProfiles || allowBioWebsites || allowAccountMentions
           ? await buildBooPlatformContext(db, {
               queryText: prompt,
               postAuthorId: agent.bot_user_id,
-              mentionedUsernames: [],
+              mentionedUsernames: mentioned,
+              botUsername: agent.bot_username,
+              extraUserIds: [req.user.id],
+              allowAllPosts,
+              allowAccountProfiles,
+              allowBioWebsites,
+              allowAccountMentions,
+              allowPostMedia,
+              isProd,
             })
           : null;
       const result = await invokeAiAgent(agent, {
@@ -503,7 +780,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
     });
   });
 
-  app.post('/api/oauth/approve', requireAuth, async (req, res) => {
+  app.post('/api/oauth/approve', requireAuth, sensitiveLimiter, async (req, res) => {
     const schema = z.object({
       client_id: z.string().min(4),
       redirect_uri: z.string().url(),
@@ -517,12 +794,29 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       return res.status(400).json({ error: 'Invalid OAuth authorization request.' });
     }
     const d = parsed.data;
+    const redirCheck = validateSafeBrowserUrl(d.redirect_uri);
+    if (!redirCheck.ok) {
+      return res.status(400).json({ error: 'Invalid or unsafe redirect_uri.' });
+    }
     const appRow = await db.get('SELECT * FROM developer_apps WHERE client_id = ? AND is_active = 1', d.client_id);
     if (!appRow) return res.status(404).json({ error: 'Application not found.' });
 
     const allowedUris = safeParseJsonArray(appRow.redirect_uris);
     if (!allowedUris.includes(d.redirect_uri)) {
       return res.status(400).json({ error: 'redirect_uri is not registered for this application.' });
+    }
+
+    const reqScopes = parseValidatedScopes(d.scope);
+    if (!reqScopes.ok) {
+      return res.status(400).json({ error: `Unsupported OAuth scope requested: ${reqScopes.invalid.join(', ')}` });
+    }
+    const appScopes = parseValidatedScopes(appRow.scopes || 'profile:read');
+    const appAllowedSet = new Set(appScopes.ok ? appScopes.list : ['profile:read']);
+    const unauthorizedScopes = reqScopes.list.filter((s) => !appAllowedSet.has(s));
+    if (unauthorizedScopes.length > 0) {
+      return res.status(400).json({
+        error: `Requested scope exceeds application registration: ${unauthorizedScopes.join(', ')}`,
+      });
     }
 
     const code = randomToken('boo_code_', 24);
@@ -537,7 +831,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       d.client_id,
       req.user.id,
       d.redirect_uri,
-      d.scope || 'profile:read',
+      reqScopes.normalized,
       d.code_challenge || '',
       d.code_challenge_method || '',
       expiresAt,
@@ -550,7 +844,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
     res.json({ code, redirectUrl: url.toString() });
   });
 
-  app.post('/api/oauth/token', async (req, res) => {
+  app.post('/api/oauth/token', sensitiveLimiter, async (req, res) => {
     const grantType = String(req.body?.grant_type || 'authorization_code');
     const clientId = String(req.body?.client_id || '');
     const clientSecret = String(req.body?.client_secret || '');
@@ -577,17 +871,28 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
           authCode.code_challenge_method === 'S256'
             ? crypto.createHash('sha256').update(codeVerifier).digest('base64url')
             : codeVerifier;
-        if (computed !== authCode.code_challenge) {
+        if (!timingSafeStringEqual(computed, authCode.code_challenge)) {
           return res.status(400).json({ error: 'invalid_code_verifier' });
         }
+        if (clientSecret && !timingSafeStringEqual(sha256(clientSecret), appRow.client_secret_hash)) {
+          return res.status(401).json({ error: 'invalid_client_secret' });
+        }
       } else {
-        if (!clientSecret || sha256(clientSecret) !== appRow.client_secret_hash) {
+        if (!clientSecret || !timingSafeStringEqual(sha256(clientSecret), appRow.client_secret_hash)) {
           return res.status(401).json({ error: 'invalid_client_secret' });
         }
       }
 
       const now = new Date().toISOString();
-      await db.run('UPDATE oauth_authorization_codes SET used_at = ? WHERE code = ?', now, code);
+      const claimed = await db.run(
+        'UPDATE oauth_authorization_codes SET used_at = ? WHERE code = ? AND client_id = ? AND used_at IS NULL',
+        now,
+        code,
+        clientId
+      );
+      if (!claimed?.changes) {
+        return res.status(400).json({ error: 'invalid_grant' });
+      }
 
       const accessToken = randomToken('boo_at_', 24);
       const refreshToken = randomToken('boo_rt_', 24);
@@ -616,7 +921,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
     }
 
     if (grantType === 'refresh_token') {
-      if (!clientSecret || sha256(clientSecret) !== appRow.client_secret_hash) {
+      if (!clientSecret || !timingSafeStringEqual(sha256(clientSecret), appRow.client_secret_hash)) {
         return res.status(401).json({ error: 'invalid_client_secret' });
       }
       const rt = String(req.body?.refresh_token || '');
@@ -628,7 +933,14 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
       if (!existing) return res.status(400).json({ error: 'invalid_grant' });
 
       const now = new Date().toISOString();
-      await db.run('UPDATE oauth_tokens SET revoked_at = ? WHERE id = ?', now, existing.id);
+      const revoked = await db.run(
+        'UPDATE oauth_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL',
+        now,
+        existing.id
+      );
+      if (!revoked?.changes) {
+        return res.status(400).json({ error: 'invalid_grant' });
+      }
 
       const accessToken = randomToken('boo_at_', 24);
       const refreshToken = randomToken('boo_rt_', 24);
@@ -657,7 +969,7 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
     return res.status(400).json({ error: 'unsupported_grant_type' });
   });
 
-  app.post('/api/oauth/revoke', async (req, res) => {
+  app.post('/api/oauth/revoke', sensitiveLimiter, async (req, res) => {
     const token = String(req.body?.token || '');
     if (!token) return res.status(400).json({ error: 'token required' });
     const hash = sha256(token);
@@ -711,51 +1023,95 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
 
   app.get('/api/v1/users/by/username/:username', requireOAuthScope('profile:read'), async (req, res) => {
     const uname = String(req.params.username || '').replace(/^@/, '').toLowerCase();
-    const user = await db.get(
-      `SELECT id, username, display_alias, bio, city, avatar_url, kyc_status, is_organization, org_verified, is_ai_agent, created_at
+    const row = await db.get(
+      `SELECT id, username, display_alias, bio, city, website_url, profile_links, org_name, avatar_url,
+              kyc_status, is_organization, org_verified, is_ai_agent, created_at,
+              (SELECT COUNT(*) FROM follows f WHERE f.target_user_id = users.id) as followers_count,
+              (SELECT COUNT(*) FROM follows f WHERE f.follower_id = users.id) as following_count,
+              (SELECT COUNT(*) FROM posts p WHERE p.author_id = users.id AND COALESCE(p.is_deleted, 0) = 0) as posts_count
        FROM users WHERE LOWER(username) = ?`,
       uname
     );
-    if (!user) return res.status(404).json({ error: 'User not found' });
-    res.json({ user });
+    if (!row) return res.status(404).json({ error: 'User not found' });
+    res.json({
+      user: {
+        ...row,
+        profile_links: safeParseJsonArray(row.profile_links),
+        followers_count: Number(row.followers_count || 0),
+        following_count: Number(row.following_count || 0),
+        posts_count: Number(row.posts_count || 0),
+      },
+    });
+  });
+
+  app.get('/api/v1/posts', requireOAuthScope('posts:read'), async (req, res) => {
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit || 20)));
+    const offset = Math.max(0, Number(req.query.offset || 0));
+    const username = String(req.query.username || '').replace(/^@/, '').trim().toLowerCase();
+    const rows = username
+      ? await db.all(
+          `SELECT p.id, p.author_id, p.content, p.post_type, p.media_url, p.media_items, p.location_tag, p.views_count, p.created_at,
+                  u.username as author_username, u.display_alias as author_alias, u.is_ai_agent as author_is_ai
+           FROM posts p
+           JOIN users u ON u.id = p.author_id
+           WHERE p.subscribers_only = 0 AND COALESCE(p.is_deleted, 0) = 0 AND LOWER(u.username) = ?
+           ORDER BY p.created_at DESC
+           LIMIT ? OFFSET ?`,
+          username,
+          limit,
+          offset
+        )
+      : await db.all(
+          `SELECT p.id, p.author_id, p.content, p.post_type, p.media_url, p.media_items, p.location_tag, p.views_count, p.created_at,
+                  u.username as author_username, u.display_alias as author_alias, u.is_ai_agent as author_is_ai
+           FROM posts p
+           JOIN users u ON u.id = p.author_id
+           WHERE p.subscribers_only = 0 AND COALESCE(p.is_deleted, 0) = 0
+           ORDER BY p.created_at DESC
+           LIMIT ? OFFSET ?`,
+          limit,
+          offset
+        );
+    res.json({ posts: rows.map((r) => formatV1Post(r, req, isProd)) });
   });
 
   app.get('/api/v1/posts/search', requireOAuthScope('posts:read'), async (req, res) => {
     const q = String(req.query.q || '').trim().toLowerCase();
     const limit = Math.min(50, Math.max(1, Number(req.query.limit || 20)));
     if (!q) return res.status(400).json({ error: 'Query parameter q is required.' });
-    const posts = await db.all(
-      `SELECT p.id, p.author_id, p.content, p.post_type, p.created_at,
+    const rows = await db.all(
+      `SELECT p.id, p.author_id, p.content, p.post_type, p.media_url, p.media_items, p.location_tag, p.views_count, p.created_at,
               u.username as author_username, u.display_alias as author_alias, u.is_ai_agent as author_is_ai
        FROM posts p
        JOIN users u ON u.id = p.author_id
-       WHERE p.subscribers_only = 0 AND LOWER(p.content) LIKE ?
+       WHERE p.subscribers_only = 0 AND COALESCE(p.is_deleted, 0) = 0 AND LOWER(p.content) LIKE ?
        ORDER BY p.created_at DESC
        LIMIT ?`,
       `%${q}%`,
       limit
     );
-    res.json({ posts });
+    res.json({ posts: rows.map((r) => formatV1Post(r, req, isProd)) });
   });
 
   app.get('/api/v1/posts/:id', requireOAuthScope('posts:read'), async (req, res) => {
-    const post = await db.get(
-      `SELECT p.id, p.author_id, p.content, p.post_type, p.created_at,
-              u.username as author_username, u.display_alias as author_alias
+    const rawPost = await db.get(
+      `SELECT p.id, p.author_id, p.content, p.post_type, p.media_url, p.media_items, p.location_tag, p.views_count, p.created_at,
+              u.username as author_username, u.display_alias as author_alias, u.is_ai_agent as author_is_ai
        FROM posts p
        JOIN users u ON u.id = p.author_id
-       WHERE p.id = ? AND p.subscribers_only = 0`,
+       WHERE p.id = ? AND p.subscribers_only = 0 AND COALESCE(p.is_deleted, 0) = 0`,
       req.params.id
     );
-    if (!post) return res.status(404).json({ error: 'Post not found' });
+    if (!rawPost) return res.status(404).json({ error: 'Post not found' });
+    const post = formatV1Post(rawPost, req, isProd);
     const comments = await db.all(
-      `SELECT c.id, c.parent_comment_id, c.content, c.created_at, u.username as author_username, u.display_alias as author_alias
+      `SELECT c.id, c.parent_comment_id, c.content, c.media_items, c.created_at, u.username as author_username, u.display_alias as author_alias
        FROM post_comments c
        JOIN users u ON u.id = c.author_id
        WHERE c.post_id = ?
        ORDER BY c.created_at ASC
        LIMIT 100`,
-      post.id
+      rawPost.id
     );
     res.json({ post, comments });
   });
@@ -793,8 +1149,57 @@ export function registerDeveloperRoutes(app, db, { requireAuth }) {
     if (!postId || !content || content.length > 1000) {
       return res.status(400).json({ error: 'post_id and content (1–1000 chars) are required.' });
     }
-    const post = await db.get('SELECT id FROM posts WHERE id = ?', postId);
+    const post = await db.get(
+      'SELECT id, author_id, content, subscribers_only, reply_policy, COALESCE(is_deleted, 0) as is_deleted FROM posts WHERE id = ?',
+      postId
+    );
     if (!post) return res.status(404).json({ error: 'Post not found' });
+    if (Number(post.is_deleted) === 1) {
+      return res.status(410).json({ error: 'This post was deleted by the post author. Replies are disabled.' });
+    }
+    if (Number(post.subscribers_only) === 1 && post.author_id !== req.oauthUser.id) {
+      const sub = await db.get(
+        'SELECT 1 FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ? AND (expires_at IS NULL OR expires_at > ?)',
+        req.oauthUser.id,
+        post.author_id,
+        new Date().toISOString()
+      );
+      if (!sub) {
+        return res.status(403).json({ error: 'Subscriber-only posts cannot be commented on without a subscription.' });
+      }
+    }
+    const replyPolicy = post.reply_policy || 'everyone';
+    if (post.author_id !== req.oauthUser.id && replyPolicy !== 'everyone') {
+      if (replyPolicy === 'nobody') {
+        return res.status(403).json({ error: 'Replies are disabled for this post.' });
+      }
+      if (replyPolicy === 'verified') {
+        const isVerified = req.oauthUser.kyc_status === 'VERIFIED' || Boolean(req.oauthUser.org_verified);
+        if (!isVerified) {
+          return res.status(403).json({ error: 'Only verified accounts can reply to this post.' });
+        }
+      } else if (replyPolicy === 'following' || replyPolicy === 'followers') {
+        const follows = await db.get(
+          'SELECT 1 FROM follows WHERE follower_id = ? AND target_user_id = ?',
+          post.author_id,
+          req.oauthUser.id
+        );
+        if (!follows) {
+          return res.status(403).json({ error: 'Only accounts the author follows can reply to this post.' });
+        }
+      } else if (replyPolicy === 'mentioned') {
+        const handle = String(req.oauthUser.username || '').toLowerCase();
+        const isMentioned = handle && new RegExp(`(?:^|[\\s(])@${handle}\\b`, 'i').test(String(post.content || ''));
+        const isTagged = await db.get(
+          'SELECT 1 FROM post_tags WHERE post_id = ? AND tagged_user_id = ?',
+          post.id,
+          req.oauthUser.id
+        );
+        if (!isMentioned && !isTagged) {
+          return res.status(403).json({ error: 'Only accounts mentioned in this post can reply.' });
+        }
+      }
+    }
     const id = generateId();
     const now = new Date().toISOString();
     await db.run(

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpLeft,
   Clock,
@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, type FeedPost, type ProfileSummary } from '../api';
+import { booEngine } from '../engine';
 import { Avatar } from './Avatar';
 import { CashtagInlineCard } from './CashtagInlineCard';
 import { Dropdown } from './Dropdown';
@@ -159,6 +160,49 @@ export function SearchPanel({
   const [trendingHashtags, setTrendingHashtags] = useState<TrendingHashtagItem[]>([]);
   const [trendingLocations, setTrendingLocations] = useState<TrendingLocationItem[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const [rankedTrendingPosts, setRankedTrendingPosts] = useState<FeedPost[] | null>(null);
+
+  const trendingPosts = useMemo(
+    () =>
+      [...posts]
+        .sort(
+          (a, b) =>
+            (b.views_count ?? 0) + b.likes_count * 3 - ((a.views_count ?? 0) + a.likes_count * 3)
+        )
+        .slice(0, 15),
+    [posts]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    if (posts.length < 5000) {
+      setRankedTrendingPosts(null);
+      return;
+    }
+    void booEngine
+      .rankFeed(
+        posts.map((p) => ({
+          id: p.id,
+          created_at_ms: p.created_at ? Date.parse(p.created_at) || 0 : 0,
+          views_count: p.views_count ?? 0,
+          likes_count: p.likes_count ?? 0,
+        })),
+        { mode: 'trending', limit: 15 }
+      )
+      .then((indices) => {
+        if (cancelled) return;
+        const next = indices.map((idx) => posts[idx]).filter(Boolean);
+        setRankedTrendingPosts(next.length > 0 ? next : null);
+      })
+      .catch(() => {
+        if (!cancelled) setRankedTrendingPosts(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [posts]);
+
+  const displayedTrendingPosts = rankedTrendingPosts ?? trendingPosts;
 
   // Recent searches & live suggestions state
   const [recentSearches, setRecentSearches] = useState<RecentSearchItem[]>(() => loadRecentSearches());
@@ -1218,13 +1262,7 @@ export function SearchPanel({
               {posts.length > 0 && (
                 <>
                   <div className="list-section-label">Trending posts</div>
-                  {[...posts]
-                    .sort(
-                      (a, b) =>
-                        (b.views_count ?? 0) + b.likes_count * 3 - ((a.views_count ?? 0) + a.likes_count * 3)
-                    )
-                    .slice(0, 15)
-                    .map((post) => (
+                  {displayedTrendingPosts.map((post) => (
                       <PostCard
                         key={`trend-post-${post.id}`}
                         post={post}

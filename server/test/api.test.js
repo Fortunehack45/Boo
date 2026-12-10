@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { createDatabase, seedDemoData } from '../db/database.js';
 import { createApp } from '../app.js';
 
@@ -1323,6 +1324,423 @@ test('Multi-collaborator posts: max 5 invitees, approval gate before publish, sc
   assert.equal(p2AcceptSched.status, 200);
   assert.equal(p2AcceptSched.data.published, true);
 });
+
+function makeApiPngDataUrl(minBytes = 2400) {
+  const crcTable = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    crcTable[n] = c >>> 0;
+  }
+  const crc32 = (buf) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const t = Buffer.from(type, 'ascii');
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
+    return Buffer.concat([len, t, data, crc]);
+  };
+  const width = 32;
+  const height = 32;
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const raw = Buffer.alloc(height * (1 + width * 3));
+  for (let y = 0; y < height; y++) {
+    const row = y * (1 + width * 3);
+    for (let x = 0; x < width; x++) {
+      const idx = row + 1 + x * 3;
+      raw[idx] = (x * 11) & 0xff;
+      raw[idx + 1] = (y * 13) & 0xff;
+      raw[idx + 2] = ((x + y) * 3) & 0xff;
+    }
+  }
+  const idat = zlib.deflateSync(raw);
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  let png = Buffer.concat([sig, chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]);
+  if (png.length < minBytes) {
+    const pad = Buffer.alloc(minBytes - png.length, 0x43);
+    png = Buffer.concat([
+      sig,
+      chunk('IHDR', ihdr),
+      chunk('tEXt', Buffer.concat([Buffer.from('Comment\0'), pad])),
+      chunk('IDAT', idat),
+      chunk('IEND', Buffer.alloc(0)),
+    ]);
+  }
+  return `data:image/png;base64,${png.toString('base64')}`;
+}
+
+test('AI Multimodal Media, Account Dossiers (Bio, Website & Mentions), Developer Panel Toggle Gating, LLM Vision Fallback & /api/v1/posts', async () => {
+  const targetReg = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'target_dossier@boo.ng',
+      phone: '+2348099977701',
+      password: 'TargetDossier123!',
+      role: 'client',
+      displayAlias: 'Target Founder',
+      username: 'target_dossier',
+      dob: '1993-02-14',
+      city: 'Ilesa',
+    },
+  });
+  assert.equal(targetReg.status, 201);
+  const targetToken = targetReg.data.token;
+  const targetId = targetReg.data.user.id;
+
+  const callerReg = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'dossier_caller@boo.ng',
+      phone: '+2348099977702',
+      password: 'CallerPassword123!',
+      role: 'client',
+      displayAlias: 'Dossier Caller',
+      username: 'dossier_caller',
+      dob: '1994-05-05',
+      city: 'Lagos',
+    },
+  });
+  assert.equal(callerReg.status, 201);
+  const callerToken = callerReg.data.token;
+
+  const botReg = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'toggle_ai_bot@boo.ng',
+      phone: '+2348099977703',
+      password: 'BotPassword123!',
+      role: 'client',
+      displayAlias: 'Toggle AI Bot',
+      username: 'toggle_ai_bot',
+      dob: '1992-08-08',
+      city: 'Lagos',
+    },
+  });
+  assert.equal(botReg.status, 201);
+
+  const webhookPayloads = [];
+  const llmRequests = [];
+  let openaiAttempts = 0;
+
+  const mockServer = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/bio-site') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        '<!doctype html><html><head><title>Fortune Tech Portfolio</title>' +
+        '<meta name="description" content="Building safe distributed systems on Boo."></head>' +
+        '<body><h1>Hello Boo</h1><p>We craft Rust WASM engines and AI pipelines.</p></body></html>'
+      );
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/clip.mp4') {
+      const mp4Header = Buffer.from('00000018667479706d703432000000006d70343269736f6d', 'hex');
+      res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': mp4Header.length });
+      res.end(mp4Header);
+      return;
+    }
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      if (req.url === '/webhook') {
+        webhookPayloads.push(body);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ reply: `Webhook ack ${webhookPayloads.length}` }));
+        return;
+      }
+      llmRequests.push({ url: req.url, body });
+      if (req.url.startsWith('/openai')) {
+        openaiAttempts += 1;
+        if (openaiAttempts === 1) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: 'Model does not support image_url multipart content' } }));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content: 'OpenAI text fallback ok' } }] }));
+        return;
+      }
+      if (req.url.startsWith('/gemini')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Gemini multimodal ok' }] } }] }));
+        return;
+      }
+      if (req.url.startsWith('/claude')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ content: [{ type: 'text', text: 'Anthropic vision ok' }] }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+  });
+  await new Promise((resolve) => mockServer.listen(0, '127.0.0.1', resolve));
+  const mockPort = mockServer.address().port;
+
+  try {
+    await db.run(
+      'UPDATE users SET bio = ?, website_url = ?, profile_links = ? WHERE id = ?',
+      'Founder of Boo AI & Rust Engine',
+      `http://127.0.0.1:${mockPort}/bio-site`,
+      JSON.stringify([{ label: 'Docs', url: `http://127.0.0.1:${mockPort}/bio-site` }]),
+      targetId
+    );
+
+    const pngDataUrl = makeApiPngDataUrl(2400);
+    // Target own public post + secret post + deleted post
+    const ownPubPost = await api('/api/posts', {
+      method: 'POST',
+      token: targetToken,
+      body: { content: 'Target user launch update 🚀', mediaItems: [{ type: 'image', url: pngDataUrl }] },
+    });
+    assert.equal(ownPubPost.status, 201);
+
+    const subPost = await api('/api/posts', {
+      method: 'POST',
+      token: targetToken,
+      body: { content: 'Private subscriber secret post 9981', subscribersOnly: true },
+    });
+    assert.equal(subPost.status, 201);
+
+    const delPost = await api('/api/posts', {
+      method: 'POST',
+      token: targetToken,
+      body: { content: 'Deleted post secret 7721' },
+    });
+    assert.equal(delPost.status, 201);
+    await db.run('UPDATE posts SET is_deleted = 1, deleted_at = ? WHERE id = ?', new Date().toISOString(), delPost.data.id);
+
+    // Caller creates a post & comment mentioning @target_dossier
+    const mentionPost = await api('/api/posts', {
+      method: 'POST',
+      token: callerToken,
+      body: { content: 'Shoutout to @target_dossier for shipping Rust!' },
+    });
+    assert.equal(mentionPost.status, 201);
+    const mentionComment = await api(`/api/posts/${mentionPost.data.id}/comments`, {
+      method: 'POST',
+      token: callerToken,
+      body: { content: 'Totally agree with @target_dossier!' },
+    });
+    assert.equal(mentionComment.status, 201);
+
+    // Developer connects AI agent with default settings (all 4 new capabilities must default OFF)
+    const appRes = await api('/api/developer/apps', {
+      method: 'POST',
+      token: callerToken,
+      body: {
+        name: 'Multimodal Toggle App',
+        redirectUris: ['https://example.com/cb'],
+        scopes: 'profile:read posts:read',
+      },
+    });
+    assert.equal(appRes.status, 201);
+
+    const ptRes = await api(`/api/developer/apps/${appRes.data.app.id}/personal-token`, {
+      method: 'POST',
+      token: callerToken,
+    });
+    assert.equal(ptRes.status, 201);
+    const v1Token = ptRes.data.access_token;
+
+    const agentRes = await api('/api/developer/ai-agents', {
+      method: 'POST',
+      token: callerToken,
+      body: {
+        appId: appRes.data.app.id,
+        targetUsername: 'toggle_ai_bot',
+        targetPassword: 'BotPassword123!',
+        mode: 'webhook',
+        webhookUrl: `http://127.0.0.1:${mockPort}/webhook`,
+        replyInPosts: true,
+        replyInComments: true,
+        allowWebSearch: false,
+      },
+    });
+    assert.equal(agentRes.status, 201);
+    const agentId = agentRes.data.id;
+
+    const ov1 = await api('/api/developer/overview', { token: callerToken });
+    const createdAgent = ov1.data.agents.find((a) => a.id === agentId);
+    assert.equal(createdAgent.allow_post_media, false);
+    assert.equal(createdAgent.allow_account_profiles, false);
+    assert.equal(createdAgent.allow_bio_websites, false);
+    assert.equal(createdAgent.allow_account_mentions, false);
+
+    // Trigger post WITH image + video while all 4 toggles are OFF
+    const triggerOff = await api('/api/posts', {
+      method: 'POST',
+      token: callerToken,
+      body: {
+        content: 'Hey @toggle_ai_bot inspect @target_dossier and media while OFF',
+        mediaItems: [
+          { type: 'image', url: pngDataUrl },
+          { type: 'video', url: `http://127.0.0.1:${mockPort}/clip.mp4`, poster: pngDataUrl },
+        ],
+      },
+    });
+    assert.equal(triggerOff.status, 201);
+    for (let i = 0; i < 60 && webhookPayloads.length < 1; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.equal(webhookPayloads.length, 1);
+    assert.equal(webhookPayloads[0].thread.media, undefined, 'thread.media must be absent when allowPostMedia is OFF');
+    assert.equal(webhookPayloads[0].boo_context, undefined, 'boo_context must be absent when all context toggles are OFF');
+
+    // Enable ALL 4 toggles + allowBooContext via PATCH
+    const patchOn = await api(`/api/developer/ai-agents/${agentId}`, {
+      method: 'PATCH',
+      token: callerToken,
+      body: {
+        allowBooContext: true,
+        allowPostMedia: true,
+        allowAccountProfiles: true,
+        allowBioWebsites: true,
+        allowAccountMentions: true,
+      },
+    });
+    assert.equal(patchOn.status, 200);
+
+    const triggerOn = await api('/api/posts', {
+      method: 'POST',
+      token: callerToken,
+      body: {
+        content: 'Hey @toggle_ai_bot analyze @target_dossier full dossier and media now',
+        mediaItems: [
+          { type: 'image', url: pngDataUrl },
+          { type: 'video', url: `http://127.0.0.1:${mockPort}/clip.mp4`, poster: pngDataUrl },
+        ],
+      },
+    });
+    assert.equal(triggerOn.status, 201);
+    for (let i = 0; i < 60 && webhookPayloads.length < 2; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.equal(webhookPayloads.length, 2);
+    const fullEv = webhookPayloads[1];
+    assert.ok(Array.isArray(fullEv.thread.media) && fullEv.thread.media.length >= 2, 'Expected image and video cover media in webhook');
+    assert.ok(fullEv.boo_context && !Object.prototype.hasOwnProperty.call(fullEv.boo_context, '_rawDossierPosts'));
+    const td = fullEv.boo_context.accountDossiers.find((d) => d.username === 'target_dossier');
+    assert.ok(td, 'Expected @target_dossier in accountDossiers');
+    assert.equal(td.bio, 'Founder of Boo AI & Rust Engine');
+    assert.ok(td.ownPosts.some((p) => p.content.includes('Target user launch update')));
+    assert.ok(!td.ownPosts.some((p) => p.content.includes('Private subscriber secret') || p.content.includes('Deleted post secret')));
+    assert.ok(td.websiteSummaries.some((w) => w.title === 'Fortune Tech Portfolio' && w.excerpt.includes('Rust WASM engines')));
+    assert.ok(td.mentionsAndAbout.some((m) => m.kind === 'post' && m.content.includes('Shoutout to @target_dossier')));
+    assert.ok(td.mentionsAndAbout.some((m) => m.kind === 'comment' && m.content.includes('Totally agree with @target_dossier')));
+
+    // Test OpenAI Vision multipart + 400 automatic text fallback
+    await api(`/api/developer/ai-agents/${agentId}`, {
+      method: 'PATCH',
+      token: callerToken,
+      body: {
+        mode: 'llm',
+        provider: 'openai',
+        model: 'gpt-4o-mini',
+        apiBaseUrl: `http://127.0.0.1:${mockPort}/openai`,
+        apiKey: 'openai-vision-key',
+      },
+    });
+    const oaTrigger = await api('/api/posts', {
+      method: 'POST',
+      token: callerToken,
+      body: {
+        content: 'Hey @toggle_ai_bot check this photo via OpenAI',
+        mediaItems: [{ type: 'image', url: pngDataUrl }],
+      },
+    });
+    assert.equal(oaTrigger.status, 201);
+    for (let i = 0; i < 60 && llmRequests.length < 2; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.ok(Array.isArray(llmRequests[0].body.messages[1].content), 'First OpenAI call must include multipart vision content');
+    assert.ok(
+      llmRequests[0].body.messages[1].content.some((p) => p.type === 'image_url' && p.image_url?.url?.startsWith('data:image/png;base64,'))
+    );
+    assert.equal(typeof llmRequests[1].body.messages[1].content, 'string', 'Fallback retry must send text-only string');
+
+    // Test Gemini native inlineData image + video
+    const beforeGemini = llmRequests.length;
+    await api(`/api/developer/ai-agents/${agentId}`, {
+      method: 'PATCH',
+      token: callerToken,
+      body: {
+        provider: 'gemini',
+        model: 'gemini-3.8-flash',
+        apiBaseUrl: `http://127.0.0.1:${mockPort}/gemini`,
+        apiKey: 'gemini-vision-key',
+      },
+    });
+    await api('/api/posts', {
+      method: 'POST',
+      token: callerToken,
+      body: {
+        content: 'Hey @toggle_ai_bot inspect image and mp4 video on Gemini',
+        mediaItems: [
+          { type: 'image', url: pngDataUrl },
+          { type: 'video', url: `http://127.0.0.1:${mockPort}/clip.mp4`, poster: pngDataUrl },
+        ],
+      },
+    });
+    for (let i = 0; i < 60 && llmRequests.length <= beforeGemini; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const geminiParts = llmRequests[beforeGemini].body.contents[0].parts;
+    assert.ok(geminiParts.some((p) => p.inlineData?.mimeType === 'image/png'));
+    assert.ok(geminiParts.some((p) => p.inlineData?.mimeType === 'video/mp4'));
+
+    // Test Anthropic base64 image block
+    const beforeClaude = llmRequests.length;
+    await api(`/api/developer/ai-agents/${agentId}`, {
+      method: 'PATCH',
+      token: callerToken,
+      body: {
+        provider: 'anthropic',
+        model: 'claude-3-5-sonnet-latest',
+        apiBaseUrl: `http://127.0.0.1:${mockPort}/claude`,
+        apiKey: 'claude-vision-key',
+      },
+    });
+    await api('/api/posts', {
+      method: 'POST',
+      token: callerToken,
+      body: {
+        content: 'Hey @toggle_ai_bot inspect photo on Claude',
+        mediaItems: [{ type: 'image', url: pngDataUrl }],
+      },
+    });
+    for (let i = 0; i < 60 && llmRequests.length <= beforeClaude; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const claudeContent = llmRequests[beforeClaude].body.messages[0].content;
+    assert.ok(Array.isArray(claudeContent));
+    assert.ok(claudeContent.some((c) => c.type === 'image' && c.source?.type === 'base64' && c.source?.media_type === 'image/png'));
+
+    // Test /api/v1/posts and /api/v1/users/by/username/:username
+    const v1Posts = await api('/api/v1/posts?username=target_dossier', { token: v1Token });
+    assert.equal(v1Posts.status, 200);
+    assert.equal(v1Posts.data.posts.length, 1);
+    assert.ok(Array.isArray(v1Posts.data.posts[0].media_items) && v1Posts.data.posts[0].media_items.length === 1);
+    assert.ok(!v1Posts.data.posts.some((p) => p.content.includes('Private subscriber') || p.content.includes('Deleted post')));
+
+    const v1User = await api('/api/v1/users/by/username/target_dossier', { token: v1Token });
+    assert.equal(v1User.status, 200);
+    assert.equal(v1User.data.user.website_url, `http://127.0.0.1:${mockPort}/bio-site`);
+    assert.ok(Array.isArray(v1User.data.user.profile_links) && v1User.data.user.profile_links.length === 1);
+  } finally {
+    await new Promise((resolve) => mockServer.close(resolve));
+  }
+});
+
 
 
 

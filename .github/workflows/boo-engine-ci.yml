@@ -1,0 +1,79 @@
+name: Boo Engine & Platform CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'boo-engine/**'
+      - 'client/**'
+      - 'admin/**'
+      - 'developer-portal/**'
+      - 'server/**'
+      - '.github/workflows/boo-engine-ci.yml'
+  pull_request:
+    paths:
+      - 'boo-engine/**'
+      - 'client/**'
+      - 'admin/**'
+      - 'developer-portal/**'
+      - 'server/**'
+  workflow_dispatch:
+
+jobs:
+  engine-and-web-ci:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: |
+            client/package-lock.json
+            admin/package-lock.json
+            developer-portal/package-lock.json
+            server/package-lock.json
+
+      - name: Setup Pinned Rust Toolchain (1.100.0)
+        uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust Engine Dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: boo-engine
+
+      - name: Install wasm-bindgen-cli
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.130
+
+      - name: Run Rust Workspace Unit Tests
+        run: cargo test --manifest-path boo-engine/Cargo.toml --workspace
+
+      - name: Build Boo Engine WebAssembly Package
+        run: ./boo-engine/scripts/build-wasm.sh
+
+      - name: Run Cross-Platform WASM Contract Tests
+        run: node --test boo-engine/tests/cross_platform_test.mjs
+
+      - name: Install & Build Client (Lint + TypeCheck + Vite)
+        working-directory: client
+        run: npm ci && npm run lint && npm run build
+
+      - name: Install & Build Admin Console
+        working-directory: admin
+        run: npm ci && npm run build
+
+      - name: Install & Build Developer Portal
+        working-directory: developer-portal
+        run: npm ci && npm run build
+
+      - name: Install & Run Server Tests
+        working-directory: server
+        run: npm ci && npm test && NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js

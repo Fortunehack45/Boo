@@ -1,7 +1,19 @@
-import { decryptMessage, generateId } from '../utils/crypto.js';
-import { logSecurityEvent } from '../services/securityLogger.js';
+import { decryptMessage, generateId, hashIp } from '../utils/crypto.js';
+import { getClientIp, logSecurityEvent } from '../services/securityLogger.js';
+import { revokeAllUserSessions } from '../services/sessionService.js';
+import { createRateLimiter } from '../middleware/rateLimit.js';
 
-export function registerAdminRoutes(app, db, requireAuth) {
+export function registerAdminRoutes(app, db, requireAuth, options = {}) {
+  const passthrough = (_req, _res, next) => next();
+  const sensitiveLimiter = options.sensitiveLimiter || passthrough;
+  const adminLimiter = createRateLimiter({
+    db,
+    name: 'admin',
+    windowMs: 15 * 60_000,
+    max: 300,
+    message: 'Admin API rate limit reached.',
+  });
+
   const envAdmins = String(process.env.ADMIN_EMAILS || '')
     .split(',')
     .map((e) => e.trim().toLowerCase())
@@ -13,29 +25,38 @@ export function registerAdminRoutes(app, db, requireAuth) {
     adminEmails.add('fortuneema7@gmail.com');
   }
 
+  function isOwnerAdmin(user) {
+    const email = String(user?.email || '').trim().toLowerCase();
+    return Boolean(email && adminEmails.has(email));
+  }
+
   function requireAdmin(req, res, next) {
-    requireAuth(req, res, () => {
-      const email = String(req.user?.email || '').trim().toLowerCase();
-      const isAllowed = req.user?.role === 'admin' || (email && adminEmails.has(email));
-      if (!isAllowed) {
-        void logSecurityEvent(db, {
-          eventType: 'ADMIN_ACCESS_DENIED',
-          severity: 'high',
-          userId: req.user?.id || null,
-          req,
-          detail: { role: req.user?.role || 'unknown' },
-        });
-        return res.status(403).json({ error: 'Admin access restricted.' });
-      }
-      next();
+    adminLimiter(req, res, () => {
+      requireAuth(req, res, () => {
+        const email = String(req.user?.email || '').trim().toLowerCase();
+        const isAllowed = req.user?.role === 'admin' || (email && adminEmails.has(email));
+        if (!isAllowed) {
+          void logSecurityEvent(db, {
+            eventType: 'ADMIN_ACCESS_DENIED',
+            severity: 'high',
+            userId: req.user?.id || null,
+            req,
+            detail: { role: req.user?.role || 'unknown' },
+          });
+          return res.status(403).json({ error: 'Admin access restricted.' });
+        }
+        next();
+      });
     });
   }
 
-  async function logAdminAction(actor, action, entityType, entityId, afterObj = null) {
+  async function logAdminAction(actorOrReq, action, entityType, entityId, afterObj = null) {
     try {
+      const actor = actorOrReq?.user || actorOrReq;
+      const ipHash = actorOrReq?.headers ? hashIp(getClientIp(actorOrReq)) : '';
       await db.run(
         `INSERT INTO control_audit_logs (id, actor_id, actor_email, action, resource_type, resource_id, previous_json, new_json, ip_address, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, '', ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
         generateId(),
         actor?.id || null,
         actor?.email || '',
@@ -43,6 +64,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
         entityType,
         String(entityId || ''),
         afterObj ? JSON.stringify(afterObj).slice(0, 1500) : null,
+        ipHash,
         new Date().toISOString()
       );
     } catch {
@@ -211,6 +233,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
     const updates = [];
     const params = [];
     const changes = {};
+    let roleChanged = false;
 
     if (typeof req.body?.display_alias === 'string' && req.body.display_alias.trim().length >= 2) {
       const v = req.body.display_alias.trim().slice(0, 15);
@@ -241,9 +264,26 @@ export function registerAdminRoutes(app, db, requireAuth) {
       changes.city = v;
     }
     if (['provider', 'client', 'admin'].includes(req.body?.role)) {
+      const nextRole = req.body.role;
+      if (nextRole !== target.role) {
+        if (target.id === req.user.id && nextRole !== 'admin') {
+          return res.status(400).json({ error: 'You cannot demote your own admin account.' });
+        }
+        if ((nextRole === 'admin' || target.role === 'admin') && !isOwnerAdmin(req.user)) {
+          await logSecurityEvent(db, {
+            eventType: 'ADMIN_PRIVILEGE_ESCALATION_BLOCKED',
+            severity: 'high',
+            userId: req.user.id,
+            req,
+            detail: { targetUserId: target.id, requestedRole: nextRole, currentRole: target.role },
+          });
+          return res.status(403).json({ error: 'Only platform owners may grant or revoke admin privileges.' });
+        }
+        roleChanged = true;
+      }
       updates.push('role = ?');
-      params.push(req.body.role);
-      changes.role = req.body.role;
+      params.push(nextRole);
+      changes.role = nextRole;
     }
     if (typeof req.body?.org_verified === 'boolean') {
       updates.push('org_verified = ?', 'is_organization = ?', 'org_status = ?');
@@ -267,7 +307,22 @@ export function registerAdminRoutes(app, db, requireAuth) {
     if (req.body?.org_verified === false) {
       await db.run('DELETE FROM organization_affiliations WHERE org_user_id = ?', target.id);
     }
-    await logAdminAction(req.user, 'USER_UPDATE', 'user', target.id, changes);
+    if (roleChanged) {
+      await revokeAllUserSessions(db, target.id);
+      await db.run(
+        'UPDATE oauth_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL',
+        new Date().toISOString(),
+        target.id
+      );
+      await logSecurityEvent(db, {
+        eventType: 'ADMIN_ROLE_CHANGED',
+        severity: 'high',
+        userId: req.user.id,
+        req,
+        detail: { targetUserId: target.id, previousRole: target.role, newRole: changes.role },
+      });
+    }
+    await logAdminAction(req, 'USER_UPDATE', 'user', target.id, changes);
     res.json({ ok: true, changes });
   });
 
@@ -305,7 +360,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
       target.id,
       now
     );
-    await logAdminAction(req.user, `KYC_${status}`, 'user', target.id, { username: target.username, withdrewAffiliates });
+    await logAdminAction(req, `KYC_${status}`, 'user', target.id, { username: target.username, withdrewAffiliates });
     res.json({ ok: true, kyc_status: status, withdrewAffiliates });
   });
 
@@ -342,7 +397,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
       target.id,
       now
     );
-    await logAdminAction(req.user, grant ? 'ADMIN_GRANT_PREMIUM' : 'ADMIN_REVOKE_PREMIUM', 'user', target.id, {
+    await logAdminAction(req, grant ? 'ADMIN_GRANT_PREMIUM' : 'ADMIN_REVOKE_PREMIUM', 'user', target.id, {
       username: target.username,
       withdrewAffiliates,
     });
@@ -393,7 +448,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
       target.id,
       now
     );
-    await logAdminAction(req.user, 'WALLET_ADJUST', 'user', target.id, { amount, reason });
+    await logAdminAction(req, 'WALLET_ADJUST', 'user', target.id, { amount, reason });
     const updated = await db.get('SELECT available_balance_ngn FROM wallets WHERE user_id = ?', target.id);
     res.json({ ok: true, available_balance_ngn: Number(updated?.available_balance_ngn || 0) });
   });
@@ -414,7 +469,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
       body,
       new Date().toISOString()
     );
-    await logAdminAction(req.user, 'DIRECT_NOTIFY', 'user', target.id, { title });
+    await logAdminAction(req, 'DIRECT_NOTIFY', 'user', target.id, { title });
     res.json({ ok: true });
   });
 
@@ -422,7 +477,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
     const target = await db.get('SELECT id, username FROM users WHERE id = ?', req.params.userId);
     if (!target) return res.status(404).json({ error: 'User not found.' });
     await db.run('UPDATE users SET safe_pin_hash = NULL, duress_pin_hash = NULL, safety_pins_configured = 0 WHERE id = ?', target.id);
-    await logAdminAction(req.user, 'RESET_PINS', 'user', target.id, { username: target.username });
+    await logAdminAction(req, 'RESET_PINS', 'user', target.id, { username: target.username });
     res.json({ ok: true });
   });
 
@@ -435,8 +490,14 @@ export function registerAdminRoutes(app, db, requireAuth) {
     if (target.role === 'admin') {
       return res.status(403).json({ error: 'Demote admin role before deleting this account.' });
     }
+    await revokeAllUserSessions(db, target.id);
+    await db.run(
+      'UPDATE oauth_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL',
+      new Date().toISOString(),
+      target.id
+    );
     await db.run('DELETE FROM users WHERE id = ?', target.id);
-    await logAdminAction(req.user, 'USER_DELETE', 'user', target.id, { username: target.username });
+    await logAdminAction(req, 'USER_DELETE', 'user', target.id, { username: target.username });
     res.json({ ok: true });
   });
 
@@ -525,7 +586,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
         now
       );
     }
-    await logAdminAction(req.user, `ORG_${action.toUpperCase()}`, 'organization', target.id, { username: target.username });
+    await logAdminAction(req, `ORG_${action.toUpperCase()}`, 'organization', target.id, { username: target.username });
     res.json({ ok: true, status: action === 'approve' ? 'APPROVED' : action === 'revoke' ? 'NONE' : 'REJECTED' });
   });
 
@@ -553,7 +614,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
       roleLabel,
       now
     );
-    await logAdminAction(req.user, 'ADMIN_ADD_AFFILIATE', 'organization', req.params.orgId, { username: target.username, roleLabel });
+    await logAdminAction(req, 'ADMIN_ADD_AFFILIATE', 'organization', req.params.orgId, { username: target.username, roleLabel });
     res.status(201).json({ ok: true, affiliate: { ...target, user_id: target.id, role_label: roleLabel, role_title: roleLabel } });
   });
 
@@ -563,7 +624,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
       req.params.orgId,
       req.params.userId
     );
-    await logAdminAction(req.user, 'ADMIN_REMOVE_AFFILIATE', 'organization', req.params.orgId, { userId: req.params.userId });
+    await logAdminAction(req, 'ADMIN_REMOVE_AFFILIATE', 'organization', req.params.orgId, { userId: req.params.userId });
     res.json({ ok: true });
   });
 
@@ -591,7 +652,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
     if (!existing) return res.status(404).json({ error: 'Post not found.' });
     if (typeof req.body?.subscribers_only === 'boolean') {
       await db.run('UPDATE posts SET subscribers_only = ? WHERE id = ?', req.body.subscribers_only ? 1 : 0, existing.id);
-      await logAdminAction(req.user, 'POST_LOCK_TOGGLE', 'post', existing.id, { subscribers_only: req.body.subscribers_only });
+      await logAdminAction(req, 'POST_LOCK_TOGGLE', 'post', existing.id, { subscribers_only: req.body.subscribers_only });
     }
     res.json({ ok: true });
   });
@@ -600,7 +661,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
     const existing = await db.get('SELECT id FROM posts WHERE id = ?', req.params.postId);
     if (!existing) return res.status(404).json({ error: 'Post not found.' });
     await db.run('DELETE FROM posts WHERE id = ?', req.params.postId);
-    await logAdminAction(req.user, 'POST_DELETE', 'post', req.params.postId);
+    await logAdminAction(req, 'POST_DELETE', 'post', req.params.postId);
     res.json({ ok: true });
   });
 
@@ -618,15 +679,15 @@ export function registerAdminRoutes(app, db, requireAuth) {
 
   app.delete('/api/admin/comments/:commentId', requireAdmin, async (req, res) => {
     await db.run('DELETE FROM post_comments WHERE id = ?', req.params.commentId);
-    await logAdminAction(req.user, 'COMMENT_DELETE', 'comment', req.params.commentId);
+    await logAdminAction(req, 'COMMENT_DELETE', 'comment', req.params.commentId);
     res.json({ ok: true });
   });
 
   // ---------------------------------------------------------------------------
   // 5. MESSAGES, REPORTS, SOS & BLOCKS
   // ---------------------------------------------------------------------------
-  app.get('/api/admin/messages', requireAdmin, async (req, res) => {
-    const decryptKey = String(req.query.decryptKey || req.query.passphrase || '').trim();
+  async function loadAuditMessages({ limit = 200, decryptKey = '', req = null }) {
+    const clampedLimit = Math.max(1, Math.min(200, Number(limit) || 200));
     const rows = await db.all(`
       SELECT
         m.id, m.sender_id, m.recipient_id, m.body, m.media_type, m.created_at, m.edited_at,
@@ -636,8 +697,8 @@ export function registerAdminRoutes(app, db, requireAuth) {
       JOIN users s ON s.id = m.sender_id
       JOIN users r ON r.id = m.recipient_id
       ORDER BY m.created_at DESC
-      LIMIT 200
-    `);
+      LIMIT ?
+    `, clampedLimit);
 
     const messages = rows.map((m) => ({
       ...m,
@@ -645,12 +706,42 @@ export function registerAdminRoutes(app, db, requireAuth) {
       decrypted_body: decryptKey ? decryptMessage(m.body, decryptKey) : null,
     }));
 
-    res.json({ messages, decrypted: Boolean(decryptKey) });
+    if (decryptKey) {
+      await logSecurityEvent(db, {
+        eventType: 'ADMIN_DM_DECRYPT_AUDIT',
+        severity: 'warn',
+        userId: req?.user?.id || null,
+        req,
+        detail: { count: messages.length },
+      });
+      await logAdminAction(req || req?.user, 'DM_DECRYPT_AUDIT', 'messages', 'batch', { count: messages.length });
+    }
+
+    return { messages, decrypted: Boolean(decryptKey) };
+  }
+
+  app.get('/api/admin/messages', requireAdmin, async (req, res) => {
+    if (req.query.decryptKey !== undefined || req.query.passphrase !== undefined) {
+      return res.status(400).json({
+        error: 'Passphrase must be passed via the X-Boo-Audit-Passphrase header or POST /api/admin/messages/audit, never in URL query strings.',
+      });
+    }
+    const decryptKey = String(req.headers['x-boo-audit-passphrase'] || '').trim();
+    const limit = Math.max(1, Math.min(200, Number(req.query.limit || 200)));
+    const result = await loadAuditMessages({ limit, decryptKey, req });
+    res.json(result);
+  });
+
+  app.post('/api/admin/messages/audit', requireAdmin, sensitiveLimiter, async (req, res) => {
+    const decryptKey = String(req.body?.passphrase || req.headers['x-boo-audit-passphrase'] || '').trim();
+    const limit = Math.max(1, Math.min(200, Number(req.body?.limit || 200)));
+    const result = await loadAuditMessages({ limit, decryptKey, req });
+    res.json(result);
   });
 
   app.delete('/api/admin/messages/:messageId', requireAdmin, async (req, res) => {
     await db.run('DELETE FROM messages WHERE id = ?', req.params.messageId);
-    await logAdminAction(req.user, 'DM_DELETE', 'message', req.params.messageId);
+    await logAdminAction(req, 'DM_DELETE', 'message', req.params.messageId);
     res.json({ ok: true });
   });
 
@@ -671,7 +762,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
 
   app.delete('/api/admin/reports/:reportId', requireAdmin, async (req, res) => {
     await db.run('DELETE FROM user_reports WHERE id = ?', req.params.reportId);
-    await logAdminAction(req.user, 'REPORT_DISMISS', 'report', req.params.reportId);
+    await logAdminAction(req, 'REPORT_DISMISS', 'report', req.params.reportId);
     res.json({ ok: true });
   });
 
@@ -696,7 +787,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
       reopen ? null : new Date().toISOString(),
       req.params.alertId
     );
-    await logAdminAction(req.user, reopen ? 'SOS_REOPEN' : 'SOS_RESOLVE', 'sos', req.params.alertId);
+    await logAdminAction(req, reopen ? 'SOS_REOPEN' : 'SOS_RESOLVE', 'sos', req.params.alertId);
     res.json({ ok: true, status: reopen ? 'ACTIVE' : 'RESOLVED' });
   });
 
@@ -733,7 +824,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
 
   app.delete('/api/admin/communities/:communityId', requireAdmin, async (req, res) => {
     await db.run('DELETE FROM communities WHERE id = ?', req.params.communityId);
-    await logAdminAction(req.user, 'COMMUNITY_DELETE', 'community', req.params.communityId);
+    await logAdminAction(req, 'COMMUNITY_DELETE', 'community', req.params.communityId);
     res.json({ ok: true });
   });
 
@@ -753,7 +844,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
 
   app.delete('/api/admin/groups/:groupId', requireAdmin, async (req, res) => {
     await db.run('DELETE FROM group_chats WHERE id = ?', req.params.groupId);
-    await logAdminAction(req.user, 'GROUP_DELETE', 'group', req.params.groupId);
+    await logAdminAction(req, 'GROUP_DELETE', 'group', req.params.groupId);
     res.json({ ok: true });
   });
 
@@ -771,7 +862,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
 
   app.delete('/api/admin/emojis/:emojiId', requireAdmin, async (req, res) => {
     await db.run('DELETE FROM custom_emojis WHERE id = ?', req.params.emojiId);
-    await logAdminAction(req.user, 'EMOJI_DELETE', 'emoji', req.params.emojiId);
+    await logAdminAction(req, 'EMOJI_DELETE', 'emoji', req.params.emojiId);
     res.json({ ok: true });
   });
 
@@ -802,7 +893,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
         now
       );
     }
-    await logAdminAction(req.user, 'BROADCAST', 'announcement', audience, { title, count: recipients.length });
+    await logAdminAction(req, 'BROADCAST', 'announcement', audience, { title, count: recipients.length });
     res.json({ ok: true, sentCount: recipients.length });
   });
 
@@ -823,7 +914,7 @@ export function registerAdminRoutes(app, db, requireAuth) {
     const days = Math.max(1, Math.min(365, Number(req.body?.olderThanDays || 30)));
     const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
     await db.run('DELETE FROM notifications WHERE is_read = 1 AND created_at < ?', cutoff);
-    await logAdminAction(req.user, 'PURGE_NOTIFICATIONS', 'system', 'notifications', { olderThanDays: days });
+    await logAdminAction(req, 'PURGE_NOTIFICATIONS', 'system', 'notifications', { olderThanDays: days });
     res.json({ ok: true });
   });
 
