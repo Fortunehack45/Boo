@@ -9,6 +9,7 @@ members = [
   "crates/boo-data",
   "bindings/web",
   "bindings/android",
+  "bindings/fyp-node",
 ]
 
 [workspace.package]

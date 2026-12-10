@@ -2008,3 +2008,96 @@ export function getPublicOrigin(): string {
   }
   return origin;
 }
+
+export interface FypTelemetryEventInput {
+  postId: string;
+  eventType:
+    | 'impression'
+    | 'dwell'
+    | 'skip'
+    | 'video_progress'
+    | 'video_complete'
+    | 'video_replay'
+    | 'profile_visit'
+    | 'expand'
+    | 'share';
+  dwellMs?: number;
+  videoWatchMs?: number;
+  videoDurationMs?: number;
+  completionRatio?: number;
+  isBackground?: boolean;
+}
+
+const fypEventBuffer: FypTelemetryEventInput[] = [];
+let fypFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function flushFypTelemetry(): void {
+  if (fypEventBuffer.length === 0 || !getStoredToken()) return;
+  const batch = fypEventBuffer.splice(0, 25);
+  if (fypFlushTimer) {
+    clearTimeout(fypFlushTimer);
+    fypFlushTimer = null;
+  }
+  void apiRequest('/api/fyp/events', {
+    method: 'POST',
+    body: { events: batch },
+  }).catch(() => {});
+}
+
+export function queueFypEvent(ev: FypTelemetryEventInput): void {
+  if (!ev?.postId || !getStoredToken()) return;
+  fypEventBuffer.push(ev);
+  if (fypEventBuffer.length >= 12) {
+    flushFypTelemetry();
+  } else if (!fypFlushTimer) {
+    fypFlushTimer = setTimeout(() => {
+      fypFlushTimer = null;
+      flushFypTelemetry();
+    }, 2000);
+  }
+}
+
+export async function sendFypFeedback(
+  postId: string,
+  feedbackType: 'more_like_this' | 'less_like_this' | 'not_interested' | 'hide'
+): Promise<{ recorded: boolean }> {
+  return apiRequest('/api/fyp/feedback', {
+    method: 'POST',
+    body: { postId, feedbackType },
+  });
+}
+
+export async function toggleMuteCreator(creatorId: string): Promise<{ muted: boolean; creatorId: string }> {
+  return apiRequest(`/api/fyp/mute/${encodeURIComponent(creatorId)}`, {
+    method: 'POST',
+  });
+}
+
+export async function uploadMediaDirectOrInline(
+  file: Blob,
+  contentType: string
+): Promise<{ mode: 'direct' | 'inline'; publicUrl?: string }> {
+  try {
+    const presign = await apiRequest<{
+      configured?: boolean;
+      uploadUrl?: string;
+      publicUrl?: string;
+    }>('/api/media/presign', {
+      method: 'POST',
+      body: { contentType, sizeBytes: file.size },
+    });
+    if (presign.configured && presign.uploadUrl && presign.publicUrl) {
+      const putRes = await fetch(presign.uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': contentType },
+        body: file,
+      });
+      if (putRes.ok) {
+        return { mode: 'direct', publicUrl: presign.publicUrl };
+      }
+    }
+  } catch {
+    // Graceful fallback to inline encoding
+  }
+  return { mode: 'inline' };
+}

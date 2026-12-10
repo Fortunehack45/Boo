@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { decryptMessage, encryptMessage, generateId, hashSecret, verifyToken } from '../utils/crypto.js';
+import { decryptMessage, encryptMessage, generateId, getProtectedMediaKey, hashSecret, verifyToken } from '../utils/crypto.js';
 import { inspectAudioPayload, inspectImagePayloadStrong, inspectVideoPayloadStrong } from '../utils/mediaGuard.js';
 import {
   escapeScriptJson,
@@ -20,6 +20,13 @@ import {
   getTrendingTopics,
   rankSearchCreators,
 } from '../services/algorithm.js';
+import { cacheService } from '../services/cacheService.js';
+import {
+  applyPositiveEngagementSignal,
+  enqueueFypTelemetryEvents,
+  flushFypTelemetryQueue,
+  recordUserFeedFeedback,
+} from '../services/fypService.js';
 import { registerCommunityGroupRoutes } from './community_group.js';
 import { loadMessageReactionDetails, loadMessageReactionsMap, toggleMessageReaction } from '../services/reactions.js';
 import { extractExternalLinkPreview, fetchExternalLinkPreview, fetchReaderArticle } from '../services/linkPreview.js';
@@ -28,13 +35,7 @@ import { logSecurityEvent } from '../services/securityLogger.js';
 import { processAiMentions, extractRequestGeoHints } from '../services/aiAgentService.js';
 import { publishDraftRow } from '../services/scheduledPosts.js';
 
-const PROTECTED_MEDIA_KEY = crypto
-  .createHmac(
-    'sha256',
-    process.env.BOO_TOKEN_SECRET || process.env.AEGIS_TOKEN_SECRET || 'aegis-ng-dev-secret-change-in-production'
-  )
-  .update('boo-protected-media-v1')
-  .digest();
+const PROTECTED_MEDIA_KEY = getProtectedMediaKey('boo-protected-media-v1');
 
 function signProtectedMediaParams(postId, idx, ttlSec = 300) {
   const exp = Math.floor(Date.now() / 1000) + ttlSec;
@@ -799,6 +800,14 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
     const isCommunityTab = req.query.tab === 'community' && Boolean(communityId);
     const isFollowingTab = req.query.tab === 'following' || req.query.tab === 'subscribers';
     const tab = isCommunityTab ? 'community' : isFollowingTab ? 'following' : 'for_you';
+    const cursor = typeof req.query.cursor === 'string' && req.query.cursor.trim() ? req.query.cursor.trim() : '';
+    const limit = Math.min(50, Math.max(5, Number(req.query.limit) || 40));
+
+    const cacheKey = `fyp:${req.user.id}:${tab}:${communityId || 'all'}:${cursor || 'head'}:${limit}`;
+    const cached = await cacheService.get(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
 
     const baseSelect = `
       SELECT
@@ -812,40 +821,83 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
       LEFT JOIN users cu ON cu.id = p.collab_user_id
     `;
 
-    const rows = isCommunityTab
-      ? await db.all(`
+    const cursorClause = cursor ? ' AND p.created_at < ?' : '';
+    const cursorArgs = cursor ? [cursor] : [];
+
+    let rows;
+    if (isCommunityTab) {
+      rows = await db.all(
+        `
           ${baseSelect}
-          WHERE COALESCE(p.is_deleted, 0) = 0 AND p.community_id = ?
+          WHERE COALESCE(p.is_deleted, 0) = 0 AND p.community_id = ?${cursorClause}
           ORDER BY p.is_community_pinned DESC, p.created_at DESC
-          LIMIT 50
-        `, communityId)
-      : tab === 'following'
-        ? await db.all(`
+          LIMIT ?
+        `,
+        communityId,
+        ...cursorArgs,
+        Math.max(limit, 50)
+      );
+    } else if (tab === 'following') {
+      rows = await db.all(
+        `
+          ${baseSelect}
+          WHERE COALESCE(p.is_deleted, 0) = 0
+            AND (
+              p.author_id IN (SELECT target_user_id FROM follows WHERE follower_id = ?)
+              OR p.collab_user_id IN (SELECT target_user_id FROM follows WHERE follower_id = ?)
+              OR p.author_id = ?
+            )${cursorClause}
+          ORDER BY p.created_at DESC
+          LIMIT ?
+        `,
+        req.user.id,
+        req.user.id,
+        req.user.id,
+        ...cursorArgs,
+        limit
+      );
+    } else {
+      const candKey = `feed:candidates:${cursor || 'head'}:${limit}`;
+      rows = await cacheService.get(candKey);
+      if (!rows) {
+        rows = await db.all(
+          `
             ${baseSelect}
-            WHERE COALESCE(p.is_deleted, 0) = 0
-              AND (
-                p.author_id IN (SELECT target_user_id FROM follows WHERE follower_id = ?)
-                OR p.collab_user_id IN (SELECT target_user_id FROM follows WHERE follower_id = ?)
-                OR p.author_id = ?
-              )
+            WHERE COALESCE(p.is_deleted, 0) = 0${cursorClause}
             ORDER BY p.created_at DESC
-            LIMIT 40
-          `, req.user.id, req.user.id, req.user.id)
-        : await db.all(`
-            ${baseSelect}
-            WHERE COALESCE(p.is_deleted, 0) = 0
-            ORDER BY p.created_at DESC
-            LIMIT 40
-          `);
+            LIMIT ?
+          `,
+          ...cursorArgs,
+          Math.max(limit, 40)
+        );
+        await cacheService.set(candKey, rows, 8);
+      }
+    }
 
     const orderedRows = tab === 'for_you' ? await rankForYouFeed(db, rows, req.user) : rows;
-
-    res.json({ tab, communityId: isCommunityTab ? communityId : null, posts: await hydratePosts(db, orderedRows, req.user.id, getPublicOrigin(req)) });
+    const slicedRows = orderedRows.slice(0, limit);
+    const hydrated = await hydratePosts(db, slicedRows, req.user.id, getPublicOrigin(req));
+    const oldestCreated = rows.length > 0 ? rows[rows.length - 1].created_at : null;
+    const payload = {
+      tab,
+      communityId: isCommunityTab ? communityId : null,
+      nextCursor: rows.length >= limit ? oldestCreated : null,
+      posts: hydrated,
+    };
+    await cacheService.set(cacheKey, payload, 12);
+    res.json(payload);
   });
 
   app.get('/api/reels', requireAuth, async (req, res) => {
     const isFollowingTab = req.query.tab === 'following' || req.query.tab === 'subscribers';
     const tab = isFollowingTab ? 'following' : 'for_you';
+    const limit = Math.min(40, Math.max(5, Number(req.query.limit) || 40));
+    const cacheKey = `fyp:${req.user.id}:reels:${tab}:${limit}`;
+    const cached = await cacheService.get(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
+
     const baseSelect = `
       SELECT
         p.*,
@@ -870,23 +922,75 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
                 OR p.author_id = ?
               )
             ORDER BY p.created_at DESC
-            LIMIT 40
-          `, req.user.id, req.user.id, req.user.id)
+            LIMIT ?
+          `, req.user.id, req.user.id, req.user.id, limit)
         : await db.all(`
             ${baseSelect}
             WHERE ${videoFilter}
             ORDER BY p.created_at DESC
-            LIMIT 40
-          `);
+            LIMIT ?
+          `, limit);
 
     const orderedRows = tab === 'for_you' ? await rankForYouFeed(db, rows, req.user) : rows;
-    res.json({ tab, posts: await hydratePosts(db, orderedRows, req.user.id, getPublicOrigin(req)) });
+    const payload = { tab, posts: await hydratePosts(db, orderedRows, req.user.id, getPublicOrigin(req)) };
+    await cacheService.set(cacheKey, payload, 12);
+    res.json(payload);
   });
 
   app.get('/api/discover/suggestions', requireAuth, async (req, res) => {
     const limit = Math.min(25, Math.max(1, Number(req.query.limit) || 10));
     const creators = await rankSuggestedCreators(db, req.user, limit);
     res.json({ creators });
+  });
+
+  // Batched FYP telemetry ingestion (non-blocking micro-batch queue + optional immediate flush in tests)
+  app.post('/api/fyp/events', requireAuth, async (req, res) => {
+    const events = Array.isArray(req.body?.events) ? req.body.events : [];
+    const queued = enqueueFypTelemetryEvents(db, req.user.id, events);
+    if (req.body?.flushNow) {
+      await flushFypTelemetryQueue(db);
+    }
+    res.status(202).json({ queued });
+  });
+
+  // Explicit user FYP feed feedback controls
+  const feedbackSchema = z.object({
+    postId: z.string().min(1),
+    feedbackType: z.enum(['more_like_this', 'less_like_this', 'not_interested', 'hide']),
+  });
+  app.post('/api/fyp/feedback', requireAuth, async (req, res) => {
+    const parsed = feedbackSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid feedback request' });
+    }
+    const result = await recordUserFeedFeedback(db, req.user.id, parsed.data);
+    res.json(result);
+  });
+
+  // Mute / unmute creator from FYP recommendations
+  app.post('/api/fyp/mute/:creatorId', requireAuth, async (req, res) => {
+    const creatorId = req.params.creatorId;
+    if (!creatorId || creatorId === req.user.id) {
+      return res.status(400).json({ error: 'Invalid creator id' });
+    }
+    const existing = await db.get(
+      'SELECT 1 FROM user_muted_creators WHERE user_id = ? AND muted_user_id = ?',
+      req.user.id,
+      creatorId
+    );
+    if (existing) {
+      await db.run('DELETE FROM user_muted_creators WHERE user_id = ? AND muted_user_id = ?', req.user.id, creatorId);
+      cacheService.delPrefix(`fyp:${req.user.id}:`);
+      return res.json({ muted: false, creatorId });
+    }
+    await db.run(
+      'INSERT INTO user_muted_creators (user_id, muted_user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+      req.user.id,
+      creatorId,
+      new Date().toISOString()
+    );
+    cacheService.delPrefix(`fyp:${req.user.id}:`);
+    res.json({ muted: true, creatorId });
   });
 
   app.get('/api/discover/trending', requireAuth, async (req, res) => {
@@ -1410,6 +1514,9 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
       await Promise.all(postBellTasks);
     }
 
+    cacheService.delPrefix('feed:candidates:');
+    cacheService.delPrefix('fyp:');
+
     res.status(201).json({
       id,
       post_type: isCollab ? 'COLLAB' : 'POST',
@@ -1509,6 +1616,7 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
       targetId,
       new Date().toISOString()
     );
+    void applyPositiveEngagementSignal(db, req.user.id, targetId, 2.0);
     res.json({ bookmarked: true });
   });
 
@@ -1567,6 +1675,7 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
       return res.json({ liked: false });
     }
     await db.run('INSERT INTO post_likes (user_id, post_id, created_at) VALUES (?, ?, ?)', req.user.id, targetId, new Date().toISOString());
+    void applyPositiveEngagementSignal(db, req.user.id, targetId, 1.5);
     await createNotification(db, {
       userId: target.author_id,
       actorId: req.user.id,
@@ -3546,101 +3655,130 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
   });
 
   // Paid Subscribe / Unsubscribe toggle (Wallet-backed monthly subscription — Creators only)
-  app.post('/api/users/:id/subscribe', requireAuth, async (req, res) => {
+  app.post('/api/users/:id/subscribe', requireAuth, sensitiveLimiter, async (req, res) => {
     const targetId = req.params.id;
     if (targetId === req.user.id) {
       return res.status(400).json({ error: 'You cannot subscribe to your own profile.' });
     }
+    const idemp = await readWalletIdempotency(req, `subscribe:${targetId}`);
+    if (idemp?.hit) return res.status(idemp.statusCode).json(idemp.payload);
+
     const target = await db.get('SELECT id, role, display_alias, username, subscription_price_ngn FROM users WHERE id = ?', targetId);
     if (!target) return res.status(404).json({ error: 'User not found.' });
 
-    const existing = await db.get('SELECT 1 FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', req.user.id, targetId);
-    if (existing) {
-      await db.run('DELETE FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', req.user.id, targetId);
-      const count = Number((await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', targetId))?.c || 0);
-      return res.json({ subscribed: false, subscribers_count: count });
-    }
+    const runTx = async (tx) => {
+      const existing = await tx.get('SELECT 1 FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', req.user.id, targetId);
+      if (existing) {
+        await tx.run('DELETE FROM subscriptions WHERE subscriber_id = ? AND target_user_id = ?', req.user.id, targetId);
+        const count = Number((await tx.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', targetId))?.c || 0);
+        const payload = { subscribed: false, subscribers_count: count };
+        await storeWalletIdempotency(idemp?.scopedKey, req.user.id, `subscribe:${targetId}`, 200, payload, tx);
+        return { status: 200, payload };
+      }
 
-    if (target.role === 'client') {
-      return res.status(400).json({
-        error: `@${target.username} has a Member account and has not enabled subscriptions yet. You can follow them for free instead.`,
+      if (target.role === 'client') {
+        return {
+          status: 400,
+          payload: {
+            error: `@${target.username} has a Member account and has not enabled subscriptions yet. You can follow them for free instead.`,
+          },
+        };
+      }
+
+      const priceNgn = Math.max(500, Math.round(Number(target.subscription_price_ngn || 5000)));
+      const subscriberWallet = await ensureWallet(req.user.id, tx);
+      await ensureWallet(targetId, tx);
+
+      const now = new Date().toISOString();
+      const debit = await tx.run(
+        `UPDATE wallets
+         SET available_balance_ngn = available_balance_ngn - ?, updated_at = ?
+         WHERE user_id = ? AND available_balance_ngn >= ?`,
+        priceNgn,
+        now,
+        req.user.id,
+        priceNgn
+      );
+      if (!debit?.changes) {
+        return {
+          status: 402,
+          payload: {
+            error: `Insufficient wallet balance. You need ₦${priceNgn.toLocaleString('en-NG')} to subscribe to @${target.username}.`,
+            code: 'INSUFFICIENT_BALANCE',
+            requiredNgn: priceNgn,
+            balanceNgn: subscriberWallet.available_balance_ngn,
+          },
+        };
+      }
+
+      await tx.run(
+        `UPDATE wallets
+         SET available_balance_ngn = available_balance_ngn + ?, updated_at = ?
+         WHERE user_id = ?`,
+        priceNgn,
+        now,
+        targetId
+      );
+
+      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      const refBase = `BOO-SUB-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+
+      await tx.run(
+        `INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+         VALUES (?, ?, 'TRANSFER_OUT', ?, 'COMPLETED', ?, ?, 'Subscription', ?)`,
+        generateId(),
+        req.user.id,
+        priceNgn,
+        `${refBase}-OUT`,
+        `Monthly subscription to ${target.display_alias} (@${target.username})`,
+        now
+      );
+      await tx.run(
+        `INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+         VALUES (?, ?, 'TRANSFER_IN', ?, 'COMPLETED', ?, ?, 'Subscription', ?)`,
+        generateId(),
+        targetId,
+        priceNgn,
+        `${refBase}-IN`,
+        `Paid subscriber: ${req.user.display_alias} (@${req.user.username})`,
+        now
+      );
+
+      await tx.run(
+        `INSERT INTO subscriptions (subscriber_id, target_user_id, amount_paid_ngn, expires_at, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+        req.user.id,
+        targetId,
+        priceNgn,
+        expiresAt,
+        now
+      );
+
+      const updatedSubWallet = await tx.get('SELECT available_balance_ngn FROM wallets WHERE user_id = ?', req.user.id);
+      const count = Number((await tx.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', targetId))?.c || 0);
+      const payload = {
+        subscribed: true,
+        subscribers_count: count,
+        amount_paid_ngn: priceNgn,
+        expires_at: expiresAt,
+        new_balance_ngn: Number(updatedSubWallet?.available_balance_ngn ?? 0),
+      };
+      await storeWalletIdempotency(idemp?.scopedKey, req.user.id, `subscribe:${targetId}`, 200, payload, tx);
+      return { status: 200, payload, notifyPrice: priceNgn };
+    };
+
+    const result = typeof db.transaction === 'function' ? await db.transaction(runTx) : await runTx(db);
+    if (result.notifyPrice) {
+      await createNotification(db, {
+        userId: targetId,
+        actorId: req.user.id,
+        type: 'SUBSCRIBE',
+        title: 'New Paid Subscriber',
+        body: `${req.user.display_alias} (@${req.user.username}) paid ₦${result.notifyPrice.toLocaleString('en-NG')} to subscribe to your profile.`,
+        targetId: req.user.id,
       });
     }
-
-    const priceNgn = Math.max(500, Number(target.subscription_price_ngn || 5000));
-    const subscriberWallet = await ensureWallet(req.user.id);
-    const creatorWallet = await ensureWallet(targetId);
-
-    if (subscriberWallet.available_balance_ngn < priceNgn) {
-      return res.status(402).json({
-        error: `Insufficient wallet balance. You need ₦${priceNgn.toLocaleString('en-NG')} to subscribe to @${target.username}.`,
-        code: 'INSUFFICIENT_BALANCE',
-        requiredNgn: priceNgn,
-        balanceNgn: subscriberWallet.available_balance_ngn,
-      });
-    }
-
-    const now = new Date().toISOString();
-    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-    const newSubscriberBalance = subscriberWallet.available_balance_ngn - priceNgn;
-    const newCreatorBalance = creatorWallet.available_balance_ngn + priceNgn;
-    const refBase = `AEG-SUB-${Math.floor(100000 + Math.random() * 900000)}`;
-
-    await db.run('UPDATE wallets SET available_balance_ngn = ?, updated_at = ? WHERE user_id = ?', 
-      newSubscriberBalance,
-      now,
-      req.user.id
-    );
-    await db.run('UPDATE wallets SET available_balance_ngn = ?, updated_at = ? WHERE user_id = ?', 
-      newCreatorBalance,
-      now,
-      targetId
-    );
-    await db.run(`
-      INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
-      VALUES (?, ?, 'TRANSFER_OUT', ?, 'COMPLETED', ?, ?, 'Subscription', ?)
-    `, 
-      generateId(),
-      req.user.id,
-      priceNgn,
-      `${refBase}-OUT`,
-      `Monthly subscription to ${target.display_alias} (@${target.username})`,
-      now
-    );
-    await db.run(`
-      INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
-      VALUES (?, ?, 'TRANSFER_IN', ?, 'COMPLETED', ?, ?, 'Subscription', ?)
-    `, 
-      generateId(),
-      targetId,
-      priceNgn,
-      `${refBase}-IN`,
-      `Paid subscriber: ${req.user.display_alias} (@${req.user.username})`,
-      now
-    );
-
-    await db.run(`
-      INSERT INTO subscriptions (subscriber_id, target_user_id, amount_paid_ngn, expires_at, created_at)
-      VALUES (?, ?, ?, ?, ?)
-    `, req.user.id, targetId, priceNgn, expiresAt, now);
-
-    await createNotification(db, {
-      userId: targetId,
-      actorId: req.user.id,
-      type: 'SUBSCRIBE',
-      title: 'New Paid Subscriber',
-      body: `${req.user.display_alias} (@${req.user.username}) paid ₦${priceNgn.toLocaleString('en-NG')} to subscribe to your profile.`,
-      targetId: req.user.id,
-    });
-
-    const count = Number((await db.get('SELECT COUNT(*) as c FROM subscriptions WHERE target_user_id = ?', targetId))?.c || 0);
-    res.json({
-      subscribed: true,
-      subscribers_count: count,
-      amount_paid_ngn: priceNgn,
-      expires_at: expiresAt,
-      new_balance_ngn: newSubscriberBalance,
-    });
+    return res.status(result.status).json(result.payload);
   });
 
   // ---------------------------------------------------------------------------
@@ -3936,6 +4074,8 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
       );
       if (claim && claim.changes > 0) {
         const postId = await publishDraftRow(db, draft);
+        cacheService.delPrefix('feed:candidates:');
+        cacheService.delPrefix('fyp:');
         const allInvites = await db.all('SELECT collaborator_id FROM collab_invites WHERE draft_id = ?', draft.id);
         await createNotification(db, {
           userId: draft.user_id,
@@ -4730,16 +4870,16 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
   // ---------------------------------------------------------------------------
   // 6. WALLET (NGN Available Balance, Pending Escrow, Deposit & Withdrawal)
   // ---------------------------------------------------------------------------
-  async function ensureWallet(userId) {
-    let w = await db.get('SELECT * FROM wallets WHERE user_id = ?', userId);
+  async function ensureWallet(userId, txDb = db) {
+    let w = await txDb.get('SELECT * FROM wallets WHERE user_id = ?', userId);
     if (!w) {
       const now = new Date().toISOString();
-      await db.run(`
+      await txDb.run(`
         INSERT INTO wallets (user_id, available_balance_ngn, pending_balance_ngn, bank_name, account_last4, account_name, updated_at)
         VALUES (?, 0, 0, '', '', '', ?)
         ON CONFLICT (user_id) DO NOTHING
       `, userId, now);
-      w = await db.get('SELECT * FROM wallets WHERE user_id = ?', userId);
+      w = await txDb.get('SELECT * FROM wallets WHERE user_id = ?', userId);
     }
     return w;
   }
@@ -4757,12 +4897,12 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
     Boolean(process.env.VERCEL && process.env.VERCEL_ENV !== 'development');
   const allowSandboxWallet = !isProdWalletEnv || process.env.ALLOW_SANDBOX_WALLET === 'true';
 
-  async function readWalletIdempotency(req, endpoint) {
+  async function readWalletIdempotency(req, endpoint, txDb = db) {
     const rawKey = String(req.headers['idempotency-key'] || '').trim();
     if (!rawKey || rawKey.length > 128) return null;
     const scopedKey = `${req.user.id}:${endpoint}:${rawKey}`;
     try {
-      const existing = await db.get(
+      const existing = await txDb.get(
         'SELECT status_code, response_json FROM wallet_idempotency_keys WHERE idempotency_key = ?',
         scopedKey
       );
@@ -4775,10 +4915,10 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
     return { scopedKey, hit: false };
   }
 
-  async function storeWalletIdempotency(scopedKey, userId, endpoint, statusCode, payload) {
+  async function storeWalletIdempotency(scopedKey, userId, endpoint, statusCode, payload, txDb = db) {
     if (!scopedKey) return;
     try {
-      await db.run(
+      await txDb.run(
         `INSERT INTO wallet_idempotency_keys (idempotency_key, user_id, endpoint, status_code, response_json, created_at)
          VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
         scopedKey,
@@ -4811,31 +4951,36 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
         error: 'Direct wallet self-deposit is disabled in production. Complete payment via verified provider checkout.',
       });
     }
-    const idemp = await readWalletIdempotency(req, 'deposit');
-    if (idemp?.hit) return res.status(idemp.statusCode).json(idemp.payload);
 
     const parsed = depositSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid deposit amount' });
     }
     const { amountNgn, channel } = parsed.data;
-    const wallet = await ensureWallet(req.user.id);
     const now = new Date().toISOString();
     const ref = `BOO-DEP-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    await db.run(`
-      UPDATE wallets SET available_balance_ngn = available_balance_ngn + ?, updated_at = ? WHERE user_id = ?
-    `, amountNgn, now, req.user.id);
+    const result = await db.transaction(async (tx) => {
+      const idemp = await readWalletIdempotency(req, 'deposit', tx);
+      if (idemp?.hit) return { statusCode: idemp.statusCode, payload: idemp.payload };
 
-    await db.run(`
-      INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
-      VALUES (?, ?, 'DEPOSIT', ?, 'COMPLETED', ?, ?, ?, ?)
-    `, generateId(), req.user.id, amountNgn, ref, `Wallet deposit via ${channel}`, channel, now);
+      const wallet = await ensureWallet(req.user.id, tx);
+      await tx.run(`
+        UPDATE wallets SET available_balance_ngn = available_balance_ngn + ?, updated_at = ? WHERE user_id = ?
+      `, amountNgn, now, req.user.id);
 
-    const updated = await db.get('SELECT * FROM wallets WHERE user_id = ?', req.user.id);
-    const payload = { wallet: updated, reference: ref, previousBalance: wallet.available_balance_ngn };
-    await storeWalletIdempotency(idemp?.scopedKey, req.user.id, 'deposit', 201, payload);
-    res.status(201).json(payload);
+      await tx.run(`
+        INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+        VALUES (?, ?, 'DEPOSIT', ?, 'COMPLETED', ?, ?, ?, ?)
+      `, generateId(), req.user.id, amountNgn, ref, `Wallet deposit via ${channel}`, channel, now);
+
+      const updated = await tx.get('SELECT * FROM wallets WHERE user_id = ?', req.user.id);
+      const payload = { wallet: updated, reference: ref, previousBalance: wallet.available_balance_ngn };
+      await storeWalletIdempotency(idemp?.scopedKey, req.user.id, 'deposit', 201, payload, tx);
+      return { statusCode: 201, payload };
+    });
+
+    res.status(result.statusCode).json(result.payload);
   });
 
   const withdrawSchema = z.object({
@@ -4846,41 +4991,45 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
   });
 
   app.post('/api/wallet/withdraw', requireAuth, sensitiveLimiter, async (req, res) => {
-    const idemp = await readWalletIdempotency(req, 'withdraw');
-    if (idemp?.hit) return res.status(idemp.statusCode).json(idemp.payload);
-
     const parsed = withdrawSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid withdrawal details' });
     }
     const { amountNgn, bankName, accountNumber, accountName } = parsed.data;
-    await ensureWallet(req.user.id);
-
     const now = new Date().toISOString();
     const last4 = accountNumber.slice(-4);
     const ref = `BOO-WDR-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    // Atomic conditional balance debit prevents TOCTOU double-spend races
-    const debit = await db.run(`
-      UPDATE wallets
-      SET available_balance_ngn = available_balance_ngn - ?,
-          bank_name = ?, account_last4 = ?, account_name = ?, updated_at = ?
-      WHERE user_id = ? AND available_balance_ngn >= ?
-    `, amountNgn, bankName.trim(), last4, accountName.trim(), now, req.user.id, amountNgn);
+    const result = await db.transaction(async (tx) => {
+      const idemp = await readWalletIdempotency(req, 'withdraw', tx);
+      if (idemp?.hit) return { statusCode: idemp.statusCode, payload: idemp.payload };
 
-    if (!debit?.changes) {
-      return res.status(400).json({ error: 'Insufficient available balance for this withdrawal.' });
-    }
+      await ensureWallet(req.user.id, tx);
 
-    await db.run(`
-      INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
-      VALUES (?, ?, 'WITHDRAWAL', ?, 'COMPLETED', ?, ?, 'NIP Bank Transfer', ?)
-    `, generateId(), req.user.id, amountNgn, ref, `Payout to ${bankName.trim()} •••• ${last4} (${accountName.trim()})`, now);
+      // Atomic conditional balance debit prevents TOCTOU double-spend races
+      const debit = await tx.run(`
+        UPDATE wallets
+        SET available_balance_ngn = available_balance_ngn - ?,
+            bank_name = ?, account_last4 = ?, account_name = ?, updated_at = ?
+        WHERE user_id = ? AND available_balance_ngn >= ?
+      `, amountNgn, bankName.trim(), last4, accountName.trim(), now, req.user.id, amountNgn);
 
-    const updated = await db.get('SELECT * FROM wallets WHERE user_id = ?', req.user.id);
-    const payload = { wallet: updated, reference: ref };
-    await storeWalletIdempotency(idemp?.scopedKey, req.user.id, 'withdraw', 201, payload);
-    res.status(201).json(payload);
+      if (!debit?.changes) {
+        return { statusCode: 400, payload: { error: 'Insufficient available balance for this withdrawal.' } };
+      }
+
+      await tx.run(`
+        INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+        VALUES (?, ?, 'WITHDRAWAL', ?, 'COMPLETED', ?, ?, 'NIP Bank Transfer', ?)
+      `, generateId(), req.user.id, amountNgn, ref, `Payout to ${bankName.trim()} •••• ${last4} (${accountName.trim()})`, now);
+
+      const updated = await tx.get('SELECT * FROM wallets WHERE user_id = ?', req.user.id);
+      const payload = { wallet: updated, reference: ref };
+      await storeWalletIdempotency(idemp?.scopedKey, req.user.id, 'withdraw', 201, payload, tx);
+      return { statusCode: 201, payload };
+    });
+
+    res.status(result.statusCode).json(result.payload);
   });
 
   app.post('/api/wallet/release-pending', requireAuth, async (req, res) => {
@@ -4896,34 +5045,39 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
         error: 'Pending escrow can only be released through payer confirmation or admin dispute resolution.',
       });
     }
-    const wallet = await ensureWallet(req.user.id);
-    if (wallet.pending_balance_ngn <= 0) {
-      return res.status(400).json({ error: 'No pending escrow balance to release.' });
-    }
-    const amount = wallet.pending_balance_ngn;
     const now = new Date().toISOString();
     const ref = `BOO-REL-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    const release = await db.run(`
-      UPDATE wallets
-      SET available_balance_ngn = available_balance_ngn + pending_balance_ngn, pending_balance_ngn = 0, updated_at = ?
-      WHERE user_id = ? AND pending_balance_ngn > 0
-    `, now, req.user.id);
-    if (!release?.changes) {
-      return res.status(400).json({ error: 'No pending escrow balance to release.' });
-    }
+    const result = await db.transaction(async (tx) => {
+      const wallet = await ensureWallet(req.user.id, tx);
+      if (wallet.pending_balance_ngn <= 0) {
+        return { statusCode: 400, payload: { error: 'No pending escrow balance to release.' } };
+      }
+      const amount = wallet.pending_balance_ngn;
 
-    await db.run(`
-      UPDATE wallet_transactions SET status = 'COMPLETED' WHERE user_id = ? AND type = 'ESCROW_HOLD' AND status = 'PENDING'
-    `, req.user.id);
+      const release = await tx.run(`
+        UPDATE wallets
+        SET available_balance_ngn = available_balance_ngn + pending_balance_ngn, pending_balance_ngn = 0, updated_at = ?
+        WHERE user_id = ? AND pending_balance_ngn > 0
+      `, now, req.user.id);
+      if (!release?.changes) {
+        return { statusCode: 400, payload: { error: 'No pending escrow balance to release.' } };
+      }
 
-    await db.run(`
-      INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
-      VALUES (?, ?, 'ESCROW_RELEASE', ?, 'COMPLETED', ?, 'Pending booking escrow released to available balance', 'Safety Escrow', ?)
-    `, generateId(), req.user.id, amount, ref, now);
+      await tx.run(`
+        UPDATE wallet_transactions SET status = 'COMPLETED' WHERE user_id = ? AND type = 'ESCROW_HOLD' AND status = 'PENDING'
+      `, req.user.id);
 
-    const updated = await db.get('SELECT * FROM wallets WHERE user_id = ?', req.user.id);
-    res.json({ wallet: updated, released: amount });
+      await tx.run(`
+        INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+        VALUES (?, ?, 'ESCROW_RELEASE', ?, 'COMPLETED', ?, 'Pending booking escrow released to available balance', 'Safety Escrow', ?)
+      `, generateId(), req.user.id, amount, ref, now);
+
+      const updated = await tx.get('SELECT * FROM wallets WHERE user_id = ?', req.user.id);
+      return { statusCode: 200, payload: { wallet: updated, released: amount } };
+    });
+
+    res.status(result.statusCode).json(result.payload);
   });
 
   // ---------------------------------------------------------------------------
@@ -5193,9 +5347,6 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
   });
 
   app.post('/api/wallet/transfer', requireAuth, sensitiveLimiter, async (req, res) => {
-    const idemp = await readWalletIdempotency(req, 'transfer');
-    if (idemp?.hit) return res.status(idemp.statusCode).json(idemp.payload);
-
     const parsed = transferSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid payment details' });
@@ -5215,90 +5366,105 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
       return res.status(403).json({ error: 'Payments are disabled for blocked conversations.' });
     }
 
-    await ensureWallet(req.user.id);
-    await ensureWallet(recipientId);
-
     const now = new Date().toISOString();
     const ref = `BOO-PAY-${Math.floor(100000 + Math.random() * 900000)}`;
     const cleanNote = note.trim();
-
-    // Atomic conditional balance debit prevents TOCTOU double-spend races
-    const debit = await db.run(
-      'UPDATE wallets SET available_balance_ngn = available_balance_ngn - ?, updated_at = ? WHERE user_id = ? AND available_balance_ngn >= ?',
-      amountNgn,
-      now,
-      req.user.id,
-      amountNgn
-    );
-    if (!debit?.changes) {
-      return res.status(400).json({ error: 'Insufficient wallet balance. Deposit funds in Wallet first.' });
-    }
-    await db.run(`
-      INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
-      VALUES (?, ?, 'TRANSFER_OUT', ?, 'COMPLETED', ?, ?, ?, ?)
-    `, 
-      generateId(),
-      req.user.id,
-      amountNgn,
-      `${ref}-S`,
-      `Payment to ${recipient.display_alias} (@${recipient.username})${cleanNote ? ` · ${cleanNote}` : ''}`,
-      mode === 'ESCROW' ? 'Safety Escrow' : 'Instant Wallet',
-      now
-    );
-
-    // Credit recipient (pending escrow or instant available)
-    if (mode === 'ESCROW') {
-      await db.run('UPDATE wallets SET pending_balance_ngn = pending_balance_ngn + ?, updated_at = ? WHERE user_id = ?', 
-        amountNgn,
-        now,
-        recipientId
-      );
-      await db.run(`
-        INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
-        VALUES (?, ?, 'ESCROW_HOLD', ?, 'PENDING', ?, ?, 'Safety Escrow', ?)
-      `, 
-        generateId(),
-        recipientId,
-        amountNgn,
-        `${ref}-R`,
-        `Escrow payment from ${req.user.display_alias} (@${req.user.username})${cleanNote ? ` · ${cleanNote}` : ''}`,
-        now
-      );
-    } else {
-      await db.run('UPDATE wallets SET available_balance_ngn = available_balance_ngn + ?, updated_at = ? WHERE user_id = ?', 
-        amountNgn,
-        now,
-        recipientId
-      );
-      await db.run(`
-        INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
-        VALUES (?, ?, 'TRANSFER_IN', ?, 'COMPLETED', ?, ?, 'Instant Wallet', ?)
-      `, 
-        generateId(),
-        recipientId,
-        amountNgn,
-        `${ref}-R`,
-        `Payment received from ${req.user.display_alias} (@${req.user.username})${cleanNote ? ` · ${cleanNote}` : ''}`,
-        now
-      );
-    }
-
-    // Drop a structured payment receipt bubble directly into the chat
     const msgId = generateId();
     const escrowId = mode === 'ESCROW' ? generateId() : null;
     const receiptMeta = JSON.stringify({ amountNgn, mode, reference: ref, note: cleanNote, escrowId });
-    await db.run(`
-      INSERT INTO messages (id, sender_id, recipient_id, body, media_type, media_data, duration_sec, edited_at, is_read, created_at)
-      VALUES (?, ?, ?, ?, 'payment', ?, NULL, NULL, 0, ?)
-    `, msgId, req.user.id, recipientId, cleanNote || `₦${amountNgn.toLocaleString('en-NG')} payment`, receiptMeta, now);
 
-    let escrowRecord = null;
-    if (mode === 'ESCROW' && escrowId) {
-      await db.run(`
-        INSERT INTO escrow_payments (id, reference, payer_id, recipient_id, amount_ngn, note, message_id, status, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'HELD', ?)
-      `, escrowId, ref, req.user.id, recipientId, amountNgn, cleanNote, msgId, now);
-      escrowRecord = await db.get('SELECT * FROM escrow_payments WHERE id = ?', escrowId);
+    const txResult = await db.transaction(async (tx) => {
+      const idemp = await readWalletIdempotency(req, 'transfer', tx);
+      if (idemp?.hit) return { statusCode: idemp.statusCode, payload: idemp.payload, hit: true };
+
+      await ensureWallet(req.user.id, tx);
+      await ensureWallet(recipientId, tx);
+
+      // Atomic conditional balance debit prevents TOCTOU double-spend races
+      const debit = await tx.run(
+        'UPDATE wallets SET available_balance_ngn = available_balance_ngn - ?, updated_at = ? WHERE user_id = ? AND available_balance_ngn >= ?',
+        amountNgn,
+        now,
+        req.user.id,
+        amountNgn
+      );
+      if (!debit?.changes) {
+        return { statusCode: 400, payload: { error: 'Insufficient wallet balance. Deposit funds in Wallet first.' }, hit: true };
+      }
+      await tx.run(`
+        INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+        VALUES (?, ?, 'TRANSFER_OUT', ?, 'COMPLETED', ?, ?, ?, ?)
+      `,
+        generateId(),
+        req.user.id,
+        amountNgn,
+        `${ref}-S`,
+        `Payment to ${recipient.display_alias} (@${recipient.username})${cleanNote ? ` · ${cleanNote}` : ''}`,
+        mode === 'ESCROW' ? 'Safety Escrow' : 'Instant Wallet',
+        now
+      );
+
+      // Credit recipient (pending escrow or instant available)
+      if (mode === 'ESCROW') {
+        await tx.run('UPDATE wallets SET pending_balance_ngn = pending_balance_ngn + ?, updated_at = ? WHERE user_id = ?',
+          amountNgn,
+          now,
+          recipientId
+        );
+        await tx.run(`
+          INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+          VALUES (?, ?, 'ESCROW_HOLD', ?, 'PENDING', ?, ?, 'Safety Escrow', ?)
+        `,
+          generateId(),
+          recipientId,
+          amountNgn,
+          `${ref}-R`,
+          `Escrow payment from ${req.user.display_alias} (@${req.user.username})${cleanNote ? ` · ${cleanNote}` : ''}`,
+          now
+        );
+      } else {
+        await tx.run('UPDATE wallets SET available_balance_ngn = available_balance_ngn + ?, updated_at = ? WHERE user_id = ?',
+          amountNgn,
+          now,
+          recipientId
+        );
+        await tx.run(`
+          INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+          VALUES (?, ?, 'TRANSFER_IN', ?, 'COMPLETED', ?, ?, 'Instant Wallet', ?)
+        `,
+          generateId(),
+          recipientId,
+          amountNgn,
+          `${ref}-R`,
+          `Payment received from ${req.user.display_alias} (@${req.user.username})${cleanNote ? ` · ${cleanNote}` : ''}`,
+          now
+        );
+      }
+
+      // Drop a structured payment receipt bubble directly into the chat
+      await tx.run(`
+        INSERT INTO messages (id, sender_id, recipient_id, body, media_type, media_data, duration_sec, edited_at, is_read, created_at)
+        VALUES (?, ?, ?, ?, 'payment', ?, NULL, NULL, 0, ?)
+      `, msgId, req.user.id, recipientId, cleanNote || `₦${amountNgn.toLocaleString('en-NG')} payment`, receiptMeta, now);
+
+      let escrowRecord = null;
+      if (mode === 'ESCROW' && escrowId) {
+        await tx.run(`
+          INSERT INTO escrow_payments (id, reference, payer_id, recipient_id, amount_ngn, note, message_id, status, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'HELD', ?)
+        `, escrowId, ref, req.user.id, recipientId, amountNgn, cleanNote, msgId, now);
+        escrowRecord = await tx.get('SELECT * FROM escrow_payments WHERE id = ?', escrowId);
+      }
+
+      const updatedSenderWallet = await tx.get('SELECT * FROM wallets WHERE user_id = ?', req.user.id);
+      const message = await tx.get('SELECT * FROM messages WHERE id = ?', msgId);
+      const payload = { reference: ref, wallet: updatedSenderWallet, escrow: escrowRecord, message: { ...message, escrow: escrowRecord } };
+      await storeWalletIdempotency(idemp?.scopedKey, req.user.id, 'transfer', 201, payload, tx);
+      return { statusCode: 201, payload, hit: false };
+    });
+
+    if (txResult.hit) {
+      return res.status(txResult.statusCode).json(txResult.payload);
     }
 
     await createNotification(db, {
@@ -5313,11 +5479,7 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
       targetId: req.user.id,
     });
 
-    const updatedSenderWallet = await db.get('SELECT * FROM wallets WHERE user_id = ?', req.user.id);
-    const message = await db.get('SELECT * FROM messages WHERE id = ?', msgId);
-    const payload = { reference: ref, wallet: updatedSenderWallet, escrow: escrowRecord, message: { ...message, escrow: escrowRecord } };
-    await storeWalletIdempotency(idemp?.scopedKey, req.user.id, 'transfer', 201, payload);
-    res.status(201).json(payload);
+    res.status(txResult.statusCode).json(txResult.payload);
   });
 
   // Recipient marks service as delivered/rendered (notifies payer to confirm & release)
@@ -5353,57 +5515,65 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
 
   // Payer confirms service was rendered and releases pending escrow funds to recipient's available wallet
   app.post('/api/escrow/:id/release', requireAuth, sensitiveLimiter, async (req, res) => {
-    const escrow = await db.get('SELECT * FROM escrow_payments WHERE id = ?', req.params.id);
-    if (!escrow) return res.status(404).json({ error: 'Escrow payment not found.' });
-    if (escrow.payer_id !== req.user.id) {
-      return res.status(403).json({ error: 'Only the payer can confirm service and release escrow funds.' });
-    }
-
     const now = new Date().toISOString();
-    // Atomic conditional transition FIRST prevents concurrent release race conditions
-    const claim = await db.run(
-      `UPDATE escrow_payments SET status = 'RELEASED', released_at = ?, resolved_at = ? WHERE id = ? AND payer_id = ? AND status IN ('HELD', 'DELIVERED')`,
-      now,
-      now,
-      escrow.id,
-      req.user.id
-    );
-    if (!claim?.changes) {
-      return res.status(400).json({ error: `Escrow cannot be released from status ${escrow.status}.` });
+    const txResult = await db.transaction(async (tx) => {
+      const escrow = await tx.get('SELECT * FROM escrow_payments WHERE id = ?', req.params.id);
+      if (!escrow) return { statusCode: 404, payload: { error: 'Escrow payment not found.' }, escrow: null };
+      if (escrow.payer_id !== req.user.id) {
+        return { statusCode: 403, payload: { error: 'Only the payer can confirm service and release escrow funds.' }, escrow: null };
+      }
+
+      // Atomic conditional transition FIRST prevents concurrent release race conditions
+      const claim = await tx.run(
+        `UPDATE escrow_payments SET status = 'RELEASED', released_at = ?, resolved_at = ? WHERE id = ? AND payer_id = ? AND status IN ('HELD', 'DELIVERED')`,
+        now,
+        now,
+        escrow.id,
+        req.user.id
+      );
+      if (!claim?.changes) {
+        return { statusCode: 400, payload: { error: `Escrow cannot be released from status ${escrow.status}.` }, escrow: null };
+      }
+
+      await ensureWallet(escrow.recipient_id, tx);
+      await tx.run(`
+        UPDATE wallets
+        SET pending_balance_ngn = CASE WHEN pending_balance_ngn > ? THEN pending_balance_ngn - ? ELSE 0 END,
+            available_balance_ngn = available_balance_ngn + ?,
+            updated_at = ?
+        WHERE user_id = ?
+      `, escrow.amount_ngn, escrow.amount_ngn, escrow.amount_ngn, now, escrow.recipient_id);
+
+      await tx.run(`
+        INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+        VALUES (?, ?, 'ESCROW_RELEASE', ?, 'COMPLETED', ?, ?, 'Safety Escrow', ?)
+      `,
+        generateId(),
+        escrow.recipient_id,
+        escrow.amount_ngn,
+        `${escrow.reference}-REL`,
+        `Escrow confirmed & released by ${req.user.display_alias} (@${req.user.username})`,
+        now
+      );
+
+      const updated = await tx.get('SELECT * FROM escrow_payments WHERE id = ?', escrow.id);
+      return { statusCode: 200, payload: { escrow: updated }, escrow };
+    });
+
+    if (!txResult.escrow) {
+      return res.status(txResult.statusCode).json(txResult.payload);
     }
-
-    await ensureWallet(escrow.recipient_id);
-    await db.run(`
-      UPDATE wallets
-      SET pending_balance_ngn = CASE WHEN pending_balance_ngn > ? THEN pending_balance_ngn - ? ELSE 0 END,
-          available_balance_ngn = available_balance_ngn + ?,
-          updated_at = ?
-      WHERE user_id = ?
-    `, escrow.amount_ngn, escrow.amount_ngn, escrow.amount_ngn, now, escrow.recipient_id);
-
-    await db.run(`
-      INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
-      VALUES (?, ?, 'ESCROW_RELEASE', ?, 'COMPLETED', ?, ?, 'Safety Escrow', ?)
-    `,
-      generateId(),
-      escrow.recipient_id,
-      escrow.amount_ngn,
-      `${escrow.reference}-REL`,
-      `Escrow confirmed & released by ${req.user.display_alias} (@${req.user.username})`,
-      now
-    );
 
     await createNotification(db, {
-      userId: escrow.recipient_id,
+      userId: txResult.escrow.recipient_id,
       actorId: req.user.id,
       type: 'MESSAGE',
       title: 'Escrow Funds Released',
-      body: `${req.user.display_alias} confirmed service & released ₦${escrow.amount_ngn.toLocaleString('en-NG')} to your available balance.`,
+      body: `${req.user.display_alias} confirmed service & released ₦${txResult.escrow.amount_ngn.toLocaleString('en-NG')} to your available balance.`,
       targetId: req.user.id,
     });
 
-    const updated = await db.get('SELECT * FROM escrow_payments WHERE id = ?', escrow.id);
-    res.json({ escrow: updated });
+    res.json(txResult.payload);
   });
 
   // Either party can dispute an escrow payment to freeze funds and prevent scamming
@@ -5446,61 +5616,70 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
 
   // Recipient can refund a pending escrow payment back to the payer
   app.post('/api/escrow/:id/refund', requireAuth, sensitiveLimiter, async (req, res) => {
-    const escrow = await db.get('SELECT * FROM escrow_payments WHERE id = ?', req.params.id);
-    if (!escrow) return res.status(404).json({ error: 'Escrow payment not found.' });
-    if (escrow.recipient_id !== req.user.id) {
-      return res.status(403).json({ error: 'Only the recipient can issue a direct escrow refund.' });
-    }
     const now = new Date().toISOString();
-    // Atomic conditional transition FIRST prevents concurrent refund race conditions
-    const claim = await db.run(
-      `UPDATE escrow_payments SET status = 'REFUNDED', resolved_at = ? WHERE id = ? AND recipient_id = ? AND status IN ('HELD', 'DELIVERED', 'DISPUTED')`,
-      now,
-      escrow.id,
-      req.user.id
-    );
-    if (!claim?.changes) {
-      return res.status(400).json({ error: `Escrow cannot be refunded from status ${escrow.status}.` });
+    const txResult = await db.transaction(async (tx) => {
+      const escrow = await tx.get('SELECT * FROM escrow_payments WHERE id = ?', req.params.id);
+      if (!escrow) return { statusCode: 404, payload: { error: 'Escrow payment not found.' }, escrow: null };
+      if (escrow.recipient_id !== req.user.id) {
+        return { statusCode: 403, payload: { error: 'Only the recipient can issue a direct escrow refund.' }, escrow: null };
+      }
+
+      // Atomic conditional transition FIRST prevents concurrent refund race conditions
+      const claim = await tx.run(
+        `UPDATE escrow_payments SET status = 'REFUNDED', resolved_at = ? WHERE id = ? AND recipient_id = ? AND status IN ('HELD', 'DELIVERED', 'DISPUTED')`,
+        now,
+        escrow.id,
+        req.user.id
+      );
+      if (!claim?.changes) {
+        return { statusCode: 400, payload: { error: `Escrow cannot be refunded from status ${escrow.status}.` }, escrow: null };
+      }
+
+      await ensureWallet(escrow.payer_id, tx);
+      await ensureWallet(escrow.recipient_id, tx);
+
+      await tx.run(`
+        UPDATE wallets
+        SET pending_balance_ngn = CASE WHEN pending_balance_ngn > ? THEN pending_balance_ngn - ? ELSE 0 END, updated_at = ?
+        WHERE user_id = ?
+      `, escrow.amount_ngn, escrow.amount_ngn, now, escrow.recipient_id);
+
+      await tx.run(`
+        UPDATE wallets
+        SET available_balance_ngn = available_balance_ngn + ?, updated_at = ?
+        WHERE user_id = ?
+      `, escrow.amount_ngn, now, escrow.payer_id);
+
+      await tx.run(`
+        INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
+        VALUES (?, ?, 'ESCROW_REFUND', ?, 'COMPLETED', ?, ?, 'Safety Escrow', ?)
+      `,
+        generateId(),
+        escrow.payer_id,
+        escrow.amount_ngn,
+        `${escrow.reference}-REF`,
+        `Escrow refunded by ${req.user.display_alias} (@${req.user.username})`,
+        now
+      );
+
+      const updated = await tx.get('SELECT * FROM escrow_payments WHERE id = ?', escrow.id);
+      return { statusCode: 200, payload: { escrow: updated }, escrow };
+    });
+
+    if (!txResult.escrow) {
+      return res.status(txResult.statusCode).json(txResult.payload);
     }
-
-    await ensureWallet(escrow.payer_id);
-    await ensureWallet(escrow.recipient_id);
-
-    await db.run(`
-      UPDATE wallets
-      SET pending_balance_ngn = CASE WHEN pending_balance_ngn > ? THEN pending_balance_ngn - ? ELSE 0 END, updated_at = ?
-      WHERE user_id = ?
-    `, escrow.amount_ngn, escrow.amount_ngn, now, escrow.recipient_id);
-
-    await db.run(`
-      UPDATE wallets
-      SET available_balance_ngn = available_balance_ngn + ?, updated_at = ?
-      WHERE user_id = ?
-    `, escrow.amount_ngn, now, escrow.payer_id);
-
-    await db.run(`
-      INSERT INTO wallet_transactions (id, user_id, type, amount_ngn, status, reference, description, channel, created_at)
-      VALUES (?, ?, 'ESCROW_REFUND', ?, 'COMPLETED', ?, ?, 'Safety Escrow', ?)
-    `,
-      generateId(),
-      escrow.payer_id,
-      escrow.amount_ngn,
-      `${escrow.reference}-REF`,
-      `Escrow refunded by ${req.user.display_alias} (@${req.user.username})`,
-      now
-    );
 
     await createNotification(db, {
-      userId: escrow.payer_id,
+      userId: txResult.escrow.payer_id,
       actorId: req.user.id,
       type: 'MESSAGE',
       title: 'Escrow Payment Refunded',
-      body: `${req.user.display_alias} refunded ₦${escrow.amount_ngn.toLocaleString('en-NG')} back to your available wallet.`,
+      body: `${req.user.display_alias} refunded ₦${txResult.escrow.amount_ngn.toLocaleString('en-NG')} back to your available wallet.`,
       targetId: req.user.id,
     });
 
-    const updated = await db.get('SELECT * FROM escrow_payments WHERE id = ?', escrow.id);
-    res.json({ escrow: updated });
+    res.json(txResult.payload);
   });
 
   // ---------------------------------------------------------------------------
@@ -5920,10 +6099,18 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
       .split(',')
       .map((s) => s.trim().toLowerCase())
       .filter((s) => s.length >= 2);
+    const viewerLocation = String(req.query.location || req.user.city || req.user.precise_location || '')
+      .trim()
+      .toLowerCase();
+    const locationTokens = viewerLocation
+      .split(/[\s,/]+/)
+      .map((t) => t.trim())
+      .filter((t) => t.length >= 3);
 
     const candidates = await db.all(`
       SELECT
         u.id, u.email, u.display_alias, u.username, u.avatar_url, u.bio,
+        u.interests, u.city, u.precise_location,
         u.kyc_status, u.org_verified,
         (SELECT COUNT(*) FROM follows f WHERE f.target_user_id = u.id) as followers_count,
         (SELECT COUNT(*) FROM posts p WHERE p.author_id = u.id) as posts_count,
@@ -5931,7 +6118,7 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
       FROM users u
       WHERE u.id != ?
       ORDER BY CASE WHEN LOWER(u.email) = 'fortuneema7@gmail.com' THEN 0 ELSE 1 END
-      LIMIT 80
+      LIMIT 120
     `, req.user.id, req.user.id);
 
     // Pinned #1 account: fortuneema7@gmail.com
@@ -5940,18 +6127,29 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
     );
     const pinned = pinnedIdx >= 0 ? candidates.splice(pinnedIdx, 1)[0] : null;
 
-    // Score remaining accounts by interest match + popularity
+    // Score remaining accounts by interest match + user location + popularity
     const scored = candidates.map((u) => {
-      const hay = `${u.display_alias || ''} ${u.username || ''} ${u.bio || ''}`.toLowerCase();
+      const hay = `${u.display_alias || ''} ${u.username || ''} ${u.bio || ''} ${u.interests || ''}`.toLowerCase();
       let interestHits = 0;
       for (const term of interestTerms) {
         const words = term.split(/[\s&/]+/).filter((w) => w.length >= 3);
         if (words.some((w) => hay.includes(w))) interestHits += 1;
       }
+
+      const candLoc = `${u.city || ''} ${u.precise_location || ''}`.toLowerCase();
+      let locationBoost = 0;
+      if (viewerLocation && candLoc) {
+        if (candLoc.includes(viewerLocation) || (u.city && viewerLocation.includes(String(u.city).toLowerCase()))) {
+          locationBoost = 40;
+        } else if (locationTokens.some((tok) => candLoc.includes(tok))) {
+          locationBoost = 25;
+        }
+      }
+
       const followers = Number(u.followers_count || 0);
       const posts = Number(u.posts_count || 0);
       const verifiedBoost = u.org_verified ? 12 : u.kyc_status === 'VERIFIED' ? 6 : 0;
-      const score = interestHits * 50 + followers * 3 + posts + verifiedBoost;
+      const score = interestHits * 50 + locationBoost + followers * 3 + posts + verifiedBoost;
       return { ...u, _score: score };
     });
     scored.sort((a, b) => b._score - a._score);

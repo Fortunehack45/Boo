@@ -838,4 +838,80 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (
 );
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user ON oauth_tokens(user_id, revoked_at);
 
+-- Intelligent FYP Recommendation Engine & Performance Telemetry
+CREATE TABLE IF NOT EXISTS post_telemetry_events (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  event_type TEXT NOT NULL CHECK(event_type IN ('impression', 'dwell', 'skip', 'video_progress', 'video_complete', 'video_replay', 'profile_visit', 'expand', 'share')),
+  dwell_ms INTEGER NOT NULL DEFAULT 0,
+  video_watch_ms INTEGER NOT NULL DEFAULT 0,
+  video_duration_ms INTEGER NOT NULL DEFAULT 0,
+  completion_ratio REAL NOT NULL DEFAULT 0,
+  content_type TEXT NOT NULL DEFAULT 'text',
+  content_length INTEGER NOT NULL DEFAULT 0,
+  is_background INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_fyp_events_user_time ON post_telemetry_events(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_fyp_events_post_time ON post_telemetry_events(post_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS user_interest_profiles (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  entity_type TEXT NOT NULL CHECK(entity_type IN ('topic', 'creator', 'format')),
+  entity_key TEXT NOT NULL,
+  affinity_score REAL NOT NULL DEFAULT 0,
+  positive_signals REAL NOT NULL DEFAULT 0,
+  negative_signals REAL NOT NULL DEFAULT 0,
+  total_dwell_ms INTEGER NOT NULL DEFAULT 0,
+  impressions INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, entity_type, entity_key)
+);
+CREATE INDEX IF NOT EXISTS idx_fyp_interests_user ON user_interest_profiles(user_id, entity_type, affinity_score DESC);
+
+CREATE TABLE IF NOT EXISTS post_performance_stats (
+  post_id TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
+  impressions INTEGER NOT NULL DEFAULT 0,
+  meaningful_reads INTEGER NOT NULL DEFAULT 0,
+  fast_skips INTEGER NOT NULL DEFAULT 0,
+  total_dwell_ms INTEGER NOT NULL DEFAULT 0,
+  video_starts INTEGER NOT NULL DEFAULT 0,
+  video_completions INTEGER NOT NULL DEFAULT 0,
+  video_replays INTEGER NOT NULL DEFAULT 0,
+  positive_engagements INTEGER NOT NULL DEFAULT 0,
+  negative_feedbacks INTEGER NOT NULL DEFAULT 0,
+  quality_score REAL NOT NULL DEFAULT 0.5,
+  confidence REAL NOT NULL DEFAULT 0,
+  distribution_stage TEXT NOT NULL DEFAULT 'SEED' CHECK(distribution_stage IN ('SEED', 'EXPANDING', 'VIRAL', 'COOLED')),
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_fyp_post_stats_stage ON post_performance_stats(distribution_stage, quality_score DESC);
+
+CREATE TABLE IF NOT EXISTS user_feed_feedback (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  feedback_type TEXT NOT NULL CHECK(feedback_type IN ('more_like_this', 'less_like_this', 'not_interested', 'hide')),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, post_id, feedback_type)
+);
+CREATE INDEX IF NOT EXISTS idx_fyp_feedback_user ON user_feed_feedback(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS user_muted_creators (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  muted_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, muted_user_id)
+);
+
+-- High-throughput feed & engagement covering indexes
+CREATE INDEX IF NOT EXISTS idx_posts_created_at_desc ON posts(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_author_created ON posts(author_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_post_likes_post ON post_likes(post_id);
+CREATE INDEX IF NOT EXISTS idx_post_comments_post ON post_comments(post_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_post_views_post ON post_views(post_id);
+CREATE INDEX IF NOT EXISTS idx_follows_follower_target ON follows(follower_id, target_user_id);
+CREATE INDEX IF NOT EXISTS idx_bookmarks_user_post ON post_bookmarks(user_id, post_id);
+
+
 

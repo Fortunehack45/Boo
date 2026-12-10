@@ -17,32 +17,38 @@ android {
         }
     }
     signingConfigs {
-        debug {
-            storeFile file("boo-debug.keystore")
-            storePassword "booandroid"
-            keyAlias "boo"
-            keyPassword "booandroid"
-        }
         release {
             def ksPath = System.getenv("RELEASE_KEYSTORE_PATH")
-            if (ksPath) {
+            def ksPass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+            def kAlias = System.getenv("RELEASE_KEY_ALIAS")
+            def kPass = System.getenv("RELEASE_KEY_PASSWORD")
+            if (ksPath && ksPass && kAlias && kPass) {
                 storeFile file(ksPath)
-                storePassword System.getenv("RELEASE_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("RELEASE_KEY_ALIAS")
-                keyPassword System.getenv("RELEASE_KEY_PASSWORD")
+                storePassword ksPass
+                keyAlias kAlias
+                keyPassword kPass
             }
         }
     }
     buildTypes {
         debug {
-            signingConfig signingConfigs.debug
+            // Uses standard local Android SDK debug keystore (~/.android/debug.keystore)
         }
         release {
             minifyEnabled true
             shrinkResources true
             debuggable false
-            if (System.getenv("RELEASE_KEYSTORE_PATH")) {
+            def isReleaseTask = gradle.startParameter.taskNames.any {
+                it.toLowerCase().contains("release")
+            }
+            def ksPath = System.getenv("RELEASE_KEYSTORE_PATH")
+            def ksPass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+            def kAlias = System.getenv("RELEASE_KEY_ALIAS")
+            def kPass = System.getenv("RELEASE_KEY_PASSWORD")
+            if (ksPath && ksPass && kAlias && kPass) {
                 signingConfig signingConfigs.release
+            } else if (isReleaseTask) {
+                throw new GradleException("Missing release signing credentials: RELEASE_KEYSTORE_PATH, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD must be set.")
             }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

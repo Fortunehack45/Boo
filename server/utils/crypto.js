@@ -4,22 +4,67 @@ const IS_PROD =
   process.env.NODE_ENV === 'production' ||
   Boolean(process.env.VERCEL && process.env.VERCEL_ENV === 'production');
 
-const DEV_TOKEN_SECRET = 'aegis-ng-dev-secret-change-in-production';
-const DEV_KYC_PEPPER = 'aegis-ng-kyc-pepper-change-in-production';
-const DEV_DM_KEY = 'boo-ng-dm-encryption-key-2026-dev';
+const DEV_TOKEN_SECRET = 'boo-dev-only-token-secret-not-for-production-use';
+const DEV_KYC_PEPPER = 'boo-dev-only-kyc-pepper-not-for-production-use';
+const DEV_DM_KEY = 'boo-dev-only-dm-key-not-for-production-use';
 
-const TOKEN_SECRET = process.env.BOO_TOKEN_SECRET || process.env.AEGIS_TOKEN_SECRET || DEV_TOKEN_SECRET;
-const KYC_PEPPER = process.env.BOO_KYC_PEPPER || process.env.AEGIS_KYC_PEPPER || DEV_KYC_PEPPER;
-const DEFAULT_DM_KEY = process.env.BOO_DM_KEY || process.env.AEGIS_DM_KEY || DEV_DM_KEY;
+const KNOWN_INSECURE_SENTINELS = new Set([
+  DEV_TOKEN_SECRET,
+  DEV_KYC_PEPPER,
+  DEV_DM_KEY,
+  'aegis-ng-dev-secret-change-in-production',
+  'aegis-ng-kyc-pepper-change-in-production',
+  'boo-ng-dm-encryption-key-2026-dev',
+  'dev-only-insecure-token-secret-change-in-prod',
+]);
 
-// Warn loudly (or fail fast if STRICT_PROD_SECRETS=1) when dev defaults are used in production
-if (IS_PROD && (TOKEN_SECRET === DEV_TOKEN_SECRET || KYC_PEPPER === DEV_KYC_PEPPER || DEFAULT_DM_KEY === DEV_DM_KEY)) {
-  const msg = '[BOO SECURITY] Production deployment is missing BOO_TOKEN_SECRET / BOO_KYC_PEPPER / BOO_DM_KEY env vars.';
-  if (process.env.STRICT_PROD_SECRETS === '1') {
-    throw new Error(msg);
-  } else {
-    console.error(msg);
+function validateSecret(name, rawValue, devFallback) {
+  const val = String(rawValue || '').trim();
+  if (!val) {
+    if (IS_PROD) {
+      throw new Error(`[BOO SECURITY FATAL] Missing mandatory production secret: ${name}`);
+    }
+    return devFallback;
   }
+  if (IS_PROD && (KNOWN_INSECURE_SENTINELS.has(val) || val.length < 32)) {
+    throw new Error(
+      `[BOO SECURITY FATAL] Production secret ${name} is too weak or uses an insecure default (minimum 32 characters required).`
+    );
+  }
+  return val;
+}
+
+const TOKEN_SECRET = validateSecret(
+  'BOO_TOKEN_SECRET',
+  process.env.BOO_TOKEN_SECRET || process.env.AEGIS_TOKEN_SECRET,
+  DEV_TOKEN_SECRET
+);
+const KYC_PEPPER = validateSecret(
+  'BOO_KYC_PEPPER',
+  process.env.BOO_KYC_PEPPER || process.env.AEGIS_KYC_PEPPER,
+  DEV_KYC_PEPPER
+);
+const DEFAULT_DM_KEY = validateSecret(
+  'BOO_DM_KEY',
+  process.env.BOO_DM_KEY || process.env.AEGIS_DM_KEY,
+  DEV_DM_KEY
+);
+
+function getConfiguredDmKeyring() {
+  const primary = String(process.env.BOO_DM_KEY || process.env.AEGIS_DM_KEY || DEFAULT_DM_KEY).trim();
+  const prevRaw = String(process.env.BOO_DM_KEY_PREVIOUS || process.env.BOO_DM_KEYS || '').trim();
+  const prevKeys = prevRaw
+    ? prevRaw.split(',').map((k) => k.trim()).filter(Boolean)
+    : [];
+  const all = Array.from(new Set([primary, ...prevKeys]));
+  if (!IS_PROD) {
+    all.push(DEV_DM_KEY);
+  }
+  return { primary, all: Array.from(new Set(all)) };
+}
+
+export function getProtectedMediaKey(purpose = 'boo-protected-media-v1') {
+  return crypto.createHmac('sha256', TOKEN_SECRET).update(String(purpose)).digest();
 }
 
 export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60; // 15 minutes
@@ -144,30 +189,74 @@ function deriveAesKey(secret) {
   return crypto.createHash('sha256').update(String(secret)).digest();
 }
 
-export function encryptMessage(plaintext, keySecret = DEFAULT_DM_KEY) {
-  const text = String(plaintext ?? '');
-  if (!text) return '';
-  if (text.startsWith('enc:v1:')) return text;
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', deriveAesKey(keySecret), iv);
-  const encrypted = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return `enc:v1:${iv.toString('base64url')}:${tag.toString('base64url')}:${encrypted.toString('base64url')}`;
+function keyFingerprint(secret) {
+  return crypto.createHash('sha256').update(String(secret)).digest('hex').slice(0, 8);
 }
 
-export function decryptMessage(payload, keySecret = DEFAULT_DM_KEY) {
+export function encryptMessage(plaintext, keySecret = null) {
+  const text = String(plaintext ?? '');
+  if (!text) return '';
+  if (text.startsWith('enc:v1:') || text.startsWith('enc:v2:')) return text;
+  const activeKey = keySecret ? String(keySecret) : getConfiguredDmKeyring().primary;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', deriveAesKey(activeKey), iv);
+  const encrypted = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  const kid = keyFingerprint(activeKey);
+  return `enc:v2:${kid}:${iv.toString('base64url')}:${tag.toString('base64url')}:${encrypted.toString('base64url')}`;
+}
+
+function tryDecryptParts(ivB64, tagB64, dataB64, candidateKey) {
+  const iv = Buffer.from(ivB64, 'base64url');
+  const tag = Buffer.from(tagB64, 'base64url');
+  const data = Buffer.from(dataB64, 'base64url');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', deriveAesKey(candidateKey), iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+}
+
+export function decryptMessage(payload, keySecret = null) {
   const raw = String(payload ?? '');
-  if (!raw || !raw.startsWith('enc:v1:')) return raw;
+  if (!raw || (!raw.startsWith('enc:v1:') && !raw.startsWith('enc:v2:'))) return raw;
   const parts = raw.split(':');
-  if (parts.length !== 5) return '[Encrypted message]';
-  try {
-    const iv = Buffer.from(parts[2], 'base64url');
-    const tag = Buffer.from(parts[3], 'base64url');
-    const data = Buffer.from(parts[4], 'base64url');
-    const decipher = crypto.createDecipheriv('aes-256-gcm', deriveAesKey(keySecret), iv);
-    decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
-  } catch {
+  const candidates = keySecret ? [String(keySecret)] : getConfiguredDmKeyring().all;
+
+  if (raw.startsWith('enc:v2:')) {
+    if (parts.length !== 6) return '[Encrypted message]';
+    const [, , kid, ivB64, tagB64, dataB64] = parts;
+    const ordered = [
+      ...candidates.filter((k) => keyFingerprint(k) === kid),
+      ...candidates.filter((k) => keyFingerprint(k) !== kid),
+    ];
+    for (const k of ordered) {
+      try {
+        return tryDecryptParts(ivB64, tagB64, dataB64, k);
+      } catch {
+        // try next key in keyring
+      }
+    }
     return '[Unable to decrypt — invalid key]';
   }
+
+  // Legacy enc:v1:<iv>:<tag>:<data>
+  if (parts.length !== 5) return '[Encrypted message]';
+  const [, , ivB64, tagB64, dataB64] = parts;
+  for (const k of candidates) {
+    try {
+      return tryDecryptParts(ivB64, tagB64, dataB64, k);
+    } catch {
+      // try next key in keyring
+    }
+  }
+  return '[Unable to decrypt — invalid key]';
+}
+
+export function rotateEncryptedMessage(payload, { oldKey = null, newKey = null } = {}) {
+  const raw = String(payload ?? '');
+  if (!raw || (!raw.startsWith('enc:v1:') && !raw.startsWith('enc:v2:'))) return raw;
+  const plain = decryptMessage(raw, oldKey);
+  if (plain === '[Unable to decrypt — invalid key]' || plain === '[Encrypted message]') {
+    throw new Error('Cannot rotate message: decryption failed with available keys.');
+  }
+  return encryptMessage(plain, newKey);
 }

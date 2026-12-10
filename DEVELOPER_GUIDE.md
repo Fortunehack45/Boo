@@ -487,3 +487,30 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 - **What:** Fixed Capacitor plugin `.then()` Proxy hangs on startup, added self-healing `BooSecureStorage` Keystore recovery, and deduplicated concurrent token refreshes across account switches.
 - **Why:** Switching accounts on Android previously caused random re-login prompts or startup hangs due to Capacitor Promise/Proxy behavior and race conditions on refresh token rotation.
 - **How:** Updated `client/src/api.ts` and `client/android/app/src/main/java/ng/boo/app/BooSecureStorage.java`.
+
+---
+
+## Security Remediation, Performance Engine & Rust FYP Integration (2026-12-10)
+
+### 1. Mandatory Production Environment Variables
+In production (`NODE_ENV=production` or Vercel production), the API server fails fast at startup if any of the following are missing, under 32 characters, or set to placeholder values:
+- `BOO_TOKEN_SECRET`: 32+ char high-entropy secret for JWT & refresh-token HMAC signing.
+- `BOO_KYC_PEPPER`: 32+ char secret for privacy-minimized KYC document hashing.
+- `BOO_DM_KEY`: 32+ char primary secret for AES-256-GCM DM encryption (`enc:v2:<kid>:...`).
+- `BOO_DM_KEY_PREVIOUS` / `BOO_DM_KEYS` *(optional, rotation)*: Previous DM key(s) retained for zero-downtime decryption of historical `enc:v1:` and rotated `enc:v2:` messages.
+- `ADMIN_EMAILS` *(optional)*: Explicit env-only allowlist (hardcoded email fallbacks in source code were permanently removed; admin privileges require DB `role = 'admin'`).
+
+### 2. Optional Scale Infrastructure Env Vars
+- `REDIS_URL` / `VALKEY_URL`: Enables distributed cache (`server/services/cacheService.js`) and atomic distributed rate limiting (`server/middleware/rateLimit.js`) across horizontal workers; falls back automatically to bounded in-memory LRU/TTL when unset.
+- `R2_ACCOUNT_ID` / `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PUBLIC_URL`: Enables direct-to-object-storage AWS SigV4 presigned uploads via `POST /api/media/presign`; falls back gracefully to inline upload when unset.
+- `ENABLE_EMBEDDED_WORKER=false`: Set on `boo-api` in `render.yaml` when running `node server/worker.js` as a dedicated Render background worker.
+- `BOO_RUST_FYP_ENABLED=true` *(default `true`)*: Controls the in-process Rust FYP ranking engine (`boo-engine/bindings/fyp-node` -> `server/native/fyp-wasm/boo_fyp_node.js`). Disabling falls back transparently to identical JavaScript ranking in `server/services/algorithm.js`.
+
+### 3. Android Release Signing (CI Only)
+- Committed debug keystores (`boo-debug.keystore`) and hardcoded keystore passwords were removed.
+- Production `assembleRelease` builds require GitHub Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` and fail immediately if any secret is missing.
+
+### 4. Database Compatibility
+- New FYP tables (`post_telemetry_events`, `user_interest_profiles`, `post_performance_stats`, `user_feed_feedback`, `user_muted_creators`) and covering feed/engagement indexes are appended idempotently via `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS` in `server/db/schema.sql` and registered in `BOO_TABLES` in `server/db/adapter.js`.
+- `db.transaction()` in `server/db/adapter.js` provides atomic SQLite (mutex-serialized `BEGIN IMMEDIATE`) and PostgreSQL (`BEGIN`/`COMMIT`/`ROLLBACK`) transactions for refresh-token rotation and all wallet/subscription/escrow mutations.
+

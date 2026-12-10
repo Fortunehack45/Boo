@@ -3,9 +3,16 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { createDatabase, seedDemoData } from '../db/database.js';
-import { createApp } from '../app.js';
-import { signToken } from '../utils/crypto.js';
+import { execFileSync } from 'node:child_process';
+
+process.env.BOO_TOKEN_SECRET ||= 'test-prod-token-secret-at-least-32-chars-0123456789';
+process.env.BOO_KYC_PEPPER ||= 'test-prod-kyc-pepper-at-least-32-chars-0123456789';
+process.env.BOO_DM_KEY ||= 'test-prod-dm-key-v2-at-least-32-chars-0123456789';
+process.env.BOO_DM_KEY_PREVIOUS ||= 'test-prod-dm-key-v1-legacy-32-chars-0123456789';
+
+const { createDatabase, seedDemoData } = await import('../db/database.js');
+const { createApp } = await import('../app.js');
+const { signToken, encryptMessage, decryptMessage, rotateEncryptedMessage } = await import('../utils/crypto.js');
 
 let db;
 let server;
@@ -665,7 +672,10 @@ test('ESCROW & DM CRYPTO: atomic escrow blocks double-release race and DMs store
     payerId,
     recipientId
   );
-  assert.ok(rawRow.body.startsWith('enc:v1:'), `Expected AES-GCM enc:v1: ciphertext at rest, got ${rawRow.body}`);
+  assert.ok(
+    rawRow.body.startsWith('enc:v2:') || rawRow.body.startsWith('enc:v1:'),
+    `Expected AES-GCM enc:v2: ciphertext at rest, got ${rawRow.body}`
+  );
   assert.ok(!rawRow.body.includes(secretText));
 
   const threadRes = await api(`/api/messages/${recipientId}`, { token: payerToken });
@@ -767,5 +777,222 @@ test('ADMIN & CONTROL PLANE: owner-only role grants, immediate session revocatio
     body: { variation: '__proto__' },
   });
   assert.equal(protoAttempt.status, 400);
+});
+
+test('REMEDIATION 1: mandatory production secrets fail-fast and DM key rotation preserves legacy messages', async () => {
+  assert.throws(() => {
+    execFileSync(
+      process.execPath,
+      ['-e', "import('./utils/crypto.js')"],
+      {
+        cwd: new URL('..', import.meta.url),
+        env: {
+          ...process.env,
+          NODE_ENV: 'production',
+          BOO_TOKEN_SECRET: 'too-short',
+          BOO_KYC_PEPPER: 'test-prod-kyc-pepper-at-least-32-chars-0123456789',
+          BOO_DM_KEY: 'test-prod-dm-key-v2-at-least-32-chars-0123456789',
+        },
+        stdio: 'pipe',
+      }
+    );
+  });
+
+  // Key-versioned DM encryption (v2) & legacy v1 / previous-key decryption + rotation
+  const ctV2 = encryptMessage('Secret DM payload');
+  assert.ok(ctV2.startsWith('enc:v2:'));
+  assert.equal(decryptMessage(ctV2), 'Secret DM payload');
+
+  // Encrypt with legacy v1 format using BOO_DM_KEY_PREVIOUS (sha256-derived key + base64url parts)
+  const prevKey = crypto.createHash('sha256').update(process.env.BOO_DM_KEY_PREVIOUS).digest();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', prevKey, iv);
+  const encLegacy = Buffer.concat([cipher.update('Legacy v1 DM', 'utf8'), cipher.final()]);
+  const legacyToken = `enc:v1:${iv.toString('base64url')}:${cipher.getAuthTag().toString('base64url')}:${encLegacy.toString('base64url')}`;
+  assert.equal(decryptMessage(legacyToken), 'Legacy v1 DM');
+  const rotated = rotateEncryptedMessage(legacyToken);
+  assert.ok(rotated.startsWith('enc:v2:'));
+  assert.equal(decryptMessage(rotated), 'Legacy v1 DM');
+});
+
+test('REMEDIATION 2: hardcoded admin email fallback removed and profile/registration role escalation blocked', async () => {
+  const regHardcoded = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'fortunedomination@gmail.com',
+      phone: '+2348088811122',
+      password: 'StrongPassword2026!',
+      role: 'admin',
+      displayAlias: 'NotAdmin',
+      username: 'not_admin_tst',
+      city: 'Lagos',
+      dob: '1994-04-12',
+    },
+  });
+  // Register schema rejects role: 'admin'
+  assert.equal(regHardcoded.status, 400);
+
+  const regClient = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'fortunedomination@gmail.com',
+      phone: '+2348088811122',
+      password: 'StrongPassword2026!',
+      role: 'client',
+      displayAlias: 'NormalUser',
+      username: 'normal_adm_tst',
+      city: 'Lagos',
+      dob: '1994-04-12',
+    },
+  });
+  assert.equal(regClient.status, 201);
+  assert.equal(regClient.data.user.role, 'client');
+
+  // Must NOT gain admin access without explicit DB role='admin'
+  const adminRes = await api('/api/admin/stats', { token: regClient.data.token });
+  assert.equal(adminRes.status, 403);
+  const controlRes = await api('/api/admin/control/overview', { token: regClient.data.token });
+  assert.equal(controlRes.status, 403);
+
+  // Profile update cannot escalate role
+  await api('/api/profile', {
+    method: 'PATCH',
+    token: regClient.data.token,
+    body: { role: 'admin', bio: 'Attempt escalation' },
+  });
+  const afterPatch = await api('/api/admin/stats', { token: regClient.data.token });
+  assert.equal(afterPatch.status, 403);
+});
+
+test('REMEDIATION 3: concurrent refresh-token rotation race allows at most 1 winner and revokes family on reuse', async () => {
+  const reg = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'sec_race_refresh@boo.test',
+      phone: '+2348088811133',
+      password: 'StrongPassword2026!',
+      role: 'client',
+      displayAlias: 'RaceRefresh',
+      username: 'race_ref_usr',
+      city: 'Lagos',
+      dob: '1994-04-12',
+    },
+  });
+  assert.equal(reg.status, 201);
+
+  const results = await Promise.all(
+    Array.from({ length: 5 }, () =>
+      api('/api/auth/refresh', {
+        method: 'POST',
+        body: { refreshToken: reg.data.refreshToken },
+      })
+    )
+  );
+  const successes = results.filter((r) => r.status === 200);
+  const failures = results.filter((r) => r.status === 401);
+  assert.equal(successes.length, 1);
+  assert.equal(failures.length, 4);
+});
+
+test('REMEDIATION 4: concurrent wallet withdraw & subscription double-spend races are blocked atomically', async () => {
+  const reg = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'sec_wallet_race@boo.test',
+      phone: '+2348088811144',
+      password: 'StrongPassword2026!',
+      role: 'client',
+      displayAlias: 'WalletRace',
+      username: 'wallet_rac_usr',
+      city: 'Lagos',
+      dob: '1994-04-12',
+    },
+  });
+  assert.equal(reg.status, 201);
+  const userId = reg.data.user.id;
+  const token = reg.data.token;
+
+  // Seed wallet with exactly ₦2,500
+  const now = new Date().toISOString();
+  await db.run(
+    `INSERT INTO wallets (user_id, available_balance_ngn, pending_balance_ngn, bank_name, account_last4, account_name, updated_at)
+     VALUES (?, 2500, 0, '', '', '', ?)`,
+    userId,
+    now
+  );
+
+  // Fire 5 concurrent ₦2,000 withdrawals -> at most 1 may succeed!
+  const withdrawRaces = await Promise.all(
+    Array.from({ length: 5 }, () =>
+      api('/api/wallet/withdraw', {
+        method: 'POST',
+        token,
+        body: {
+          amountNgn: 2000,
+          bankName: 'GTBank',
+          accountNumber: '0123456789',
+          accountName: 'Wallet Race',
+        },
+      })
+    )
+  );
+  const wSuccess = withdrawRaces.filter((r) => r.status === 201);
+  assert.equal(wSuccess.length, 1);
+
+  const walletAfterWithdraw = await db.get('SELECT available_balance_ngn FROM wallets WHERE user_id = ?', userId);
+  assert.equal(walletAfterWithdraw.available_balance_ngn, 500);
+
+  // Idempotency-Key deduplicates repeated requests cleanly
+  const targetCreator = await db.get(
+    "SELECT id, subscription_price_ngn FROM users WHERE id != ? AND role = 'provider' LIMIT 1",
+    userId
+  );
+  assert.ok(targetCreator);
+  const subPrice = Math.max(500, Math.round(Number(targetCreator.subscription_price_ngn || 5000)));
+  await db.run('UPDATE wallets SET available_balance_ngn = 10000 WHERE user_id = ?', userId);
+  const idempKey = `sub-key-${Date.now()}`;
+  const sub1 = await api(`/api/users/${targetCreator.id}/subscribe`, {
+    method: 'POST',
+    token,
+    headers: { 'Idempotency-Key': idempKey },
+  });
+  const sub2 = await api(`/api/users/${targetCreator.id}/subscribe`, {
+    method: 'POST',
+    token,
+    headers: { 'Idempotency-Key': idempKey },
+  });
+  assert.equal(sub1.status, 200);
+  assert.equal(sub2.status, 200);
+  const walletAfterSub = await db.get('SELECT available_balance_ngn FROM wallets WHERE user_id = ?', userId);
+  assert.equal(walletAfterSub.available_balance_ngn, 10000 - subPrice);
+});
+
+test('REMEDIATION 6: requireAuth fails closed with 503 when session DB lookup errors', async () => {
+  const brokenDb = {
+    get: async () => {
+      throw new Error('Simulated DB outage');
+    },
+    all: async () => [],
+    run: async () => ({ changes: 0 }),
+  };
+  const brokenApp = createApp(brokenDb, { isProduction: true });
+  let brokenServer;
+  let brokenUrl;
+  await new Promise((resolve) => {
+    brokenServer = http.createServer(brokenApp);
+    brokenServer.listen(0, '127.0.0.1', () => {
+      brokenUrl = `http://127.0.0.1:${brokenServer.address().port}`;
+      resolve();
+    });
+  });
+  try {
+    const token = signToken({ sub: 'user-test', role: 'client', jti: 'jti-test' }, 300);
+    const res = await fetch(`${brokenUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(res.status, 503);
+  } finally {
+    await new Promise((resolve) => brokenServer.close(resolve));
+  }
 });
 

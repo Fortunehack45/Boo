@@ -11,11 +11,11 @@ export function createAuthMiddleware(db) {
       return res.status(401).json({ error: 'Authentication required' });
     }
     const payload = verifyToken(token);
-    if (!payload?.sub) {
+    if (!payload?.sub || typeof payload.exp !== 'number') {
       return res.status(401).json({ error: 'Invalid or expired session token' });
     }
 
-    // If the token is bound to a server-side session (`sid`), verify the session is still active
+    // Fail-closed: if the token is bound to a server-side session (`sid`), verify it is active
     if (payload.sid) {
       try {
         const sess = await db.get(
@@ -46,22 +46,29 @@ export function createAuthMiddleware(db) {
         if (sessionInvalid) {
           return res.status(401).json({ error: 'Session has been revoked or expired. Please sign in again.' });
         }
-      } catch {
-        // Fallback if table not yet initialized in an older unit test harness
+      } catch (err) {
+        console.error('[Boo Auth Error] Session verification failed closed:', err?.message || err);
+        return res.status(503).json({ error: 'Session verification unavailable. Please retry.' });
       }
     }
 
-    const user = await db.get(`
-      SELECT
-        id, email, phone, role, sex, display_alias, username, username_change_count,
-        city, precise_location, bio, avatar_url, banner_url, show_location_on_posts,
-        show_subscriptions_public, show_subscribers_public, show_subscribing_public,
-        subscription_price_ngn, dob, kyc_status, safety_pins_configured,
-        is_organization, org_verified, org_name, org_registration_number, org_status, verified_at,
-        allow_tags, message_privacy, interests, is_ai_agent,
-        created_at
-      FROM users WHERE id = ?
-    `, payload.sub);
+    let user;
+    try {
+      user = await db.get(`
+        SELECT
+          id, email, phone, role, sex, display_alias, username, username_change_count,
+          city, precise_location, bio, avatar_url, banner_url, show_location_on_posts,
+          show_subscriptions_public, show_subscribers_public, show_subscribing_public,
+          subscription_price_ngn, dob, kyc_status, safety_pins_configured,
+          is_organization, org_verified, org_name, org_registration_number, org_status, verified_at,
+          allow_tags, message_privacy, interests, is_ai_agent,
+          created_at
+        FROM users WHERE id = ?
+      `, payload.sub);
+    } catch (err) {
+      console.error('[Boo Auth Error] User lookup failed closed:', err?.message || err);
+      return res.status(503).json({ error: 'Authentication service unavailable. Please retry.' });
+    }
     if (!user) {
       return res.status(401).json({ error: 'User account not found' });
     }

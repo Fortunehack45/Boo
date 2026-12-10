@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { BarChart2, Bookmark, Edit3, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Pin, Repeat2, Share2, Trash2, Users, Video, X } from 'lucide-react';
+import { memo, useEffect, useRef, useState } from 'react';
+import { BarChart2, Bookmark, Edit3, EyeOff, Flag, Heart, Image as ImageIcon, Loader2, Lock, MapPin, MessageCircle, MoreVertical, Pin, Repeat2, Share2, Sparkles, ThumbsDown, Trash2, Users, Video, VolumeX, X } from 'lucide-react';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
-import { apiRequest, formatCompactNumber, formatRelativeTime, getSavedAccounts, type FeedPost, type PostMediaItem } from '../api';
+import { apiRequest, formatCompactNumber, formatRelativeTime, getSavedAccounts, queueFypEvent, sendFypFeedback, toggleMuteCreator, type FeedPost, type PostMediaItem } from '../api';
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo, type MediaAudit } from '../utils/mediaAuthenticity';
 import { Avatar } from './Avatar';
 import { CollabAvatarStack, type CollabAvatarUser } from './CollabAvatarStack';
@@ -52,7 +52,7 @@ interface PostCardProps {
   onOpenAnalytics?: (postId: string) => void;
 }
 
-export function PostCard({
+export const PostCard = memo(function PostCard({
   post,
   currentUserId,
   onOpenProfile,
@@ -76,6 +76,7 @@ export function PostCard({
   onOpenAnalytics,
 }: PostCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [hiddenByFeedback, setHiddenByFeedback] = useState(false);
   const [collabSheetOpen, setCollabSheetOpen] = useState(false);
   const [repostMenuOpen, setRepostMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -201,6 +202,47 @@ export function PostCard({
     };
   }, [targetId, currentUserId, display.author_id]);
 
+  // Batched FYP dwell-time & impression telemetry (distinguishes background tabs & fast scroll-bys)
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el || !targetId || !currentUserId || typeof IntersectionObserver === 'undefined') return;
+    let visibleSince: number | null = null;
+    let impressionSent = false;
+
+    const flushDwell = () => {
+      if (visibleSince === null) return;
+      const dwellMs = Math.max(0, Date.now() - visibleSince);
+      visibleSince = null;
+      queueFypEvent({
+        postId: targetId,
+        eventType: dwellMs < 600 ? 'impression' : 'dwell',
+        dwellMs,
+        isBackground: typeof document !== 'undefined' ? document.hidden : false,
+      });
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry?.isIntersecting && !(typeof document !== 'undefined' && document.hidden)) {
+          if (visibleSince === null) visibleSince = Date.now();
+          if (!impressionSent) {
+            impressionSent = true;
+            queueFypEvent({ postId: targetId, eventType: 'impression', dwellMs: 0 });
+          }
+        } else {
+          flushDwell();
+        }
+      },
+      { threshold: 0.5 }
+    );
+    observer.observe(el);
+    return () => {
+      flushDwell();
+      observer.disconnect();
+    };
+  }, [targetId, currentUserId]);
+
   const [expandedBody, setExpandedBody] = useState(false);
   const canShowFeedLinkPreview =
     !editing &&
@@ -234,6 +276,10 @@ export function PostCard({
     mediaSummaryParts.push(
       `${display.locked_media_summary.videos} ${display.locked_media_summary.videos === 1 ? 'video' : 'videos'}`
     );
+  }
+
+  if (hiddenByFeedback) {
+    return null;
   }
 
   return (
@@ -603,6 +649,120 @@ export function PostCard({
                           <Trash2 size={14} />
                           <span>{confirmDelete ? 'Tap again to delete' : 'Delete post'}</span>
                         </button>
+                      )}
+                      {currentUserId && display.author_id !== currentUserId && (
+                        <>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              void sendFypFeedback(targetId, 'more_like_this').catch(() => {});
+                              onToast?.('Got it — we will show more posts like this.');
+                            }}
+                            style={{
+                              width: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '10px 12px',
+                              border: 'none',
+                              borderBottom: '1px solid var(--border-hairline)',
+                              background: 'transparent',
+                              color: 'var(--ink-primary)',
+                              fontSize: 13,
+                              fontWeight: 500,
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                            }}
+                          >
+                            <Sparkles size={14} />
+                            <span>Show more like this</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              void sendFypFeedback(targetId, 'less_like_this').catch(() => {});
+                              onToast?.('Got it — we will show fewer posts like this.');
+                            }}
+                            style={{
+                              width: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '10px 12px',
+                              border: 'none',
+                              borderBottom: '1px solid var(--border-hairline)',
+                              background: 'transparent',
+                              color: 'var(--ink-primary)',
+                              fontSize: 13,
+                              fontWeight: 500,
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                            }}
+                          >
+                            <ThumbsDown size={14} />
+                            <span>Show less like this</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              setHiddenByFeedback(true);
+                              void sendFypFeedback(targetId, 'not_interested').catch(() => {});
+                              onToast?.('Marked as not interested.');
+                            }}
+                            style={{
+                              width: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '10px 12px',
+                              border: 'none',
+                              borderBottom: '1px solid var(--border-hairline)',
+                              background: 'transparent',
+                              color: 'var(--ink-primary)',
+                              fontSize: 13,
+                              fontWeight: 500,
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                            }}
+                          >
+                            <EyeOff size={14} />
+                            <span>Not interested</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              setHiddenByFeedback(true);
+                              void toggleMuteCreator(display.author_id).catch(() => {});
+                              onToast?.(`Muted @${display.author_username}`);
+                            }}
+                            style={{
+                              width: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '10px 12px',
+                              border: 'none',
+                              borderBottom: '1px solid var(--border-hairline)',
+                              background: 'transparent',
+                              color: 'var(--ink-primary)',
+                              fontSize: 13,
+                              fontWeight: 500,
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                            }}
+                          >
+                            <VolumeX size={14} />
+                            <span>Mute @{display.author_username}</span>
+                          </button>
+                        </>
                       )}
                       {canReport && (
                         <>
@@ -1410,4 +1570,4 @@ export function PostCard({
       })()}
     </article>
   );
-}
+});

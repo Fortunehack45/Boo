@@ -47,7 +47,9 @@ const BOO_TABLES = [
   'post_hashtags',
   'post_likes',
   'post_notification_prefs',
+  'post_performance_stats',
   'post_tags',
+  'post_telemetry_events',
   'post_views',
   'posts',
   'security_events',
@@ -57,6 +59,9 @@ const BOO_TABLES = [
   'ui_screen_revisions',
   'ui_screens',
   'user_blocks',
+  'user_feed_feedback',
+  'user_interest_profiles',
+  'user_muted_creators',
   'user_reports',
   'user_segments',
   'user_sessions',
@@ -155,6 +160,43 @@ export function createPostgresAdapter(connectionString) {
     async exec(sql) {
       await pool.query(qualifyBooSchema(sql));
     },
+    async transaction(fn) {
+      const client = await pool.connect();
+      const tx = {
+        dialect: 'postgres',
+        pool,
+        async get(sql, ...params) {
+          const res = await client.query(toPgPlaceholders(qualifyBooSchema(sql)), params);
+          return res.rows[0];
+        },
+        async all(sql, ...params) {
+          const res = await client.query(toPgPlaceholders(qualifyBooSchema(sql)), params);
+          return res.rows;
+        },
+        async run(sql, ...params) {
+          const res = await client.query(toPgPlaceholders(qualifyBooSchema(sql)), params);
+          return { changes: res.rowCount ?? 0 };
+        },
+        async exec(sql) {
+          await client.query(qualifyBooSchema(sql));
+        },
+      };
+      try {
+        await client.query('BEGIN');
+        const result = await fn(tx);
+        await client.query('COMMIT');
+        return result;
+      } catch (err) {
+        try {
+          await client.query('ROLLBACK');
+        } catch {
+          // ignore rollback error
+        }
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
     async close() {
       await pool.end();
     },
@@ -162,7 +204,8 @@ export function createPostgresAdapter(connectionString) {
 }
 
 export function wrapSqlite(sqliteDb) {
-  return {
+  let txQueue = Promise.resolve();
+  const base = {
     dialect: 'sqlite',
     raw: sqliteDb,
     async get(sql, ...params) {
@@ -177,8 +220,34 @@ export function wrapSqlite(sqliteDb) {
     async exec(sql) {
       sqliteDb.exec(sql);
     },
+    async transaction(fn) {
+      let releaseNext;
+      const prev = txQueue;
+      txQueue = new Promise((resolve) => {
+        releaseNext = resolve;
+      });
+      await prev;
+      try {
+        sqliteDb.exec('BEGIN IMMEDIATE');
+        try {
+          const result = await fn(base);
+          sqliteDb.exec('COMMIT');
+          return result;
+        } catch (err) {
+          try {
+            sqliteDb.exec('ROLLBACK');
+          } catch {
+            // ignore rollback error
+          }
+          throw err;
+        }
+      } finally {
+        releaseNext();
+      }
+    },
     async close() {
       sqliteDb.close();
     },
   };
+  return base;
 }

@@ -17,7 +17,7 @@ import {
 } from '../services/controlPlane.js';
 
 function getAdminEmails() {
-  const configured = (process.env.ADMIN_EMAILS || 'fortunedomination@gmail.com,fortuneema7@gmail.com')
+  const configured = (process.env.ADMIN_EMAILS || '')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
@@ -25,9 +25,11 @@ function getAdminEmails() {
 }
 
 function isAdminUser(user) {
-  if (!user) return false;
-  const email = String(user.email || '').toLowerCase();
-  return user.role === 'admin' || getAdminEmails().has(email);
+  if (!user || user.role !== 'admin') return false;
+  const allowlist = getAdminEmails();
+  if (allowlist.size === 0) return true;
+  const email = String(user.email || '').trim().toLowerCase();
+  return Boolean(email && allowlist.has(email));
 }
 
 function createRequireAdmin(requireAuth, db) {

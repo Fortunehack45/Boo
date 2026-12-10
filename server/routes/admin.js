@@ -19,22 +19,20 @@ export function registerAdminRoutes(app, db, requireAuth, options = {}) {
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
   const adminEmails = new Set(envAdmins);
-  // Keep bootstrap owner emails only when ADMIN_EMAILS env var is not explicitly configured
-  if (adminEmails.size === 0) {
-    adminEmails.add('fortunedomination@gmail.com');
-    adminEmails.add('fortuneema7@gmail.com');
-  }
 
   function isOwnerAdmin(user) {
-    const email = String(user?.email || '').trim().toLowerCase();
-    return Boolean(email && adminEmails.has(email));
+    if (!user || user.role !== 'admin') return false;
+    const email = String(user.email || '').trim().toLowerCase();
+    return Boolean(email && adminEmails.size > 0 && adminEmails.has(email));
   }
 
   function requireAdmin(req, res, next) {
     adminLimiter(req, res, () => {
       requireAuth(req, res, () => {
         const email = String(req.user?.email || '').trim().toLowerCase();
-        const isAllowed = req.user?.role === 'admin' || (email && adminEmails.has(email));
+        const hasAdminRole = req.user?.role === 'admin';
+        const allowlistOk = adminEmails.size === 0 || (email && adminEmails.has(email));
+        const isAllowed = hasAdminRole && allowlistOk;
         if (!isAllowed) {
           void logSecurityEvent(db, {
             eventType: 'ADMIN_ACCESS_DENIED',

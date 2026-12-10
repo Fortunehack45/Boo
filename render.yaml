@@ -21,5 +21,31 @@ services:
         generateValue: true
       - key: DATABASE_URL
         sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: ENABLE_EMBEDDED_WORKER
+        value: "false"
       - key: ADMIN_EMAILS
+        sync: false
+
+  - type: worker
+    name: boo-worker
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    buildCommand: npm --prefix server install --omit=dev
+    startCommand: node server/worker.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: BOO_TOKEN_SECRET
+        sync: false
+      - key: BOO_KYC_PEPPER
+        sync: false
+      - key: BOO_DM_KEY
         sync: false

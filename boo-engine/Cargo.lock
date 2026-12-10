@@ -64,6 +64,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "boo-fyp-node"
+version = "0.1.0"
+dependencies = [
+ "boo-core",
+ "boo-feed",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "boo-media"
 version = "0.1.0"
 dependencies = [

@@ -10,6 +10,22 @@ export default defineConfig({
     sourcemap: false,
     minify: true,
     target: 'es2020',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
+            return 'react-vendor';
+          }
+          if (id.includes('node_modules/lucide-react')) {
+            return 'lucide-icons';
+          }
+          if (id.includes('node_modules/@capacitor/')) {
+            return 'capacitor-vendor';
+          }
+          return undefined;
+        },
+      },
+    },
   },
   server: {
     host: '0.0.0.0',

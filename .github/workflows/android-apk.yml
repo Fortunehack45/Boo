@@ -102,22 +102,16 @@ jobs:
           PROD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           PROD_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/boo-release.jks"
-            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
-            echo "keystore_path=$RUNNER_TEMP/boo-release.jks" >> "$GITHUB_OUTPUT"
-            echo "ks_pass=$PROD_KS_PASS" >> "$GITHUB_OUTPUT"
-            echo "key_alias=$PROD_KEY_ALIAS" >> "$GITHUB_OUTPUT"
-            echo "key_pass=$PROD_KEY_PASS" >> "$GITHUB_OUTPUT"
-          else
-            # Use the committed deterministic keystore so every CI APK shares the same signing certificate
-            # and can update previously installed APKs without "package conflicts with an existing package".
-            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
-            echo "keystore_path=$GITHUB_WORKSPACE/client/android/app/boo-debug.keystore" >> "$GITHUB_OUTPUT"
-            echo "ks_pass=booandroid" >> "$GITHUB_OUTPUT"
-            echo "key_alias=boo" >> "$GITHUB_OUTPUT"
-            echo "key_pass=booandroid" >> "$GITHUB_OUTPUT"
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$PROD_KS_PASS" ] || [ -z "$PROD_KEY_ALIAS" ] || [ -z "$PROD_KEY_PASS" ]; then
+            echo "::error::Release APK build requires ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD GitHub Actions secrets."
+            exit 1
           fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/boo-release.jks"
+          echo "has_keystore=true" >> "$GITHUB_OUTPUT"
+          echo "keystore_path=$RUNNER_TEMP/boo-release.jks" >> "$GITHUB_OUTPUT"
+          echo "ks_pass=$PROD_KS_PASS" >> "$GITHUB_OUTPUT"
+          echo "key_alias=$PROD_KEY_ALIAS" >> "$GITHUB_OUTPUT"
+          echo "key_pass=$PROD_KEY_PASS" >> "$GITHUB_OUTPUT"
 
       - name: Build Hardened Release APK (R8 enabled, debuggable=false, signed)
         if: ${{ (github.event.inputs.build_type || 'release') == 'release' }}

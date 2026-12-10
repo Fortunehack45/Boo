@@ -633,11 +633,11 @@ test('Anti-scam two-sided escrow lifecycle (deliver, release, dispute, refund) &
 });
 
 test('Boo Control Plane: remote config, flags, kill switch, SDUI, schedules, ETag & RBAC', async () => {
-  // 1. Register admin account matching default ADMIN_EMAILS and a non-admin client
+  // 1. Register test account, explicitly promote role='admin' in DB, and log in
   const adminReg = await api('/api/auth/register', {
     method: 'POST',
     body: {
-      email: 'fortunedomination@gmail.com',
+      email: 'booadmin@aegisng.demo',
       phone: '+2348099990001',
       password: 'AdminPassword123!',
       role: 'client',
@@ -648,7 +648,13 @@ test('Boo Control Plane: remote config, flags, kill switch, SDUI, schedules, ETa
     },
   });
   assert.equal(adminReg.status, 201);
-  const adminToken = adminReg.data.token;
+  await db.run("UPDATE users SET role = 'admin' WHERE id = ?", adminReg.data.user.id);
+  const adminLogin = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'booadmin@aegisng.demo', password: 'AdminPassword123!' },
+  });
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token;
 
   const userLogin = await api('/api/auth/login', {
     method: 'POST',

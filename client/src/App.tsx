@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { PullToRefresh } from './components/PullToRefresh';
 import {
   AlertTriangle,
@@ -33,9 +33,7 @@ import {
   X,
 } from 'lucide-react';
 import { AffiliateBadge, VerifiedBadge } from './components/VerifiedBadge';
-import { CashtagMarketModal, type CashtagTarget } from './components/CashtagMarketModal';
-import { CreatorStudioPanel } from './components/CreatorStudioPanel';
-import { PostAnalyticsModal } from './components/PostAnalyticsModal';
+import type { CashtagTarget } from './components/CashtagMarketModal';
 import { compareSemver, useControlPlane } from './lib/controlPlane';
 import {
   ApiError,
@@ -74,25 +72,12 @@ import {
   type TrustedContact,
   type User,
 } from './api';
-import { AdminPanel } from './components/AdminPanel';
 import { AuthView } from './components/AuthView';
 import { Avatar } from './components/Avatar';
-import { BookmarksPanel } from './components/BookmarksPanel';
-import { BooBrowserSheet } from './components/BooBrowserSheet';
 import { BooLogo } from './components/BooLogo';
-import { CommunitiesDiscoverModal } from './components/CommunitiesDiscoverModal';
-import { CommunityDetailView } from './components/CommunityDetailView';
-import { ContactsPanel } from './components/ContactsPanel';
-import { DraftsPanel } from './components/DraftsPanel';
 import { Dropdown } from './components/Dropdown';
 import { HoldSosButton } from './components/HoldSosButton';
 import { HomeFeed } from './components/HomeFeed';
-import { OAuthAuthorizeView } from './components/OAuthAuthorizeView';
-import { ReelsView } from './components/ReelsView';
-import { KycPanel } from './components/KycPanel';
-import { LiveTrackView } from './components/LiveTrackView';
-import { MessagesPanel } from './components/MessagesPanel';
-import { NotificationsPanel } from './components/NotificationsPanel';
 import {
   NotificationBanner,
   clearAndroidNotificationSession,
@@ -101,16 +86,35 @@ import {
   playNotificationChime,
   syncAndroidNotificationSession,
 } from './components/NotificationBanner';
-import { PostDetailView } from './components/PostDetailView';
-import { ProfileComposeModal } from './components/ProfileComposeModal';
-import { ProfilePanel } from './components/ProfilePanel';
-import { ReportUserModal, type ReportTarget } from './components/ReportUserModal';
-import { SearchPanel } from './components/SearchPanel';
-import { SettingsPanel } from './components/SettingsPanel';
-import { SharePostModal } from './components/SharePostModal';
-import { SubscribeModal, type SubscribeTarget } from './components/SubscribeModal';
-import { WalletPanel } from './components/WalletPanel';
+import type { ReportTarget } from './components/ReportUserModal';
+import type { SubscribeTarget } from './components/SubscribeModal';
 import { WelcomeSplash } from './components/WelcomeSplash';
+
+const AdminPanel = lazy(() => import('./components/AdminPanel').then((m) => ({ default: m.AdminPanel })));
+const BookmarksPanel = lazy(() => import('./components/BookmarksPanel').then((m) => ({ default: m.BookmarksPanel })));
+const BooBrowserSheet = lazy(() => import('./components/BooBrowserSheet').then((m) => ({ default: m.BooBrowserSheet })));
+const CashtagMarketModal = lazy(() => import('./components/CashtagMarketModal').then((m) => ({ default: m.CashtagMarketModal })));
+const CommunitiesDiscoverModal = lazy(() => import('./components/CommunitiesDiscoverModal').then((m) => ({ default: m.CommunitiesDiscoverModal })));
+const CommunityDetailView = lazy(() => import('./components/CommunityDetailView').then((m) => ({ default: m.CommunityDetailView })));
+const ContactsPanel = lazy(() => import('./components/ContactsPanel').then((m) => ({ default: m.ContactsPanel })));
+const CreatorStudioPanel = lazy(() => import('./components/CreatorStudioPanel').then((m) => ({ default: m.CreatorStudioPanel })));
+const DraftsPanel = lazy(() => import('./components/DraftsPanel').then((m) => ({ default: m.DraftsPanel })));
+const KycPanel = lazy(() => import('./components/KycPanel').then((m) => ({ default: m.KycPanel })));
+const LiveTrackView = lazy(() => import('./components/LiveTrackView').then((m) => ({ default: m.LiveTrackView })));
+const MessagesPanel = lazy(() => import('./components/MessagesPanel').then((m) => ({ default: m.MessagesPanel })));
+const NotificationsPanel = lazy(() => import('./components/NotificationsPanel').then((m) => ({ default: m.NotificationsPanel })));
+const OAuthAuthorizeView = lazy(() => import('./components/OAuthAuthorizeView').then((m) => ({ default: m.OAuthAuthorizeView })));
+const PostAnalyticsModal = lazy(() => import('./components/PostAnalyticsModal').then((m) => ({ default: m.PostAnalyticsModal })));
+const PostDetailView = lazy(() => import('./components/PostDetailView').then((m) => ({ default: m.PostDetailView })));
+const ProfileComposeModal = lazy(() => import('./components/ProfileComposeModal').then((m) => ({ default: m.ProfileComposeModal })));
+const ProfilePanel = lazy(() => import('./components/ProfilePanel').then((m) => ({ default: m.ProfilePanel })));
+const ReelsView = lazy(() => import('./components/ReelsView').then((m) => ({ default: m.ReelsView })));
+const ReportUserModal = lazy(() => import('./components/ReportUserModal').then((m) => ({ default: m.ReportUserModal })));
+const SearchPanel = lazy(() => import('./components/SearchPanel').then((m) => ({ default: m.SearchPanel })));
+const SettingsPanel = lazy(() => import('./components/SettingsPanel').then((m) => ({ default: m.SettingsPanel })));
+const SharePostModal = lazy(() => import('./components/SharePostModal').then((m) => ({ default: m.SharePostModal })));
+const SubscribeModal = lazy(() => import('./components/SubscribeModal').then((m) => ({ default: m.SubscribeModal })));
+const WalletPanel = lazy(() => import('./components/WalletPanel').then((m) => ({ default: m.WalletPanel })));
 
 type MainTab = 'home' | 'reels' | 'search' | 'notifications' | 'messages' | 'profile' | 'bookmarks' | 'drafts' | 'creator-studio' | 'safety' | 'wallet' | 'settings' | 'admin';
 type SafetySubTab = 'hub' | 'appointments' | 'contacts' | 'kyc';
@@ -1091,13 +1095,15 @@ export default function App() {
 
   if (trackToken) {
     return (
-      <LiveTrackView
-        shareToken={trackToken}
-        onBack={() => {
-          setTrackToken(null);
-          window.history.replaceState({}, '', '/');
-        }}
-      />
+      <Suspense fallback={null}>
+        <LiveTrackView
+          shareToken={trackToken}
+          onBack={() => {
+            setTrackToken(null);
+            window.history.replaceState({}, '', '/');
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -1202,13 +1208,15 @@ export default function App() {
     }
     if (isOAuthAuthorize && !oauthForceLogin) {
       return (
-        <OAuthAuthorizeView
-          user={user}
-          onRequireLogin={() => {
-            setAuthScreen('login');
-            setOauthForceLogin(true);
-          }}
-        />
+        <Suspense fallback={null}>
+          <OAuthAuthorizeView
+            user={user}
+            onRequireLogin={() => {
+              setAuthScreen('login');
+              setOauthForceLogin(true);
+            }}
+          />
+        </Suspense>
       );
     }
 
@@ -1235,13 +1243,15 @@ export default function App() {
 
   if (isOAuthAuthorize) {
     return (
-      <OAuthAuthorizeView
-        user={user}
-        onRequireLogin={() => {
-          setAuthScreen('login');
-          setOauthForceLogin(true);
-        }}
-      />
+      <Suspense fallback={null}>
+        <OAuthAuthorizeView
+          user={user}
+          onRequireLogin={() => {
+            setAuthScreen('login');
+            setOauthForceLogin(true);
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -1599,6 +1609,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      <Suspense fallback={null}>
       {controlConfig.app.announcementVisible && controlConfig.app.announcementText && (
         <div
           style={{
@@ -3167,6 +3178,7 @@ export default function App() {
         onOpenProfile={openProfile}
         onToast={showToast}
       />
+      </Suspense>
     </div>
   );
 }

@@ -22,27 +22,30 @@ const app = createApp(db, { clientBaseUrl: CLIENT_URL });
 
 // Run local TCP listener and background interval only outside Vercel serverless runtime
 if (!process.env.VERCEL) {
-  const interval = setInterval(async () => {
-    try {
-      const escalated = await runOverdueCheck(db, CLIENT_URL);
-      if (escalated.length > 0) {
-        console.log(`[Boo Escalation] Escalated ${escalated.length} overdue appointment(s).`);
-      }
-      const sched = await processScheduledPostsAndReminders(db);
-      if (sched.published > 0 || sched.upcomingReminders > 0 || sched.draftReminders > 0) {
-        console.log(`[Boo Scheduler] Published: ${sched.published}, Upcoming: ${sched.upcomingReminders}, DraftReminders: ${sched.draftReminders}`);
-      }
-    } catch (err) {
-      console.error('[Boo Background Loop Error]', err);
-    }
-  }, 20_000);
+  const runEmbeddedWorker = process.env.ENABLE_EMBEDDED_WORKER !== 'false';
+  const interval = runEmbeddedWorker
+    ? setInterval(async () => {
+        try {
+          const escalated = await runOverdueCheck(db, CLIENT_URL);
+          if (escalated.length > 0) {
+            console.log(`[Boo Escalation] Escalated ${escalated.length} overdue appointment(s).`);
+          }
+          const sched = await processScheduledPostsAndReminders(db);
+          if (sched.published > 0 || sched.upcomingReminders > 0 || sched.draftReminders > 0) {
+            console.log(`[Boo Scheduler] Published: ${sched.published}, Upcoming: ${sched.upcomingReminders}, DraftReminders: ${sched.draftReminders}`);
+          }
+        } catch (err) {
+          console.error('[Boo Background Loop Error]', err);
+        }
+      }, 20_000)
+    : null;
 
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Boo Safety API listening on http://localhost:${PORT}`);
   });
 
   process.on('SIGTERM', () => {
-    clearInterval(interval);
+    if (interval) clearInterval(interval);
     server.close();
   });
 }

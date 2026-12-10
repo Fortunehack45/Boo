@@ -110,8 +110,8 @@ export function extractRefreshToken(req) {
   return cookies[REFRESH_COOKIE_NAME] || '';
 }
 
-export async function issueSession(db, { user, req, familyId = null }) {
-  const sessionId = generateId();
+export async function issueSession(db, { user, req, familyId = null, sessionId = null }) {
+  const sid = sessionId || generateId();
   const resolvedFamily = familyId || generateId();
   const refreshToken = generateRefreshToken();
   const refreshHash = hashRefreshToken(refreshToken);
@@ -127,7 +127,7 @@ export async function issueSession(db, { user, req, familyId = null }) {
     `INSERT INTO user_sessions
       (id, user_id, family_id, refresh_token_hash, device_label, platform, ip_hash, user_agent, created_at, last_used_at, expires_at, revoked_at, replaced_by_id)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
-    sessionId,
+    sid,
     user.id,
     resolvedFamily,
     refreshHash,
@@ -141,12 +141,12 @@ export async function issueSession(db, { user, req, familyId = null }) {
   );
 
   const accessToken = signToken(
-    { sub: user.id, role: user.role, sid: sessionId },
+    { sub: user.id, role: user.role, sid },
     ACCESS_TOKEN_TTL_SECONDS
   );
 
   return {
-    sessionId,
+    sessionId: sid,
     familyId: resolvedFamily,
     accessToken,
     refreshToken,
@@ -156,8 +156,8 @@ export async function issueSession(db, { user, req, familyId = null }) {
 }
 
 /**
- * Rotates a refresh token.
- * If an already-rotated or revoked token from the family is presented, revokes the ENTIRE
+ * Rotates a refresh token atomically inside a database transaction.
+ * If an already-rotated, raced, or revoked token from the family is presented, revokes the ENTIRE
  * token family immediately (refresh-token reuse detection) and logs a high-severity security event.
  */
 export async function rotateSession(db, { rawRefreshToken, req, expectedUserId = null }) {
@@ -165,68 +165,113 @@ export async function rotateSession(db, { rawRefreshToken, req, expectedUserId =
     return { error: 'Refresh token required', code: 'REFRESH_TOKEN_MISSING', status: 401 };
   }
   const tokenHash = hashRefreshToken(rawRefreshToken);
-  const sess = await db.get('SELECT * FROM user_sessions WHERE refresh_token_hash = ?', tokenHash);
-  if (!sess) {
-    await logSecurityEvent(db, {
-      eventType: 'REFRESH_TOKEN_INVALID',
-      severity: 'warn',
-      req,
-      detail: { reason: 'unknown_refresh_token' },
-    });
-    return { error: 'Invalid or expired refresh token', code: 'REFRESH_TOKEN_INVALID', status: 401 };
-  }
 
-  if (expectedUserId && sess.user_id !== expectedUserId) {
-    await logSecurityEvent(db, {
-      eventType: 'REFRESH_TOKEN_ACCOUNT_MISMATCH',
-      severity: 'warn',
-      userId: sess.user_id,
-      req,
-      detail: { expectedUserId, actualUserId: sess.user_id },
-    });
-    return { error: 'Refresh token does not belong to the requested account', code: 'ACCOUNT_MISMATCH', status: 401 };
-  }
+  const runTx = async (tx) => {
+    const sess = await tx.get('SELECT * FROM user_sessions WHERE refresh_token_hash = ?', tokenHash);
+    if (!sess) {
+      return {
+        audit: {
+          eventType: 'REFRESH_TOKEN_INVALID',
+          severity: 'warn',
+          userId: null,
+          detail: { reason: 'unknown_refresh_token' },
+        },
+        response: { error: 'Invalid or expired refresh token', code: 'REFRESH_TOKEN_INVALID', status: 401 },
+      };
+    }
 
-  const nowIso = new Date().toISOString();
+    if (expectedUserId && sess.user_id !== expectedUserId) {
+      return {
+        audit: {
+          eventType: 'REFRESH_TOKEN_ACCOUNT_MISMATCH',
+          severity: 'warn',
+          userId: sess.user_id,
+          detail: { expectedUserId, actualUserId: sess.user_id },
+        },
+        response: { error: 'Refresh token does not belong to the requested account', code: 'ACCOUNT_MISMATCH', status: 401 },
+      };
+    }
 
-  // Reuse detection: token was already rotated or revoked!
-  if (sess.revoked_at || sess.replaced_by_id) {
-    await db.run(
-      'UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE family_id = ?',
+    const nowIso = new Date().toISOString();
+
+    // Reuse detection: token was already rotated or revoked!
+    if (sess.revoked_at || sess.replaced_by_id) {
+      await tx.run(
+        'UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE family_id = ?',
+        nowIso,
+        sess.family_id
+      );
+      return {
+        audit: {
+          eventType: 'REFRESH_TOKEN_REUSE_DETECTED',
+          severity: 'critical',
+          userId: sess.user_id,
+          detail: { familyId: sess.family_id, sessionId: sess.id },
+        },
+        response: {
+          error: 'Session compromised (token reuse detected). Please sign in again.',
+          code: 'REFRESH_TOKEN_REUSE_DETECTED',
+          status: 401,
+        },
+      };
+    }
+
+    if (sess.expires_at < nowIso) {
+      await tx.run('UPDATE user_sessions SET revoked_at = ? WHERE id = ?', nowIso, sess.id);
+      return {
+        response: { error: 'Refresh token expired. Please sign in again.', code: 'REFRESH_TOKEN_EXPIRED', status: 401 },
+      };
+    }
+
+    const user = await tx.get('SELECT id, role, email, username FROM users WHERE id = ?', sess.user_id);
+    if (!user) {
+      await tx.run('UPDATE user_sessions SET revoked_at = ? WHERE family_id = ?', nowIso, sess.family_id);
+      return {
+        response: { error: 'Account not found', code: 'ACCOUNT_NOT_FOUND', status: 401 },
+      };
+    }
+
+    const nextSessionId = generateId();
+    // Atomic conditional claim guarantees concurrent refresh requests can NEVER issue two valid replacements
+    const claim = await tx.run(
+      `UPDATE user_sessions
+       SET revoked_at = ?, replaced_by_id = ?, last_used_at = ?
+       WHERE id = ? AND revoked_at IS NULL AND replaced_by_id IS NULL`,
       nowIso,
-      sess.family_id
+      nextSessionId,
+      nowIso,
+      sess.id
     );
-    await logSecurityEvent(db, {
-      eventType: 'REFRESH_TOKEN_REUSE_DETECTED',
-      severity: 'critical',
-      userId: sess.user_id,
-      req,
-      detail: { familyId: sess.family_id, sessionId: sess.id },
-    });
-    return { error: 'Session compromised (token reuse detected). Please sign in again.', code: 'REFRESH_TOKEN_REUSE_DETECTED', status: 401 };
+    if (!claim?.changes) {
+      await tx.run(
+        'UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE family_id = ?',
+        nowIso,
+        sess.family_id
+      );
+      return {
+        audit: {
+          eventType: 'REFRESH_TOKEN_REUSE_DETECTED',
+          severity: 'critical',
+          userId: sess.user_id,
+          detail: { familyId: sess.family_id, sessionId: sess.id, reason: 'concurrent_rotation_race' },
+        },
+        response: {
+          error: 'Session compromised (concurrent token reuse detected). Please sign in again.',
+          code: 'REFRESH_TOKEN_REUSE_DETECTED',
+          status: 401,
+        },
+      };
+    }
+
+    const next = await issueSession(tx, { user, req, familyId: sess.family_id, sessionId: nextSessionId });
+    return { response: { user, session: next } };
+  };
+
+  const outcome = typeof db.transaction === 'function' ? await db.transaction(runTx) : await runTx(db);
+  if (outcome.audit) {
+    await logSecurityEvent(db, { ...outcome.audit, req });
   }
-
-  if (sess.expires_at < nowIso) {
-    await db.run('UPDATE user_sessions SET revoked_at = ? WHERE id = ?', nowIso, sess.id);
-    return { error: 'Refresh token expired. Please sign in again.', code: 'REFRESH_TOKEN_EXPIRED', status: 401 };
-  }
-
-  const user = await db.get('SELECT id, role, email, username FROM users WHERE id = ?', sess.user_id);
-  if (!user) {
-    await db.run('UPDATE user_sessions SET revoked_at = ? WHERE family_id = ?', nowIso, sess.family_id);
-    return { error: 'Account not found', code: 'ACCOUNT_NOT_FOUND', status: 401 };
-  }
-
-  const next = await issueSession(db, { user, req, familyId: sess.family_id });
-  await db.run(
-    'UPDATE user_sessions SET revoked_at = ?, replaced_by_id = ?, last_used_at = ? WHERE id = ?',
-    nowIso,
-    next.sessionId,
-    nowIso,
-    sess.id
-  );
-
-  return { user, session: next };
+  return outcome.response;
 }
 
 export async function revokeSession(db, { sessionId = null, rawRefreshToken = null, userId = null }) {

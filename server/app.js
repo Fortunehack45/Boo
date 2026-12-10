@@ -15,6 +15,9 @@ import {
 import { createAuthMiddleware } from './middleware/auth.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
 import { attachRequestId, logSecurityEvent } from './services/securityLogger.js';
+import { cacheService } from './services/cacheService.js';
+import { createPresignedUploadUrl } from './services/mediaStorage.js';
+import { getRustFypStatus } from './services/rustFypBridge.js';
 import {
   clearRefreshCookie,
   extractRefreshToken,
@@ -205,20 +208,41 @@ export function createApp(db, options = {}) {
   app.get('/api/health', async (_req, res) => {
     let dbConnected = false;
     let dbError = null;
+    const t0 = performance.now();
     try {
       await db.get('SELECT 1 as ok');
       dbConnected = true;
     } catch (err) {
       dbError = isProd ? 'unavailable' : (err?.message || String(err));
     }
+    const dbLatencyMs = Number((performance.now() - t0).toFixed(2));
+    const cacheStatus = await cacheService.getStatus().catch(() => ({ backend: 'memory' }));
     res.json({
       status: dbConnected ? 'ok' : 'degraded',
       service: 'boo-api',
       dbDialect: db.dialect || 'sqlite',
       dbConnected,
+      dbLatencyMs,
+      cache: cacheStatus,
+      rustFyp: getRustFypStatus(),
+      uptimeSec: Math.round(process.uptime()),
       ...(dbError ? { dbError } : {}),
       timestamp: new Date().toISOString(),
     });
+  });
+
+  // Direct-to-object-storage presigned upload URL (Cloudflare R2 / S3) with graceful inline fallback
+  app.post('/api/media/presign', requireAuth, sensitiveLimiter, (req, res) => {
+    const { contentType, sizeBytes } = req.body || {};
+    const result = createPresignedUploadUrl({
+      userId: req.user.id,
+      contentType,
+      sizeBytes,
+    });
+    if (!result.ok) {
+      return res.status(result.status || 400).json({ error: result.error });
+    }
+    res.json(result);
   });
 
   // ---------------------------------------------------------------------------
@@ -353,10 +377,9 @@ export function createApp(db, options = {}) {
       .split(',')
       .map((e) => e.trim().toLowerCase())
       .filter(Boolean);
-    const adminAllowlist = new Set(
-      envAdminEmails.length > 0 ? envAdminEmails : ['fortunedomination@gmail.com', 'fortuneema7@gmail.com']
-    );
-    user.is_admin = row.role === 'admin' || adminAllowlist.has(String(row.email || '').trim().toLowerCase());
+    const adminAllowlist = new Set(envAdminEmails);
+    const hasAdminRole = row.role === 'admin';
+    user.is_admin = hasAdminRole && (adminAllowlist.size === 0 || adminAllowlist.has(String(row.email || '').trim().toLowerCase()));
     return res.json({
       token: session.accessToken,
       refreshToken: session.refreshToken,
