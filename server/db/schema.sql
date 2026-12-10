@@ -913,5 +913,18 @@ CREATE INDEX IF NOT EXISTS idx_post_views_post ON post_views(post_id);
 CREATE INDEX IF NOT EXISTS idx_follows_follower_target ON follows(follower_id, target_user_id);
 CREATE INDEX IF NOT EXISTS idx_bookmarks_user_post ON post_bookmarks(user_id, post_id);
 
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pw_reset_user ON password_reset_tokens(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pw_reset_email ON password_reset_tokens(email, created_at DESC);
+
 
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Check, ChevronRight, Eye, EyeOff, MapPin } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Eye, EyeOff, Lock, MapPin, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { apiRequest, formatCompactNumber, markAuthAuthenticated, setSessionCredentials, type AffiliatedOrg, type User } from '../api';
 import { Avatar } from './Avatar';
 import { BooLogo } from './BooLogo';
@@ -58,7 +58,7 @@ const ROLE_OPTIONS = [
 ];
 
 export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: AuthViewProps) {
-  const [mode, setMode] = useState<'login' | 'register'>(initialMode ?? 'login');
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>(initialMode ?? 'login');
   const [regStep, setRegStep] = useState<1 | 2 | 3 | 4>(1);
   const [pendingUser, setPendingUser] = useState<User | null>(null);
   const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
@@ -67,13 +67,29 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
   const [followedIds, setFollowedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [showRegPins, setShowRegPins] = useState(false);
+  const [authDirection, setAuthDirection] = useState<'forward' | 'back'>('forward');
+
+  const [forgotStep, setForgotStep] = useState<1 | 2>(1);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotMethod, setForgotMethod] = useState<'code' | 'safePin'>('safePin');
+  const [forgotCode, setForgotCode] = useState('');
+  const [forgotSafePin, setForgotSafePin] = useState('');
+  const [forgotNewPassword, setForgotNewPassword] = useState('');
+  const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
+  const [forgotDevCode, setForgotDevCode] = useState<string | null>(null);
+  const [forgotEmailSent, setForgotEmailSent] = useState(false);
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
 
   useEffect(() => {
     if (initialMode) {
+      setAuthDirection(initialMode === 'register' ? 'forward' : 'back');
       setMode(initialMode);
       setRegStep(1);
       setError(null);
+      setSuccessNotice(null);
     }
   }, [initialMode]);
 
@@ -90,8 +106,85 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
   const [regLocationPickerOpen, setRegLocationPickerOpen] = useState(false);
   const [regDob, setRegDob] = useState('2000-01-01');
   const [regPassword, setRegPassword] = useState('');
-  const [regSafePin, setRegSafePin] = useState('2468');
-  const [regDuressPin, setRegDuressPin] = useState('9110');
+  const [regSafePin, setRegSafePin] = useState('');
+  const [regDuressPin, setRegDuressPin] = useState('');
+
+  const handleForgotRequest = async () => {
+    setError(null);
+    setSuccessNotice(null);
+    const clean = forgotEmail.trim().toLowerCase();
+    if (!clean || clean.length < 2) {
+      setError('Enter the email address or @username for your Boo account.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; emailSent?: boolean; devCode?: string; message?: string }>(
+        '/api/auth/forgot-password',
+        { method: 'POST', auth: false, body: { email: clean } }
+      );
+      setForgotDevCode(res.devCode || null);
+      setForgotEmailSent(Boolean(res.emailSent));
+      setForgotMethod(res.emailSent || res.devCode ? 'code' : 'safePin');
+      setSuccessNotice(res.message || 'Choose a verification method below to reset your password.');
+      setForgotStep(2);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not start password reset.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPassword = async () => {
+    setError(null);
+    setSuccessNotice(null);
+    if (forgotNewPassword.length < 8) {
+      setError('New password must be at least 8 characters.');
+      return;
+    }
+    if (forgotNewPassword !== forgotConfirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    if (forgotMethod === 'code' && !/^\d{6}$/.test(forgotCode.trim())) {
+      setError('Enter the 6-digit reset code.');
+      return;
+    }
+    if (forgotMethod === 'safePin' && !/^\d{4,6}$/.test(forgotSafePin.trim())) {
+      setError('Enter your 4–6 digit Account Safe PIN.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; message?: string }>('/api/auth/reset-password', {
+        method: 'POST',
+        auth: false,
+        body: {
+          email: forgotEmail.trim().toLowerCase(),
+          newPassword: forgotNewPassword,
+          ...(forgotMethod === 'code' ? { code: forgotCode.trim() } : { safePin: forgotSafePin.trim() }),
+        },
+      });
+      if (forgotEmail.includes('@')) {
+        setEmail(forgotEmail.trim().toLowerCase());
+      }
+      setPassword('');
+      setAuthDirection('back');
+      setMode('login');
+      setForgotStep(1);
+      setForgotCode('');
+      setForgotSafePin('');
+      setForgotNewPassword('');
+      setForgotConfirmPassword('');
+      setForgotDevCode(null);
+      setForgotEmailSent(false);
+      setSuccessNotice(res.message || 'Password updated! Sign in with your new password.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Password reset failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleLogin = async (loginEmail = email, loginPassword = password) => {
     setLoading(true);
@@ -207,6 +300,14 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
       if (pendingUser) onAuthenticated(pendingUser);
       return;
     }
+    if (!/^\d{4,6}$/.test(regSafePin.trim()) || !/^\d{4,6}$/.test(regDuressPin.trim())) {
+      setError('Both Safe PIN and Silent Duress PIN must be 4–6 digits.');
+      return;
+    }
+    if (regSafePin.trim() === regDuressPin.trim()) {
+      setError('Safe PIN and Silent Duress PIN must be different.');
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -247,7 +348,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
       className="auth-page boo-auth-page"
       style={{
         position: 'relative',
-        justifyContent: isOnboarding || onBackToWelcome ? 'flex-start' : 'center',
+        justifyContent: isOnboarding || mode === 'register' ? 'flex-start' : 'center',
         ...(isOnboarding
           ? {
               height: '100dvh',
@@ -257,7 +358,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
               paddingBottom: 0,
             }
           : {
-              paddingTop: 'calc(var(--safe-top, 0px) + 16px)',
+              paddingTop: 'calc(var(--safe-top, 0px) + 20px)',
               paddingBottom: 'calc(var(--safe-bottom, 0px) + 28px)',
             }),
       }}
@@ -419,14 +520,22 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', marginBottom: 20 }}>
             <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em', margin: '0 0 4px' }}>
-              {mode === 'login' ? 'Sign in to Boo' : 'Create your account'}
+              {mode === 'login'
+                ? 'Sign in to Boo'
+                : mode === 'forgot'
+                  ? 'Reset your password'
+                  : 'Create your account'}
             </h1>
             <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
               {mode === 'login'
                 ? 'Social community & personal safety'
-                : regStep === 1
-                  ? 'Step 1 of 2 · Tell us about yourself'
-                  : 'Step 2 of 2 · Login & safety PINs'}
+                : mode === 'forgot'
+                  ? forgotStep === 1
+                    ? 'Enter your email to verify your account'
+                    : 'Verify your identity and choose a new password'
+                  : regStep === 1
+                    ? 'Step 1 of 2 · Tell us about yourself'
+                    : 'Step 2 of 2 · Login & safety PINs'}
             </p>
 
             {mode === 'register' && (
@@ -462,38 +571,23 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
               : undefined
           }
         >
-          {/* Clean Segmented Mode Switcher (hidden during post-signup onboarding) */}
-          {(mode === 'login' || regStep <= 2) && (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: 4,
-              padding: 4,
-              borderRadius: 12,
-              background: 'var(--bg-subtle)',
-              border: '1px solid var(--border-hairline)',
-              marginBottom: 20,
-            }}
-          >
+          {/* Clean Sliding Segmented Mode Switcher (hidden during post-signup onboarding or password reset) */}
+          {mode !== 'forgot' && (mode === 'login' || regStep <= 2) && (
+          <div className="boo-auth-segmented" style={{ marginBottom: 20 }}>
+            <div className={`boo-auth-segmented-thumb${mode === 'register' ? ' is-right' : ''}`} />
             <button
               id="tab-login"
               type="button"
+              className="boo-auth-segmented-btn"
               onClick={() => {
+                setAuthDirection('back');
                 setMode('login');
                 setError(null);
               }}
               style={{
-                height: 36,
-                borderRadius: 9,
-                border: 'none',
-                background: mode === 'login' ? 'var(--bg-canvas)' : 'transparent',
                 color: mode === 'login' ? 'var(--ink-primary)' : 'var(--ink-muted)',
                 fontWeight: mode === 'login' ? 600 : 500,
                 fontSize: 13.5,
-                boxShadow: mode === 'login' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-                cursor: 'pointer',
-                transition: 'background 140ms ease, color 140ms ease',
               }}
             >
               Sign in
@@ -501,27 +595,40 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
             <button
               id="tab-register"
               type="button"
+              className="boo-auth-segmented-btn"
               onClick={() => {
+                setAuthDirection('forward');
                 setMode('register');
                 setRegStep(1);
                 setError(null);
               }}
               style={{
-                height: 36,
-                borderRadius: 9,
-                border: 'none',
-                background: mode === 'register' ? 'var(--bg-canvas)' : 'transparent',
                 color: mode === 'register' ? 'var(--ink-primary)' : 'var(--ink-muted)',
                 fontWeight: mode === 'register' ? 600 : 500,
                 fontSize: 13.5,
-                boxShadow: mode === 'register' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-                cursor: 'pointer',
-                transition: 'background 140ms ease, color 140ms ease',
               }}
             >
               Create account
             </button>
           </div>
+          )}
+
+          {successNotice && (
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: 10,
+                background: 'rgba(16, 185, 129, 0.12)',
+                border: '1px solid rgba(16, 185, 129, 0.28)',
+                color: '#059669',
+                fontSize: 13,
+                fontWeight: 500,
+                marginBottom: 16,
+                lineHeight: 1.4,
+              }}
+            >
+              {successNotice}
+            </div>
           )}
 
           {error && (
@@ -544,7 +651,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
           {mode === 'login' ? (
             <form
               key="login"
-              className="form-stack boo-auth-step"
+              className={`form-stack ${authDirection === 'back' ? 'boo-auth-step-back' : 'boo-auth-step'}`}
               style={{ gap: 16 }}
               name="login"
               autoComplete="on"
@@ -574,9 +681,38 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
               </div>
 
               <div className="field" style={{ gap: 6 }}>
-                <label htmlFor="login-password" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                  Password
-                </label>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <label htmlFor="login-password" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                    Password
+                  </label>
+                  <button
+                    id="btn-forgot-password"
+                    type="button"
+                    onClick={() => {
+                      setForgotEmail(email.trim());
+                      setForgotStep(1);
+                      setForgotCode('');
+                      setForgotSafePin('');
+                      setForgotNewPassword('');
+                      setForgotConfirmPassword('');
+                      setForgotDevCode(null);
+                      setError(null);
+                      setSuccessNotice(null);
+                      setMode('forgot');
+                    }}
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      color: '#10B981',
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      padding: 0,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
                 <div style={{ position: 'relative' }}>
                   <input
                     id="login-password"
@@ -622,6 +758,261 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                 {loading ? 'Signing in…' : 'Sign in'}
               </button>
 
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  paddingTop: 6,
+                  color: 'var(--ink-muted)',
+                  fontSize: 12,
+                }}
+              >
+                <ShieldCheck size={14} style={{ color: '#10B981', flexShrink: 0 }} />
+                <span>End-to-end protected sessions · Safe PIN verified</span>
+              </div>
+          </form>
+        ) : mode === 'forgot' ? (
+          <form
+            key={`forgot-${forgotStep}`}
+            className="form-stack boo-auth-step"
+            style={{ gap: 15 }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (forgotStep === 1) void handleForgotRequest();
+              else void handleResetPassword();
+            }}
+          >
+            {forgotStep === 1 ? (
+              <>
+                <div className="field" style={{ gap: 6 }}>
+                  <label htmlFor="forgot-email" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                    Account email or @username
+                  </label>
+                  <input
+                    id="forgot-email"
+                    type="text"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    className="input"
+                    placeholder="you@example.com or @username"
+                    style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <button
+                  id="btn-forgot-continue"
+                  className="btn btn-safe btn-block boo-auth-cta"
+                  style={{ height: 46, borderRadius: 999, fontSize: 15, fontWeight: 600, marginTop: 2 }}
+                  type="submit"
+                  disabled={loading}
+                >
+                  {loading ? 'Checking account…' : 'Continue'}
+                </button>
+              </>
+            ) : (
+              <>
+                {forgotDevCode && (
+                  <div
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: 10,
+                      background: 'var(--bg-subtle)',
+                      border: '1px solid var(--border-hairline)',
+                      fontSize: 12.5,
+                      color: 'var(--ink-secondary)',
+                    }}
+                  >
+                    Dev reset code: <strong className="mono">{forgotDevCode}</strong>
+                  </div>
+                )}
+
+                <div className="boo-auth-segmented">
+                  <div className={`boo-auth-segmented-thumb${forgotMethod === 'code' ? ' is-right' : ''}`} />
+                  <button
+                    type="button"
+                    className="boo-auth-segmented-btn"
+                    onClick={() => setForgotMethod('safePin')}
+                    style={{
+                      height: 34,
+                      color: forgotMethod === 'safePin' ? 'var(--ink-primary)' : 'var(--ink-muted)',
+                      fontWeight: forgotMethod === 'safePin' ? 600 : 500,
+                      fontSize: 12.5,
+                    }}
+                  >
+                    Use Safe PIN
+                  </button>
+                  <button
+                    type="button"
+                    className="boo-auth-segmented-btn"
+                    onClick={() => setForgotMethod('code')}
+                    style={{
+                      height: 34,
+                      color: forgotMethod === 'code' ? 'var(--ink-primary)' : 'var(--ink-muted)',
+                      fontWeight: forgotMethod === 'code' ? 600 : 500,
+                      fontSize: 12.5,
+                    }}
+                  >
+                    6-Digit Email Code
+                  </button>
+                </div>
+
+                {forgotMethod === 'safePin' ? (
+                  <div className="field" style={{ gap: 6 }}>
+                    <label htmlFor="forgot-safepin" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                      Account Safe PIN (4–6 digits)
+                    </label>
+                    <input
+                      id="forgot-safepin"
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      className="input mono"
+                      placeholder="Enter your Safe PIN"
+                      style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15, letterSpacing: '0.18em' }}
+                      value={forgotSafePin}
+                      onChange={(e) => setForgotSafePin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      required
+                    />
+                  </div>
+                ) : (
+                  <div className="field" style={{ gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <label htmlFor="forgot-code" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                        6-Digit Email Reset Code
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void handleForgotRequest()}
+                        disabled={loading}
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          color: '#10B981',
+                          fontSize: 12,
+                          fontWeight: 600,
+                          padding: 0,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Resend code
+                      </button>
+                    </div>
+                    <input
+                      id="forgot-code"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      className="input mono"
+                      placeholder="123456"
+                      style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15, letterSpacing: '0.2em' }}
+                      value={forgotCode}
+                      onChange={(e) => setForgotCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      required
+                    />
+                    {!forgotEmailSent && !forgotDevCode && (
+                      <p className="muted" style={{ margin: '2px 0 0', fontSize: 12, lineHeight: 1.4 }}>
+                        Email code delivery is unavailable on this server right now. Switch to <strong>Use Safe PIN</strong> above to reset immediately.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="field" style={{ gap: 6 }}>
+                  <label htmlFor="forgot-new-pw" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                    New password
+                  </label>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      id="forgot-new-pw"
+                      type={showForgotPassword ? 'text' : 'password'}
+                      className="input"
+                      placeholder="At least 8 characters"
+                      style={{ height: 46, borderRadius: 11, padding: '0 42px 0 14px', fontSize: 15, width: '100%' }}
+                      value={forgotNewPassword}
+                      onChange={(e) => setForgotNewPassword(e.target.value)}
+                      required
+                    />
+                    <button
+                      type="button"
+                      aria-label={showForgotPassword ? 'Hide password' : 'Show password'}
+                      onClick={() => setShowForgotPassword((v) => !v)}
+                      style={{
+                        position: 'absolute',
+                        right: 10,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        border: 'none',
+                        background: 'transparent',
+                        color: 'var(--ink-muted)',
+                        padding: 4,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                      }}
+                    >
+                      {showForgotPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="field" style={{ gap: 6 }}>
+                  <label htmlFor="forgot-confirm-pw" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                    Confirm new password
+                  </label>
+                  <input
+                    id="forgot-confirm-pw"
+                    type={showForgotPassword ? 'text' : 'password'}
+                    className="input"
+                    placeholder="Re-enter new password"
+                    style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
+                    value={forgotConfirmPassword}
+                    onChange={(e) => setForgotConfirmPassword(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <button
+                  id="btn-forgot-submit"
+                  className="btn btn-safe btn-block boo-auth-cta"
+                  style={{ height: 46, borderRadius: 999, fontSize: 15, fontWeight: 600, marginTop: 2 }}
+                  type="submit"
+                  disabled={loading}
+                >
+                  {loading ? 'Updating password…' : 'Update password'}
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setAuthDirection('back');
+                setMode('login');
+                setForgotStep(1);
+                setError(null);
+                setSuccessNotice(null);
+              }}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--ink-secondary)',
+                fontSize: 13,
+                fontWeight: 600,
+                padding: '6px 0',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+              }}
+            >
+              <Lock size={13} />
+              <span>Back to Sign in</span>
+            </button>
           </form>
         ) : (
           <form
@@ -876,6 +1267,31 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                   </div>
                 </div>
 
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: -4 }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                    Private Safety PINs (4–6 digits)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowRegPins((v) => !v)}
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--ink-muted)',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      padding: 0,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {showRegPins ? <EyeOff size={14} /> : <Eye size={14} />}
+                    {showRegPins ? 'Hide PINs' : 'Show PINs'}
+                  </button>
+                </div>
+
                 <div className="grid-2" style={{ gap: 10 }}>
                   <div className="field" style={{ gap: 6 }}>
                     <label htmlFor="reg-safe-pin" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
@@ -883,12 +1299,15 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                     </label>
                     <input
                       id="reg-safe-pin"
+                      type={showRegPins ? 'text' : 'password'}
+                      inputMode="numeric"
                       className="input tabular"
-                      autoComplete="off"
+                      autoComplete="new-password"
                       maxLength={6}
-                      style={{ height: 44, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
+                      placeholder="4–6 digits"
+                      style={{ height: 44, borderRadius: 11, padding: '0 14px', fontSize: 15, letterSpacing: showRegPins ? '0.12em' : '0.2em' }}
                       value={regSafePin}
-                      onChange={(e) => setRegSafePin(e.target.value)}
+                      onChange={(e) => setRegSafePin(e.target.value.replace(/\D/g, '').slice(0, 6))}
                       required
                     />
                   </div>
@@ -898,19 +1317,39 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                     </label>
                     <input
                       id="reg-duress-pin"
+                      type={showRegPins ? 'text' : 'password'}
+                      inputMode="numeric"
                       className="input tabular"
-                      autoComplete="off"
+                      autoComplete="new-password"
                       maxLength={6}
-                      style={{ height: 44, borderRadius: 11, padding: '0 14px', fontSize: 15 }}
+                      placeholder="4–6 digits"
+                      style={{ height: 44, borderRadius: 11, padding: '0 14px', fontSize: 15, letterSpacing: showRegPins ? '0.12em' : '0.2em' }}
                       value={regDuressPin}
-                      onChange={(e) => setRegDuressPin(e.target.value)}
+                      onChange={(e) => setRegDuressPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
                       required
                     />
                   </div>
                 </div>
-                <p className="muted" style={{ margin: '-6px 0 0', fontSize: 12, lineHeight: 1.4 }}>
-                  Use your Safe PIN for normal check-outs; entering your Duress PIN silently alerts your emergency contacts.
-                </p>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 10,
+                    padding: '11px 12px',
+                    borderRadius: 12,
+                    background: 'rgba(16, 185, 129, 0.08)',
+                    border: '1px solid rgba(16, 185, 129, 0.25)',
+                  }}
+                >
+                  <ShieldAlert size={18} style={{ color: '#059669', flexShrink: 0, marginTop: 1 }} />
+                  <div style={{ fontSize: 12, lineHeight: 1.45, color: 'var(--ink-secondary)' }}>
+                    <strong style={{ display: 'block', color: 'var(--ink-primary)', marginBottom: 2 }}>
+                      Keep your Safe PIN very safe and private
+                    </strong>
+                    Never share your Safe PIN with anyone and make sure no one can see your screen when you enter it. Anyone with your Safe PIN can stand down your SOS alerts and reset your password.
+                  </div>
+                </div>
 
                 <div className="row" style={{ gap: 8, marginTop: 4 }}>
                   <button

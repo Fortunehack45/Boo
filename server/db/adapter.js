@@ -39,6 +39,7 @@ const BOO_TABLES = [
   'oauth_authorization_codes',
   'oauth_tokens',
   'organization_affiliations',
+  'password_reset_tokens',
   'poll_votes',
   'polls',
   'post_bookmarks',

@@ -2438,19 +2438,79 @@ body::before {
 
 @keyframes welcome-orb-float {
   0%, 100% {
-    transform: translate3d(0, 0, 0) rotate(0deg);
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1, 1);
   }
-  50% {
-    transform: translate3d(0, -7px, 0) rotate(1.5deg);
+  33% {
+    transform: translate3d(2px, -8px, 0) rotate(1.8deg) scale(1.025, 0.98);
+  }
+  66% {
+    transform: translate3d(-2px, -3px, 0) rotate(-1.2deg) scale(0.985, 1.02);
   }
 }
 
 @keyframes welcome-orb-float-reverse {
   0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1, 1);
+  }
+  40% {
+    transform: translate3d(-3px, 7px, 0) rotate(-2deg) scale(1.02, 0.985);
+  }
+  75% {
+    transform: translate3d(2px, -4px, 0) rotate(1.4deg) scale(0.985, 1.025);
+  }
+}
+
+@keyframes welcome-orb-breathe {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0) scale(1.035, 0.97);
+  }
+}
+
+@keyframes boo-eye-blink {
+  0%, 38%, 46%, 86%, 94%, 100% {
+    transform: scaleY(1);
+  }
+  40%, 88% {
+    transform: scaleY(0.74);
+  }
+  42%, 90% {
+    transform: scaleY(0.05);
+  }
+  44%, 92% {
+    transform: scaleY(0.74);
+  }
+}
+
+@keyframes boo-pupil-glance {
+  0%, 30%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  38%, 55% {
+    transform: translate3d(2.5px, -1.5px, 0);
+  }
+  65%, 82% {
+    transform: translate3d(-2px, 1px, 0);
+  }
+}
+
+@keyframes boo-doodle-sway {
+  0%, 100% {
     transform: translate3d(0, 0, 0) rotate(0deg);
   }
   50% {
-    transform: translate3d(0, 6px, 0) rotate(-1.5deg);
+    transform: translate3d(0, -4px, 0) rotate(2.5deg);
+  }
+}
+
+@keyframes boo-bubble-breathe {
+  0%, 100% {
+    transform: rotate(-8deg) translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: rotate(-6deg) translate3d(0, -4px, 0) scale(1.03);
   }
 }
 
@@ -2598,12 +2658,78 @@ body::before {
   stroke: #E8ECF2;
 }
 
-.welcome-orb-wrap,
-.welcome-float-slow,
-.welcome-float-med,
-.welcome-float-reverse,
+.welcome-orb-wrap {
+  transform-box: fill-box;
+  transform-origin: center;
+  cursor: pointer;
+  animation: welcome-orb-pop 540ms cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+
+.welcome-orb-delay-1 { animation-delay: 60ms; }
+.welcome-orb-delay-2 { animation-delay: 120ms; }
+.welcome-orb-delay-3 { animation-delay: 180ms; }
+.welcome-orb-delay-4 { animation-delay: 220ms; }
+.welcome-orb-delay-5 { animation-delay: 270ms; }
+.welcome-orb-delay-6 { animation-delay: 320ms; }
+
+.welcome-float-slow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: welcome-orb-breathe 4.4s ease-in-out infinite;
+  transition: transform 260ms cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+.welcome-float-med {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: welcome-orb-float 4.9s ease-in-out infinite;
+  transition: transform 260ms cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+.welcome-float-reverse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: welcome-orb-float-reverse 5.3s ease-in-out infinite;
+  transition: transform 260ms cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+.welcome-orb-wrap:active .welcome-float-slow,
+.welcome-orb-wrap:active .welcome-float-med,
+.welcome-orb-wrap:active .welcome-float-reverse,
+.welcome-orb-wrap.is-booped .welcome-float-slow,
+.welcome-orb-wrap.is-booped .welcome-float-med,
+.welcome-orb-wrap.is-booped .welcome-float-reverse {
+  transform: scale(1.12, 0.9) translateY(-6px);
+}
+
+.boo-eye-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform;
+  animation: boo-eye-blink 4.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.boo-eye-blink-alt {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform;
+  animation: boo-eye-blink 6.1s cubic-bezier(0.45, 0.05, 0.55, 0.95) 1.7s infinite;
+}
+
+.boo-pupil-glance {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: boo-pupil-glance 5.6s ease-in-out infinite;
+}
+
 .welcome-doodle {
-  will-change: auto;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: boo-doodle-sway 4.2s ease-in-out infinite;
+}
+
+.welcome-doodle-2 {
+  animation-delay: 0.9s;
 }
 
 .welcome-speech-bubble {
@@ -2620,9 +2746,11 @@ body::before {
   border-radius: var(--radius-pill);
   box-shadow: 0 8px 22px rgba(17, 19, 23, 0.18);
   transform: rotate(-8deg);
-  animation: welcome-bubble-pop 460ms cubic-bezier(0.16, 1, 0.3, 1) 240ms both;
+  animation:
+    welcome-bubble-pop 460ms cubic-bezier(0.16, 1, 0.3, 1) 240ms both,
+    boo-bubble-breathe 3.8s ease-in-out 750ms infinite;
   will-change: transform, opacity;
-  pointer-events: none;
+  cursor: pointer;
   user-select: none;
 }
 
@@ -2641,6 +2769,111 @@ body::before {
 
 [data-theme='dark'] .welcome-speech-tail {
   color: #F3F5F8;
+}
+
+@keyframes boo-aura-pulse {
+  0%, 100% { transform: scale(0.96); opacity: 0.72; }
+  50% { transform: scale(1.06); opacity: 1; }
+}
+
+@keyframes boo-orbit-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes boo-shadow-breathe {
+  0%, 100% { transform: scaleX(1); opacity: 0.1; }
+  50% { transform: scaleX(0.86); opacity: 0.06; }
+}
+
+@keyframes boo-live-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.45); opacity: 0.55; }
+}
+
+.boo-living-stage {
+  position: relative;
+}
+
+.boo-living-aura {
+  position: absolute;
+  width: 260px;
+  height: 260px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.2) 0%, rgba(56, 189, 248, 0.1) 50%, transparent 74%);
+  filter: blur(18px);
+  animation: boo-aura-pulse 5.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.boo-orbit-cw {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: boo-orbit-spin 36s linear infinite;
+}
+
+.boo-orbit-ccw {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: boo-orbit-spin 28s linear reverse infinite;
+}
+
+.boo-ground-shadow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: boo-shadow-breathe 4.4s ease-in-out infinite;
+}
+
+.boo-hero-bubble {
+  left: 56%;
+  top: 17%;
+  margin-left: 0;
+  font-size: 14px;
+  padding: 7px 14px;
+}
+
+.boo-floating-pill {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid var(--border-hairline);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+  pointer-events: none;
+  user-select: none;
+}
+
+[data-theme='dark'] .boo-floating-pill {
+  background: rgba(24, 29, 38, 0.84);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+}
+
+.boo-pill-safety {
+  left: 6%;
+  bottom: 16%;
+  animation: welcome-orb-float 5.2s ease-in-out infinite;
+}
+
+.boo-pill-community {
+  right: 4%;
+  top: 6%;
+  animation: welcome-orb-float-reverse 5.6s ease-in-out infinite;
+}
+
+.boo-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #10B981;
+  animation: boo-live-pulse 2s ease-in-out infinite;
 }
 
 .welcome-splash-footer {
@@ -2722,6 +2955,84 @@ body::before {
   background: var(--bg-hover);
 }
 
+/* Auth smooth transitions & sliding segmented switcher */
+.boo-auth-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.boo-auth-segmented {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+}
+
+.boo-auth-segmented-thumb {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  bottom: 4px;
+  width: calc(50% - 6px);
+  border-radius: 9px;
+  background: var(--bg-canvas);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.boo-auth-segmented-thumb.is-right {
+  transform: translate3d(calc(100% + 4px), 0, 0);
+}
+
+.boo-auth-segmented-btn {
+  position: relative;
+  z-index: 1;
+  height: 36px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  transition: color 200ms ease;
+}
+
+@keyframes boo-auth-slide-forward {
+  0% {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes boo-auth-slide-back {
+  0% {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.boo-auth-step {
+  animation: boo-auth-slide-forward 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.boo-auth-step-back {
+  animation: boo-auth-slide-back 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .welcome-splash-logo-wrap,
   .welcome-hero-stage,
@@ -2731,8 +3042,13 @@ body::before {
   .welcome-float-reverse,
   .welcome-doodle,
   .welcome-speech-bubble,
-  .welcome-splash-footer {
+  .welcome-splash-footer,
+  .boo-auth-step,
+  .boo-auth-step-back {
     animation: none !important;
+  }
+  .boo-auth-segmented-thumb {
+    transition: none !important;
   }
   .welcome-speech-bubble {
     transform: rotate(-8deg);

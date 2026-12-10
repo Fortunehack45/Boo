@@ -15,6 +15,7 @@ import {
   Mail,
   MapPin,
   Search,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -1116,6 +1117,26 @@ export function SettingsPanel({
       <div>
         {renderSubHeader('Safety PINs')}
         <div style={{ padding: '18px 16px' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 10,
+              padding: '12px 13px',
+              borderRadius: 12,
+              background: 'rgba(16, 185, 129, 0.08)',
+              border: '1px solid rgba(16, 185, 129, 0.25)',
+              marginBottom: 16,
+            }}
+          >
+            <ShieldAlert size={18} style={{ color: '#059669', flexShrink: 0, marginTop: 1 }} />
+            <div style={{ fontSize: 12.5, lineHeight: 1.45, color: 'var(--ink-secondary)' }}>
+              <strong style={{ display: 'block', color: 'var(--ink-primary)', marginBottom: 2 }}>
+                Keep your Safe PIN very safe and private
+              </strong>
+              Never share your Safe PIN and make sure no one can see your screen while typing it. Anyone with your Safe PIN can stand down SOS alerts and reset your account password.
+            </div>
+          </div>
           <p className="muted" style={{ margin: '0 0 16px', fontSize: 13.5, lineHeight: 1.5 }}>
             Your <strong>Safe PIN</strong> confirms check-outs and stands down SOS alerts. Your <strong>Silent Duress PIN</strong> silently alerts your emergency contacts if you are ever forced to check out.
           </p>

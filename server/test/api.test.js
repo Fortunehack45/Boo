@@ -1747,6 +1747,80 @@ test('AI Multimodal Media, Account Dossiers (Bio, Website & Mentions), Developer
   }
 });
 
+test('Forgot password: supports Safe PIN and 6-digit email OTP reset and revokes old sessions', async () => {
+  const reg = await api('/api/auth/register', {
+    method: 'POST',
+    body: {
+      email: 'forgot_pw@boo.test',
+      phone: '+2348091234567',
+      password: 'OldPassword2026!',
+      role: 'client',
+      displayAlias: 'ResetUser',
+      username: 'reset_usr_1',
+      city: 'Lagos',
+      dob: '1995-03-15',
+      safePin: '4821',
+    },
+  });
+  assert.equal(reg.status, 201);
+  const oldToken = reg.data.token;
+
+  // 1. Request reset -> receives 6-digit devCode in non-prod
+  const reqRes = await api('/api/auth/forgot-password', {
+    method: 'POST',
+    body: { email: 'forgot_pw@boo.test' },
+  });
+  assert.equal(reqRes.status, 200);
+  assert.equal(reqRes.data.ok, true);
+  assert.ok(/^\d{6}$/.test(reqRes.data.devCode));
+
+  // 2. Wrong Safe PIN is rejected
+  const badPin = await api('/api/auth/reset-password', {
+    method: 'POST',
+    body: { email: 'forgot_pw@boo.test', safePin: '0000', newPassword: 'NewPassword2026!' },
+  });
+  assert.equal(badPin.status, 400);
+
+  // 3. Reset with 6-digit OTP code succeeds & revokes prior sessions
+  const resetOtp = await api('/api/auth/reset-password', {
+    method: 'POST',
+    body: { email: 'forgot_pw@boo.test', code: reqRes.data.devCode, newPassword: 'NewPassword2026!' },
+  });
+  assert.equal(resetOtp.status, 200);
+  assert.equal(resetOtp.data.ok, true);
+
+  // Old session is revoked
+  const oldMe = await api('/api/auth/me', { token: oldToken });
+  assert.equal(oldMe.status, 401);
+
+  // Old password no longer works
+  const oldLogin = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'forgot_pw@boo.test', password: 'OldPassword2026!' },
+  });
+  assert.equal(oldLogin.status, 401);
+
+  // New password logs in cleanly
+  const newLogin = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'forgot_pw@boo.test', password: 'NewPassword2026!' },
+  });
+  assert.equal(newLogin.status, 200);
+
+  // 4. Reset via Safe PIN also works
+  const resetPin = await api('/api/auth/reset-password', {
+    method: 'POST',
+    body: { email: 'forgot_pw@boo.test', safePin: '4821', newPassword: 'PinResetPassword2026!' },
+  });
+  assert.equal(resetPin.status, 200);
+
+  const pinLogin = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'forgot_pw@boo.test', password: 'PinResetPassword2026!' },
+  });
+  assert.equal(pinLogin.status, 200);
+});
+
 
 
 
