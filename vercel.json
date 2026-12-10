@@ -34,6 +34,10 @@
     }
   ],
   "rewrites": [
+    { "source": "/p/:id", "destination": "https://boo-app-production.up.railway.app/p/:id" },
+    { "source": "/c/:id", "destination": "https://boo-app-production.up.railway.app/c/:id" },
+    { "source": "/g/:id", "destination": "https://boo-app-production.up.railway.app/g/:id" },
+    { "source": "/api/og/(.*)", "destination": "https://boo-app-production.up.railway.app/api/og/$1" },
     { "source": "/assets/(.*)", "destination": "/assets/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
