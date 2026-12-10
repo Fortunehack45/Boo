@@ -1774,14 +1774,14 @@ test('Forgot password: supports Safe PIN and 6-digit email OTP reset and revokes
   assert.equal(reqRes.data.ok, true);
   assert.ok(/^\d{6}$/.test(reqRes.data.devCode));
 
-  // 2. Wrong Safe PIN is rejected
+  // 2. Safe PIN alone is rejected (forgot password requires confirmation code)
   const badPin = await api('/api/auth/reset-password', {
     method: 'POST',
-    body: { email: 'forgot_pw@boo.test', safePin: '0000', newPassword: 'NewPassword2026!' },
+    body: { email: 'forgot_pw@boo.test', safePin: '4821', newPassword: 'NewPassword2026!' },
   });
   assert.equal(badPin.status, 400);
 
-  // 3. Reset with 6-digit OTP code succeeds & revokes prior sessions
+  // 3. Reset with 6-digit confirmation code succeeds & revokes prior sessions
   const resetOtp = await api('/api/auth/reset-password', {
     method: 'POST',
     body: { email: 'forgot_pw@boo.test', code: reqRes.data.devCode, newPassword: 'NewPassword2026!' },
@@ -1807,18 +1807,19 @@ test('Forgot password: supports Safe PIN and 6-digit email OTP reset and revokes
   });
   assert.equal(newLogin.status, 200);
 
-  // 4. Reset via Safe PIN also works
-  const resetPin = await api('/api/auth/reset-password', {
+  // 4. In-account password change works when authenticated
+  const changePw = await api('/api/auth/change-password', {
     method: 'POST',
-    body: { email: 'forgot_pw@boo.test', safePin: '4821', newPassword: 'PinResetPassword2026!' },
+    token: newLogin.data.token,
+    body: { currentPassword: 'NewPassword2026!', newPassword: 'ChangedPassword2026!' },
   });
-  assert.equal(resetPin.status, 200);
+  assert.equal(changePw.status, 200);
 
-  const pinLogin = await api('/api/auth/login', {
+  const changedLogin = await api('/api/auth/login', {
     method: 'POST',
-    body: { email: 'forgot_pw@boo.test', password: 'PinResetPassword2026!' },
+    body: { email: 'forgot_pw@boo.test', password: 'ChangedPassword2026!' },
   });
-  assert.equal(pinLogin.status, 200);
+  assert.equal(changedLogin.status, 200);
 });
 
 

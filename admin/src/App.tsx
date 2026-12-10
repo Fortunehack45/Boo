@@ -6,6 +6,7 @@ import {
   Bell,
   Building2,
   Check,
+  Copy,
   Download,
   FileText,
   KeyRound,
@@ -13,18 +14,21 @@ import {
   LogOut,
   MessageSquare,
   Moon,
+  Play,
   RefreshCw,
   Search,
   Send,
   ShieldAlert,
   ShieldCheck,
   Sun,
+  Terminal,
   Trash2,
   Unlock,
   Users,
   Wallet,
   Wrench,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   adminLogout,
@@ -206,7 +210,7 @@ interface AdminWalletTx {
   created_at: string;
 }
 
-type OpsTab = 'overview' | 'users' | 'orgs' | 'content' | 'safety' | 'spaces' | 'tools';
+type OpsTab = 'overview' | 'users' | 'orgs' | 'content' | 'safety' | 'spaces' | 'tools' | 'playground';
 
 const ADMIN_CACHE_PREFIX = 'boo_admin_cache:v1:';
 const ADMIN_SNAPSHOT_KEY = `${ADMIN_CACHE_PREFIX}snapshot`;
@@ -362,6 +366,15 @@ export default function App() {
   const [tab, setTab] = useState<OpsTab>('overview');
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null);
+
+  // Ops Playground state
+  const [pgMethod, setPgMethod] = useState<'GET' | 'POST' | 'PATCH' | 'DELETE'>('GET');
+  const [pgPath, setPgPath] = useState('/api/admin/overview');
+  const [pgBody, setPgBody] = useState('{\n  \n}');
+  const [pgOutput, setPgOutput] = useState('');
+  const [pgMeta, setPgMeta] = useState<{ status: number; ms: number } | null>(null);
+  const [pgBusy, setPgBusy] = useState(false);
+  const [pgHealth, setPgHealth] = useState<{ status?: string; dbDialect?: string; dbConnected?: boolean; dbLatencyMs?: number; uptimeSec?: number } | null>(null);
 
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -846,6 +859,7 @@ export default function App() {
             { id: 'safety', label: `Safety (${sosAlerts.filter((a) => a.status === 'ACTIVE').length + reports.length})`, icon: ShieldAlert },
             { id: 'spaces', label: 'Spaces', icon: MessageSquare },
             { id: 'tools', label: 'Tools & Logs', icon: Wrench },
+            { id: 'playground', label: 'Playground', icon: Terminal },
           ] as const
         ).map((item) => {
           const Icon = item.icon;
@@ -1544,6 +1558,223 @@ export default function App() {
                 ))}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* OPS PLAYGROUND TAB */}
+      {tab === 'playground' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="ops-card">
+            <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <div className="row" style={{ gap: 8, fontWeight: 800, fontSize: 15.5 }}>
+                  <Zap size={16} style={{ color: 'var(--emerald)' }} />
+                  <span>Live System &amp; Database Probe</span>
+                </div>
+                <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
+                  Inspect Railway API health, Postgres connection latency, and runtime uptime in real time.
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-emerald btn-sm"
+                onClick={async () => {
+                  try {
+                    const res = await fetch(`${API_BASE_URL}/api/health`);
+                    const json = await res.json();
+                    setPgHealth(json);
+                    showToast(`Health: ${json.status} (${json.dbDialect}, ${json.dbLatencyMs}ms)`);
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : 'Health probe failed', true);
+                  }
+                }}
+              >
+                <Activity size={13} /> Run Health Probe
+              </button>
+            </div>
+            {pgHealth && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, marginTop: 12 }}>
+                <div className="ops-card-inset">
+                  <div style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase' }}>Status</div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: pgHealth.status === 'ok' ? 'var(--emerald)' : '#F59E0B', marginTop: 3 }}>
+                    {String(pgHealth.status || 'unknown').toUpperCase()}
+                  </div>
+                </div>
+                <div className="ops-card-inset">
+                  <div style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase' }}>Database</div>
+                  <div style={{ fontSize: 15, fontWeight: 800, marginTop: 3 }}>
+                    {pgHealth.dbDialect || 'postgres'} · {pgHealth.dbConnected ? 'Connected' : 'Down'}
+                  </div>
+                </div>
+                <div className="ops-card-inset">
+                  <div style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase' }}>DB Latency</div>
+                  <div className="tabular" style={{ fontSize: 15, fontWeight: 800, marginTop: 3 }}>
+                    {pgHealth.dbLatencyMs ?? '—'} ms
+                  </div>
+                </div>
+                <div className="ops-card-inset">
+                  <div style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase' }}>Uptime</div>
+                  <div className="tabular" style={{ fontSize: 15, fontWeight: 800, marginTop: 3 }}>
+                    {Math.floor((pgHealth.uptimeSec || 0) / 60)}m {(pgHealth.uptimeSec || 0) % 60}s
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="ops-card">
+            <div className="row-between" style={{ flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+              <div className="row" style={{ gap: 8 }}>
+                <Terminal size={16} style={{ color: 'var(--emerald)' }} />
+                <span style={{ fontWeight: 800, fontSize: 15.5 }}>Admin API Playground</span>
+                {pgMeta && (
+                  <span
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: 999,
+                      background: pgMeta.status >= 200 && pgMeta.status < 300 ? 'var(--emerald-soft)' : 'rgba(217,45,32,0.12)',
+                      color: pgMeta.status >= 200 && pgMeta.status < 300 ? 'var(--emerald)' : '#D92D20',
+                    }}
+                  >
+                    HTTP {pgMeta.status} · {pgMeta.ms}ms
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  const cmd = `curl -X ${pgMethod} "${API_BASE_URL}${pgPath}" -H "Authorization: Bearer ${getAdminToken() || 'ADMIN_TOKEN'}"${pgMethod === 'POST' || pgMethod === 'PATCH' ? ` -H "Content-Type: application/json" -d '${pgBody.replace(/\n/g, ' ')}'` : ''}`;
+                  navigator.clipboard?.writeText(cmd).catch(() => {});
+                  showToast('Copied cURL command');
+                }}
+              >
+                <Copy size={12} /> Copy cURL
+              </button>
+            </div>
+
+            <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+              {[
+                { label: 'Health', method: 'GET' as const, path: '/api/health' },
+                { label: 'Overview', method: 'GET' as const, path: '/api/admin/overview' },
+                { label: 'Users', method: 'GET' as const, path: '/api/admin/users' },
+                { label: 'Orgs', method: 'GET' as const, path: '/api/admin/orgs' },
+                { label: 'SOS Alerts', method: 'GET' as const, path: '/api/admin/sos' },
+                { label: 'Audit Logs', method: 'GET' as const, path: '/api/admin/audit-logs' },
+                { label: 'Wallet Ledger', method: 'GET' as const, path: '/api/admin/wallet-transactions' },
+              ].map((preset) => (
+                <button
+                  key={preset.path}
+                  type="button"
+                  className={`btn btn-sm ${pgPath === preset.path ? 'btn-primary' : ''}`}
+                  onClick={() => {
+                    setPgMethod(preset.method);
+                    setPgPath(preset.path);
+                  }}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+              <select
+                className="input input-inset"
+                style={{ width: 110, height: 38, fontWeight: 700 }}
+                value={pgMethod}
+                onChange={(e) => setPgMethod(e.target.value as 'GET' | 'POST' | 'PATCH' | 'DELETE')}
+              >
+                <option value="GET">GET</option>
+                <option value="POST">POST</option>
+                <option value="PATCH">PATCH</option>
+                <option value="DELETE">DELETE</option>
+              </select>
+              <input
+                className="input input-inset"
+                style={{ flex: 1, minWidth: 220, height: 38, fontFamily: 'ui-monospace, monospace', fontSize: 13 }}
+                value={pgPath}
+                onChange={(e) => setPgPath(e.target.value)}
+                placeholder="/api/admin/overview"
+              />
+              <button
+                type="button"
+                className="btn btn-emerald"
+                style={{ height: 38 }}
+                disabled={pgBusy}
+                onClick={async () => {
+                  setPgBusy(true);
+                  const t0 = performance.now();
+                  try {
+                    const token = getAdminToken();
+                    const res = await fetch(`${API_BASE_URL}${pgPath}`, {
+                      method: pgMethod,
+                      headers: {
+                        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                        ...(pgMethod === 'POST' || pgMethod === 'PATCH' ? { 'Content-Type': 'application/json' } : {}),
+                      },
+                      ...(pgMethod === 'POST' || pgMethod === 'PATCH' ? { body: pgBody } : {}),
+                    });
+                    const ms = Math.round(performance.now() - t0);
+                    const json = await res.json().catch(() => ({}));
+                    setPgMeta({ status: res.status, ms });
+                    setPgOutput(JSON.stringify(json, null, 2));
+                  } catch (err) {
+                    setPgMeta({ status: 0, ms: Math.round(performance.now() - t0) });
+                    setPgOutput(err instanceof Error ? err.message : 'Request failed');
+                  } finally {
+                    setPgBusy(false);
+                  }
+                }}
+              >
+                <Play size={13} /> {pgBusy ? 'Running…' : 'Send'}
+              </button>
+            </div>
+
+            {(pgMethod === 'POST' || pgMethod === 'PATCH') && (
+              <textarea
+                className="textarea input-inset"
+                rows={4}
+                style={{ fontFamily: 'ui-monospace, monospace', fontSize: 12.5, marginBottom: 10 }}
+                value={pgBody}
+                onChange={(e) => setPgBody(e.target.value)}
+              />
+            )}
+
+            {pgOutput && (
+              <div style={{ position: 'relative' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ position: 'absolute', top: 8, right: 8 }}
+                  onClick={() => {
+                    navigator.clipboard?.writeText(pgOutput).catch(() => {});
+                    showToast('Copied JSON response');
+                  }}
+                >
+                  <Copy size={12} /> Copy
+                </button>
+                <pre
+                  className="ops-card-inset"
+                  style={{
+                    margin: 0,
+                    padding: 14,
+                    paddingRight: 72,
+                    fontFamily: 'ui-monospace, monospace',
+                    fontSize: 12,
+                    lineHeight: 1.5,
+                    maxHeight: 380,
+                    overflow: 'auto',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {pgOutput}
+                </pre>
+              </div>
+            )}
           </div>
         </div>
       )}

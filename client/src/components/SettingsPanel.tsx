@@ -9,6 +9,9 @@ import {
   Copy,
   CreditCard,
   Edit3,
+  Eye,
+  EyeOff,
+  KeyRound,
   Link2,
   Lock,
   LogOut,
@@ -38,7 +41,7 @@ interface SettingsPanelProps {
   onToast: (msg: string, isError?: boolean) => void;
 }
 
-type SettingsSection = 'menu' | 'profile_details' | 'account' | 'organization' | 'affiliates' | 'privacy' | 'pricing' | 'pins' | 'links' | 'featured_community';
+type SettingsSection = 'menu' | 'profile_details' | 'account' | 'organization' | 'affiliates' | 'privacy' | 'pricing' | 'pins' | 'password' | 'links' | 'featured_community';
 
 function SwitchToggle({
   id,
@@ -98,6 +101,11 @@ export function SettingsPanel({
   onToast,
 }: SettingsPanelProps) {
   const [section, setSection] = useState<SettingsSection>(initialSection || 'menu');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [showChangePasswords, setShowChangePasswords] = useState(false);
 
   useEffect(() => {
     if (initialSection) {
@@ -330,6 +338,34 @@ export function SettingsPanel({
       onToast(err instanceof Error ? err.message : 'Failed to update PINs.', true);
     } finally {
       setSavingPins(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPassword.length < 8) {
+      onToast('New password must be at least 8 characters.', true);
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      onToast('New passwords do not match.', true);
+      return;
+    }
+    setSavingPassword(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; message?: string }>('/api/auth/change-password', {
+        method: 'POST',
+        body: { currentPassword, newPassword },
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      onToast(res.message || 'Password updated successfully.');
+      setSection('menu');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to update password.', true);
+    } finally {
+      setSavingPassword(false);
     }
   };
 
@@ -1134,7 +1170,7 @@ export function SettingsPanel({
               <strong style={{ display: 'block', color: 'var(--ink-primary)', marginBottom: 2 }}>
                 Keep your Safe PIN very safe and private
               </strong>
-              Never share your Safe PIN and make sure no one can see your screen while typing it. Anyone with your Safe PIN can stand down SOS alerts and reset your account password.
+              Never share your Safe PIN and make sure no one can see your screen while typing it. Anyone with your Safe PIN can stand down SOS alerts on your account.
             </div>
           </div>
           <p className="muted" style={{ margin: '0 0 16px', fontSize: 13.5, lineHeight: 1.5 }}>
@@ -1173,6 +1209,86 @@ export function SettingsPanel({
             </div>
             <button type="submit" className="btn btn-safe btn-block" disabled={savingPins}>
               <Lock size={14} /> {savingPins ? 'Saving…' : 'Save Safety PINs'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  // Subpage: Change / Reset Password in account
+  if (section === 'password') {
+    return (
+      <div>
+        {renderSubHeader('Change Password')}
+        <div style={{ padding: '18px 16px' }}>
+          <p className="muted" style={{ margin: '0 0 16px', fontSize: 13.5, lineHeight: 1.5 }}>
+            Update your Boo account password. Use at least 8 characters with a mix of letters, numbers, or symbols.
+          </p>
+          <form className="form-stack" style={{ gap: 14 }} onSubmit={handleChangePassword} autoComplete="off">
+            <div className="field">
+              <label htmlFor="change-pw-current">Current password</label>
+              <div style={{ position: 'relative' }}>
+                <input
+                  id="change-pw-current"
+                  className="input"
+                  type={showChangePasswords ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  placeholder="Enter current password"
+                  style={{ width: '100%', paddingRight: 40 }}
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  required
+                />
+                <button
+                  type="button"
+                  aria-label={showChangePasswords ? 'Hide passwords' : 'Show passwords'}
+                  onClick={() => setShowChangePasswords((v) => !v)}
+                  style={{
+                    position: 'absolute',
+                    right: 10,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'var(--ink-muted)',
+                    padding: 4,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                  }}
+                >
+                  {showChangePasswords ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="change-pw-new">New password</label>
+              <input
+                id="change-pw-new"
+                className="input"
+                type={showChangePasswords ? 'text' : 'password'}
+                autoComplete="new-password"
+                placeholder="At least 8 characters"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="change-pw-confirm">Confirm new password</label>
+              <input
+                id="change-pw-confirm"
+                className="input"
+                type={showChangePasswords ? 'text' : 'password'}
+                autoComplete="new-password"
+                placeholder="Re-enter new password"
+                value={confirmNewPassword}
+                onChange={(e) => setConfirmNewPassword(e.target.value)}
+                required
+              />
+            </div>
+            <button type="submit" className="btn btn-safe btn-block" disabled={savingPassword}>
+              <KeyRound size={14} /> {savingPassword ? 'Updating…' : 'Update Password'}
             </button>
           </form>
         </div>
@@ -1483,6 +1599,21 @@ export function SettingsPanel({
               {isCreator
                 ? `₦${currentPrice.toLocaleString('en-NG')} / month`
                 : 'Switch to Creator account to enable'}
+            </span>
+          </span>
+        </span>
+        <ChevronRight size={16} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
+      </button>
+
+      <button type="button" className="list-row clickable row-between" style={rowStyle} onClick={() => setSection('password')}>
+        <span className="row" style={{ gap: 12, minWidth: 0 }}>
+          <KeyRound size={18} color="var(--ink-secondary)" style={{ flexShrink: 0 }} />
+          <span>
+            <span style={{ display: 'block', fontWeight: 500, fontSize: 15, color: 'var(--ink-primary)' }}>
+              Change Password
+            </span>
+            <span className="muted" style={{ display: 'block', fontSize: 12.5, marginTop: 1 }}>
+              Update your account password anytime
             </span>
           </span>
         </span>

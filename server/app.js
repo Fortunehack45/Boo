@@ -452,9 +452,9 @@ export function createApp(db, options = {}) {
 
       const mailRes = await sendTransactionalEmail({
         to: user.email,
-        subject: 'Your Boo password reset code',
-        text: `Hi ${user.display_alias || 'there'},\n\nYour Boo password reset code is: ${code}\n\nThis code expires in 15 minutes. If you did not request this, you can safely ignore this email.`,
-        html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#111317;"><h2 style="margin:0 0 12px;color:#10B981;">Boo</h2><p style="margin:0 0 16px;font-size:15px;line-height:1.5;">Hi ${user.display_alias || 'there'},</p><p style="margin:0 0 16px;font-size:15px;line-height:1.5;">Use this 6-digit code to reset your Boo password:</p><div style="font-size:28px;font-weight:800;letter-spacing:0.22em;padding:14px 18px;background:#F3F5F8;border-radius:12px;text-align:center;color:#111317;margin:0 0 16px;">${code}</div><p style="margin:0;font-size:13px;color:#6B7280;line-height:1.5;">This code expires in 15 minutes. If you did not request this, you can safely ignore this email.</p></div>`,
+        subject: 'Your Boo password reset confirmation code',
+        text: `Hi ${user.display_alias || 'there'},\n\nYour Boo password reset confirmation code is: ${code}\n\nThis confirmation code expires in 15 minutes. If you did not request this, you can safely ignore this email.`,
+        html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#111317;"><h2 style="margin:0 0 12px;color:#10B981;">Boo</h2><p style="margin:0 0 16px;font-size:15px;line-height:1.5;">Hi ${user.display_alias || 'there'},</p><p style="margin:0 0 16px;font-size:15px;line-height:1.5;">Use this 6-digit confirmation code to reset your Boo password:</p><div style="font-size:28px;font-weight:800;letter-spacing:0.22em;padding:14px 18px;background:#F3F5F8;border-radius:12px;text-align:center;color:#111317;margin:0 0 16px;">${code}</div><p style="margin:0;font-size:13px;color:#6B7280;line-height:1.5;">This confirmation code expires in 15 minutes. If you did not request this, you can safely ignore this email.</p></div>`,
       });
       emailSent = Boolean(mailRes.ok);
 
@@ -474,10 +474,10 @@ export function createApp(db, options = {}) {
     return res.json({
       ok: true,
       emailSent,
-      canUseSafePin: true,
+      canUseSafePin: false,
       message: emailSent
-        ? 'We sent a 6-digit reset code to your email. You can also reset using your Account Safe PIN.'
-        : 'Enter the 6-digit reset code or verify with your Account Safe PIN to set a new password.',
+        ? 'We sent a 6-digit confirmation code to your email.'
+        : 'Enter the 6-digit confirmation code sent to your email to set a new password.',
       ...(devCode ? { devCode } : {}),
     });
   });
@@ -485,58 +485,48 @@ export function createApp(db, options = {}) {
   const resetPasswordSchema = z.object({
     email: z.string().trim().min(2, 'Enter your email address or username.'),
     newPassword: z.string().min(8, 'Password must be at least 8 characters'),
-    code: z.string().trim().regex(/^\d{6}$/, 'Reset code must be 6 digits').optional(),
-    safePin: z.string().trim().regex(/^\d{4,6}$/, 'Safe PIN must be 4-6 digits').optional(),
+    code: z.string().trim().regex(/^\d{6}$/, 'Confirmation code must be 6 digits'),
   });
 
   app.post('/api/auth/reset-password', authLimiter, async (req, res) => {
     const parsed = resetPasswordSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid reset details' });
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid confirmation code or password' });
     }
-    const { newPassword, code, safePin } = parsed.data;
-    if (!code && !safePin) {
-      return res.status(400).json({ error: 'Provide your 6-digit reset code or your Account Safe PIN.' });
-    }
+    const { newPassword, code } = parsed.data;
     const rawIdentifier = parsed.data.email.trim().toLowerCase().replace(/^@/, '');
     const user = rawIdentifier.includes('@')
-      ? await db.get('SELECT id, email, safe_pin_hash FROM users WHERE LOWER(email) = ?', rawIdentifier)
-      : await db.get('SELECT id, email, safe_pin_hash FROM users WHERE LOWER(username) = ?', rawIdentifier);
+      ? await db.get('SELECT id, email FROM users WHERE LOWER(email) = ?', rawIdentifier)
+      : await db.get('SELECT id, email FROM users WHERE LOWER(username) = ?', rawIdentifier);
     if (!user) {
-      return res.status(400).json({ error: 'Invalid verification details or expired reset code.' });
+      return res.status(400).json({ error: 'Invalid or expired 6-digit confirmation code.' });
     }
 
     const nowIso = new Date().toISOString();
     let verified = false;
     let usedTokenId = null;
 
-    if (code) {
-      const tokenRow = await db.get(
-        `SELECT * FROM password_reset_tokens
-         WHERE user_id = ? AND used_at IS NULL AND expires_at > ?
-         ORDER BY created_at DESC LIMIT 1`,
-        user.id,
-        nowIso
-      );
-      if (tokenRow && Number(tokenRow.attempts || 0) < 5) {
-        const expectedBuf = Buffer.from(tokenRow.code_hash, 'utf8');
-        const actualBuf = Buffer.from(hashRefreshToken(code), 'utf8');
-        if (expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf)) {
-          verified = true;
-          usedTokenId = tokenRow.id;
-        } else {
-          const nextAttempts = Number(tokenRow.attempts || 0) + 1;
-          await db.run(
-            `UPDATE password_reset_tokens SET attempts = ?, used_at = ? WHERE id = ?`,
-            nextAttempts,
-            nextAttempts >= 5 ? nowIso : null,
-            tokenRow.id
-          );
-        }
-      }
-    } else if (safePin) {
-      if (user.safe_pin_hash && verifySecret(safePin, user.safe_pin_hash)) {
+    const tokenRow = await db.get(
+      `SELECT * FROM password_reset_tokens
+       WHERE user_id = ? AND used_at IS NULL AND expires_at > ?
+       ORDER BY created_at DESC LIMIT 1`,
+      user.id,
+      nowIso
+    );
+    if (tokenRow && Number(tokenRow.attempts || 0) < 5) {
+      const expectedBuf = Buffer.from(tokenRow.code_hash, 'utf8');
+      const actualBuf = Buffer.from(hashRefreshToken(code), 'utf8');
+      if (expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf)) {
         verified = true;
+        usedTokenId = tokenRow.id;
+      } else {
+        const nextAttempts = Number(tokenRow.attempts || 0) + 1;
+        await db.run(
+          `UPDATE password_reset_tokens SET attempts = ?, used_at = ? WHERE id = ?`,
+          nextAttempts,
+          nextAttempts >= 5 ? nowIso : null,
+          tokenRow.id
+        );
       }
     }
 
@@ -546,9 +536,9 @@ export function createApp(db, options = {}) {
         severity: 'medium',
         userId: user.id,
         req,
-        detail: { method: code ? 'code' : 'safePin' },
+        detail: { method: 'confirmation_code' },
       });
-      return res.status(400).json({ error: 'Invalid or expired verification code / Safe PIN.' });
+      return res.status(400).json({ error: 'Invalid or expired 6-digit confirmation code.' });
     }
 
     const nextHash = hashSecret(newPassword);
@@ -565,12 +555,50 @@ export function createApp(db, options = {}) {
       severity: 'info',
       userId: user.id,
       req,
-      detail: { method: code ? 'code' : 'safePin' },
+      detail: { method: 'confirmation_code' },
     });
 
     return res.json({
       ok: true,
       message: 'Your password has been updated. Sign in with your new password.',
+    });
+  });
+
+  const changePasswordSchema = z.object({
+    currentPassword: z.string().min(1, 'Current password is required'),
+    newPassword: z.string().min(8, 'New password must be at least 8 characters'),
+  });
+
+  app.post('/api/auth/change-password', requireAuth, sensitiveLimiter, async (req, res) => {
+    const parsed = changePasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid password details' });
+    }
+    const { currentPassword, newPassword } = parsed.data;
+    if (currentPassword === newPassword) {
+      return res.status(400).json({ error: 'New password must be different from your current password.' });
+    }
+    const row = await db.get('SELECT id, password_hash FROM users WHERE id = ?', req.user.id);
+    if (!row || !verifySecret(currentPassword, row.password_hash)) {
+      await logSecurityEvent(db, {
+        eventType: 'PASSWORD_CHANGE_FAILED',
+        severity: 'medium',
+        userId: req.user.id,
+        req,
+      });
+      return res.status(403).json({ error: 'Current password is incorrect.' });
+    }
+    const nextHash = hashSecret(newPassword);
+    await db.run('UPDATE users SET password_hash = ? WHERE id = ?', nextHash, req.user.id);
+    await logSecurityEvent(db, {
+      eventType: 'PASSWORD_CHANGED',
+      severity: 'info',
+      userId: req.user.id,
+      req,
+    });
+    return res.json({
+      ok: true,
+      message: 'Password updated successfully.',
     });
   });
 

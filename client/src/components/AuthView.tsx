@@ -74,9 +74,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
 
   const [forgotStep, setForgotStep] = useState<1 | 2>(1);
   const [forgotEmail, setForgotEmail] = useState('');
-  const [forgotMethod, setForgotMethod] = useState<'code' | 'safePin'>('safePin');
   const [forgotCode, setForgotCode] = useState('');
-  const [forgotSafePin, setForgotSafePin] = useState('');
   const [forgotNewPassword, setForgotNewPassword] = useState('');
   const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
   const [forgotDevCode, setForgotDevCode] = useState<string | null>(null);
@@ -125,8 +123,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
       );
       setForgotDevCode(res.devCode || null);
       setForgotEmailSent(Boolean(res.emailSent));
-      setForgotMethod(res.emailSent || res.devCode ? 'code' : 'safePin');
-      setSuccessNotice(res.message || 'Choose a verification method below to reset your password.');
+      setSuccessNotice(res.message || 'Enter the 6-digit confirmation code sent to your email.');
       setForgotStep(2);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start password reset.');
@@ -146,12 +143,8 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
       setError('Passwords do not match.');
       return;
     }
-    if (forgotMethod === 'code' && !/^\d{6}$/.test(forgotCode.trim())) {
-      setError('Enter the 6-digit reset code.');
-      return;
-    }
-    if (forgotMethod === 'safePin' && !/^\d{4,6}$/.test(forgotSafePin.trim())) {
-      setError('Enter your 4–6 digit Account Safe PIN.');
+    if (!/^\d{6}$/.test(forgotCode.trim())) {
+      setError('Enter the 6-digit confirmation code.');
       return;
     }
     setLoading(true);
@@ -162,7 +155,7 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
         body: {
           email: forgotEmail.trim().toLowerCase(),
           newPassword: forgotNewPassword,
-          ...(forgotMethod === 'code' ? { code: forgotCode.trim() } : { safePin: forgotSafePin.trim() }),
+          code: forgotCode.trim(),
         },
       });
       if (forgotEmail.includes('@')) {
@@ -173,7 +166,6 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
       setMode('login');
       setForgotStep(1);
       setForgotCode('');
-      setForgotSafePin('');
       setForgotNewPassword('');
       setForgotConfirmPassword('');
       setForgotDevCode(null);
@@ -833,100 +825,50 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                       color: 'var(--ink-secondary)',
                     }}
                   >
-                    Dev reset code: <strong className="mono">{forgotDevCode}</strong>
+                    Dev confirmation code: <strong className="mono">{forgotDevCode}</strong>
                   </div>
                 )}
 
-                <div className="boo-auth-segmented">
-                  <div className={`boo-auth-segmented-thumb${forgotMethod === 'code' ? ' is-right' : ''}`} />
-                  <button
-                    type="button"
-                    className="boo-auth-segmented-btn"
-                    onClick={() => setForgotMethod('safePin')}
-                    style={{
-                      height: 34,
-                      color: forgotMethod === 'safePin' ? 'var(--ink-primary)' : 'var(--ink-muted)',
-                      fontWeight: forgotMethod === 'safePin' ? 600 : 500,
-                      fontSize: 12.5,
-                    }}
-                  >
-                    Use Safe PIN
-                  </button>
-                  <button
-                    type="button"
-                    className="boo-auth-segmented-btn"
-                    onClick={() => setForgotMethod('code')}
-                    style={{
-                      height: 34,
-                      color: forgotMethod === 'code' ? 'var(--ink-primary)' : 'var(--ink-muted)',
-                      fontWeight: forgotMethod === 'code' ? 600 : 500,
-                      fontSize: 12.5,
-                    }}
-                  >
-                    6-Digit Email Code
-                  </button>
-                </div>
-
-                {forgotMethod === 'safePin' ? (
-                  <div className="field" style={{ gap: 6 }}>
-                    <label htmlFor="forgot-safepin" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                      Account Safe PIN (4–6 digits)
+                <div className="field" style={{ gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <label htmlFor="forgot-code" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                      6-Digit Confirmation Code
                     </label>
-                    <input
-                      id="forgot-safepin"
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={6}
-                      className="input mono"
-                      placeholder="Enter your Safe PIN"
-                      style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15, letterSpacing: '0.18em' }}
-                      value={forgotSafePin}
-                      onChange={(e) => setForgotSafePin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      required
-                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleForgotRequest()}
+                      disabled={loading}
+                      style={{
+                        border: 'none',
+                        background: 'transparent',
+                        color: '#10B981',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        padding: 0,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Resend code
+                    </button>
                   </div>
-                ) : (
-                  <div className="field" style={{ gap: 6 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <label htmlFor="forgot-code" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                        6-Digit Email Reset Code
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => void handleForgotRequest()}
-                        disabled={loading}
-                        style={{
-                          border: 'none',
-                          background: 'transparent',
-                          color: '#10B981',
-                          fontSize: 12,
-                          fontWeight: 600,
-                          padding: 0,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Resend code
-                      </button>
-                    </div>
-                    <input
-                      id="forgot-code"
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      className="input mono"
-                      placeholder="123456"
-                      style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15, letterSpacing: '0.2em' }}
-                      value={forgotCode}
-                      onChange={(e) => setForgotCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      required
-                    />
-                    {!forgotEmailSent && !forgotDevCode && (
-                      <p className="muted" style={{ margin: '2px 0 0', fontSize: 12, lineHeight: 1.4 }}>
-                        Email code delivery is unavailable on this server right now. Switch to <strong>Use Safe PIN</strong> above to reset immediately.
-                      </p>
-                    )}
-                  </div>
-                )}
+                  <input
+                    id="forgot-code"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    className="input mono"
+                    placeholder="123456"
+                    style={{ height: 46, borderRadius: 11, padding: '0 14px', fontSize: 15, letterSpacing: '0.2em' }}
+                    value={forgotCode}
+                    onChange={(e) => setForgotCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    required
+                  />
+                  {!forgotEmailSent && !forgotDevCode && (
+                    <p className="muted" style={{ margin: '2px 0 0', fontSize: 12, lineHeight: 1.4 }}>
+                      Enter the 6-digit confirmation code sent to your email. If you didn&apos;t receive it, click <strong>Resend code</strong>.
+                    </p>
+                  )}
+                </div>
 
                 <div className="field" style={{ gap: 6 }}>
                   <label htmlFor="forgot-new-pw" style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-secondary)' }}>

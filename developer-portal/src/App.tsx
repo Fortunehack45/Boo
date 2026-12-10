@@ -1,17 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Bot,
   Check,
   ChevronDown,
   Code2,
   Copy,
   Edit3,
+  ExternalLink,
+  Eye,
+  EyeOff,
   KeyRound,
+  Lock,
   LogOut,
   Play,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
+  Terminal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -272,9 +279,27 @@ export default function App() {
   const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null);
 
   // Auth form
+  const [authMode, setAuthMode] = useState<'login' | 'forgot'>('login');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+
+  // Forgot password form (6-digit email confirmation code only)
+  const [forgotStep, setForgotStep] = useState<1 | 2>(1);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotCode, setForgotCode] = useState('');
+  const [forgotNewPassword, setForgotNewPassword] = useState('');
+  const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
+  const [forgotDevCode, setForgotDevCode] = useState<string | null>(null);
+  const [forgotNotice, setForgotNotice] = useState('');
+
+  // In-account Change Password modal
+  const [pwModalOpen, setPwModalOpen] = useState(false);
+  const [currentPw, setCurrentPw] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [confirmPw, setConfirmPw] = useState('');
+  const [savingPw, setSavingPw] = useState(false);
 
   // Modal sheets
   const [agentModalOpen, setAgentModalOpen] = useState(false);
@@ -285,7 +310,7 @@ export default function App() {
   const [appName, setAppName] = useState('');
   const [appDesc, setAppDesc] = useState('');
   const [appWebsite, setAppWebsite] = useState('');
-  const [appRedirects, setAppRedirects] = useState('https://example.com/callback');
+  const [appRedirects, setAppRedirects] = useState('https://dev.boosocial.app/oauth/callback\nhttps://example.com/callback');
   const [appScopes, setAppScopes] = useState('profile:read posts:read posts:write');
   const [revealedSecret, setRevealedSecret] = useState<{ label: string; secret: string } | null>(null);
 
@@ -322,8 +347,11 @@ export default function App() {
 
   // API Playground state
   const [playgroundToken, setPlaygroundToken] = useState('');
+  const [playgroundMethod, setPlaygroundMethod] = useState<'GET' | 'POST'>('GET');
   const [playgroundEndpoint, setPlaygroundEndpoint] = useState('/api/v1/me');
+  const [playgroundBody, setPlaygroundBody] = useState('{\n  "content": "Hello from the Boo Developer API!"\n}');
   const [playgroundOutput, setPlaygroundOutput] = useState('');
+  const [playgroundMeta, setPlaygroundMeta] = useState<{ status: number; ms: number } | null>(null);
   const [playgroundBusy, setPlaygroundBusy] = useState(false);
 
   const notify = useCallback((msg: string, err = false) => {
@@ -397,6 +425,175 @@ export default function App() {
     } finally {
       setAuthBusy(false);
     }
+  };
+
+  const handleForgotRequest = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const clean = forgotEmail.trim().toLowerCase();
+    if (!clean || clean.length < 2) {
+      notify('Enter your account email or @username.', true);
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const res = await devApiRequest<{ ok: boolean; emailSent?: boolean; devCode?: string; message?: string }>(
+        '/api/auth/forgot-password',
+        { method: 'POST', body: { email: clean } }
+      );
+      setForgotDevCode(res.devCode || null);
+      setForgotNotice(res.message || 'Enter the 6-digit confirmation code sent to your email.');
+      setForgotStep(2);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not send confirmation code.', true);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleForgotReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(forgotCode.trim())) {
+      notify('Enter the 6-digit confirmation code.', true);
+      return;
+    }
+    if (forgotNewPassword.length < 8) {
+      notify('New password must be at least 8 characters.', true);
+      return;
+    }
+    if (forgotNewPassword !== forgotConfirmPassword) {
+      notify('Passwords do not match.', true);
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const res = await devApiRequest<{ ok: boolean; message?: string }>('/api/auth/reset-password', {
+        method: 'POST',
+        body: {
+          email: forgotEmail.trim().toLowerCase(),
+          code: forgotCode.trim(),
+          newPassword: forgotNewPassword,
+        },
+      });
+      if (forgotEmail.includes('@')) setIdentifier(forgotEmail.trim().toLowerCase());
+      setPassword('');
+      setAuthMode('login');
+      setForgotStep(1);
+      setForgotCode('');
+      setForgotNewPassword('');
+      setForgotConfirmPassword('');
+      setForgotDevCode(null);
+      setForgotNotice('');
+      notify(res.message || 'Password updated! Sign in with your new password.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Password reset failed.', true);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPw.length < 8) {
+      notify('New password must be at least 8 characters.', true);
+      return;
+    }
+    if (newPw !== confirmPw) {
+      notify('New passwords do not match.', true);
+      return;
+    }
+    setSavingPw(true);
+    try {
+      const res = await devApiRequest<{ ok: boolean; message?: string }>('/api/auth/change-password', {
+        method: 'POST',
+        body: { currentPassword: currentPw, newPassword: newPw },
+      });
+      setPwModalOpen(false);
+      setCurrentPw('');
+      setNewPw('');
+      setConfirmPw('');
+      notify(res.message || 'Password updated successfully.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to update password.', true);
+    } finally {
+      setSavingPw(false);
+    }
+  };
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    const state = params.get('state');
+    const errParam = params.get('error');
+    if (errParam) {
+      notify(`OAuth canceled: ${errParam}`, true);
+      window.history.replaceState({}, '', window.location.pathname);
+      return;
+    }
+    if (!code) return;
+    const raw = sessionStorage.getItem('boo_dev_pkce');
+    if (!raw) return;
+    try {
+      const saved = JSON.parse(raw) as { verifier: string; clientId: string; redirectUri: string; state: string };
+      if (saved.state && state && saved.state !== state) return;
+      sessionStorage.removeItem('boo_dev_pkce');
+      window.history.replaceState({}, '', window.location.pathname);
+      void (async () => {
+        try {
+          const res = await fetch(`${getApiBase()}/api/oauth/token`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              grant_type: 'authorization_code',
+              client_id: saved.clientId,
+              code,
+              redirect_uri: saved.redirectUri,
+              code_verifier: saved.verifier,
+            }),
+          });
+          const data = (await res.json()) as { access_token?: string; error?: string };
+          if (!res.ok || !data.access_token) {
+            throw new Error(data.error || 'OAuth token exchange failed');
+          }
+          setPlaygroundToken(data.access_token);
+          setTab('docs');
+          notify('Continue with Boo succeeded! Live Bearer token loaded into Playground.');
+        } catch (err) {
+          notify(err instanceof Error ? err.message : 'OAuth exchange failed', true);
+        }
+      })();
+    } catch {
+      // ignore malformed pkce state
+    }
+  }, [notify]);
+
+  const handleLaunchContinueWithBoo = async (app: DeveloperApp) => {
+    const callbackUri = `${window.location.origin}/oauth/callback`;
+    const allowed = app.redirect_uris.find((u) => u === callbackUri) || app.redirect_uris[0];
+    if (!allowed) {
+      notify('Add a redirect URI to this app first.', true);
+      return;
+    }
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    const toB64Url = (buf: Uint8Array) =>
+      btoa(String.fromCharCode(...buf)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const verifier = toB64Url(bytes);
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+    const challenge = toB64Url(digest);
+    const state = toB64Url(crypto.getRandomValues(new Uint8Array(12)));
+    sessionStorage.setItem(
+      'boo_dev_pkce',
+      JSON.stringify({ verifier, clientId: app.client_id, redirectUri: allowed, state })
+    );
+    const authUrl = new URL('https://boosocial.app/oauth/authorize');
+    authUrl.searchParams.set('client_id', app.client_id);
+    authUrl.searchParams.set('redirect_uri', allowed);
+    authUrl.searchParams.set('response_type', 'code');
+    authUrl.searchParams.set('scope', app.scopes || 'profile:read posts:read');
+    authUrl.searchParams.set('code_challenge', challenge);
+    authUrl.searchParams.set('code_challenge_method', 'S256');
+    authUrl.searchParams.set('state', state);
+    window.location.href = authUrl.toString();
   };
 
   const handleCopy = (id: string, text: string) => {
@@ -664,13 +861,23 @@ export default function App() {
       return;
     }
     setPlaygroundBusy(true);
+    const t0 = performance.now();
     try {
-      const res = await fetch(`${getApiBase()}${playgroundEndpoint}`, {
-        headers: { Authorization: `Bearer ${playgroundToken.trim()}` },
-      });
+      const init: RequestInit = {
+        method: playgroundMethod,
+        headers: {
+          Authorization: `Bearer ${playgroundToken.trim()}`,
+          ...(playgroundMethod === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+        },
+        ...(playgroundMethod === 'POST' ? { body: playgroundBody } : {}),
+      };
+      const res = await fetch(`${getApiBase()}${playgroundEndpoint}`, init);
+      const ms = Math.round(performance.now() - t0);
       const json = await res.json().catch(() => ({}));
-      setPlaygroundOutput(JSON.stringify({ status: res.status, body: json }, null, 2));
+      setPlaygroundMeta({ status: res.status, ms });
+      setPlaygroundOutput(JSON.stringify(json, null, 2));
     } catch (err) {
+      setPlaygroundMeta({ status: 0, ms: Math.round(performance.now() - t0) });
       setPlaygroundOutput(err instanceof Error ? err.message : 'Request failed');
     } finally {
       setPlaygroundBusy(false);
@@ -687,46 +894,223 @@ export default function App() {
 
   if (!user) {
     return (
-      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', padding: 20 }}>
-        <form onSubmit={handleLogin} style={{ width: '100%', maxWidth: 380, display: 'flex', flexDirection: 'column', gap: 18 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <BooMark height={24} />
-            <span className="dp-pill dp-pill-muted" style={{ fontSize: 12 }}>Developers</span>
+      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', padding: 20, background: 'var(--bg-outer)' }}>
+        <div
+          className="dp-card"
+          style={{
+            width: '100%',
+            maxWidth: 420,
+            padding: 28,
+            background: 'var(--bg-canvas)',
+            border: '1px solid var(--border-hairline)',
+            boxShadow: '0 20px 50px rgba(15, 20, 25, 0.08)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <BooMark height={24} />
+              <span className="dp-pill dp-pill-emerald" style={{ fontSize: 11.5 }}>Developers</span>
+            </div>
+            {authMode === 'forgot' && (
+              <button
+                type="button"
+                className="dp-btn dp-btn-ghost"
+                style={{ height: 30, padding: '0 8px', fontSize: 12.5 }}
+                onClick={() => {
+                  setAuthMode('login');
+                  setForgotStep(1);
+                }}
+              >
+                <ArrowLeft size={14} /> Back
+              </button>
+            )}
           </div>
-          <div>
-            <h1 style={{ margin: '0 0 6px', fontSize: 23, fontWeight: 800, letterSpacing: '-0.02em' }}>
-              Sign in to Boo Console
-            </h1>
-            <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
-              Configure AI agents, trigger permissions, and OAuth 2.0 apps.
-            </p>
-          </div>
-          <div className="dp-field">
-            <label className="dp-label">Email</label>
-            <input
-              className="dp-input"
-              type="email"
-              placeholder="you@example.com"
-              value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
-              required
-            />
-          </div>
-          <div className="dp-field">
-            <label className="dp-label">Password</label>
-            <input
-              className="dp-input"
-              type="password"
-              placeholder="Your password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          </div>
-          <button type="submit" className="dp-btn dp-btn-primary" disabled={authBusy} style={{ height: 44, fontSize: 15 }}>
-            {authBusy ? 'Signing in…' : 'Sign in'}
-          </button>
-        </form>
+
+          {authMode === 'login' ? (
+            <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div>
+                <h1 style={{ margin: '0 0 6px', fontSize: 22, fontWeight: 800, letterSpacing: '-0.02em' }}>
+                  Sign in to Boo Console
+                </h1>
+                <p style={{ margin: 0, fontSize: 13.5, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
+                  Build AI agents, OAuth 2.0 apps, and Continue with Boo integrations.
+                </p>
+              </div>
+              <div className="dp-field">
+                <label className="dp-label">Email</label>
+                <input
+                  className="dp-input"
+                  type="email"
+                  placeholder="you@example.com"
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="dp-field">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <label className="dp-label">Password</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotEmail(identifier);
+                      setAuthMode('forgot');
+                      setForgotStep(1);
+                    }}
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--safe-emerald)',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      padding: 0,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    className="dp-input"
+                    type={showPassword ? 'text' : 'password'}
+                    placeholder="Your password"
+                    style={{ paddingRight: 40 }}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowPassword((v) => !v)}
+                    style={{
+                      position: 'absolute',
+                      right: 10,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--ink-muted)',
+                      padding: 4,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                    }}
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+              <button type="submit" className="dp-btn dp-btn-emerald" disabled={authBusy} style={{ height: 44, fontSize: 15, marginTop: 2 }}>
+                {authBusy ? 'Signing in…' : 'Sign in to Console'}
+              </button>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 12, color: 'var(--ink-muted)' }}>
+                <ShieldCheck size={14} style={{ color: 'var(--safe-emerald)' }} />
+                <span>Protected by Boo OAuth &amp; scrypt sessions</span>
+              </div>
+            </form>
+          ) : (
+            <form
+              onSubmit={forgotStep === 1 ? handleForgotRequest : handleForgotReset}
+              style={{ display: 'flex', flexDirection: 'column', gap: 15 }}
+            >
+              <div>
+                <h1 style={{ margin: '0 0 6px', fontSize: 21, fontWeight: 800, letterSpacing: '-0.02em' }}>
+                  Reset your password
+                </h1>
+                <p style={{ margin: 0, fontSize: 13.5, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
+                  {forgotStep === 1
+                    ? 'Enter your Boo email or @username to receive a 6-digit confirmation code.'
+                    : forgotNotice || 'Enter the 6-digit confirmation code sent to your email.'}
+                </p>
+              </div>
+
+              {forgotStep === 1 ? (
+                <>
+                  <div className="dp-field">
+                    <label className="dp-label">Email or @username</label>
+                    <input
+                      className="dp-input"
+                      type="text"
+                      placeholder="you@example.com or @username"
+                      value={forgotEmail}
+                      onChange={(e) => setForgotEmail(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <button type="submit" className="dp-btn dp-btn-emerald" disabled={authBusy} style={{ height: 44, fontSize: 15 }}>
+                    {authBusy ? 'Sending confirmation code…' : 'Send Confirmation Code'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  {forgotDevCode && (
+                    <div className="dp-code" style={{ fontSize: 12.5 }}>
+                      Dev confirmation code: <strong>{forgotDevCode}</strong>
+                    </div>
+                  )}
+                  <div className="dp-field">
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <label className="dp-label">6-Digit Confirmation Code</label>
+                      <button
+                        type="button"
+                        onClick={() => void handleForgotRequest()}
+                        disabled={authBusy}
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          color: 'var(--safe-emerald)',
+                          fontSize: 12,
+                          fontWeight: 600,
+                          padding: 0,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Resend code
+                      </button>
+                    </div>
+                    <input
+                      className="dp-input"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="123456"
+                      style={{ letterSpacing: '0.2em', fontFamily: 'ui-monospace, monospace' }}
+                      value={forgotCode}
+                      onChange={(e) => setForgotCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      required
+                    />
+                  </div>
+                  <div className="dp-field">
+                    <label className="dp-label">New Password</label>
+                    <input
+                      className="dp-input"
+                      type="password"
+                      placeholder="At least 8 characters"
+                      value={forgotNewPassword}
+                      onChange={(e) => setForgotNewPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="dp-field">
+                    <label className="dp-label">Confirm New Password</label>
+                    <input
+                      className="dp-input"
+                      type="password"
+                      placeholder="Re-enter new password"
+                      value={forgotConfirmPassword}
+                      onChange={(e) => setForgotConfirmPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <button type="submit" className="dp-btn dp-btn-emerald" disabled={authBusy} style={{ height: 44, fontSize: 15 }}>
+                    {authBusy ? 'Updating password…' : 'Reset Password'}
+                  </button>
+                </>
+              )}
+            </form>
+          )}
+        </div>
         {toast && <div className={`dp-toast ${toast.err ? 'err' : ''}`}>{toast.msg}</div>}
       </div>
     );
@@ -773,18 +1157,28 @@ export default function App() {
             </div>
             <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>@{user.username}</div>
           </div>
-          <button
-            type="button"
-            className="dp-icon-btn"
-            title="Sign out"
-            onClick={() => {
-              clearDevSnapshots();
-              void devLogout();
-              setUser(null);
-            }}
-          >
-            <LogOut size={16} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="dp-icon-btn"
+              title="Change Password"
+              onClick={() => setPwModalOpen(true)}
+            >
+              <Lock size={15} />
+            </button>
+            <button
+              type="button"
+              className="dp-icon-btn"
+              title="Sign out"
+              onClick={() => {
+                clearDevSnapshots();
+                void devLogout();
+                setUser(null);
+              }}
+            >
+              <LogOut size={16} />
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -797,6 +1191,9 @@ export default function App() {
               <span style={{ fontWeight: 800, fontSize: 16, letterSpacing: '-0.01em' }}>{pageTitle}</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button type="button" className="dp-icon-btn" onClick={() => setPwModalOpen(true)} title="Change Password">
+                <Lock size={15} />
+              </button>
               <button type="button" className="dp-icon-btn" onClick={() => void loadData()} title="Refresh">
                 <RefreshCw size={16} />
               </button>
@@ -1112,7 +1509,10 @@ export default function App() {
                   </div>
 
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button type="button" className="dp-btn dp-btn-emerald" style={{ height: 32, fontSize: 12.5 }} onClick={() => void handleGeneratePersonalToken(app)}>
+                    <button type="button" className="dp-btn dp-btn-emerald" style={{ height: 32, fontSize: 12.5 }} onClick={() => void handleLaunchContinueWithBoo(app)}>
+                      <ExternalLink size={13} /> Test Continue with Boo
+                    </button>
+                    <button type="button" className="dp-btn dp-btn-tonal" style={{ height: 32, fontSize: 12.5 }} onClick={() => void handleGeneratePersonalToken(app)}>
                       Generate Access Token
                     </button>
                     <button type="button" className="dp-btn dp-btn-tonal" style={{ height: 32, fontSize: 12.5 }} onClick={() => void handleRotateSecret(app)}>
@@ -1137,19 +1537,43 @@ export default function App() {
         {tab === 'docs' && (
           <div className="dp-content">
             <section className="dp-card">
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                <div style={{ fontWeight: 800, fontSize: 15.5 }}>API Playground</div>
-                {overview.apps.length > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Terminal size={16} style={{ color: 'var(--safe-emerald)' }} />
+                  <span style={{ fontWeight: 800, fontSize: 15.5 }}>API Playground</span>
+                  {playgroundMeta && (
+                    <span className={`dp-pill ${playgroundMeta.status >= 200 && playgroundMeta.status < 300 ? 'dp-pill-emerald' : 'dp-pill-muted'}`}>
+                      HTTP {playgroundMeta.status} · {playgroundMeta.ms}ms
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {overview.apps.length > 0 && (
+                    <button
+                      type="button"
+                      className="dp-btn dp-btn-tonal"
+                      style={{ height: 30, padding: '0 10px', fontSize: 12 }}
+                      onClick={() => void handleGeneratePersonalToken(overview.apps[0])}
+                    >
+                      Generate Token
+                    </button>
+                  )}
                   <button
                     type="button"
-                    className="dp-btn dp-btn-tonal"
+                    className="dp-btn dp-btn-ghost"
                     style={{ height: 30, padding: '0 10px', fontSize: 12 }}
-                    onClick={() => void handleGeneratePersonalToken(overview.apps[0])}
+                    onClick={() =>
+                      handleCopy(
+                        'curl',
+                        `curl -X ${playgroundMethod} "${getApiBase()}${playgroundEndpoint}" -H "Authorization: Bearer ${playgroundToken.trim() || 'YOUR_TOKEN'}"${playgroundMethod === 'POST' ? ` -H "Content-Type: application/json" -d '${playgroundBody.replace(/\n/g, ' ')}'` : ''}`
+                      )
+                    }
                   >
-                    Generate Token
+                    <Copy size={12} /> Copy cURL
                   </button>
-                )}
+                </div>
               </div>
+
               <input
                 className="dp-input"
                 style={{ background: 'var(--bg-canvas)' }}
@@ -1162,25 +1586,76 @@ export default function App() {
                   That is a Client Secret (<code>boo_sec_...</code>). Click <strong>Generate Token</strong> above to get a Bearer Access Token (<code>boo_at_...</code>).
                 </div>
               )}
-              <div style={{ display: 'flex', gap: 8 }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ width: 96 }}>
+                  <BooSelect
+                    ariaLabel="HTTP Method"
+                    surface="canvas"
+                    value={playgroundMethod}
+                    onChange={(v) => {
+                      const next = v as 'GET' | 'POST';
+                      setPlaygroundMethod(next);
+                      setPlaygroundEndpoint(next === 'POST' ? '/api/v1/posts' : '/api/v1/me');
+                    }}
+                    options={[
+                      { value: 'GET', label: 'GET' },
+                      { value: 'POST', label: 'POST' },
+                    ]}
+                  />
+                </div>
+                <div style={{ flex: 1, minWidth: 180 }}>
                   <BooSelect
                     ariaLabel="API Playground endpoint"
                     surface="canvas"
                     value={playgroundEndpoint}
                     onChange={setPlaygroundEndpoint}
-                    options={[
-                      { value: '/api/v1/me', label: 'GET /api/v1/me' },
-                      { value: '/api/v1/posts/search?q=boo', label: 'GET /api/v1/posts/search?q=boo' },
-                      { value: `/api/v1/users/by/username/${user.username}`, label: `GET /api/v1/users/by/username/${user.username}` },
-                    ]}
+                    options={
+                      playgroundMethod === 'POST'
+                        ? [
+                            { value: '/api/v1/posts', label: '/api/v1/posts' },
+                            { value: '/api/v1/comments', label: '/api/v1/comments' },
+                          ]
+                        : [
+                            { value: '/api/v1/me', label: '/api/v1/me' },
+                            { value: '/api/v1/posts/search?q=boo', label: '/api/v1/posts/search?q=boo' },
+                            { value: `/api/v1/users/by/username/${user.username}`, label: `/api/v1/users/by/username/${user.username}` },
+                          ]
+                    }
                   />
                 </div>
-                <button type="button" className="dp-btn dp-btn-primary" onClick={() => void runPlayground()} disabled={playgroundBusy}>
-                  <Play size={13} /> {playgroundBusy ? 'Running…' : 'Run'}
+                <button type="button" className="dp-btn dp-btn-emerald" onClick={() => void runPlayground()} disabled={playgroundBusy}>
+                  <Play size={13} /> {playgroundBusy ? 'Running…' : 'Send'}
                 </button>
               </div>
-              {playgroundOutput && <pre className="dp-code" style={{ margin: 0 }}>{playgroundOutput}</pre>}
+
+              {playgroundMethod === 'POST' && (
+                <div className="dp-field">
+                  <label className="dp-label">JSON Request Body</label>
+                  <textarea
+                    className="dp-textarea"
+                    rows={4}
+                    style={{ background: 'var(--bg-canvas)', fontFamily: 'ui-monospace, monospace', fontSize: 12.5 }}
+                    value={playgroundBody}
+                    onChange={(e) => setPlaygroundBody(e.target.value)}
+                  />
+                </div>
+              )}
+
+              {playgroundOutput && (
+                <div style={{ position: 'relative' }}>
+                  <button
+                    type="button"
+                    className="dp-icon-btn"
+                    title="Copy JSON"
+                    style={{ position: 'absolute', top: 8, right: 8 }}
+                    onClick={() => handleCopy('pg-out', playgroundOutput)}
+                  >
+                    {copiedId === 'pg-out' ? <Check size={14} /> : <Copy size={14} />}
+                  </button>
+                  <pre className="dp-code" style={{ margin: 0, maxHeight: 320, overflow: 'auto', paddingRight: 40 }}>{playgroundOutput}</pre>
+                </div>
+              )}
             </section>
 
             <section className="dp-card">
@@ -1491,6 +1966,37 @@ POST   ${getApiBase()}/api/v1/comments`}
               </div>
               <button type="submit" className="dp-btn dp-btn-emerald" style={{ height: 44, width: '100%' }}>
                 Create App
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {pwModalOpen && (
+        <div className="dp-modal-backdrop" onClick={() => setPwModalOpen(false)}>
+          <form className="dp-modal-sheet" onClick={(e) => e.stopPropagation()} onSubmit={handleChangePassword}>
+            <div className="dp-sheet-handle" />
+            <div className="dp-modal-head">
+              <span style={{ fontWeight: 800, fontSize: 17 }}>Change Password</span>
+              <button type="button" className="dp-icon-btn" onClick={() => setPwModalOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="dp-modal-body">
+              <div className="dp-field">
+                <label className="dp-label">Current Password</label>
+                <input className="dp-input" type="password" placeholder="Enter current password" value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} required />
+              </div>
+              <div className="dp-field">
+                <label className="dp-label">New Password</label>
+                <input className="dp-input" type="password" placeholder="At least 8 characters" value={newPw} onChange={(e) => setNewPw(e.target.value)} required />
+              </div>
+              <div className="dp-field">
+                <label className="dp-label">Confirm New Password</label>
+                <input className="dp-input" type="password" placeholder="Re-enter new password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} required />
+              </div>
+              <button type="submit" className="dp-btn dp-btn-emerald" disabled={savingPw} style={{ height: 44, width: '100%' }}>
+                {savingPw ? 'Updating…' : 'Update Password'}
               </button>
             </div>
           </form>
