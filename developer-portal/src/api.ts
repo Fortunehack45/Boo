@@ -1,6 +1,8 @@
 const LEGACY_TOKEN_KEY = 'boo_dev_token';
 const LEGACY_REFRESH_KEY = 'boo_dev_refresh_token';
-const API_BASE = String(import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
+const API_BASE = String(
+  import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:4000'
+).replace(/\/+$/, '');
 
 try {
   localStorage.removeItem(LEGACY_TOKEN_KEY);

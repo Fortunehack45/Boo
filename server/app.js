@@ -54,6 +54,7 @@ const DUMMY_SCRYPT_HASH = hashSecret('__boo_dummy_timing_constant__');
 function isProductionRuntime() {
   return (
     process.env.NODE_ENV === 'production' ||
+    Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PUBLIC_DOMAIN) ||
     Boolean(process.env.VERCEL && process.env.VERCEL_ENV !== 'development')
   );
 }
@@ -72,15 +73,25 @@ function haversineKm(lat1, lng1, lat2, lng2) {
 export function createApp(db, options = {}) {
   const app = express();
   const isProd = options.isProduction ?? isProductionRuntime();
-  if (isProd || process.env.VERCEL || process.env.RENDER || process.env.TRUST_PROXY === '1') {
+  if (
+    isProd ||
+    process.env.RAILWAY_ENVIRONMENT ||
+    process.env.RAILWAY_PUBLIC_DOMAIN ||
+    process.env.VERCEL ||
+    process.env.RENDER ||
+    process.env.TRUST_PROXY === '1'
+  ) {
     app.set('trust proxy', 1);
   }
+  const railwayUrl = process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '';
   const vercelUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
   const renderUrl = process.env.RENDER_EXTERNAL_URL;
   const fallbackBaseUrl =
     options.clientBaseUrl ||
     process.env.CLIENT_URL ||
+    (isProd ? 'https://boo-webapp.vercel.app' : '') ||
     renderUrl ||
+    railwayUrl ||
     (vercelUrl ? `https://${vercelUrl}` : 'http://localhost:5173');
   const getBaseUrl = (req) => sanitizePublicOrigin(req, { fallback: fallbackBaseUrl, isProd });
   const requireAuth = createAuthMiddleware(db);
@@ -134,7 +145,10 @@ export function createApp(db, options = {}) {
     'https://os-gb91.vercel.app',
     'https://admin-five-tan-21.vercel.app',
     ...(process.env.DEVELOPER_PORTAL_URL ? [process.env.DEVELOPER_PORTAL_URL] : []),
+    ...(process.env.ADMIN_URL ? [process.env.ADMIN_URL] : []),
+    ...(process.env.WEB_APP_URL ? [process.env.WEB_APP_URL] : []),
     ...(process.env.CLIENT_URL ? [process.env.CLIENT_URL] : []),
+    ...(railwayUrl ? [railwayUrl] : []),
     ...(renderUrl ? [renderUrl] : []),
     ...(vercelUrl ? [`https://${vercelUrl}`] : []),
     ...(process.env.CORS_ORIGINS

@@ -1,18 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "services": {
-    "client": {
-      "root": "client",
-      "framework": "vite",
-      "ignoreCommand": "git diff --quiet HEAD^ HEAD -- client/ boo-engine/ package.json vercel.json"
-    },
-    "server": {
-      "root": "server",
-      "framework": "express",
-      "entrypoint": "index.js",
-      "ignoreCommand": "git diff --quiet HEAD^ HEAD -- server/ package.json vercel.json"
-    }
-  },
+  "framework": "vite",
+  "installCommand": "npm --prefix client install",
+  "buildCommand": "npm --prefix client run build",
+  "outputDirectory": "client/dist",
+  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- client/ boo-engine/ package.json vercel.json",
   "headers": [
     {
       "source": "/(.*)\\.wasm",
@@ -39,38 +31,10 @@
           "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: wss:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
         }
       ]
-    },
-    {
-      "source": "/(admin|console)(.*)",
-      "headers": [
-        { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" }
-      ]
     }
   ],
   "rewrites": [
-    {
-      "source": "/api/(.*)",
-      "destination": {
-        "service": "server"
-      }
-    },
-    {
-      "source": "/p/(.*)",
-      "destination": {
-        "service": "server"
-      }
-    },
-    {
-      "source": "/u/(.*)",
-      "destination": {
-        "service": "server"
-      }
-    },
-    {
-      "source": "/(.*)",
-      "destination": {
-        "service": "client"
-      }
-    }
+    { "source": "/assets/(.*)", "destination": "/assets/$1" },
+    { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

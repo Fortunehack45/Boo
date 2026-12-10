@@ -13,6 +13,7 @@ import { getClientIp, logSecurityEvent } from './securityLogger.js';
 
 const IS_PROD =
   process.env.NODE_ENV === 'production' ||
+  Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PUBLIC_DOMAIN) ||
   Boolean(process.env.VERCEL);
 
 const VAULT_COOKIE_NAME = 'boo_rt_vault';

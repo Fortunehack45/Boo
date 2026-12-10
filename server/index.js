@@ -4,11 +4,18 @@ import { runOverdueCheck } from './services/escalation.js';
 import { processScheduledPostsAndReminders } from './services/scheduledPosts.js';
 
 const PORT = Number(process.env.PORT || 4000);
+const railwayUrl = process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '';
 const vercelUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
+const isProdEnv =
+  process.env.NODE_ENV === 'production' ||
+  Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PUBLIC_DOMAIN || process.env.VERCEL);
 const CLIENT_URL =
   process.env.CLIENT_URL ||
+  (vercelUrl ? `https://${vercelUrl}` : '') ||
+  (isProdEnv ? 'https://boo-webapp.vercel.app' : '') ||
   process.env.RENDER_EXTERNAL_URL ||
-  (vercelUrl ? `https://${vercelUrl}` : 'http://localhost:5173');
+  railwayUrl ||
+  'http://localhost:5173';
 
 const db = createDatabase();
 try {
