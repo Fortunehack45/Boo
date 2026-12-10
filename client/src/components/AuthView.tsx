@@ -690,7 +690,6 @@ export function AuthView({ onAuthenticated, initialMode, onBackToWelcome }: Auth
                       setForgotEmail(email.trim());
                       setForgotStep(1);
                       setForgotCode('');
-                      setForgotSafePin('');
                       setForgotNewPassword('');
                       setForgotConfirmPassword('');
                       setForgotDevCode(null);

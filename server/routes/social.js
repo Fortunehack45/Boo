@@ -33,6 +33,15 @@ import { extractExternalLinkPreview, fetchExternalLinkPreview, fetchReaderArticl
 import { isPeerDmTyping, setDmTyping } from '../services/typing.js';
 import { logSecurityEvent } from '../services/securityLogger.js';
 import { processAiMentions, extractRequestGeoHints } from '../services/aiAgentService.js';
+import {
+  computePreviewVersion,
+  enqueueVideoPosterJob,
+  extractVideoCoverWithPlayOverlay,
+  generateBrandedFallbackPng,
+  invalidatePostPreviewCache,
+  invalidateProfilePreviewCache,
+  renderOgPageHtml,
+} from '../services/ogPreviewService.js';
 import { publishDraftRow } from '../services/scheduledPosts.js';
 
 const PROTECTED_MEDIA_KEY = getProtectedMediaKey('boo-protected-media-v1');
@@ -861,9 +870,8 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
       );
     } else {
       const candKey = `feed:candidates:${cursor || 'head'}:${limit}`;
-      rows = await cacheService.get(candKey);
-      if (!rows) {
-        rows = await db.all(
+      rows = await cacheService.getOrSet(candKey, 8, () =>
+        db.all(
           `
             ${baseSelect}
             WHERE COALESCE(p.is_deleted, 0) = 0${cursorClause}
@@ -872,9 +880,8 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
           `,
           ...cursorArgs,
           Math.max(limit, 40)
-        );
-        await cacheService.set(candKey, rows, 8);
-      }
+        )
+      );
     }
 
     const orderedRows = tab === 'for_you' ? await rankForYouFeed(db, rows, req.user) : rows;
@@ -1361,6 +1368,23 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
       now
     );
 
+    if (cleanMedia[0]?.type === 'video') {
+      const v = computePreviewVersion(
+        id,
+        'video',
+        cleanMedia[0].poster ? cleanMedia[0].poster.slice(0, 96) : '',
+        cleanMedia[0].url ? `${cleanMedia[0].url.length}:${cleanMedia[0].url.slice(0, 96)}` : '',
+        now
+      );
+      enqueueVideoPosterJob({
+        postId: id,
+        version: v,
+        videoUrl: cleanMedia[0].url,
+        posterUrl: cleanMedia[0].poster,
+        isProd,
+      });
+    }
+
     if (quotedCommentTarget && quotedCommentTarget.author_id !== req.user.id) {
       await createNotification(db, {
         userId: quotedCommentTarget.author_id,
@@ -1835,7 +1859,9 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
       LEFT JOIN users cu ON cu.id = p.collab_user_id
       WHERE p.id = ?
     `, post.id);
-    res.json({ post: await hydratePosts(db, [row], req.user.id, getPublicOrigin(req))[0] });
+    await invalidatePostPreviewCache(post.id);
+    const hydratedEdit = await hydratePosts(db, [row], req.user.id, getPublicOrigin(req));
+    res.json({ post: hydratedEdit[0] });
   });
 
   let postViewsTableEnsured = false;
@@ -1905,11 +1931,13 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
         db.run('DELETE FROM post_bookmarks WHERE post_id = ?', post.id),
         db.run('DELETE FROM post_tags WHERE post_id = ?', post.id),
         db.run('DELETE FROM post_hashtags WHERE post_id = ?', post.id),
+        invalidatePostPreviewCache(post.id),
       ]);
       return res.json({ deleted: true, softDeleted: true, id: post.id });
     }
 
     await db.run('DELETE FROM posts WHERE id = ?', post.id);
+    await invalidatePostPreviewCache(post.id);
     res.json({ deleted: true, id: post.id });
   });
 
@@ -3248,6 +3276,10 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
       nextShape,
       req.user.id
     );
+    invalidateProfilePreviewCache(nextUsername);
+    if (current.username && current.username !== nextUsername) {
+      invalidateProfilePreviewCache(current.username);
+    }
 
     const updated = await db.get(`
       SELECT id, email, phone, role, display_alias, username, username_change_count,
@@ -5761,79 +5793,22 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
     return { width: 1200, height: 900, isPortrait: false };
   };
 
-  const videoPosterCache = new Map();
-  async function extractServerVideoPosterJpeg(postId, videoUrl) {
-    if (!videoUrl || typeof videoUrl !== 'string') return null;
-    if (videoPosterCache.has(postId)) return videoPosterCache.get(postId);
-
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'boo-og-vid-')).catch(() => null);
-    if (!tmpDir) return null;
-    const outPath = path.join(tmpDir, 'cover.jpg');
-    try {
-      let inputPath = videoUrl;
-      let isLocalTempFile = false;
-      if (videoUrl.startsWith('data:video/')) {
-        const m = videoUrl.match(/^data:video\/([a-z0-9.+-]+);base64,(.+)$/i);
-        if (!m) return null;
-        const ext = m[1].includes('webm') ? 'webm' : 'mp4';
-        inputPath = path.join(tmpDir, `in.${ext}`);
-        await fs.writeFile(inputPath, Buffer.from(m[2], 'base64'));
-        isLocalTempFile = true;
-      } else if (/^https?:\/\//i.test(videoUrl)) {
-        const check = await validateOutboundUrl(videoUrl, { isProd, allowLocalhostInTest: false, resolveDns: true });
-        if (!check.ok) return null;
-        inputPath = check.normalized;
-      } else {
-        return null;
-      }
-
-      const protocolWhitelist = isLocalTempFile ? 'file,pipe' : 'file,http,https,tcp,tls';
-      const runFfmpeg = (seekSec) =>
-        new Promise((resolve) => {
-          execFile(
-            'ffmpeg',
-            [
-              '-y',
-              '-protocol_whitelist',
-              protocolWhitelist,
-              ...(seekSec > 0 ? ['-ss', String(seekSec)] : []),
-              '-i',
-              inputPath,
-              '-vframes',
-              '1',
-              '-vf',
-              "scale='min(960,iw)':-2",
-              '-q:v',
-              '3',
-              outPath,
-            ],
-            { timeout: 6500 },
-            (err) => resolve(!err)
-          );
-        });
-
-      let ok = await runFfmpeg(0.25);
-      if (!ok) ok = await runFfmpeg(0);
-      if (!ok) return null;
-
-      const buf = await fs.readFile(outPath).catch(() => null);
-      if (buf && buf.length > 200) {
-        if (videoPosterCache.size > 80) {
-          const firstKey = videoPosterCache.keys().next().value;
-          if (firstKey) videoPosterCache.delete(firstKey);
-        }
-        videoPosterCache.set(postId, buf);
-        return buf;
-      }
-      return null;
-    } catch {
-      return null;
-    } finally {
-      fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  const computePostPreviewVersion = (post, firstMedia) => {
+    const isLocked = Boolean(post?.subscribers_only);
+    if (isLocked) return computePreviewVersion('locked', post.id, post.edited_at || post.created_at);
+    if (firstMedia) {
+      return computePreviewVersion(
+        post.id,
+        firstMedia.type,
+        firstMedia.poster ? firstMedia.poster.slice(0, 96) : '',
+        firstMedia.url ? `${firstMedia.url.length}:${firstMedia.url.slice(0, 96)}` : '',
+        post.edited_at || post.created_at
+      );
     }
-  }
+    return computePreviewVersion('text', post.id, post.author_avatar ? `${post.author_avatar.length}:${post.author_avatar.slice(0, 64)}` : '', post.edited_at || post.created_at);
+  };
 
-  // Unique OG Preview Image for each post (first image, real JPEG video cover frame, or author avatar for text-only)
+  // Unique OG Preview Image for each post (strict first-media rule, video cover + play overlay, raster fallbacks)
   app.get('/api/og/post/:postId/image', async (req, res) => {
     const post = await loadSharePost(req.params.postId);
     if (!post) {
@@ -5843,72 +5818,75 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
     const isLocked = Boolean(post.subscribers_only);
     const mediaList = isLocked ? [] : parseMediaItems(post.media_items, post.media_url);
     const firstMedia = mediaList[0] || null;
+    const version = computePostPreviewVersion(post, firstMedia);
+    const etag = `W/"post-${post.id}-${version}"`;
+    const cacheHeader = req.query.v
+      ? 'public, max-age=86400, immutable'
+      : 'public, max-age=300, stale-while-revalidate=3600';
 
-    // 1. Media post with first image -> serve exact first image
-    if (firstMedia && firstMedia.type === 'image' && sendDataUriOrRedirect(res, firstMedia.url)) {
-      return;
+    if (req.headers['if-none-match'] === etag) {
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', cacheHeader);
+      return res.status(304).end();
     }
 
-    // 2. Media post with video -> serve stored JPEG cover poster or extract first real JPEG frame of the video
+    res.setHeader('ETag', etag);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+
+    // 0. Subscriber-only posts: never expose private media or author avatar
+    if (isLocked) {
+      const lockedPng = generateBrandedFallbackPng({ width: 640, height: 400, mode: 'locked' });
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', cacheHeader);
+      return res.send(lockedPng);
+    }
+
+    // 1. First media is image -> serve exact first image (never 2nd/3rd)
+    if (firstMedia && firstMedia.type === 'image') {
+      if (sendDataUriOrRedirect(res, firstMedia.url)) {
+        return;
+      }
+    }
+
+    // 2. First media is video -> serve video cover / extracted frame with translucent play button overlay (never another image)
     if (firstMedia && firstMedia.type === 'video') {
+      const cover = await extractVideoCoverWithPlayOverlay({
+        postId: post.id,
+        version,
+        videoUrl: firstMedia.url,
+        posterUrl: firstMedia.poster,
+        isProd,
+      });
+      if (cover?.buffer) {
+        res.setHeader('Content-Type', cover.contentType || 'image/jpeg');
+        res.setHeader('Cache-Control', cacheHeader);
+        return res.send(cover.buffer);
+      }
       if (firstMedia.poster && sendDataUriOrRedirect(res, firstMedia.poster)) {
         return;
       }
-      const extractedJpeg = await extractServerVideoPosterJpeg(post.id, firstMedia.url);
-      if (extractedJpeg) {
-        res.setHeader('Content-Type', 'image/jpeg');
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('Cache-Control', 'public, max-age=86400');
-        return res.send(extractedJpeg);
-      }
-      const anyImg = mediaList.find((m) => m.type === 'image');
-      if (anyImg && sendDataUriOrRedirect(res, anyImg.url)) {
-        return;
-      }
-      if (sendDataUriOrRedirect(res, post.author_avatar)) {
-        return;
-      }
       const { width, height } = getMediaAspect(firstMedia);
-      const handle = escapeHtml(`@${post.author_username}`);
-      const alias = escapeHtml(post.author_alias || 'Boo Member');
-      const cx = Math.round(width / 2);
-      const cy = Math.round(height / 2);
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-        <defs>
-          <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#0E1116"/>
-            <stop offset="100%" stop-color="#15241F"/>
-          </linearGradient>
-        </defs>
-        <rect width="${width}" height="${height}" fill="url(#bg)"/>
-        <circle cx="${cx}" cy="${cy - 20}" r="74" fill="#10B981" fill-opacity="0.18" stroke="#10B981" stroke-width="4"/>
-        <polygon points="${cx - 20},${cy - 48} ${cx - 20},${cy + 8} ${cx + 32},${cy - 20}" fill="#FFFFFF"/>
-        <text x="${cx}" y="${cy + 106}" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Arial,sans-serif" font-size="38" font-weight="700">${alias}</text>
-        <text x="${cx}" y="${cy + 150}" text-anchor="middle" fill="#10B981" font-family="Inter,Arial,sans-serif" font-size="28" font-weight="600">${handle} · Watch on Boo</text>
-      </svg>`;
-      res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      return res.send(svg);
+      const videoFallbackPng = generateBrandedFallbackPng({
+        width: Math.min(width, 640),
+        height: Math.min(height, 640),
+        mode: 'video',
+      });
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', cacheHeader);
+      return res.send(videoFallbackPng);
     }
 
-    // 3. Text-only post (or locked post) -> serve author's profile picture
+    // 3. Text-only post -> serve author's profile picture or Boo-branded raster PNG monogram
     if (sendDataUriOrRedirect(res, post.author_avatar)) {
       return;
     }
 
-    // Fallback clean Boo emerald monogram avatar SVG
-    const initials = escapeHtml((post.author_alias || post.author_username || 'B').slice(0, 2).toUpperCase());
-    const avatarSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">
-      <rect width="400" height="400" rx="200" fill="#10B981"/>
-      <text x="200" y="226" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Arial,sans-serif" font-size="148" font-weight="800">${initials}</text>
-    </svg>`;
-    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    return res.send(avatarSvg);
+    const initials = (post.author_alias || post.author_username || 'B').slice(0, 2);
+    const avatarPng = generateBrandedFallbackPng({ width: 400, height: 400, initials, mode: 'monogram' });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', cacheHeader);
+    return res.send(avatarPng);
   });
 
   // Video stream endpoint for og:video tags on video posts
@@ -5916,8 +5894,8 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
     const post = await loadSharePost(req.params.postId);
     if (!post || post.subscribers_only) return res.status(404).end();
     const mediaList = parseMediaItems(post.media_items, post.media_url);
-    const firstVideo = mediaList.find((m) => m.type === 'video');
-    if (firstVideo && sendDataUriOrRedirect(res, firstVideo.url)) {
+    const firstMedia = mediaList[0] || null;
+    if (firstMedia?.type === 'video' && sendDataUriOrRedirect(res, firstMedia.url)) {
       return;
     }
     return res.status(404).end();
@@ -5939,76 +5917,49 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
     const firstMedia = mediaList[0] || null;
     const hasMedia = Boolean(firstMedia);
     const isVideo = firstMedia?.type === 'video';
+    const version = computePostPreviewVersion(post, firstMedia);
 
     const captionLine = isLocked ? '' : String(post.content || '').trim().split(/\n/)[0].trim();
-    const title = captionLine
-      ? `${captionLine.length > 90 ? `${captionLine.slice(0, 87)}…` : captionLine} · ${post.author_alias} on Boo`
-      : `${post.author_alias} (@${post.author_username}) on Boo`;
+    const title = isLocked
+      ? `Subscriber-only post by ${post.author_alias} on Boo`
+      : captionLine
+        ? `${captionLine.length > 90 ? `${captionLine.slice(0, 87)}…` : captionLine} · ${post.author_alias} on Boo`
+        : `${post.author_alias} (@${post.author_username}) on Boo`;
     const rawText = isLocked
-      ? `Subscriber-only post by ${post.author_alias} on Boo. Sign in or create an account to view.`
+      ? `Subscriber-only post by ${post.author_alias} on Boo. Sign in or subscribe to view.`
       : (post.content || '').trim() || (isVideo ? `Watch ${post.author_alias}'s video on Boo.` : `View ${post.author_alias}'s post on Boo.`);
     const description = rawText.length > 200 ? `${rawText.slice(0, 197)}…` : rawText;
 
-    const ogImageUrl = `${origin}/api/og/post/${encodeURIComponent(post.id)}/image`;
-    const ogVideoUrl = isVideo ? `${origin}/api/og/post/${encodeURIComponent(post.id)}/video` : '';
-    const aspect = hasMedia ? getMediaAspect(firstMedia) : { width: 400, height: 400, isPortrait: false };
-    const twitterCard = hasMedia ? 'summary_large_image' : 'summary';
-
+    const ogImageUrl = `${origin}/api/og/post/${encodeURIComponent(post.id)}/image?v=${encodeURIComponent(version)}`;
+    const ogVideoUrl = isVideo ? `${origin}/api/og/post/${encodeURIComponent(post.id)}/video?v=${encodeURIComponent(version)}` : '';
+    const aspect = isLocked
+      ? { width: 640, height: 400 }
+      : hasMedia
+        ? getMediaAspect(firstMedia)
+        : { width: 400, height: 400 };
+    const twitterCard = hasMedia && !isLocked ? 'summary_large_image' : 'summary';
     const androidIntentUrl = `intent://p/${encodeURIComponent(post.id)}#Intent;scheme=boo;package=ng.boo.app;S.browser_fallback_url=${encodeURIComponent(webUrl)};end`;
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=300');
-    return res.send(`<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${escapeHtml(title)}</title>
-  <meta name="description" content="${escapeHtml(description)}" />
-  <meta property="og:site_name" content="Boo" />
-  <meta property="og:type" content="${isVideo ? 'video.other' : 'article'}" />
-  <meta property="og:url" content="${escapeHtml(`${origin}/p/${post.id}`)}" />
-  <meta property="og:title" content="${escapeHtml(title)}" />
-  <meta property="og:description" content="${escapeHtml(description)}" />
-  <meta property="og:image" content="${escapeHtml(ogImageUrl)}" />
-  <meta property="og:image:width" content="${aspect.width}" />
-  <meta property="og:image:height" content="${aspect.height}" />
-  ${isVideo ? `<meta property="og:video" content="${escapeHtml(ogVideoUrl)}" />
-  <meta property="og:video:secure_url" content="${escapeHtml(ogVideoUrl)}" />
-  <meta property="og:video:type" content="video/mp4" />` : ''}
-  <meta name="twitter:card" content="${twitterCard}" />
-  <meta name="twitter:title" content="${escapeHtml(title)}" />
-  <meta name="twitter:description" content="${escapeHtml(description)}" />
-  <meta name="twitter:image" content="${escapeHtml(ogImageUrl)}" />
-  <style>
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif; background: #0E1116; color: #F3F5F8; display: flex; min-height: 100dvh; align-items: center; justify-content: center; padding: 24px; text-align: center; }
-    .box { max-width: 360px; width: 100%; }
-    .brand { font-size: 26px; font-weight: 900; color: #10B981; letter-spacing: -0.04em; margin-bottom: 10px; }
-    .sub { color: #A1AAB8; font-size: 14px; margin: 0 0 22px; line-height: 1.45; }
-    .btn { display: inline-block; width: 100%; box-sizing: border-box; padding: 13px 20px; border-radius: 999px; background: #10B981; color: #FFFFFF; font-weight: 600; font-size: 15px; text-decoration: none; }
-  </style>
-</head>
-<body>
-  <div class="box">
-    <div class="brand">BOO</div>
-    <p class="sub">Opening post by ${escapeHtml(post.author_alias)}…</p>
-    <a class="btn" href="${escapeHtml(webUrl)}">Open in Boo</a>
-  </div>
-  <script>
-    (function () {
-      var ua = navigator.userAgent || '';
-      var isBot = /bot|crawler|spider|whatsapp|facebookexternalhit|twitterbot|telegrambot|slackbot|discordbot|linkedinbot/i.test(ua);
-      if (isBot) return;
-      var isAndroid = /Android/i.test(ua);
-      if (isAndroid) {
-        window.location.replace(${escapeScriptJson(androidIntentUrl)});
-      } else {
-        window.location.replace(${escapeScriptJson(webUrl)});
-      }
-    })();
-  </script>
-</body>
-</html>`);
+    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
+    return res.send(
+      renderOgPageHtml({
+        title,
+        description,
+        canonicalUrl: `${origin}/p/${post.id}`,
+        imageUrl: ogImageUrl,
+        imageWidth: aspect.width,
+        imageHeight: aspect.height,
+        imageAlt: title,
+        ogType: isVideo ? 'video.other' : 'article',
+        twitterCard,
+        videoUrl: ogVideoUrl,
+        webUrl,
+        androidIntentUrl,
+        headingText: `Opening post by ${post.author_alias}…`,
+        buttonLabel: 'Open in Boo',
+      })
+    );
   });
 
   // ---------------------------------------------------------------------------
@@ -6481,6 +6432,13 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
   // ---------------------------------------------------------------------------
   // 12. RICH PROFILE SHARE PREVIEWS (/u/:username & /api/og/profile/:username/image)
   // ---------------------------------------------------------------------------
+  const computeProfilePreviewVersion = (user) =>
+    computePreviewVersion(
+      'profile',
+      user?.username || '',
+      user?.avatar_url ? `${user.avatar_url.length}:${user.avatar_url.slice(0, 64)}` : ''
+    );
+
   app.get('/api/og/profile/:username/image', async (req, res) => {
     const uname = String(req.params.username || '').replace(/[^a-zA-Z0-9_.-]/g, '');
     const user = uname
@@ -6490,14 +6448,32 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
         )
       : null;
 
-    const av = String(user?.avatar_url || '').trim();
+    if (!user) {
+      return res.status(404).end();
+    }
+
+    const version = computeProfilePreviewVersion(user);
+    const etag = `W/"profile-${user.username}-${version}"`;
+    const cacheHeader = req.query.v
+      ? 'public, max-age=86400, immutable'
+      : 'public, max-age=300, stale-while-revalidate=3600';
+
+    if (req.headers['if-none-match'] === etag) {
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', cacheHeader);
+      return res.status(304).end();
+    }
+
+    res.setHeader('ETag', etag);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+
+    const av = String(user.avatar_url || '').trim();
     if (av.startsWith('data:image/')) {
       const match = /^data:(image\/[a-z0-9+.-]+);base64,(.+)$/i.exec(av);
       if (match && isSafeMediaMime(match[1])) {
         res.setHeader('Content-Type', match[1].toLowerCase());
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.setHeader('Cache-Control', cacheHeader);
         return res.send(Buffer.from(match[2], 'base64'));
       }
     }
@@ -6508,22 +6484,11 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
       }
     }
 
-    const initial = escapeHtml(((user?.display_alias || user?.username || 'B').slice(0, 1)).toUpperCase());
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-      <defs>
-        <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#10B981"/>
-          <stop offset="100%" stop-color="#047857"/>
-        </linearGradient>
-      </defs>
-      <rect width="512" height="512" rx="96" fill="url(#bg)"/>
-      <text x="256" y="316" text-anchor="middle" fill="#FFFFFF" font-family="Inter,Arial,sans-serif" font-size="220" font-weight="800">${initial}</text>
-    </svg>`;
-    res.setHeader('Content-Type', 'image/svg+xml');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-    res.setHeader('Cache-Control', 'public, max-age=300');
-    return res.send(svg);
+    const initials = (user.display_alias || user.username || 'B').slice(0, 2);
+    const png = generateBrandedFallbackPng({ width: 512, height: 512, initials, mode: 'monogram' });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', cacheHeader);
+    return res.send(png);
   });
 
   app.get('/u/:username', async (req, res) => {
@@ -6532,7 +6497,7 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
     const webUrl = `${origin}/?profile=${encodeURIComponent(uname)}`;
     const user = uname
       ? await db.get(
-          'SELECT id, display_alias, username, bio, precise_location, city, avatar_url FROM users WHERE LOWER(username) = LOWER(?)',
+          'SELECT id, display_alias, username, bio, city, avatar_url, kyc_status, org_verified FROM users WHERE LOWER(username) = LOWER(?)',
           uname
         )
       : null;
@@ -6541,62 +6506,32 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
       return res.redirect(302, origin);
     }
 
+    const version = computeProfilePreviewVersion(user);
     const title = `${user.display_alias} (@${user.username}) on Boo`;
-    const locPart = (user.precise_location || user.city || '').trim();
+    const locPart = (user.city || '').trim();
     const desc = (user.bio || '').trim() || (locPart ? `${user.display_alias} · ${locPart} on Boo` : `${user.display_alias} on Boo`);
-    const ogImageUrl = `${origin}/api/og/profile/${encodeURIComponent(user.username)}/image`;
+    const ogImageUrl = `${origin}/api/og/profile/${encodeURIComponent(user.username)}/image?v=${encodeURIComponent(version)}`;
     const androidIntentUrl = `intent://u/${encodeURIComponent(user.username)}#Intent;scheme=boo;package=ng.boo.app;S.browser_fallback_url=${encodeURIComponent(webUrl)};end`;
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=300');
-    return res.send(`<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${escapeHtml(title)}</title>
-  <meta name="description" content="${escapeHtml(desc)}" />
-  <meta property="og:site_name" content="Boo" />
-  <meta property="og:type" content="profile" />
-  <meta property="og:url" content="${escapeHtml(`${origin}/u/${user.username}`)}" />
-  <meta property="og:title" content="${escapeHtml(title)}" />
-  <meta property="og:description" content="${escapeHtml(desc)}" />
-  <meta property="og:image" content="${escapeHtml(ogImageUrl)}" />
-  <meta property="og:image:width" content="512" />
-  <meta property="og:image:height" content="512" />
-  <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="${escapeHtml(title)}" />
-  <meta name="twitter:description" content="${escapeHtml(desc)}" />
-  <meta name="twitter:image" content="${escapeHtml(ogImageUrl)}" />
-  <style>
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif; background: #0E1116; color: #F3F5F8; display: flex; min-height: 100dvh; align-items: center; justify-content: center; padding: 24px; text-align: center; }
-    .box { max-width: 360px; width: 100%; }
-    .brand { font-size: 26px; font-weight: 900; color: #10B981; letter-spacing: -0.04em; margin-bottom: 10px; }
-    .sub { color: #A1AAB8; font-size: 14px; margin: 0 0 22px; line-height: 1.45; }
-    .btn { display: inline-block; width: 100%; box-sizing: border-box; padding: 13px 20px; border-radius: 999px; background: #10B981; color: #FFFFFF; font-weight: 600; font-size: 15px; text-decoration: none; }
-  </style>
-</head>
-<body>
-  <div class="box">
-    <div class="brand">BOO</div>
-    <p class="sub">Opening ${escapeHtml(user.display_alias)} (@${escapeHtml(user.username)})…</p>
-    <a class="btn" href="${escapeHtml(webUrl)}">Open in Boo</a>
-  </div>
-  <script>
-    (function () {
-      var ua = navigator.userAgent || '';
-      var isBot = /bot|crawler|spider|whatsapp|facebookexternalhit|twitterbot|telegrambot|slackbot|discordbot|linkedinbot/i.test(ua);
-      if (isBot) return;
-      var isAndroid = /Android/i.test(ua);
-      if (isAndroid) {
-        window.location.replace(${escapeScriptJson(androidIntentUrl)});
-      } else {
-        window.location.replace(${escapeScriptJson(webUrl)});
-      }
-    })();
-  </script>
-</body>
-</html>`);
+    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
+    return res.send(
+      renderOgPageHtml({
+        title,
+        description: desc,
+        canonicalUrl: `${origin}/u/${user.username}`,
+        imageUrl: ogImageUrl,
+        imageWidth: 512,
+        imageHeight: 512,
+        imageAlt: title,
+        ogType: 'profile',
+        twitterCard: 'summary',
+        webUrl,
+        androidIntentUrl,
+        headingText: `Opening ${user.display_alias} (@${user.username})…`,
+        buttonLabel: 'Open in Boo',
+      })
+    );
   });
 
   app.get('/api/link-preview', requireAuth, sensitiveLimiter, async (req, res) => {

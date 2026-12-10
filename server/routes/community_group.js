@@ -5,6 +5,13 @@ import { inspectImagePayloadStrong, inspectVideoPayloadStrong } from '../utils/m
 import { isSafeMediaMime, sanitizePublicOrigin, validateSafeBrowserUrl } from '../utils/urlSecurity.js';
 import { loadMessageReactionDetails, loadMessageReactionsMap, toggleMessageReaction } from '../services/reactions.js';
 import { getGroupTypingUsers, setGroupTyping } from '../services/typing.js';
+import {
+  computePreviewVersion,
+  generateBrandedFallbackPng,
+  invalidateCommunityPreviewCache,
+  invalidateGroupPreviewCache,
+  renderOgPageHtml,
+} from '../services/ogPreviewService.js';
 
 let runtimeIsProd = process.env.NODE_ENV === 'production';
 
@@ -388,6 +395,7 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       onlyModsPost,
       c.id
     );
+    invalidateCommunityPreviewCache(c.id);
     res.json({ ok: true, is_disabled: Boolean(isDisabled), only_mods_post: Boolean(onlyModsPost) });
   });
 
@@ -405,6 +413,7 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
     await db.run('DELETE FROM posts WHERE community_id = ?', c.id);
     await db.run('DELETE FROM community_members WHERE community_id = ?', c.id);
     await db.run('DELETE FROM communities WHERE id = ?', c.id);
+    invalidateCommunityPreviewCache(c.id);
     res.json({ deleted: true });
   });
 
@@ -468,29 +477,42 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
   });
 
   app.get('/c/:slugOrId', async (req, res) => {
-    const c = await db.get('SELECT * FROM communities WHERE id = ? OR slug = ?', req.params.slugOrId, req.params.slugOrId);
-    if (!c) return res.status(404).send('Community not found');
+    const c = await db.get(
+      'SELECT id, slug, name, description, avatar_url, join_mode, member_count, is_disabled FROM communities WHERE id = ? OR slug = ?',
+      req.params.slugOrId,
+      req.params.slugOrId
+    );
+    if (!c || c.is_disabled) return res.status(404).send('Community not found');
     const origin = getPublicOrigin(req);
     const webUrl = `${origin}/?community=${encodeURIComponent(c.slug || c.id)}`;
-    const ogImg = c.avatar_url && c.avatar_url.startsWith('http') ? c.avatar_url : `${origin}/api/communities/${c.id}/avatar`;
-    const html = `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <title>${escapeHtml(c.name)} · Boo Community</title>
-  <meta property="og:site_name" content="Boo" />
-  <meta property="og:title" content="${escapeHtml(c.name)} · Boo Community" />
-  <meta property="og:description" content="${escapeHtml(c.description || `${c.member_count || 1} members on Boo`)}" />
-  <meta property="og:image" content="${escapeHtml(ogImg)}" />
-  <meta name="twitter:card" content="summary" />
-  <meta http-equiv="refresh" content="0;url=${escapeHtml(webUrl)}" />
-</head>
-<body style="background:#0E1116;color:#F3F5F8;font-family:Inter,sans-serif;display:grid;place-items:center;min-height:100vh;">
-  <p>Opening ${escapeHtml(c.name)} on Boo…</p>
-</body>
-</html>`;
+    const version = computePreviewVersion('community', c.id, c.avatar_url);
+    const isRestricted = c.join_mode === 'private' || c.join_mode === 'restricted' || c.join_mode === 'approval';
+    const title = `${c.name} · Boo Community`;
+    const description = isRestricted
+      ? `${c.name} is a ${c.join_mode} community on Boo. Open Boo to view or request access.`
+      : (c.description || '').trim() || `${Number(c.member_count || 1)} members on Boo`;
+    const ogImg = `${origin}/api/communities/${encodeURIComponent(c.id)}/avatar?v=${encodeURIComponent(version)}`;
+    const androidIntentUrl = `intent://c/${encodeURIComponent(c.slug || c.id)}#Intent;scheme=boo;package=ng.boo.app;S.browser_fallback_url=${encodeURIComponent(webUrl)};end`;
+
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(html);
+    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
+    return res.send(
+      renderOgPageHtml({
+        title,
+        description,
+        canonicalUrl: `${origin}/c/${c.slug || c.id}`,
+        imageUrl: ogImg,
+        imageWidth: 400,
+        imageHeight: 400,
+        imageAlt: title,
+        ogType: 'website',
+        twitterCard: 'summary',
+        webUrl,
+        androidIntentUrl,
+        headingText: `Opening ${c.name} on Boo…`,
+        buttonLabel: 'Open Community in Boo',
+      })
+    );
   });
 
   // ---------------------------------------------------------------------------
@@ -576,15 +598,36 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
   });
 
   app.get('/api/groups/:id/avatar', async (req, res) => {
-    const g = await db.get('SELECT avatar_url FROM group_chats WHERE id = ? OR invite_code = ?', req.params.id, req.params.id);
-    const av = String(g?.avatar_url || '').trim();
+    const g = await db.get(
+      'SELECT id, name, avatar_url, invite_enabled, is_disabled FROM group_chats WHERE id = ? OR invite_code = ?',
+      req.params.id,
+      req.params.id
+    );
+    if (!g || g.is_disabled || !g.invite_enabled) {
+      return res.status(404).end();
+    }
+    const version = computePreviewVersion('group', g.id, g.avatar_url);
+    const etag = `W/"group-${g.id}-${version}"`;
+    const cacheHeader = req.query.v
+      ? 'public, max-age=86400, immutable'
+      : 'public, max-age=300, stale-while-revalidate=3600';
+
+    if (req.headers['if-none-match'] === etag) {
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', cacheHeader);
+      return res.status(304).end();
+    }
+
+    res.setHeader('ETag', etag);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+
+    const av = String(g.avatar_url || '').trim();
     if (av.startsWith('data:image/')) {
       const m = /^data:(image\/[a-z0-9+.-]+);base64,(.+)$/i.exec(av);
       if (m && isSafeMediaMime(m[1])) {
         res.setHeader('Content-Type', m[1].toLowerCase());
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.setHeader('Cache-Control', cacheHeader);
         return res.send(Buffer.from(m[2], 'base64'));
       }
     }
@@ -594,11 +637,11 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
         return res.redirect(302, check.normalized);
       }
     }
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><rect width="400" height="400" rx="200" fill="#10B981"/><text x="200" y="225" text-anchor="middle" font-family="Inter, sans-serif" font-size="140" font-weight="800" fill="#FFFFFF">G</text></svg>`;
-    res.setHeader('Content-Type', 'image/svg+xml');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-    return res.send(svg);
+    const initials = (g.name || 'G').slice(0, 2);
+    const png = generateBrandedFallbackPng({ width: 400, height: 400, initials, mode: 'monogram' });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', cacheHeader);
+    return res.send(png);
   });
 
   app.post('/api/groups', requireAuth, async (req, res) => {
@@ -1075,6 +1118,7 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
       nextIsDisabled,
       g.id
     );
+    invalidateGroupPreviewCache(g.id);
     let parsedRules = [];
     try {
       parsedRules = JSON.parse(nextRulesJson || '[]');
@@ -1339,32 +1383,44 @@ export function registerCommunityGroupRoutes(app, db, requireAuth, { createNotif
 
   app.get('/g/:inviteCode', async (req, res) => {
     const g = await db.get(
-      `SELECT g.*, (SELECT COUNT(*) FROM group_chat_members m WHERE m.group_id = g.id) as member_count
+      `SELECT g.id, g.name, g.description, g.avatar_url, g.invite_code, g.invite_enabled, g.is_disabled,
+              (SELECT COUNT(*) FROM group_chat_members m WHERE m.group_id = g.id) as member_count
        FROM group_chats g WHERE g.invite_code = ?`,
       req.params.inviteCode
     );
-    if (!g) return res.status(404).send('Group not found');
+    if (!g || g.is_disabled || !g.invite_enabled) {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(410).send('<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>Invite Unavailable · Boo</title></head><body style="background:#0E1116;color:#F3F5F8;font-family:Inter,sans-serif;display:grid;place-items:center;min-height:100vh;"><p>This group invitation is no longer available.</p></body></html>');
+    }
     const origin = getPublicOrigin(req);
     const webUrl = `${origin}/?groupInvite=${encodeURIComponent(g.invite_code)}`;
-    const ogImg = g.avatar_url && g.avatar_url.startsWith('http') ? g.avatar_url : `${origin}/api/groups/${g.id}/avatar`;
-    const html = `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <title>${escapeHtml(g.name)} · Boo Group Chat</title>
-  <meta property="og:site_name" content="Boo" />
-  <meta property="og:title" content="${escapeHtml(g.name)} · Boo Group Chat" />
-  <meta property="og:description" content="Join ${escapeHtml(g.name)} (${Number(g.member_count || 1)} members) on Boo" />
-  <meta property="og:image" content="${escapeHtml(ogImg)}" />
-  <meta name="twitter:card" content="summary" />
-  <meta http-equiv="refresh" content="0;url=${escapeHtml(webUrl)}" />
-</head>
-<body style="background:#0E1116;color:#F3F5F8;font-family:Inter,sans-serif;display:grid;place-items:center;min-height:100vh;">
-  <p>Opening ${escapeHtml(g.name)} on Boo…</p>
-</body>
-</html>`;
+    const version = computePreviewVersion('group', g.id, g.avatar_url);
+    const title = `${g.name} · Boo Group Chat`;
+    const description = (g.description || '').trim()
+      ? `${g.description.trim()} · ${Number(g.member_count || 1)} members on Boo`
+      : `Join ${g.name} (${Number(g.member_count || 1)} members) on Boo`;
+    const ogImg = `${origin}/api/groups/${encodeURIComponent(g.id)}/avatar?v=${encodeURIComponent(version)}`;
+    const androidIntentUrl = `intent://g/${encodeURIComponent(g.invite_code)}#Intent;scheme=boo;package=ng.boo.app;S.browser_fallback_url=${encodeURIComponent(webUrl)};end`;
+
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(html);
+    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
+    return res.send(
+      renderOgPageHtml({
+        title,
+        description,
+        canonicalUrl: `${origin}/g/${g.invite_code}`,
+        imageUrl: ogImg,
+        imageWidth: 400,
+        imageHeight: 400,
+        imageAlt: title,
+        ogType: 'website',
+        twitterCard: 'summary',
+        webUrl,
+        androidIntentUrl,
+        headingText: `Opening ${g.name} on Boo…`,
+        buttonLabel: 'Join Group on Boo',
+      })
+    );
   });
 
   // ---------------------------------------------------------------------------

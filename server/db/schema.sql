@@ -906,12 +906,17 @@ CREATE TABLE IF NOT EXISTS user_muted_creators (
 
 -- High-throughput feed & engagement covering indexes
 CREATE INDEX IF NOT EXISTS idx_posts_created_at_desc ON posts(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_active_created ON posts(is_deleted, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_original_post ON posts(original_post_id);
 CREATE INDEX IF NOT EXISTS idx_posts_author_created ON posts(author_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_post_likes_post ON post_likes(post_id);
 CREATE INDEX IF NOT EXISTS idx_post_comments_post ON post_comments(post_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_post_views_post ON post_views(post_id);
 CREATE INDEX IF NOT EXISTS idx_follows_follower_target ON follows(follower_id, target_user_id);
+CREATE INDEX IF NOT EXISTS idx_follows_target_follower ON follows(target_user_id, follower_id);
 CREATE INDEX IF NOT EXISTS idx_bookmarks_user_post ON post_bookmarks(user_id, post_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_unread ON notifications(user_id, is_read, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_recipient_unread ON messages(recipient_id, is_read, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
   id TEXT PRIMARY KEY,

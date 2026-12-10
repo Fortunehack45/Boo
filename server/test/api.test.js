@@ -11,6 +11,7 @@ let baseUrl;
 let db;
 
 test.before(async () => {
+  process.env.DISABLE_RATE_LIMITS = '1';
   db = createDatabase(':memory:');
   await seedDemoData(db);
   const app = createApp(db, { clientBaseUrl: 'http://localhost:5173' });

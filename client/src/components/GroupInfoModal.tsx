@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, Bell, BellOff, Check, Clock, Copy, Edit3, EyeOff, Link2, Lock, LogOut, Pin, Plus, Search, Send, Share2, Shield, Trash2, UserPlus, Users, X } from 'lucide-react';
-import { apiRequest, type GroupChatSummary, type ProfileSummary, type User } from '../api';
+import { apiRequest, getPublicOrigin, type GroupChatSummary, type ProfileSummary, type User } from '../api';
 import { Avatar } from './Avatar';
 import { AffiliateBadge, VerifiedBadge } from './VerifiedBadge';
 
@@ -62,7 +62,7 @@ export function GroupInfoModal({
 
   const isAdmin = group.my_role === 'admin';
   const canInvite = isAdmin || group.allow_member_invites !== false;
-  const inviteUrl = `${window.location.origin}/g/${group.invite_code}`;
+  const inviteUrl = `${getPublicOrigin()}/g/${group.invite_code}`;
 
   const updateSettings = async (patch: Record<string, unknown>) => {
     try {

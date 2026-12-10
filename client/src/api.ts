@@ -1820,6 +1820,8 @@ export async function primeApproxDeviceCoords(forcePrompt = false): Promise<{ la
   });
 }
 
+const inflightGets = new Map<string, Promise<unknown>>();
+
 export async function apiRequest<T>(
   path: string,
   options: { method?: string; body?: unknown; auth?: boolean; idempotencyKey?: string; _retried?: boolean } = {}
@@ -1828,55 +1830,74 @@ export async function apiRequest<T>(
   if (auth && !getStoredToken() && inflightHydration) {
     await inflightHydration.catch(() => {});
   }
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (path.startsWith('/api/auth/')) {
-    const store = await getNativeSecureStorage();
-    headers['X-Boo-Platform'] = store ? 'android' : 'web';
-  }
-  if (method === 'POST' && (path === '/api/posts' || /^\/api\/posts\/[^/]+\/comments/.test(path))) {
-    let approx = getCachedApproxCoords();
-    if (!approx) {
-      approx = await primeApproxDeviceCoords(false).catch(() => null);
-    } else if (!approxCoordsPromise) {
-      approxCoordsPromise = primeApproxDeviceCoords(false).then(() => {}).finally(() => {
-        approxCoordsPromise = null;
-      });
-    }
-    if (approx) {
-      headers['X-Boo-Approx-Lat'] = String(approx.lat);
-      headers['X-Boo-Approx-Lng'] = String(approx.lng);
-    }
-  }
-  if (idempotencyKey) {
-    headers['Idempotency-Key'] = idempotencyKey;
-  }
-  if (auth) {
-    const token = getStoredToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
+
+  const isDedupableGet = method.toUpperCase() === 'GET' && body === undefined && !_retried;
+  const dedupeKey = isDedupableGet ? `${auth ? (getStoredToken() ? 'auth' : 'anon') : 'pub'}:${path}` : '';
+  if (isDedupableGet && inflightGets.has(dedupeKey)) {
+    return inflightGets.get(dedupeKey) as Promise<T>;
   }
 
-  const url = buildUrl(path);
-  const res = await fetch(url, {
-    method,
-    credentials: 'include',
-    headers,
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  const run = async (): Promise<T> => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (path.startsWith('/api/auth/')) {
+      const store = await getNativeSecureStorage();
+      headers['X-Boo-Platform'] = store ? 'android' : 'web';
+    }
+    if (method === 'POST' && (path === '/api/posts' || /^\/api\/posts\/[^/]+\/comments/.test(path))) {
+      let approx = getCachedApproxCoords();
+      if (!approx) {
+        approx = await primeApproxDeviceCoords(false).catch(() => null);
+      } else if (!approxCoordsPromise) {
+        approxCoordsPromise = primeApproxDeviceCoords(false).then(() => {}).finally(() => {
+          approxCoordsPromise = null;
+        });
+      }
+      if (approx) {
+        headers['X-Boo-Approx-Lat'] = String(approx.lat);
+        headers['X-Boo-Approx-Lng'] = String(approx.lng);
+      }
+    }
+    if (idempotencyKey) {
+      headers['Idempotency-Key'] = idempotencyKey;
+    }
+    if (auth) {
+      const token = getStoredToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
+
+    const url = buildUrl(path);
+    const res = await fetch(url, {
+      method,
+      credentials: 'include',
+      headers,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+
+    // Automatic silent refresh & single retry when a short-lived 15-min access token expires
+    if (res.status === 401 && auth && !_retried && !path.startsWith('/api/auth/')) {
+      const refreshedToken = await refreshAccessToken();
+      if (refreshedToken) {
+        return apiRequest<T>(path, { ...options, _retried: true });
+      }
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new ApiError(res.status, data.error || `Request failed (${res.status})`);
+    }
+    scanForOrgAvatars(data);
+    return data as T;
+  };
+
+  if (!isDedupableGet) {
+    return run();
+  }
+
+  const promise = run().finally(() => {
+    inflightGets.delete(dedupeKey);
   });
-
-  // Automatic silent refresh & single retry when a short-lived 15-min access token expires
-  if (res.status === 401 && auth && !_retried && !path.startsWith('/api/auth/')) {
-    const refreshedToken = await refreshAccessToken();
-    if (refreshedToken) {
-      return apiRequest<T>(path, { ...options, _retried: true });
-    }
-  }
-
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new ApiError(res.status, data.error || `Request failed (${res.status})`);
-  }
-  scanForOrgAvatars(data);
-  return data as T;
+  inflightGets.set(dedupeKey, promise);
+  return promise;
 }
 
 export class GeoPositionError extends Error {

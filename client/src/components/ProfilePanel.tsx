@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LocationPickerModal } from './LocationPickerModal';
 import {
@@ -49,7 +49,7 @@ import { Dropdown } from './Dropdown';
 import { EmojiPickerModal } from './EmojiPickerModal';
 import { ImageEditorModal } from './ImageEditorModal';
 import { PostCard } from './PostCard';
-import { ProfileComposeModal } from './ProfileComposeModal';
+const ProfileComposeModal = lazy(() => import('./ProfileComposeModal').then((m) => ({ default: m.ProfileComposeModal })));
 import { PullToRefresh } from './PullToRefresh';
 import type { ReportTarget } from './ReportUserModal';
 import { RichEmojiComposer } from './RichEmojiComposer';
@@ -2846,17 +2846,21 @@ export function ProfilePanel({
         </button>
       )}
 
-      <ProfileComposeModal
-        user={currentUser}
-        open={composeOpen}
-        initialMention={!isMe && profile?.username ? profile.username : null}
-        onClose={() => setComposeOpen(false)}
-        onPublished={async () => {
-          if (isMe) setSubTab('posts');
-          await loadProfile(true);
-        }}
-        onToast={onToast}
-      />
+      {composeOpen && (
+        <Suspense fallback={null}>
+          <ProfileComposeModal
+            user={currentUser}
+            open={composeOpen}
+            initialMention={!isMe && profile?.username ? profile.username : null}
+            onClose={() => setComposeOpen(false)}
+            onPublished={async () => {
+              if (isMe) setSubTab('posts');
+              await loadProfile(true);
+            }}
+            onToast={onToast}
+          />
+        </Suspense>
+      )}
 
       {mediaPreview && createPortal(
         <div

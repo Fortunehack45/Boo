@@ -514,3 +514,27 @@ In production (`NODE_ENV=production` or Vercel production), the API server fails
 - New FYP tables (`post_telemetry_events`, `user_interest_profiles`, `post_performance_stats`, `user_feed_feedback`, `user_muted_creators`) and covering feed/engagement indexes are appended idempotently via `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS` in `server/db/schema.sql` and registered in `BOO_TABLES` in `server/db/adapter.js`.
 - `db.transaction()` in `server/db/adapter.js` provides atomic SQLite (mutex-serialized `BEGIN IMMEDIATE`) and PostgreSQL (`BEGIN`/`COMMIT`/`ROLLBACK`) transactions for refresh-token rotation and all wallet/subscription/escrow mutations.
 
+---
+
+## Universal Dynamic Social Link Preview System & Platform Performance Optimization (2026-12-10)
+
+### 1. Universal Dynamic Social Link Previews (`server/services/ogPreviewService.js`)
+Every shareable entity on Boo serves server-rendered Open Graph (`og:*`) and Twitter/X (`twitter:*`) metadata in the initial HTML response, backed by deterministic `?v=` cache-busting query strings, weak `ETag` + `304 Not Modified` conditional responses, and zero-dependency raster PNG fallbacks (`encodeRgbaPng`):
+- **Posts (`GET /p/:postId`, `GET /api/og/post/:postId/image`, `GET /api/og/post/:postId/video`):**
+  - Enforces a **strict first-media rule** (`media_items[0]`): image-first posts serve that exact image; video-first posts serve the video's cover/extracted frame composited with a centered translucent dark circular play button + white triangle (never falling back to a 2nd image); text-only posts serve the author's avatar or a Boo-branded raster PNG monogram.
+  - Subscriber-only posts (`subscribers_only = 1`) never expose private media or content and serve a safe locked raster PNG. Deleted posts (`is_deleted = 1`) return HTTP `404`.
+  - Video thumbnail extraction runs through a bounded asynchronous background queue (`enqueueVideoPosterJob`, max 2 concurrent `ffmpeg` processes, max 50 queued jobs) triggered on `POST /api/posts` so social crawlers never trigger synchronous `ffmpeg` storms.
+- **Communities (`GET /c/:slugOrId`, `GET /api/communities/:id/avatar`):** Serves the community's own `avatar_url` (never the creator's avatar) or a raster PNG monogram; respects `is_disabled` (`404`) and hides descriptions for `restricted`/`private` communities.
+- **Group Chats (`GET /g/:inviteCode`, `GET /api/groups/:id/avatar`):** Serves the group's own `avatar_url` (never a member's avatar) or a raster PNG monogram; enforces `invite_enabled` and `is_disabled` (`410`/`404`).
+- **User Profiles (`GET /u/:username`, `GET /api/og/profile/:username/image`):** Serves `users.avatar_url` or a raster PNG monogram and strictly strips private fields (`precise_location`, `email`, `phone`, `dob`).
+- **Routing & Invalidation:** `vercel.json` proxies `/p/:id`, `/c/:id`, `/g/:id`, `/u/:username`, `/api/og/(.*)`, `/api/communities/:id/avatar`, and `/api/groups/:id/avatar` to Railway; `CommunityDetailView.tsx` and `GroupInfoModal.tsx` use `getPublicOrigin()` for canonical share URLs; `PATCH`/`DELETE` mutations invalidate entity preview caches via `invalidatePostPreviewCache`, `invalidateProfilePreviewCache`, `invalidateCommunityPreviewCache`, and `invalidateGroupPreviewCache`.
+
+### 2. Performance Optimizations & Benchmarks
+- **Database Composite Indexes (`server/db/schema.sql`, `server/db/database.js`, and live Supabase `boo.*`):** Added `idx_posts_active_created`, `idx_posts_community_active`, `idx_posts_quoted_post`, `idx_posts_original_post`, `idx_follows_target_follower`, `idx_notifications_user_unread`, and `idx_messages_recipient_unread` (`EXPLAIN ANALYZE` on `boo.posts` feed query: `0.360 ms` execution time).
+- **Cache Stampede Prevention (`server/services/cacheService.js`):** Added `cacheService.getOrSet(key, ttlSec, loaderFn)` with in-flight promise coalescing; applied to `/api/feed` candidate retrieval (`server/routes/social.js`).
+- **Frontend Request Deduplication & Code Splitting (`client/`):**
+  - `client/src/api.ts`: Coalesces concurrent identical un-signaled `GET` requests via `inflightGets`.
+  - `HomeFeed.tsx`, `ProfilePanel.tsx`, `ReelsView.tsx`: Converted `CommunitiesDiscoverModal` and `ProfileComposeModal` to `React.lazy` + `<Suspense fallback={null}>`, eliminating `[INEFFECTIVE_DYNAMIC_IMPORT]` Vite warnings and cutting the main entry chunk (`dist/assets/index-*.js`) from **361.71 kB** (`86.60 kB` gzip) to **254.43 kB** (`60.80 kB` gzip) (**-29.7%**).
+- **Rust/WASM Engine Benchmarks (`npm run engine:bench`):** `scanMediaMetadata (270KB)` WASM `11.136ms` vs JS `23.766ms` (`2.13x WASM faster`); `analyzePixelForensics (192x192)` WASM `0.767ms` vs JS `1.085ms` (`1.42x WASM faster`); `rankFeed (n=50/500/2000)` JS `0.010ms / 0.198ms / 0.559ms` (kept in JS for small/medium feeds to avoid WASM JSON serialization overhead).
+
+

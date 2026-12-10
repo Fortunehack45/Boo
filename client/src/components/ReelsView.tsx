@@ -1,5 +1,5 @@
 import { getRegisteredAvatarShape } from '../avatarShapes';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -49,7 +49,7 @@ import {
 import { analyzeAndPrepareImage, analyzeAndPrepareVideo } from '../utils/mediaAuthenticity';
 import type { SubscribeTarget } from './SubscribeModal';
 import { VideoStudioModal, type MusicTrack, type VideoStudioResult } from './VideoStudioModal';
-import { ProfileComposeModal } from './ProfileComposeModal';
+const ProfileComposeModal = lazy(() => import('./ProfileComposeModal').then((m) => ({ default: m.ProfileComposeModal })));
 
 interface ReelsViewProps {
   currentUser: User;
@@ -2619,25 +2619,29 @@ export function ReelsView({
         onToast={onToast}
       />
 
-      <ProfileComposeModal
-        user={currentUser}
-        open={composeOpen}
-        initialVideoFile={studioResult?.file || null}
-        initialSoundCredit={
-          studioResult?.musicTrack
-            ? `${studioResult.musicTrack.title} — ${studioResult.musicTrack.artist}`
-            : null
-        }
-        onClose={() => {
-          setComposeOpen(false);
-          setStudioResult(null);
-        }}
-        onPublished={() => {
-          setStudioResult(null);
-          setReloadNonce((n) => n + 1);
-        }}
-        onToast={onToast}
-      />
+      {composeOpen && (
+        <Suspense fallback={null}>
+          <ProfileComposeModal
+            user={currentUser}
+            open={composeOpen}
+            initialVideoFile={studioResult?.file || null}
+            initialSoundCredit={
+              studioResult?.musicTrack
+                ? `${studioResult.musicTrack.title} — ${studioResult.musicTrack.artist}`
+                : null
+            }
+            onClose={() => {
+              setComposeOpen(false);
+              setStudioResult(null);
+            }}
+            onPublished={() => {
+              setStudioResult(null);
+              setReloadNonce((n) => n + 1);
+            }}
+            onToast={onToast}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

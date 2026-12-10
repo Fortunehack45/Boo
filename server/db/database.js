@@ -120,6 +120,8 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH) {
   if (!postCols.includes('is_community_pinned')) {
     db.exec('ALTER TABLE posts ADD COLUMN is_community_pinned INTEGER NOT NULL DEFAULT 0');
   }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_posts_community_active ON posts(community_id, is_deleted, is_community_pinned DESC, created_at DESC)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_posts_quoted_post ON posts(quoted_post_id)');
   if (!postCols.includes('link_preview_json')) {
     db.exec('ALTER TABLE posts ADD COLUMN link_preview_json TEXT');
   }

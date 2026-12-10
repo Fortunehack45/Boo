@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Check, Copy, Edit3, Pin, Plus, Search, Send, Settings, Share2, Shield, Trash2, Users, X } from 'lucide-react';
-import { apiRequest, type CommunitySummary, type FeedPost, type ProfileSummary, type User } from '../api';
+import { apiRequest, getPublicOrigin, type CommunitySummary, type FeedPost, type ProfileSummary, type User } from '../api';
 import { Avatar } from './Avatar';
 import { PostCard } from './PostCard';
 import { SwipePager } from './SwipePager';
@@ -609,7 +609,7 @@ export function CommunityDetailView({
                         disabled={isSent || isBusy}
                         onClick={async () => {
                           setShareSendingId(p.id);
-                          const shareUrl = `${window.location.origin}/c/${community.slug || community.id}`;
+                          const shareUrl = `${getPublicOrigin()}/c/${community.slug || community.id}`;
                           const body = shareNote.trim()
                             ? `${shareNote.trim()}\n\nJoin ${community.name} on Boo:\n${shareUrl}`
                             : `Check out ${community.name} on Boo:\n${shareUrl}`;
@@ -641,7 +641,7 @@ export function CommunityDetailView({
                 className="btn btn-secondary"
                 style={{ flex: 1 }}
                 onClick={async () => {
-                  const shareUrl = `${window.location.origin}/c/${community.slug || community.id}`;
+                  const shareUrl = `${getPublicOrigin()}/c/${community.slug || community.id}`;
                   try {
                     await navigator.clipboard.writeText(shareUrl);
                     onToast('Community link copied!');
@@ -658,7 +658,7 @@ export function CommunityDetailView({
                   className="btn btn-secondary"
                   style={{ flex: 1 }}
                   onClick={async () => {
-                    const shareUrl = `${window.location.origin}/c/${community.slug || community.id}`;
+                    const shareUrl = `${getPublicOrigin()}/c/${community.slug || community.id}`;
                     try {
                       await navigator.share({
                         title: `${community.name} on Boo`,

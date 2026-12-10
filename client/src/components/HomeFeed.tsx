@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Pin, Plus, Users } from 'lucide-react';
 import { apiRequest, getCached, setCached, type CommunitySummary, type FeedPost, type ProfileSummary, type User } from '../api';
-import { CommunitiesDiscoverModal } from './CommunitiesDiscoverModal';
 import { PostCard } from './PostCard';
-import { ProfileComposeModal } from './ProfileComposeModal';
+
+const CommunitiesDiscoverModal = lazy(() => import('./CommunitiesDiscoverModal').then((m) => ({ default: m.CommunitiesDiscoverModal })));
+const ProfileComposeModal = lazy(() => import('./ProfileComposeModal').then((m) => ({ default: m.ProfileComposeModal })));
 import type { ReportTarget } from './ReportUserModal';
 import type { SubscribeTarget } from './SubscribeModal';
 import { SwipePager } from './SwipePager';
@@ -486,28 +487,36 @@ export function HomeFeed({
         </button>
       )}
 
-      <ProfileComposeModal
-        user={user}
-        open={composeOpen}
-        defaultCommunity={activeCommunity}
-        onClose={() => setComposeOpen(false)}
-        onPublished={async () => {
-          await loadFeed(resolvedKey, true);
-        }}
-        onToast={onToast}
-      />
+      {(composeOpen || discoverOpen) && (
+        <Suspense fallback={null}>
+          {composeOpen && (
+            <ProfileComposeModal
+              user={user}
+              open={composeOpen}
+              defaultCommunity={activeCommunity}
+              onClose={() => setComposeOpen(false)}
+              onPublished={async () => {
+                await loadFeed(resolvedKey, true);
+              }}
+              onToast={onToast}
+            />
+          )}
 
-      <CommunitiesDiscoverModal
-        open={discoverOpen}
-        user={user}
-        onClose={() => setDiscoverOpen(false)}
-        onJoinedChange={loadJoinedCommunities}
-        onOpenCommunity={(cid) => {
-          if (onOpenCommunity) onOpenCommunity(cid);
-          else setActiveKey(`community:${cid}`);
-        }}
-        onToast={onToast}
-      />
+          {discoverOpen && (
+            <CommunitiesDiscoverModal
+              open={discoverOpen}
+              user={user}
+              onClose={() => setDiscoverOpen(false)}
+              onJoinedChange={loadJoinedCommunities}
+              onOpenCommunity={(cid) => {
+                if (onOpenCommunity) onOpenCommunity(cid);
+                else setActiveKey(`community:${cid}`);
+              }}
+              onToast={onToast}
+            />
+          )}
+        </Suspense>
+      )}
     </div>
   );
 }

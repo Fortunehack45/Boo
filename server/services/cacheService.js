@@ -271,6 +271,26 @@ export function createCacheService() {
       }
     },
 
+    async getOrSet(key, ttlSec, loaderFn) {
+      const cached = await this.get(key);
+      if (cached !== null && cached !== undefined) return cached;
+      if (!this._inFlight) this._inFlight = new Map();
+      if (this._inFlight.has(key)) return this._inFlight.get(key);
+      const p = Promise.resolve()
+        .then(() => loaderFn())
+        .then(async (val) => {
+          if (val !== null && val !== undefined) {
+            await this.set(key, val, ttlSec);
+          }
+          return val;
+        })
+        .finally(() => {
+          this._inFlight.delete(key);
+        });
+      this._inFlight.set(key, p);
+      return p;
+    },
+
     async del(key) {
       mem.del(key);
       if (!client) return;
