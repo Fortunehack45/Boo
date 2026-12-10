@@ -235,8 +235,8 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
-### 2026-12-10 — End-to-End Platform Security Hardening, AI Multimodal Vision & Developer-Gated Account Dossiers *(pending commit)*
-- **Commit:** *(pending commit)*
+### 2026-12-10 — End-to-End Platform Security Hardening, AI Multimodal Vision & Developer-Gated Account Dossiers (`a058619`)
+- **Commit:** [`a058619`](https://github.com/Fortunehack45/OS/commit/a058619)
 - **What:**
   1. Hardened every backend, frontend, mobile, deployment, and live Supabase layer against SSRF, open redirects, OAuth race/scope attacks, media SVG XSS & paywall bypass, escrow double-release races, DM plaintext leaks, prototype pollution, timing attacks, admin RBAC escalation, and SPA `localStorage` token/PII persistence (`SECURITY_CHANGELOG.md`).
   2. Expanded AI agents (`aiAgentService.js`, `developer.js`, `schema.sql`, `database.js`, live Supabase `boo.ai_agents`) with full access to public post pictures & videos (Gemini `inlineData` images/videos, Anthropic `image`, OpenAI-compatible `image_url` + automatic HTTP `400`/`422` text fallback, `ffmpeg`/poster fallback, and webhook `thread.media`) plus rich per-account intelligence dossiers (public bios, badges/affiliations, own public posts, SSRF-safe live bio/profile website snapshots, and everywhere accounts are `@mentioned`, tagged, or discussed).
@@ -245,8 +245,8 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 - **Why:** Eliminates critical exploit vectors across OAuth, SSRF proxies, paywalled/deleted media, escrow wallets, admin operations, and SPA storage while letting developers grant AI agents deep visual and account intelligence cleanly on an explicit opt-in per-capability basis.
 - **How:** Added `server/utils/urlSecurity.js`, hardened `server/app.js`, `server/routes/{admin,control,developer,social,community_group}.js`, `server/services/{aiAgentService,securityLogger}.js`, `admin/src/{api.ts,App.tsx}`, `developer-portal/src/{api.ts,App.tsx}`, `client/src/components/OAuthAuthorizeView.tsx`, `client/capacitor.config.ts`, `*vercel.json`, applied live Supabase migration `harden_rls_auto_enable_and_ai_agent_access_toggles` (`0 WARN / 0 ERROR`), and verified with adversarial security tests (`server/test/security.test.js` 12/12) and multimodal/dossier tests (`server/test/api.test.js` 12/12).
 
-### 2026-12-10 — Integrate Boo Engine (Shared Rust WebAssembly + Native Android Performance Engine) & Fast-Load Admin / Developer Portals *(pending commit)*
-- **Commit:** *(pending commit)*
+### 2026-12-10 — Integrate Boo Engine (Shared Rust WebAssembly + Native Android Performance Engine) & Fast-Load Admin / Developer Portals (`a058619`)
+- **Commit:** [`a058619`](https://github.com/Fortunehack45/OS/commit/a058619)
 - **What:**
   1. Built the shared **Boo Engine** Rust Cargo workspace (`boo-engine/`) compiling both WebAssembly (`wasm32-unknown-unknown`, `269.76 kB` raw / `103.60 kB` gzip) and native 16 KB page-aligned Android shared libraries (`arm64-v8a` `579 KB` & `armeabi-v7a` `420 KB`) via `wasm-bindgen 0.2.130` and `cargo-ndk 4.1.2`.
   2. Added off-main-thread **ES Web Workers** + runtime capability routers (`wasm -> JS fallback`) across `client/`, `admin/`, and `developer-portal/`, plus the native Java/JNI Capacitor plugin (`BooEnginePlugin`, `BooEngineNative`) in `client/android/app/src/main/java/ng/boo/app/`.
