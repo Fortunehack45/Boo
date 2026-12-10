@@ -14,6 +14,7 @@ import {
   generateShareToken,
   isAtLeast13,
 } from './utils/crypto.js';
+import { sendTransactionalEmail } from './utils/mailer.js';
 import { createAuthMiddleware } from './middleware/auth.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
 import { attachRequestId, logSecurityEvent } from './services/securityLogger.js';
@@ -432,28 +433,13 @@ export function createApp(db, options = {}) {
         nowIso
       );
 
-      const resendKey = (process.env.RESEND_API_KEY || '').trim();
-      if (resendKey) {
-        try {
-          const fromAddr = (process.env.RESEND_FROM_EMAIL || 'Boo <onboarding@resend.dev>').trim();
-          const emailRes = await fetch('https://api.resend.com/emails', {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${resendKey}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              from: fromAddr,
-              to: [user.email],
-              subject: 'Your Boo password reset code',
-              text: `Hi ${user.display_alias || 'there'},\n\nYour Boo password reset code is: ${code}\n\nThis code expires in 15 minutes. If you did not request this, you can safely ignore this email.`,
-            }),
-          });
-          emailSent = emailRes.ok;
-        } catch {
-          emailSent = false;
-        }
-      }
+      const mailRes = await sendTransactionalEmail({
+        to: user.email,
+        subject: 'Your Boo password reset code',
+        text: `Hi ${user.display_alias || 'there'},\n\nYour Boo password reset code is: ${code}\n\nThis code expires in 15 minutes. If you did not request this, you can safely ignore this email.`,
+        html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#111317;"><h2 style="margin:0 0 12px;color:#10B981;">Boo</h2><p style="margin:0 0 16px;font-size:15px;line-height:1.5;">Hi ${user.display_alias || 'there'},</p><p style="margin:0 0 16px;font-size:15px;line-height:1.5;">Use this 6-digit code to reset your Boo password:</p><div style="font-size:28px;font-weight:800;letter-spacing:0.22em;padding:14px 18px;background:#F3F5F8;border-radius:12px;text-align:center;color:#111317;margin:0 0 16px;">${code}</div><p style="margin:0;font-size:13px;color:#6B7280;line-height:1.5;">This code expires in 15 minutes. If you did not request this, you can safely ignore this email.</p></div>`,
+      });
+      emailSent = Boolean(mailRes.ok);
 
       if (!isProd) {
         devCode = code;
@@ -464,7 +450,7 @@ export function createApp(db, options = {}) {
         severity: 'info',
         userId: user.id,
         req,
-        detail: { emailSent },
+        detail: { emailSent, provider: mailRes.provider, ...(mailRes.error ? { error: mailRes.error } : {}) },
       });
     }
 
