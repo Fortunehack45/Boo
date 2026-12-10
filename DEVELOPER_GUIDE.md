@@ -235,6 +235,12 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-10 — Fix `setup-android@v3` Deprecated `tools` Package in Android APK CI (`0585621`)
+- **Commit:** [`0585621`](https://github.com/Fortunehack45/OS/commit/0585621)
+- **What:** Updated [`.github/workflows/android-apk.yml`](./.github/workflows/android-apk.yml) to pass `packages: platform-tools ndk;28.2.13676358` to `android-actions/setup-android@v3`.
+- **Why:** `setup-android@v3`'s default `packages: tools platform-tools` failed in GitHub Actions with `Warning: Failed to find package 'tools'` because Google removed the legacy `tools` SDK package.
+- **How:** Overrode `packages` explicitly in `android-apk.yml` so `sdkmanager` installs `platform-tools` and `ndk;28.2.13676358` directly.
+
 ### 2026-12-10 — End-to-End Platform Security Hardening, AI Multimodal Vision & Developer-Gated Account Dossiers (`a058619`)
 - **Commit:** [`a058619`](https://github.com/Fortunehack45/OS/commit/a058619)
 - **What:**
