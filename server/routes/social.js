@@ -784,6 +784,9 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
   app.use('/api', (req, res, next) => {
     const originalJson = res.json.bind(res);
     res.json = (body) => {
+      if (res.statusCode >= 400 || !body || typeof body !== 'object') {
+        return originalJson(body);
+      }
       enrichAffiliations(db, body)
         .catch(() => {})
         .finally(() => originalJson(body));
@@ -2819,7 +2822,7 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
         JOIN users o ON o.id = oa.org_user_id
         WHERE oa.affiliate_user_id = ? AND o.org_verified = 1
         LIMIT 1
-      `, profile.id),
+      `, profile.id).catch(() => null),
       db.all(`
         SELECT
           u.id, u.display_alias, u.username, u.avatar_url, u.bio, u.kyc_status,
@@ -2830,20 +2833,20 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
         WHERE oa.org_user_id = ? AND u.kyc_status = 'VERIFIED'
         ORDER BY oa.created_at ASC
         LIMIT 60
-      `, req.user.id, profile.id),
+      `, req.user.id, profile.id).catch(() => []),
       db.get(`
         SELECT hp.pass_token, hp.status, hp.screened_at, hp.expires_at, l.name as lab_name
         FROM health_passes hp
         JOIN accredited_labs l ON l.id = hp.lab_id
         WHERE hp.user_id = ?
         ORDER BY hp.screened_at DESC LIMIT 1
-      `, profile.id),
+      `, profile.id).catch(() => null),
       db.all(`
         SELECT old_username, new_username, changed_at
         FROM username_history
         WHERE user_id = ?
         ORDER BY changed_at DESC LIMIT 100
-      `, profile.id),
+      `, profile.id).catch(() => []),
       db.all(`${baseSelect} WHERE COALESCE(p.is_deleted, 0) = 0 AND p.author_id = ? AND p.post_type = 'POST' ORDER BY p.created_at DESC`, profile.id),
       db.all(`${baseSelect} WHERE COALESCE(p.is_deleted, 0) = 0 AND p.author_id = ? AND p.post_type = 'REPOST' ORDER BY p.created_at DESC`, profile.id),
       db.all(`${baseSelect} WHERE COALESCE(p.is_deleted, 0) = 0 AND p.post_type = 'COLLAB' AND (p.author_id = ? OR p.collab_user_id = ?) ORDER BY p.created_at DESC`, profile.id, profile.id),

@@ -97,7 +97,7 @@ function toPgPlaceholders(sql) {
 
 export function createPostgresAdapter(rawConnectionString) {
   const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
-  const maxConns = Number(process.env.PG_POOL_MAX || (isServerless ? 2 : 10));
+  const maxConns = Number(process.env.PG_POOL_MAX || (isServerless ? 6 : 12));
 
   let connectionString = String(rawConnectionString || '');
   if (isServerless && /\.pooler\.supabase\.com:5432\b/i.test(connectionString)) {
@@ -123,7 +123,7 @@ export function createPostgresAdapter(rawConnectionString) {
       max: maxConns,
       min: 0,
       idleTimeoutMillis: isServerless ? 10000 : 20000,
-      connectionTimeoutMillis: 5000,
+      connectionTimeoutMillis: 12000,
       allowExitOnIdle: true,
     });
     pool.on('error', () => {
@@ -145,11 +145,14 @@ export function createPostgresAdapter(rawConnectionString) {
         const isTransient =
           code === '53300' ||
           code === 'XX000' ||
+          code === 'ECONNRESET' ||
+          code === 'ETIMEDOUT' ||
           msg.includes('EMAXCONN') ||
           msg.includes('max client connections') ||
           msg.includes('max clients reached') ||
           msg.includes('too many clients') ||
-          msg.includes('Connection terminated unexpectedly');
+          msg.includes('timeout exceeded') ||
+          msg.includes('Connection terminated');
         if (!isTransient || attempt === 2) throw err;
         await new Promise((r) => setTimeout(r, 150 * (attempt + 1) + Math.floor(Math.random() * 100)));
       }
