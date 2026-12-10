@@ -377,13 +377,18 @@ function getTrustedHostSet() {
     'api.boo.ng',
     'admin.boo.ng',
     'developers.boo.ng',
+    'boosocial.app',
+    'www.boosocial.app',
+    'dev.boosocial.app',
   ]);
   const envOrigins = [
     process.env.PUBLIC_ORIGIN,
     process.env.CLIENT_URL,
     process.env.ADMIN_URL,
     process.env.DEVELOPER_URL,
+    process.env.DEVELOPER_PORTAL_URL,
     process.env.RENDER_EXTERNAL_HOSTNAME,
+    process.env.RAILWAY_PUBLIC_DOMAIN,
     process.env.VERCEL_URL,
     ...(process.env.ALLOWED_ORIGINS || '').split(','),
   ];
@@ -448,8 +453,10 @@ export function sanitizePublicOrigin(req, options = {}) {
     trustedHosts.has(parsed.host.toLowerCase()) ||
     trustedHosts.has(hostname) ||
     hostname.endsWith('.boo.ng') ||
+    hostname.endsWith('.boosocial.app') ||
     hostname.endsWith('.vercel.app') ||
-    hostname.endsWith('.onrender.com')
+    hostname.endsWith('.onrender.com') ||
+    hostname.endsWith('.up.railway.app')
   ) {
     return `${isProd ? 'https' : proto}://${parsed.host}`;
   }
