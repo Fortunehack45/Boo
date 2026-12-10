@@ -39,11 +39,10 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android NDK
+      - name: Setup Android SDK & NDK 28.2.13676358
         uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK 28.2.13676358
-        run: sdkmanager "ndk;28.2.13676358"
+        with:
+          packages: platform-tools ndk;28.2.13676358
 
       - name: Setup Pinned Rust Toolchain (1.100.0)
         uses: dtolnay/rust-toolchain@1.100.0
