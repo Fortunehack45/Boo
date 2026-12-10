@@ -23,7 +23,7 @@ function createHarnessGlobals() {
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
     setInterval: globalThis.setInterval.bind(globalThis),
     clearInterval: globalThis.clearInterval.bind(globalThis),
-    location: { origin: 'https://booapp-gamma.vercel.app', pathname: '/', search: '' },
+    location: { origin: 'https://boo-webapp.vercel.app', pathname: '/', search: '' },
   };
   return { lsMap };
 }
@@ -69,7 +69,7 @@ async function bundleApiForTest(mockId) {
     transform: {
       define: {
         'import.meta.env.VITE_API_BASE_URL': '""',
-        'import.meta.env.VITE_PUBLIC_ORIGIN': '"https://booapp-gamma.vercel.app"',
+        'import.meta.env.VITE_PUBLIC_ORIGIN': '"https://boo-webapp.vercel.app"',
       },
     },
   });

@@ -1186,7 +1186,7 @@ export default function App() {
             <section className="dp-card">
               <div style={{ fontWeight: 800, fontSize: 15.5 }}>Sign in with Boo (OAuth 2.0 + PKCE)</div>
               <div className="dp-code">
-{`GET https://booapp-gamma.vercel.app/oauth/authorize
+{`GET https://boo-webapp.vercel.app/oauth/authorize
   ?client_id=YOUR_CLIENT_ID
   &redirect_uri=https://yourapp.com/callback
   &response_type=code

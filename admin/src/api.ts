@@ -9,7 +9,7 @@ try {
 let inMemoryAdminToken: string | null = null;
 
 export const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'https://booapp-gamma.vercel.app'
+  import.meta.env.VITE_API_BASE_URL || 'https://boo-webapp.vercel.app'
 ).replace(/\/+$/, '');
 
 export function getAdminToken(): string | null {

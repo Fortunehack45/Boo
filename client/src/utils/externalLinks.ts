@@ -2,7 +2,9 @@ import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 
 const BOO_KNOWN_HOSTS = new Set<string>([
-  'booapp-gamma.vercel.app',
+  'boo-webapp.vercel.app',
+  'boo-developer.vercel.app',
+  'os-gb91.vercel.app',
   'boo.ng',
   'www.boo.ng',
 ]);
