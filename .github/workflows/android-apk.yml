@@ -163,6 +163,6 @@ jobs:
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Boo v1.0.${{ github.run_number }}
-          prerelease: ${{ github.event.inputs.build_type == 'debug' }}
+          prerelease: false
+          body: "Automated Boo Android APK build (`${{ github.event.inputs.build_type || 'release' }}`) from commit `${{ github.sha }}`."
           files: ${{ steps.apk.outputs.path }}
-          generate_release_notes: true
