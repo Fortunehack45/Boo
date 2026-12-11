@@ -203,3 +203,4 @@ npm --prefix admin run build
 - [`ANDROID_RELEASE_SECURITY.md`](./ANDROID_RELEASE_SECURITY.md) · [`boo-engine/README.md`](./boo-engine/README.md)
 
 > **Compliance Note (NDPA 2023):** Complete a Data Protection Impact Assessment (DPIA) with the NDPC prior to live NIN/biometric KYC verification. Never enable `ALLOW_SANDBOX_WALLET` in production.
+
