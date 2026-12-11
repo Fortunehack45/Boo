@@ -50,7 +50,7 @@
 | **Boo Web App (PWA)** | Vercel (`client/`) | `https://boosocial.app` |
 | **Boo Developer Portal** | Vercel (`developer-portal/`) | `https://dev.boosocial.app` |
 | **Boo Operations Console** | Vercel (`admin/`) | `https://admin-five-tan-21.vercel.app` |
-| **Boo Core API & Workers** | Railway (`server/`) | `https://boo-app-production.up.railway.app` |
+| **Boo Core API & Workers** | Railway (`server/`) | `https://boo-app-production-19b8f0cc.up.railway.app` |
 | **Primary Database** | Supabase PostgreSQL | `boo.*` schema (66 tables, Transaction Pooler `6543`) |
 
 ---
