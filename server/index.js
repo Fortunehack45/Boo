@@ -18,6 +18,10 @@ const CLIENT_URL =
   'http://localhost:5173';
 
 const db = createDatabase();
+console.log('DB dialect:', db.dialect);
+process.on('unhandledRejection', (err) => {
+  console.error('[Boo Unhandled Rejection]', err);
+});
 try {
   await seedReferenceData(db);
   await purgeDemoData(db);

@@ -12,6 +12,7 @@ const { createDatabase, seedDemoData } = await import('../db/database.js');
 const { createApp } = await import('../app.js');
 const {
   classifyDwellSignal,
+  buildAffinityClamp,
   computeProgressiveDistribution,
   inferPostContentMeta,
   MIN_SAMPLE_IMPRESSIONS,
@@ -84,6 +85,17 @@ test('FYP DWELL MODEL: adjusts expectations by content length/type and ignores b
   const deepRead = classifyDwellSignal({ dwellMs: 18000, expectedConsumeSec: longMeta.expectedConsumeSec });
   assert.equal(deepRead.classification, 'meaningful_read');
   assert.ok(deepRead.affinityDelta > 0);
+});
+
+test('FYP AFFINITY CLAMP: uses dialect-specific scalar clamp functions', () => {
+  assert.equal(
+    buildAffinityClamp({ dialect: 'postgres' }, 'user_interest_profiles.affinity_score + ?'),
+    'GREATEST(-5.0, LEAST(12.0, (user_interest_profiles.affinity_score + ?)::double precision))'
+  );
+  assert.equal(
+    buildAffinityClamp({ dialect: 'sqlite' }, 'user_interest_profiles.affinity_score + ?'),
+    'MAX(-5.0, MIN(12.0, user_interest_profiles.affinity_score + ?))'
+  );
 });
 
 test('FYP PROGRESSIVE DISTRIBUTION: protects new creators (< MIN_SAMPLE_IMPRESSIONS) and promotes high-quality posts', () => {
