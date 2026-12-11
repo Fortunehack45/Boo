@@ -321,7 +321,7 @@ export const PostCard = memo(function PostCard({
               e.stopPropagation();
               apiRequest(`/api/posts/${encodeURIComponent(targetId)}/track-event`, {
                 method: 'POST',
-                body: JSON.stringify({ event: 'profile_visit' }),
+                body: { event: 'profile_visit' },
               }).catch(() => {});
               onOpenProfile(display.author_username);
             }}
@@ -416,7 +416,7 @@ export const PostCard = memo(function PostCard({
                 e.stopPropagation();
                 apiRequest(`/api/posts/${encodeURIComponent(targetId)}/track-event`, {
                   method: 'POST',
-                  body: JSON.stringify({ event: 'profile_visit' }),
+                  body: { event: 'profile_visit' },
                 }).catch(() => {});
                 onOpenProfile(display.author_username);
               }}
@@ -429,7 +429,7 @@ export const PostCard = memo(function PostCard({
                   e.stopPropagation();
                   apiRequest(`/api/posts/${encodeURIComponent(targetId)}/track-event`, {
                     method: 'POST',
-                    body: JSON.stringify({ event: 'profile_visit' }),
+                    body: { event: 'profile_visit' },
                   }).catch(() => {});
                   onOpenProfile(display.author_username);
                 }}
@@ -457,7 +457,7 @@ export const PostCard = memo(function PostCard({
                   e.stopPropagation();
                   apiRequest(`/api/posts/${encodeURIComponent(targetId)}/track-event`, {
                     method: 'POST',
-                    body: JSON.stringify({ event: 'profile_visit' }),
+                    body: { event: 'profile_visit' },
                   }).catch(() => {});
                   onOpenProfile(display.author_username);
                 }}
