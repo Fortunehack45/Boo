@@ -63,7 +63,21 @@ export function tryRankFypWithRust(candidates, context = {}) {
   }
   const t0 = performance.now();
   try {
-    const payload = JSON.stringify({ candidates, context });
+    const normalizedCandidates = Array.isArray(candidates)
+      ? candidates.map((c) => ({
+          ...c,
+          age_hours: Number(c?.age_hours) || 0,
+          likes_count: Number(c?.likes_count) || 0,
+          comments_count: Number(c?.comments_count) || 0,
+          reposts_count: Number(c?.reposts_count) || 0,
+          views_count: Number(c?.views_count) || 0,
+          interest_hits: Number(c?.interest_hits) || 0,
+          topic_affinity: Number(c?.topic_affinity) || 0,
+          ...(c?.impressions !== undefined ? { impressions: Number(c.impressions) || 0 } : {}),
+          ...(c?.quality_score !== undefined ? { quality_score: Number(c.quality_score) || 0 } : {}),
+        }))
+      : candidates;
+    const payload = JSON.stringify({ candidates: normalizedCandidates, context });
     const outJson = mod.rankFypCandidates(payload);
     const ranked = JSON.parse(outJson);
     if (!Array.isArray(ranked)) {
