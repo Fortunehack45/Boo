@@ -1304,33 +1304,37 @@ export default function App() {
       <main className="dp-main">
         <header className="dp-header">
           <div className="dp-header-inner">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <BooMark height={20} />
-              <span style={{ fontWeight: 800, fontSize: 17, letterSpacing: '-0.02em' }}>{pageTitle}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <span className="dp-mobile-only" style={{ display: 'inline-flex', alignItems: 'center' }}>
+                <BooMark height={18} />
+              </span>
+              <span style={{ fontWeight: 800, fontSize: 16.5, letterSpacing: '-0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {pageTitle}
+              </span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <button type="button" className="dp-btn dp-btn-tonal" style={{ height: 34, padding: '0 11px' }} onClick={() => setCmdOpen(true)}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              <button type="button" className="dp-btn dp-btn-tonal dp-desktop-only" style={{ height: 34, padding: '0 11px' }} onClick={() => setCmdOpen(true)}>
                 <Search size={14} /> <span className="dp-kbd">⌘K</span>
               </button>
-              <button type="button" className="dp-icon-btn" onClick={() => setPwModalOpen(true)} title="Change Password">
+              <button type="button" className="dp-icon-btn dp-mobile-only" onClick={() => setPwModalOpen(true)} title="Change Password">
                 <Lock size={15} />
               </button>
               <button type="button" className="dp-icon-btn" onClick={() => void loadData()} title="Refresh">
-                <RefreshCw size={16} />
+                <RefreshCw size={15} />
               </button>
               {(tab === 'agents' || tab === 'overview') && (
-                <button type="button" className="dp-btn dp-btn-primary" onClick={openNewAgentModal}>
-                  <Plus size={15} /> Connect AI
+                <button type="button" className="dp-btn dp-btn-primary" style={{ height: 34, padding: '0 12px', fontSize: 13 }} onClick={openNewAgentModal}>
+                  <Plus size={14} /> Connect AI
                 </button>
               )}
               {tab === 'apps' && (
-                <button type="button" className="dp-btn dp-btn-primary" onClick={() => setAppModalOpen(true)}>
-                  <Plus size={15} /> New App
+                <button type="button" className="dp-btn dp-btn-primary" style={{ height: 34, padding: '0 12px', fontSize: 13 }} onClick={() => setAppModalOpen(true)}>
+                  <Plus size={14} /> New App
                 </button>
               )}
               <button
                 type="button"
-                className="dp-icon-btn"
+                className="dp-icon-btn dp-mobile-only"
                 title="Sign out"
                 onClick={() => {
                   clearDevSnapshots();
@@ -1338,7 +1342,7 @@ export default function App() {
                   setUser(null);
                 }}
               >
-                <LogOut size={16} />
+                <LogOut size={15} />
               </button>
             </div>
           </div>
@@ -1378,7 +1382,7 @@ export default function App() {
                   <div style={{ fontWeight: 800, fontSize: 15 }}>Quick Actions</div>
                   <span className="dp-pill dp-pill-emerald">Workspace Ready</span>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div className="dp-actions-grid">
                   <button type="button" className="dp-btn dp-btn-tonal" style={{ justifyContent: 'flex-start', padding: '12px 14px', height: 'auto' }} onClick={openNewAgentModal}>
                     <Bot size={16} /> Connect AI Account
                   </button>
