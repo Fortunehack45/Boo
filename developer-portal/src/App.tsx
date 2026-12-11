@@ -1746,7 +1746,7 @@ POST   ${getApiBase()}/api/v1/comments`}
                     <>
                       <div className="dp-field">
                         <label className="dp-label">Target @username</label>
-                        <input className="dp-input" placeholder="e.g. mersayo" value={targetUsername} onChange={(e) => setTargetUsername(e.target.value)} required />
+                        <input className="dp-input" placeholder="e.g. username" value={targetUsername} onChange={(e) => setTargetUsername(e.target.value)} required />
                       </div>
                       <div className="dp-field">
                         <label className="dp-label">Target Account Password</label>
