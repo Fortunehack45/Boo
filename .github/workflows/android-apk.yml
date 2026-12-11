@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       api_base_url:
-        description: 'Live Vercel backend URL (e.g. https://your-app.vercel.app)'
+        description: 'Live Boo API URL (e.g. https://your-app.up.railway.app)'
         required: false
         default: ''
       build_type:
@@ -80,7 +80,7 @@ jobs:
       - name: Build hardened production web bundle
         working-directory: client
         env:
-          VITE_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VITE_API_BASE_URL || 'https://boo-app-production.up.railway.app' }}
+          VITE_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VITE_API_BASE_URL || 'https://boo-app-production-19b8f0cc.up.railway.app' }}
           VITE_PUBLIC_ORIGIN: ${{ vars.VITE_PUBLIC_ORIGIN || 'https://boosocial.app' }}
           VITE_APP_VERSION: v1.0.${{ github.run_number }} (Build ${{ github.run_number }})
         run: npm run build
