@@ -104,6 +104,25 @@ export function createApp(db, options = {}) {
     max: 25,
     message: 'Too many authentication attempts. Please wait a few minutes and try again.',
   });
+  const loginIpLimiter = createRateLimiter({
+    db,
+    name: 'login-ip',
+    windowMs: 15 * 60_000,
+    max: 120,
+    message: 'Too many sign-in attempts from this network. Please try again later.',
+  });
+  const loginAccountLimiter = createRateLimiter({
+    db,
+    name: 'login-account',
+    windowMs: 15 * 60_000,
+    max: 25,
+    keyFn: (req) => {
+      const email = String(req.body?.email || '').trim().toLowerCase();
+      const emailHash = crypto.createHash('sha256').update(email).digest('hex');
+      return `login-account:${emailHash}`;
+    },
+    message: 'Too many sign-in attempts for this account. Please wait a few minutes and try again.',
+  });
   const sensitiveLimiter = createRateLimiter({
     db,
     name: 'sensitive',
@@ -372,7 +391,7 @@ export function createApp(db, options = {}) {
     });
   });
 
-  app.post('/api/auth/login', authLimiter, async (req, res) => {
+  app.post('/api/auth/login', loginIpLimiter, loginAccountLimiter, async (req, res) => {
     const { email, password } = req.body || {};
     if (!email || !password) {
       return res.status(400).json({ error: 'Email and password are required.' });

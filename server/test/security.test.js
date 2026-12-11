@@ -92,6 +92,26 @@ test('AUTH: unauthenticated and expired access tokens are rejected with 401', as
   assert.equal(expRes.status, 401);
 });
 
+test('AUTH: repeated failed logins throttle only that email, not other accounts on the same IP', async () => {
+  const headers = { 'x-test-rate-limit': '1' };
+  let blockedAccountResponse;
+  for (let attempt = 0; attempt < 26; attempt += 1) {
+    blockedAccountResponse = await api('/api/auth/login', {
+      method: 'POST',
+      headers,
+      body: { email: 'login-throttle-target@example.test', password: 'invalid-password' },
+    });
+  }
+  assert.equal(blockedAccountResponse.status, 429);
+
+  const otherAccountResponse = await api('/api/auth/login', {
+    method: 'POST',
+    headers,
+    body: { email: 'another-login-throttle-target@example.test', password: 'invalid-password' },
+  });
+  assert.equal(otherAccountResponse.status, 401);
+});
+
 test('AUTH: rotating refresh tokens, reuse detection revokes family, and logout invalidates session', async () => {
   const reg = await api('/api/auth/register', {
     method: 'POST',

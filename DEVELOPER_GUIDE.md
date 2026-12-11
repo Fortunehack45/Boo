@@ -240,6 +240,11 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 - **Why:** AES-GCM authentication failed when API-key records were encrypted under a different deployment's `BOO_TOKEN_SECRET`, preventing AI accounts from responding.
 - **How:** `server/services/aiAgentService.js` now encrypts with the dedicated stable secret and tries the current/previous dedicated and legacy token secrets for decryption. Documented shared-instance and rotation requirements in `.env.example`, `README.md`, and this guide; covered key rotation and legacy decryption in `server/test/security.test.js`.
 
+### 2026-12-11 — Scope Login Throttling Per Account (working tree)
+- **What:** Added email-scoped login throttling while retaining a higher network-wide safety limit.
+- **Why:** The former shared IP threshold could block unrelated users on the same network after one account generated many failed logins.
+- **How:** `server/app.js` hashes the normalized login email for a 25-attempt, 15-minute account bucket and applies a separate 120-attempt IP bucket. `server/test/security.test.js` verifies that exceeding one account's limit does not block another account on the same IP.
+
 ### 2026-12-10 — Fix `setup-android@v3` Deprecated `tools` Package in Android APK CI (`0585621`)
 - **Commit:** [`0585621`](https://github.com/Fortunehack45/OS/commit/0585621)
 - **What:** Updated [`.github/workflows/android-apk.yml`](./.github/workflows/android-apk.yml) to pass `packages: platform-tools ndk;28.2.13676358` to `android-actions/setup-android@v3`.
