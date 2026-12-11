@@ -181,7 +181,11 @@ export function createApp(db, options = {}) {
   app.use(
     cors({
       origin(origin, callback) {
-        if (!origin || allowedOrigins.has(origin)) {
+        if (
+          !origin ||
+          allowedOrigins.has(origin) ||
+          /^https:\/\/[a-z0-9-]+-fortunes-projects-d8075d18\.vercel\.app$/i.test(origin)
+        ) {
           return callback(null, true);
         }
         return callback(new Error(`CORS blocked for origin: ${origin}`));

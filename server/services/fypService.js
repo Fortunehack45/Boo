@@ -365,13 +365,17 @@ export async function flushFypTelemetryQueue(db) {
         ...topics.map((t) => ({ type: 'topic', key: t })),
       ];
 
+      const clampExpr =
+        db.dialect === 'postgres'
+          ? 'GREATEST(-5.0, LEAST(12.0, (user_interest_profiles.affinity_score * 0.96 + excluded.affinity_score)::double precision))'
+          : 'MAX(-5.0, MIN(12.0, user_interest_profiles.affinity_score * 0.96 + excluded.affinity_score))';
       for (const ent of entities) {
         await db.run(
           `INSERT INTO user_interest_profiles (
             user_id, entity_type, entity_key, affinity_score, positive_signals, negative_signals, total_dwell_ms, impressions, updated_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(user_id, entity_type, entity_key) DO UPDATE SET
-            affinity_score = MAX(-5.0, MIN(12.0, user_interest_profiles.affinity_score * 0.96 + excluded.affinity_score)),
+            affinity_score = ${clampExpr},
             positive_signals = user_interest_profiles.positive_signals + excluded.positive_signals,
             negative_signals = user_interest_profiles.negative_signals + excluded.negative_signals,
             total_dwell_ms = user_interest_profiles.total_dwell_ms + excluded.total_dwell_ms,
@@ -438,13 +442,17 @@ export async function applyPositiveEngagementSignal(db, userId, postId, weight =
     { type: 'format', key: meta.contentType },
     ...topics.map((t) => ({ type: 'topic', key: t })),
   ];
+  const posClamp =
+    db.dialect === 'postgres'
+      ? 'GREATEST(-5.0, LEAST(12.0, (user_interest_profiles.affinity_score + ?)::double precision))'
+      : 'MAX(-5.0, MIN(12.0, user_interest_profiles.affinity_score + ?))';
   for (const ent of entities) {
     await db.run(
       `INSERT INTO user_interest_profiles (
         user_id, entity_type, entity_key, affinity_score, positive_signals, negative_signals, total_dwell_ms, impressions, updated_at
       ) VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?)
       ON CONFLICT(user_id, entity_type, entity_key) DO UPDATE SET
-        affinity_score = MAX(-5.0, MIN(12.0, user_interest_profiles.affinity_score + ?)),
+        affinity_score = ${posClamp},
         positive_signals = user_interest_profiles.positive_signals + ?,
         updated_at = excluded.updated_at`,
       userId,
@@ -477,13 +485,17 @@ export async function recordUserFeedFeedback(db, userId, { postId, feedbackType 
     const delta = isPositive ? 2.5 : feedbackType === 'less_like_this' ? -2.0 : -3.0;
     const topics = extractTopicsFromPost(post);
     const entities = [{ type: 'creator', key: post.author_id }, ...topics.map((t) => ({ type: 'topic', key: t }))];
+    const fbClamp =
+      db.dialect === 'postgres'
+        ? 'GREATEST(-5.0, LEAST(12.0, (user_interest_profiles.affinity_score + ?)::double precision))'
+        : 'MAX(-5.0, MIN(12.0, user_interest_profiles.affinity_score + ?))';
     for (const ent of entities) {
       await db.run(
         `INSERT INTO user_interest_profiles (
           user_id, entity_type, entity_key, affinity_score, positive_signals, negative_signals, total_dwell_ms, impressions, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?)
         ON CONFLICT(user_id, entity_type, entity_key) DO UPDATE SET
-          affinity_score = MAX(-5.0, MIN(12.0, user_interest_profiles.affinity_score + ?)),
+          affinity_score = ${fbClamp},
           positive_signals = user_interest_profiles.positive_signals + ?,
           negative_signals = user_interest_profiles.negative_signals + ?,
           updated_at = excluded.updated_at`,
