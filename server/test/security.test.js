@@ -13,6 +13,7 @@ process.env.BOO_DM_KEY_PREVIOUS ||= 'test-prod-dm-key-v1-legacy-32-chars-0123456
 const { createDatabase, seedDemoData } = await import('../db/database.js');
 const { createApp } = await import('../app.js');
 const { signToken, encryptMessage, decryptMessage, rotateEncryptedMessage } = await import('../utils/crypto.js');
+const { encryptApiKey, decryptApiKey } = await import('../services/aiAgentService.js');
 
 let db;
 let server;
@@ -34,6 +35,38 @@ test.before(async () => {
 
 test.after(async () => {
   await new Promise((resolve) => server.close(resolve));
+});
+
+test('AI provider API keys support a stable encryption key and previous-key rotation', () => {
+  const env = {
+    BOO_AI_ENCRYPTION_KEY: process.env.BOO_AI_ENCRYPTION_KEY,
+    BOO_AI_ENCRYPTION_KEY_PREVIOUS: process.env.BOO_AI_ENCRYPTION_KEY_PREVIOUS,
+  };
+  try {
+    process.env.BOO_AI_ENCRYPTION_KEY = 'old-ai-encryption-key-for-rotation-test';
+    delete process.env.BOO_AI_ENCRYPTION_KEY_PREVIOUS;
+    const oldCipher = encryptApiKey('provider-api-key');
+
+    process.env.BOO_AI_ENCRYPTION_KEY = 'current-ai-encryption-key-for-rotation-test';
+    process.env.BOO_AI_ENCRYPTION_KEY_PREVIOUS = 'old-ai-encryption-key-for-rotation-test';
+    assert.equal(decryptApiKey(oldCipher), 'provider-api-key');
+
+    delete process.env.BOO_AI_ENCRYPTION_KEY;
+    delete process.env.BOO_AI_ENCRYPTION_KEY_PREVIOUS;
+    const legacyCipher = encryptApiKey('legacy-provider-api-key');
+    process.env.BOO_AI_ENCRYPTION_KEY = 'current-ai-encryption-key-for-rotation-test';
+    assert.equal(decryptApiKey(legacyCipher), 'legacy-provider-api-key');
+
+    assert.throws(
+      () => decryptApiKey(oldCipher.replace(/.$/, oldCipher.endsWith('0') ? '1' : '0')),
+      /encryption key may have changed/
+    );
+  } finally {
+    if (env.BOO_AI_ENCRYPTION_KEY === undefined) delete process.env.BOO_AI_ENCRYPTION_KEY;
+    else process.env.BOO_AI_ENCRYPTION_KEY = env.BOO_AI_ENCRYPTION_KEY;
+    if (env.BOO_AI_ENCRYPTION_KEY_PREVIOUS === undefined) delete process.env.BOO_AI_ENCRYPTION_KEY_PREVIOUS;
+    else process.env.BOO_AI_ENCRYPTION_KEY_PREVIOUS = env.BOO_AI_ENCRYPTION_KEY_PREVIOUS;
+  }
 });
 
 async function api(urlPath, { method = 'GET', token, body, headers = {} } = {}) {

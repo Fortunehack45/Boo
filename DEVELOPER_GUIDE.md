@@ -235,6 +235,11 @@ NODE_ENV=production DISABLE_RATE_LIMITS=1 node --test test/security.test.js
 
 > **How to update this section:** Every time we ship a new feature, major bugfix, or architectural change, add an entry at the top of this log including the **Commit Code** (hash), **What**, **Why**, and **How (Files & Details)**.
 
+### 2026-12-11 — Stabilize AI Provider-Key Encryption (working tree)
+- **What:** Added a dedicated `BOO_AI_ENCRYPTION_KEY`, previous-key support, and a descriptive decryption failure for AI provider credentials.
+- **Why:** AES-GCM authentication failed when API-key records were encrypted under a different deployment's `BOO_TOKEN_SECRET`, preventing AI accounts from responding.
+- **How:** `server/services/aiAgentService.js` now encrypts with the dedicated stable secret and tries the current/previous dedicated and legacy token secrets for decryption. Documented shared-instance and rotation requirements in `.env.example`, `README.md`, and this guide; covered key rotation and legacy decryption in `server/test/security.test.js`.
+
 ### 2026-12-10 — Fix `setup-android@v3` Deprecated `tools` Package in Android APK CI (`0585621`)
 - **Commit:** [`0585621`](https://github.com/Fortunehack45/OS/commit/0585621)
 - **What:** Updated [`.github/workflows/android-apk.yml`](./.github/workflows/android-apk.yml) to pass `packages: platform-tools ndk;28.2.13676358` to `android-actions/setup-android@v3`.
@@ -499,6 +504,10 @@ In production (`NODE_ENV=production` or Vercel production), the API server fails
 - `BOO_DM_KEY`: 32+ char primary secret for AES-256-GCM DM encryption (`enc:v2:<kid>:...`).
 - `BOO_DM_KEY_PREVIOUS` / `BOO_DM_KEYS` *(optional, rotation)*: Previous DM key(s) retained for zero-downtime decryption of historical `enc:v1:` and rotated `enc:v2:` messages.
 - `ADMIN_EMAILS` *(optional)*: Explicit env-only allowlist (hardcoded email fallbacks in source code were permanently removed; admin privileges require DB `role = 'admin'`).
+
+For AI provider keys, set `BOO_AI_ENCRYPTION_KEY` to a stable 32+ char secret shared by every API and worker instance; this keeps credential encryption independent from JWT signing. During rotation, retain the previous value in `BOO_AI_ENCRYPTION_KEY_PREVIOUS`. `BOO_TOKEN_SECRET` and `AEGIS_TOKEN_SECRET` remain supported for legacy records; if either has changed, provide its old value as `BOO_TOKEN_SECRET_PREVIOUS` or `AEGIS_TOKEN_SECRET_PREVIOUS`.
+
+Keep the AI encryption key identical across the API and background worker. Existing encrypted provider keys are still tried against the legacy token secret; if that secret was replaced before setting a dedicated AI key, restore the former secret as a previous key or re-enter the provider key in the Developer Portal.
 
 ### 2. Optional Scale Infrastructure Env Vars
 - `REDIS_URL` / `VALKEY_URL`: Enables distributed cache (`server/services/cacheService.js`) and atomic distributed rate limiting (`server/middleware/rateLimit.js`) across horizontal workers; falls back automatically to bounded in-memory LRU/TTL when unset.
