@@ -20,6 +20,7 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Sun,
   Terminal,
   Trash2,
@@ -364,8 +365,25 @@ export default function App() {
 
   // Console state
   const [tab, setTab] = useState<OpsTab>('overview');
+  const [mgmtTab, setMgmtTab] = useState<'status' | 'verification' | 'safety'>('status');
+  const [hoveredTrendIdx, setHoveredTrendIdx] = useState<number | null>(null);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setCmdOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // Ops Playground state
   const [pgMethod, setPgMethod] = useState<'GET' | 'POST' | 'PATCH' | 'DELETE'>('GET');
@@ -801,194 +819,517 @@ export default function App() {
   }
 
   const s = overview?.stats;
-  const maxTrend = Math.max(1, ...(overview?.trends || []).map((t) => Math.max(t.users, t.posts)));
+  const trendList = overview?.trends || [];
+  const maxTrend = Math.max(1, ...trendList.map((t) => Math.max(t.users, t.posts)));
+  const activeTrendIdx = hoveredTrendIdx !== null && trendList[hoveredTrendIdx] ? hoveredTrendIdx : Math.max(0, trendList.length - 1);
+  const activeTrend = trendList[activeTrendIdx];
+
+  const navPlatform = [
+    { id: 'overview' as const, label: 'Dashboard', icon: BarChart3, count: null },
+    { id: 'users' as const, label: 'Users', icon: Users, count: users.length },
+    { id: 'orgs' as const, label: 'Organizations', icon: Building2, count: orgs.length },
+    { id: 'content' as const, label: 'Content', icon: FileText, count: null },
+    { id: 'safety' as const, label: 'Safety', icon: ShieldAlert, count: sosAlerts.filter((a) => a.status === 'ACTIVE').length + reports.length },
+    { id: 'spaces' as const, label: 'Spaces', icon: MessageSquare, count: null },
+  ];
+  const navSystem = [
+    { id: 'tools' as const, label: 'Tools & Logs', icon: Wrench, count: null },
+    { id: 'playground' as const, label: 'Playground', icon: Terminal, count: null },
+  ];
+
+  const tabHeading =
+    tab === 'overview'
+      ? 'Dashboard'
+      : [...navPlatform, ...navSystem].find((n) => n.id === tab)?.label || 'Operations';
+
+  // Interactive SVG area chart points for 7-day trend
+  const chartW = 640;
+  const chartH = 160;
+  const ptsPosts = trendList.map((t, idx) => {
+    const x = trendList.length > 1 ? 24 + (idx / (trendList.length - 1)) * (chartW - 48) : chartW / 2;
+    const y = chartH - 22 - Math.round((t.posts / maxTrend) * (chartH - 42));
+    return { x, y, t, idx };
+  });
+  const linePath = ptsPosts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  const areaPath = ptsPosts.length
+    ? `${linePath} L ${ptsPosts[ptsPosts.length - 1].x.toFixed(1)} ${(chartH - 16).toFixed(1)} L ${ptsPosts[0].x.toFixed(1)} ${(chartH - 16).toFixed(1)} Z`
+    : '';
 
   return (
-    <div className="ops-shell">
-      {/* Top Bar */}
-      <header className="ops-topbar">
-        <div className="row" style={{ gap: 10 }}>
-          <div
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 11,
-              background: 'var(--emerald-soft)',
-              color: 'var(--emerald)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <ShieldCheck size={19} />
-          </div>
-          <div>
-            <div style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.2 }}>Boo Operations Console</div>
-            <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-              {overview?.system
-                ? `${overview.system.dbEngine || 'Database'} · Up ${Math.floor((overview.system.uptimeSec || 0) / 60)}m · ${overview.system.rssMb || 0} MB`
-                : 'Connected to Boo API'}
+    <div className="ops-layout">
+      {/* Desktop Left Sidebar */}
+      <aside className="ops-sidebar">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="row-between" style={{ padding: '4px 6px' }}>
+            <div className="row" style={{ gap: 9 }}>
+              <div
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: 8,
+                  background: 'var(--emerald-soft)',
+                  color: 'var(--emerald)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <ShieldCheck size={16} />
+              </div>
+              <span style={{ fontWeight: 800, fontSize: 15, letterSpacing: '-0.02em' }}>BOO</span>
+              <span className="badge badge-ok" style={{ fontSize: 10 }}>Ops</span>
             </div>
-          </div>
-        </div>
-
-        <div className="row">
-          <button type="button" className="btn btn-sm" onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}>
-            {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-            <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
-          </button>
-          <button type="button" className="btn btn-sm" disabled={loading} onClick={() => void loadAll()}>
-            <RefreshCw size={14} />
-            <span>{loading ? 'Syncing…' : 'Refresh'}</span>
-          </button>
-          <button type="button" className="btn btn-sm btn-danger" onClick={handleLogout}>
-            <LogOut size={14} />
-            <span>Sign out</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Navigation Pills */}
-      <nav className="ops-tabs" aria-label="Operations sections">
-        {(
-          [
-            { id: 'overview', label: 'Overview', icon: BarChart3 },
-            { id: 'users', label: `Users (${users.length})`, icon: Users },
-            { id: 'orgs', label: `Orgs (${orgs.length})`, icon: Building2 },
-            { id: 'content', label: 'Content', icon: FileText },
-            { id: 'safety', label: `Safety (${sosAlerts.filter((a) => a.status === 'ACTIVE').length + reports.length})`, icon: ShieldAlert },
-            { id: 'spaces', label: 'Spaces', icon: MessageSquare },
-            { id: 'tools', label: 'Tools & Logs', icon: Wrench },
-            { id: 'playground', label: 'Playground', icon: Terminal },
-          ] as const
-        ).map((item) => {
-          const Icon = item.icon;
-          return (
             <button
-              key={item.id}
               type="button"
-              className={`ops-tab ${tab === item.id ? 'active' : ''}`}
-              onClick={() => setTab(item.id)}
+              className="btn btn-sm"
+              style={{ width: 28, height: 28, padding: 0 }}
+              title={theme === 'dark' ? 'Switch to light' : 'Switch to dark'}
+              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
             >
-              <Icon size={14} />
-              <span>{item.label}</span>
+              {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
             </button>
-          );
-        })}
-      </nav>
+          </div>
 
-      {/* OVERVIEW TAB */}
-      {tab === 'overview' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div className="kpi-grid">
-            <div className="ops-card">
-              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Total Members</div>
-              <div className="tabular" style={{ fontSize: 28, fontWeight: 800, margin: '6px 0 4px' }}>{s?.totalUsers ?? 0}</div>
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>+{s?.newUsers24h ?? 0} today · +{s?.newUsers7d ?? 0} 7d</div>
-            </div>
-            <div className="ops-card">
-              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Active (24h)</div>
-              <div className="tabular" style={{ fontSize: 28, fontWeight: 800, margin: '6px 0 4px' }}>{s?.activeUsers ?? 0}</div>
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>{s?.maleUsers ?? 0}M · {s?.femaleUsers ?? 0}F</div>
-            </div>
-            <div className="ops-card">
-              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Verified KYC</div>
-              <div className="tabular" style={{ fontSize: 28, fontWeight: 800, margin: '6px 0 4px' }}>{s?.verifiedUsers ?? 0}</div>
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>{s?.totalUsers ? Math.round(((s.verifiedUsers || 0) / s.totalUsers) * 100) : 0}% of members</div>
-            </div>
-            <div className="ops-card">
-              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Organizations</div>
-              <div className="tabular" style={{ fontSize: 28, fontWeight: 800, margin: '6px 0 4px' }}>{s?.verifiedOrgs ?? 0}</div>
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>{s?.pendingOrgs ?? 0} pending · {s?.totalAffiliates ?? 0} affiliates</div>
-            </div>
-            <div className="ops-card">
-              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Posts & Replies</div>
-              <div className="tabular" style={{ fontSize: 28, fontWeight: 800, margin: '6px 0 4px' }}>{s?.totalPosts ?? 0}</div>
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>+{s?.posts24h ?? 0} today · {s?.totalComments ?? 0} replies</div>
-            </div>
-            <div className="ops-card">
-              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Messaging</div>
-              <div className="tabular" style={{ fontSize: 28, fontWeight: 800, margin: '6px 0 4px' }}>
-                {(s?.totalMessages ?? 0) + (s?.totalGroupMessages ?? 0)}
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>{s?.totalMessages ?? 0} DMs · {s?.totalGroupMessages ?? 0} group</div>
-            </div>
-            <div className="ops-card">
-              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Safety Queue</div>
-              <div className="tabular" style={{ fontSize: 28, fontWeight: 800, margin: '6px 0 4px', color: (s?.activeSos ?? 0) > 0 ? 'var(--danger)' : undefined }}>
-                {(s?.activeSos ?? 0) + (s?.totalReports ?? 0)}
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>{s?.activeSos ?? 0} active SOS · {s?.totalReports ?? 0} reports</div>
-            </div>
-            <div className="ops-card">
-              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Wallet Float</div>
-              <div className="tabular" style={{ fontSize: 28, fontWeight: 800, margin: '6px 0 4px' }}>{formatNgn(s?.walletAvailableNgn ?? 0)}</div>
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>{formatNgn(s?.walletPendingNgn ?? 0)} escrow · {s?.totalSubscriptions ?? 0} subs</div>
+          <button type="button" className="ops-search-trigger" onClick={() => setCmdOpen(true)}>
+            <span className="row" style={{ gap: 7 }}>
+              <Search size={13} />
+              <span>Search…</span>
+            </span>
+            <span className="ops-kbd">⌘K</span>
+          </button>
+
+          <div>
+            <div className="ops-nav-section">Platform</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              {navPlatform.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`ops-side-item ${tab === item.id ? 'active' : ''}`}
+                    onClick={() => setTab(item.id)}
+                  >
+                    <span className="row" style={{ gap: 9 }}>
+                      <Icon size={15} style={{ color: tab === item.id ? 'var(--emerald)' : undefined }} />
+                      <span>{item.label}</span>
+                    </span>
+                    {item.count !== null && (
+                      <span className="tabular" style={{ fontSize: 11, color: 'var(--muted)' }}>{item.count}</span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* 7-Day Activity Chart */}
-          <div className="ops-card">
-            <div className="row-between" style={{ marginBottom: 14 }}>
-              <div className="row" style={{ gap: 6, fontWeight: 700, fontSize: 14.5 }}>
-                <Activity size={16} style={{ color: 'var(--emerald)' }} />
-                <span>7-Day Growth & Activity</span>
-              </div>
-              <div className="row" style={{ fontSize: 12, color: 'var(--muted)' }}>
-                <span style={{ color: 'var(--emerald)', fontWeight: 700 }}>● Users</span>
-                <span>● Posts</span>
-              </div>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 10, alignItems: 'end', height: 120 }}>
-              {(overview?.trends || []).map((t) => (
-                <div key={t.day} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 92 }}>
-                    <div
-                      title={`${t.users} new users`}
-                      style={{
-                        width: 10,
-                        height: Math.max(6, Math.round((t.users / maxTrend) * 88)),
-                        borderRadius: 999,
-                        background: 'var(--emerald)',
-                      }}
-                    />
-                    <div
-                      title={`${t.posts} new posts`}
-                      style={{
-                        width: 10,
-                        height: Math.max(6, Math.round((t.posts / maxTrend) * 88)),
-                        borderRadius: 999,
-                        background: 'var(--muted)',
-                        opacity: 0.55,
-                      }}
-                    />
-                  </div>
-                  <span style={{ fontSize: 11, color: 'var(--muted)' }}>{t.label}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Quick Operations */}
-          <div className="ops-card">
-            <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Quick Exports & Actions</div>
-            <div className="row" style={{ flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-sm" onClick={() => downloadCsv('boo_users.csv', users as unknown as Array<Record<string, unknown>>)}>
-                <Download size={13} /> Export Users CSV
-              </button>
-              <button type="button" className="btn btn-sm" onClick={() => downloadCsv('boo_posts.csv', posts as unknown as Array<Record<string, unknown>>)}>
-                <Download size={13} /> Export Posts CSV
-              </button>
-              <button type="button" className="btn btn-sm" onClick={() => setTab('tools')}>
-                <Bell size={13} /> Send Broadcast
-              </button>
-              <button type="button" className="btn btn-sm" onClick={() => setTab('orgs')}>
-                <Building2 size={13} /> Review Orgs ({s?.pendingOrgs ?? 0})
-              </button>
+          <div>
+            <div className="ops-nav-section">System</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              {navSystem.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`ops-side-item ${tab === item.id ? 'active' : ''}`}
+                    onClick={() => setTab(item.id)}
+                  >
+                    <span className="row" style={{ gap: 9 }}>
+                      <Icon size={15} style={{ color: tab === item.id ? 'var(--emerald)' : undefined }} />
+                      <span>{item.label}</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
-      )}
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="ops-changelog">
+            <div className="row" style={{ gap: 6, fontWeight: 700, marginBottom: 6, color: 'var(--text)' }}>
+              <Sparkles size={13} style={{ color: 'var(--emerald)' }} />
+              <span>What&apos;s new?</span>
+            </div>
+            <ul style={{ margin: 0, paddingLeft: 16, color: 'var(--muted)', display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <li>Dynamic OG link previews</li>
+              <li>Rust FYP + Postgres indexes</li>
+              <li>Instant profile feed sync</li>
+            </ul>
+          </div>
+
+          <div
+            className="ops-card-inset row-between"
+            style={{ padding: '9px 10px', borderRadius: 11 }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                Boo Ops Console
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                {overview?.system?.dbEngine || 'postgres'} · {overview?.system?.rssMb || 0} MB
+              </div>
+            </div>
+            <button type="button" className="btn btn-sm btn-danger" style={{ height: 28, padding: '0 8px' }} title="Sign out" onClick={handleLogout}>
+              <LogOut size={13} />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <div className="ops-main-wrap">
+        <div className="ops-shell">
+          {/* Top Bar */}
+          <header className="ops-topbar">
+            <div>
+              <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.2 }}>{tabHeading}</div>
+              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                {overview?.system
+                  ? `${overview.system.dbEngine || 'Database'} · Up ${Math.floor((overview.system.uptimeSec || 0) / 60)}m · ${overview.system.rssMb || 0} MB`
+                  : 'Connected to Boo API'}
+              </div>
+            </div>
+
+            <div className="row">
+              <button type="button" className="btn btn-sm" onClick={() => setCmdOpen(true)}>
+                <Search size={13} />
+                <span>Jump</span>
+                <span className="ops-kbd">⌘K</span>
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}>
+                {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+                <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+              </button>
+              <button type="button" className="btn btn-sm" disabled={loading} onClick={() => void loadAll()}>
+                <RefreshCw size={14} />
+                <span>{loading ? 'Syncing…' : 'Refresh'}</span>
+              </button>
+              <button type="button" className="btn btn-sm btn-danger" onClick={handleLogout}>
+                <LogOut size={14} />
+                <span>Sign out</span>
+              </button>
+            </div>
+          </header>
+
+          {/* Mobile Navigation Pills */}
+          <nav className="ops-tabs" aria-label="Operations sections">
+            {[...navPlatform, ...navSystem].map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`ops-tab ${tab === item.id ? 'active' : ''}`}
+                  onClick={() => setTab(item.id)}
+                >
+                  <Icon size={14} />
+                  <span>{item.count !== null ? `${item.label} (${item.count})` : item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* OVERVIEW TAB */}
+          {tab === 'overview' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {/* Top 3-Column KPI Row */}
+              <div className="kpi-grid">
+                <div className="ops-card">
+                  <div className="row-between">
+                    <span style={{ fontSize: 12.5, color: 'var(--muted)', fontWeight: 600 }}>Total Members</span>
+                    <span className="badge badge-ok">+{s?.newUsers24h ?? 0} today</span>
+                  </div>
+                  <div className="row" style={{ alignItems: 'baseline', gap: 10, marginTop: 10 }}>
+                    <span className="tabular" style={{ fontSize: 28, fontWeight: 800 }}>{s?.totalUsers ?? 0}</span>
+                    <span style={{ fontSize: 12, color: 'var(--emerald)', fontWeight: 600 }}>
+                      +{s?.newUsers7d ?? 0} vs last week
+                    </span>
+                  </div>
+                </div>
+
+                <div className="ops-card">
+                  <div className="row-between">
+                    <span style={{ fontSize: 12.5, color: 'var(--muted)', fontWeight: 600 }}>Verified KYC Rate</span>
+                    <span className="badge badge-ok">
+                      {s?.totalUsers ? Math.round(((s.verifiedUsers || 0) / s.totalUsers) * 100) : 0}%
+                    </span>
+                  </div>
+                  <div className="row" style={{ alignItems: 'baseline', gap: 10, marginTop: 10 }}>
+                    <span className="tabular" style={{ fontSize: 28, fontWeight: 800 }}>{s?.verifiedUsers ?? 0}</span>
+                    <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                      {s?.activeUsers ?? 0} active 24h · {s?.verifiedOrgs ?? 0} orgs
+                    </span>
+                  </div>
+                </div>
+
+                <div className="ops-card">
+                  <div className="row-between">
+                    <span style={{ fontSize: 12.5, color: 'var(--muted)', fontWeight: 600 }}>Wallet &amp; Escrow Float</span>
+                    <span className={`badge ${(s?.activeSos ?? 0) > 0 ? 'badge-danger' : 'badge-ok'}`}>
+                      {(s?.activeSos ?? 0) > 0 ? `${s?.activeSos} SOS` : 'Healthy'}
+                    </span>
+                  </div>
+                  <div className="row" style={{ alignItems: 'baseline', gap: 10, marginTop: 10 }}>
+                    <span className="tabular" style={{ fontSize: 28, fontWeight: 800 }}>{formatNgn(s?.walletAvailableNgn ?? 0)}</span>
+                    <span style={{ fontSize: 12, color: 'var(--muted)' }}>{formatNgn(s?.walletPendingNgn ?? 0)} escrow</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Interactive Area Chart Card */}
+              <div className="ops-card">
+                <div className="row-between" style={{ marginBottom: 8 }}>
+                  <div>
+                    <div style={{ fontSize: 12.5, color: 'var(--muted)', fontWeight: 600 }}>Posts &amp; Activity over time</div>
+                    <div className="tabular" style={{ fontSize: 26, fontWeight: 800, marginTop: 2 }}>
+                      {s?.totalPosts ?? 0} <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--muted)' }}>posts · {s?.totalComments ?? 0} replies</span>
+                    </div>
+                  </div>
+                  <span className="badge badge-ok">+{s?.posts24h ?? 0} posts today</span>
+                </div>
+
+                {ptsPosts.length > 0 ? (
+                  <div style={{ position: 'relative', width: '100%', overflow: 'hidden' }}>
+                    <svg
+                      viewBox={`0 0 ${chartW} ${chartH}`}
+                      style={{ width: '100%', height: 185, display: 'block', overflow: 'visible' }}
+                      onMouseLeave={() => setHoveredTrendIdx(null)}
+                    >
+                      <defs>
+                        <linearGradient id="booOpsArea" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#10b981" stopOpacity="0.28" />
+                          <stop offset="100%" stopColor="#10b981" stopOpacity="0.0" />
+                        </linearGradient>
+                      </defs>
+                      {[0.25, 0.5, 0.75].map((ratio) => (
+                        <line
+                          key={ratio}
+                          x1={20}
+                          x2={chartW - 20}
+                          y1={16 + (chartH - 32) * ratio}
+                          y2={16 + (chartH - 32) * ratio}
+                          stroke="var(--border)"
+                          strokeDasharray="3 3"
+                        />
+                      ))}
+                      {areaPath && <path d={areaPath} fill="url(#booOpsArea)" />}
+                      {linePath && <path d={linePath} fill="none" stroke="var(--emerald)" strokeWidth="2.2" />}
+                      {ptsPosts[activeTrendIdx] && (
+                        <>
+                          <line
+                            x1={ptsPosts[activeTrendIdx].x}
+                            x2={ptsPosts[activeTrendIdx].x}
+                            y1={14}
+                            y2={chartH - 16}
+                            stroke="var(--border-strong)"
+                          />
+                          <circle
+                            cx={ptsPosts[activeTrendIdx].x}
+                            cy={ptsPosts[activeTrendIdx].y}
+                            r={5}
+                            fill="#ffffff"
+                            stroke="var(--emerald)"
+                            strokeWidth={2.5}
+                          />
+                        </>
+                      )}
+                      {ptsPosts.map((p) => (
+                        <rect
+                          key={p.t.day}
+                          x={p.x - 36}
+                          y={0}
+                          width={72}
+                          height={chartH}
+                          fill="transparent"
+                          style={{ cursor: 'crosshair' }}
+                          onMouseEnter={() => setHoveredTrendIdx(p.idx)}
+                        />
+                      ))}
+                    </svg>
+                    {activeTrend && (
+                      <div className="row-between" style={{ marginTop: 4, flexWrap: 'wrap' }}>
+                        <div className="row" style={{ gap: 10 }}>
+                          {trendList.map((t, i) => (
+                            <button
+                              key={t.day}
+                              type="button"
+                              onClick={() => setHoveredTrendIdx(i)}
+                              style={{
+                                border: 'none',
+                                borderRadius: 999,
+                                padding: '3px 10px',
+                                fontSize: 11.5,
+                                fontWeight: i === activeTrendIdx ? 700 : 500,
+                                background: i === activeTrendIdx ? 'var(--text)' : 'transparent',
+                                color: i === activeTrendIdx ? 'var(--bg)' : 'var(--muted)',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {t.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                          <strong style={{ color: 'var(--text)' }}>{activeTrend.label}:</strong> {activeTrend.posts} posts · {activeTrend.users} users
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 12.5, color: 'var(--muted)', padding: '20px 0' }}>No trend points yet.</div>
+                )}
+              </div>
+
+              {/* 2-Column Split Row: Operations Management + Growth Bars */}
+              <div className="ops-split-grid">
+                <div className="ops-card">
+                  <div style={{ fontSize: 14, fontWeight: 700 }}>Operations Management</div>
+                  <div className="ops-mgmt-tabs">
+                    {(
+                      [
+                        { id: 'status', label: 'Status' },
+                        { id: 'verification', label: 'Verification' },
+                        { id: 'safety', label: 'Safety' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`ops-mgmt-tab ${mgmtTab === m.id ? 'active' : ''}`}
+                        onClick={() => setMgmtTab(m.id)}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {mgmtTab === 'status' && (
+                    <div className="kpi-grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                      <div className="ops-card-inset">
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>Direct Messages</div>
+                        <div className="tabular" style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>{s?.totalMessages ?? 0}</div>
+                      </div>
+                      <div className="ops-card-inset">
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>Group Messages</div>
+                        <div className="tabular" style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>{s?.totalGroupMessages ?? 0}</div>
+                      </div>
+                      <div className="ops-card-inset">
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>Active (24h)</div>
+                        <div className="tabular" style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>{s?.activeUsers ?? 0}</div>
+                      </div>
+                      <div className="ops-card-inset">
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>Subscriptions</div>
+                        <div className="tabular" style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>{s?.totalSubscriptions ?? 0}</div>
+                      </div>
+                    </div>
+                  )}
+
+                  {mgmtTab === 'verification' && (
+                    <div className="kpi-grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                      <div className="ops-card-inset">
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>Verified Users</div>
+                        <div className="tabular" style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>{s?.verifiedUsers ?? 0}</div>
+                      </div>
+                      <div className="ops-card-inset">
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>Verified Orgs</div>
+                        <div className="tabular" style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>{s?.verifiedOrgs ?? 0}</div>
+                      </div>
+                      <div className="ops-card-inset">
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>Pending Orgs</div>
+                        <div className="tabular" style={{ fontSize: 22, fontWeight: 800, marginTop: 4, color: (s?.pendingOrgs ?? 0) > 0 ? 'var(--warn)' : undefined }}>
+                          {s?.pendingOrgs ?? 0}
+                        </div>
+                      </div>
+                      <div className="ops-card-inset">
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>Affiliates</div>
+                        <div className="tabular" style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>{s?.totalAffiliates ?? 0}</div>
+                      </div>
+                    </div>
+                  )}
+
+                  {mgmtTab === 'safety' && (
+                    <div className="kpi-grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                      <div className="ops-card-inset">
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>Active SOS</div>
+                        <div className="tabular" style={{ fontSize: 22, fontWeight: 800, marginTop: 4, color: (s?.activeSos ?? 0) > 0 ? 'var(--danger)' : undefined }}>
+                          {s?.activeSos ?? 0}
+                        </div>
+                      </div>
+                      <div className="ops-card-inset">
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>Content Reports</div>
+                        <div className="tabular" style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>{s?.totalReports ?? 0}</div>
+                      </div>
+                      <div className="ops-card-inset">
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>Communities</div>
+                        <div className="tabular" style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>{communities.length}</div>
+                      </div>
+                      <div className="ops-card-inset">
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>Group Chats</div>
+                        <div className="tabular" style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>{groups.length}</div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* 7-Day Comparative Bars + Quick Actions */}
+                <div className="ops-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 14 }}>
+                  <div>
+                    <div className="row-between" style={{ marginBottom: 10 }}>
+                      <div style={{ fontSize: 14, fontWeight: 700 }}>7-Day Growth Breakdown</div>
+                      <div className="row" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                        <span style={{ color: 'var(--emerald)', fontWeight: 700 }}>■ Users</span>
+                        <span>■ Posts</span>
+                      </div>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 8, alignItems: 'end', height: 112 }}>
+                      {trendList.map((t) => (
+                        <div key={t.day} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+                          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 84 }}>
+                            <div
+                              title={`${t.users} new users`}
+                              style={{
+                                width: 8,
+                                height: Math.max(6, Math.round((t.users / maxTrend) * 80)),
+                                borderRadius: 4,
+                                background: 'var(--emerald)',
+                              }}
+                            />
+                            <div
+                              title={`${t.posts} new posts`}
+                              style={{
+                                width: 8,
+                                height: Math.max(6, Math.round((t.posts / maxTrend) * 80)),
+                                borderRadius: 4,
+                                background: 'var(--muted)',
+                                opacity: 0.45,
+                              }}
+                            />
+                          </div>
+                          <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>{t.label}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="row" style={{ flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+                    <button type="button" className="btn btn-sm" onClick={() => downloadCsv('boo_users.csv', users as unknown as Array<Record<string, unknown>>)}>
+                      <Download size={13} /> Users CSV
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={() => downloadCsv('boo_posts.csv', posts as unknown as Array<Record<string, unknown>>)}>
+                      <Download size={13} /> Posts CSV
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={() => setTab('tools')}>
+                      <Bell size={13} /> Broadcast
+                    </button>
+                    <button type="button" className="btn btn-sm btn-emerald" onClick={() => setTab('orgs')}>
+                      <Building2 size={13} /> Orgs ({s?.pendingOrgs ?? 0})
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
       {/* USERS TAB */}
       {tab === 'users' && (
@@ -1975,7 +2316,67 @@ export default function App() {
         </div>
       )}
 
+      {cmdOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 85,
+            background: 'rgba(0,0,0,0.65)',
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'center',
+            padding: '12vh 16px 24px',
+          }}
+          onClick={() => setCmdOpen(false)}
+        >
+          <div
+            className="ops-card"
+            style={{ width: '100%', maxWidth: 460, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="row" style={{ gap: 8 }}>
+              <Search size={15} style={{ color: 'var(--muted)' }} />
+              <input
+                autoFocus
+                className="input input-inset"
+                placeholder="Jump to Dashboard, Users, Orgs, Safety, Playground…"
+                value={cmdQuery}
+                onChange={(e) => setCmdQuery(e.target.value)}
+              />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {[...navPlatform, ...navSystem]
+                .filter((item) => item.label.toLowerCase().includes(cmdQuery.trim().toLowerCase()))
+                .map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`ops-side-item ${tab === item.id ? 'active' : ''}`}
+                      onClick={() => {
+                        setTab(item.id);
+                        setCmdOpen(false);
+                        setCmdQuery('');
+                      }}
+                    >
+                      <span className="row" style={{ gap: 9 }}>
+                        <Icon size={15} style={{ color: 'var(--emerald)' }} />
+                        <span>{item.label}</span>
+                      </span>
+                      <span style={{ fontSize: 11, color: 'var(--muted)' }}>Enter</span>
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {toast && <div className={`ops-toast ${toast.err ? 'err' : ''}`}>{toast.msg}</div>}
+        </div>
+      </div>
     </div>
   );
 }

@@ -77,7 +77,6 @@ button {
 .dp-shell {
   min-height: 100dvh;
   display: flex;
-  justify-content: center;
   background: var(--bg-canvas);
 }
 
@@ -86,34 +85,31 @@ button {
 }
 
 .dp-main {
+  flex: 1;
+  min-width: 0;
   width: 100%;
-  max-width: 740px;
   min-height: 100dvh;
   padding-bottom: calc(84px + var(--safe-bottom));
 }
 
-@media (min-width: 860px) {
-  .dp-shell {
-    gap: 28px;
-    padding: 0 24px;
-  }
-
+@media (min-width: 900px) {
   .dp-sidebar {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    width: 236px;
+    width: 256px;
     flex-shrink: 0;
     position: sticky;
     top: 0;
     height: 100dvh;
-    padding: 24px 8px;
+    padding: 18px 14px;
+    border-right: 1px solid var(--border-hairline);
+    background: var(--bg-canvas);
+    overflow-y: auto;
   }
 
   .dp-main {
-    padding-bottom: 56px;
-    border-left: 1px solid var(--border-hairline);
-    border-right: 1px solid var(--border-hairline);
+    padding-bottom: 64px;
   }
 
   .dp-bottom-nav {
@@ -121,21 +117,31 @@ button {
   }
 }
 
+.dp-nav-section {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 10px 12px 4px;
+}
+
 .dp-nav-item {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  border: none;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 14.5px;
+  font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
   text-align: left;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
 .dp-nav-item:hover {
@@ -147,21 +153,74 @@ button {
   background: var(--bg-subtle);
   color: var(--ink-primary);
   font-weight: 700;
+  border-color: var(--border-hairline);
+}
+
+.dp-search-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.dp-search-trigger:hover {
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.dp-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-family: ui-monospace, monospace;
+}
+
+.dp-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.dp-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+@media (min-width: 860px) {
+  .dp-grid-2 {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 .dp-header {
   position: sticky;
   top: 0;
   z-index: 20;
-  min-height: calc(56px + var(--safe-top));
-  padding: var(--safe-top) 16px 0;
-  background: var(--bg-canvas);
+  min-height: calc(58px + var(--safe-top));
+  padding: var(--safe-top) 24px 0;
+  background: var(--glass-bg);
+  backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border-hairline);
 }
 
 .dp-header-inner {
-  width: 100%;
-  height: 56px;
+  max-width: 1100px;
+  margin: 0 auto;
+  height: 58px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -169,10 +228,12 @@ button {
 }
 
 .dp-content {
-  padding: 16px;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 20px 24px 36px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
 }
 
 /* Tonal Surface Cards (Zero AI Glows, Zero Redundant Borders) */

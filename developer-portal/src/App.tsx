@@ -1,25 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   ArrowLeft,
   Bot,
   Check,
   ChevronDown,
   Code2,
   Copy,
+  CreditCard,
   Edit3,
   ExternalLink,
   Eye,
   EyeOff,
   KeyRound,
+  LayoutDashboard,
   Lock,
   LogOut,
   Play,
   Plus,
   RefreshCw,
+  Search,
   ShieldCheck,
   Sparkles,
   Terminal,
   Trash2,
+  Webhook,
   X,
 } from 'lucide-react';
 import {
@@ -36,7 +41,7 @@ import {
 } from './api';
 import { booEngine } from './engine';
 
-type TabKey = 'agents' | 'apps' | 'docs';
+type TabKey = 'overview' | 'agents' | 'apps' | 'webhooks' | 'docs' | 'billing';
 type AiProvider = 'openai' | 'gemini' | 'anthropic' | 'deepseek' | 'xai' | 'groq' | 'custom';
 
 const PROVIDER_DEFAULTS: Record<AiProvider, { label: string; defaultModel: string }> = {
@@ -274,7 +279,7 @@ function clearDevSnapshots() {
 export default function App() {
   const [user, setUser] = useState<DevUser | null>(null);
   const [booting, setBooting] = useState(true);
-  const [tab, setTab] = useState<TabKey>('agents');
+  const [tab, setTab] = useState<TabKey>('overview');
   const [overview, setOverview] = useState<DeveloperOverview>({ apps: [], agents: [], logs: [] });
   const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null);
 
@@ -353,6 +358,24 @@ export default function App() {
   const [playgroundOutput, setPlaygroundOutput] = useState('');
   const [playgroundMeta, setPlaygroundMeta] = useState<{ status: number; ms: number } | null>(null);
   const [playgroundBusy, setPlaygroundBusy] = useState(false);
+  const [logFilter, setLogFilter] = useState<'all' | 'ok' | 'err'>('all');
+  const [logQuery, setLogQuery] = useState('');
+  const [docLang, setDocLang] = useState<'curl' | 'js' | 'python'>('curl');
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState('');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setCmdOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const notify = useCallback((msg: string, err = false) => {
     setToast({ msg, err });
@@ -1116,68 +1139,163 @@ export default function App() {
     );
   }
 
-  const pageTitle = tab === 'agents' ? 'AI Agents' : tab === 'apps' ? 'OAuth Apps' : 'API & Docs';
+  const pageTitle =
+    tab === 'overview'
+      ? 'Overview'
+      : tab === 'agents'
+        ? 'AI Agents'
+        : tab === 'apps'
+          ? 'OAuth Apps'
+          : tab === 'webhooks'
+            ? 'Webhooks'
+            : tab === 'billing'
+              ? 'Billing & Usage'
+              : 'API & Docs';
+
+  const avgLatencyMs = overview.logs.length
+    ? Math.round(overview.logs.reduce((acc, l) => acc + (Number(l.latency_ms) || 0), 0) / overview.logs.length)
+    : 0;
+  const okLogsCount = overview.logs.filter((l) => l.status === 'ok').length;
+  const filteredLogs = overview.logs.filter((l) => {
+    if (logFilter === 'ok' && l.status !== 'ok') return false;
+    if (logFilter === 'err' && l.status === 'ok') return false;
+    const q = logQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      String(l.error_message || '').toLowerCase().includes(q) ||
+      String(l.requester_username || '').toLowerCase().includes(q) ||
+      String(l.trigger_post_id || '').toLowerCase().includes(q)
+    );
+  });
+
+  const navItems: Array<{ id: TabKey; label: string; section: 'Platform' | 'Resources'; badge?: string | number }> = [
+    { id: 'overview', label: 'Overview', section: 'Platform' },
+    { id: 'agents', label: 'AI Agents', section: 'Platform', badge: overview.agents.length },
+    { id: 'apps', label: 'OAuth Apps', section: 'Platform', badge: overview.apps.length },
+    { id: 'webhooks', label: 'Webhooks', section: 'Platform' },
+    { id: 'docs', label: 'API & Docs', section: 'Resources' },
+    { id: 'billing', label: 'Billing', section: 'Resources', badge: 'Soon' },
+  ];
+
+  const renderNavIcon = (id: TabKey, size = 16) => {
+    if (id === 'overview') return <LayoutDashboard size={size} />;
+    if (id === 'agents') return <Bot size={size} />;
+    if (id === 'apps') return <KeyRound size={size} />;
+    if (id === 'webhooks') return <Webhook size={size} />;
+    if (id === 'billing') return <CreditCard size={size} />;
+    return <Code2 size={size} />;
+  };
 
   return (
     <div className="dp-shell">
       {/* Desktop Left Sidebar */}
       <aside className="dp-sidebar">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 10px' }}>
-            <BooMark height={22} />
-            <span className="dp-pill dp-pill-muted">Dev</span>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 6px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <BooMark height={22} />
+              <span className="dp-pill dp-pill-emerald">Dev</span>
+            </div>
+            <span style={{ fontSize: 11, color: 'var(--ink-muted)', fontWeight: 600 }}>v1</span>
           </div>
-          <nav style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <button type="button" className={`dp-nav-item ${tab === 'agents' ? 'active' : ''}`} onClick={() => setTab('agents')}>
-              <Bot size={18} /> AI Agents
-            </button>
-            <button type="button" className={`dp-nav-item ${tab === 'apps' ? 'active' : ''}`} onClick={() => setTab('apps')}>
-              <KeyRound size={18} /> OAuth Apps
-            </button>
-            <button type="button" className={`dp-nav-item ${tab === 'docs' ? 'active' : ''}`} onClick={() => setTab('docs')}>
-              <Code2 size={18} /> API &amp; Docs
-            </button>
-          </nav>
+
+          <button type="button" className="dp-search-trigger" onClick={() => setCmdOpen(true)}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+              <Search size={13} />
+              <span>Jump…</span>
+            </span>
+            <span className="dp-kbd">⌘K</span>
+          </button>
+
+          {(['Platform', 'Resources'] as const).map((sec) => (
+            <div key={sec}>
+              <div className="dp-nav-section">{sec}</div>
+              <nav style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {navItems
+                  .filter((n) => n.section === sec)
+                  .map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      className={`dp-nav-item ${tab === n.id ? 'active' : ''}`}
+                      onClick={() => setTab(n.id)}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                        <span style={{ color: tab === n.id ? 'var(--safe-emerald-accent)' : undefined, display: 'flex' }}>
+                          {renderNavIcon(n.id, 16)}
+                        </span>
+                        <span>{n.label}</span>
+                      </span>
+                      {n.badge !== undefined && (
+                        <span className={n.badge === 'Soon' ? 'dp-pill dp-pill-emerald' : 'dp-pill dp-pill-muted'} style={{ fontSize: 10.5, padding: '1px 7px' }}>
+                          {n.badge}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+              </nav>
+            </div>
+          ))}
         </div>
 
-        <div
-          style={{
-            background: 'var(--bg-subtle)',
-            borderRadius: 14,
-            padding: '10px 12px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-          }}
-        >
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 13.5, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {user.display_alias}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div
+            style={{
+              background: 'var(--bg-subtle)',
+              borderRadius: 12,
+              padding: '10px 12px',
+              fontSize: 12,
+              border: '1px solid var(--border-hairline)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, marginBottom: 4 }}>
+              <Sparkles size={13} style={{ color: 'var(--safe-emerald-accent)' }} />
+              <span>Billing Coming Soon</span>
             </div>
-            <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>@{user.username}</div>
+            <div style={{ color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
+              Metered usage &amp; Pro quotas are launching soon. Current sandbox tier is free.
+            </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
-            <button
-              type="button"
-              className="dp-icon-btn"
-              title="Change Password"
-              onClick={() => setPwModalOpen(true)}
-            >
-              <Lock size={15} />
-            </button>
-            <button
-              type="button"
-              className="dp-icon-btn"
-              title="Sign out"
-              onClick={() => {
-                clearDevSnapshots();
-                void devLogout();
-                setUser(null);
-              }}
-            >
-              <LogOut size={16} />
-            </button>
+
+          <div
+            style={{
+              background: 'var(--bg-subtle)',
+              borderRadius: 14,
+              padding: '10px 12px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {user.display_alias}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>@{user.username}</div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+              <button
+                type="button"
+                className="dp-icon-btn"
+                title="Change Password"
+                onClick={() => setPwModalOpen(true)}
+              >
+                <Lock size={15} />
+              </button>
+              <button
+                type="button"
+                className="dp-icon-btn"
+                title="Sign out"
+                onClick={() => {
+                  clearDevSnapshots();
+                  void devLogout();
+                  setUser(null);
+                }}
+              >
+                <LogOut size={16} />
+              </button>
+            </div>
           </div>
         </div>
       </aside>
@@ -1188,16 +1306,19 @@ export default function App() {
           <div className="dp-header-inner">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <BooMark height={20} />
-              <span style={{ fontWeight: 800, fontSize: 16, letterSpacing: '-0.01em' }}>{pageTitle}</span>
+              <span style={{ fontWeight: 800, fontSize: 17, letterSpacing: '-0.02em' }}>{pageTitle}</span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button type="button" className="dp-btn dp-btn-tonal" style={{ height: 34, padding: '0 11px' }} onClick={() => setCmdOpen(true)}>
+                <Search size={14} /> <span className="dp-kbd">⌘K</span>
+              </button>
               <button type="button" className="dp-icon-btn" onClick={() => setPwModalOpen(true)} title="Change Password">
                 <Lock size={15} />
               </button>
               <button type="button" className="dp-icon-btn" onClick={() => void loadData()} title="Refresh">
                 <RefreshCw size={16} />
               </button>
-              {tab === 'agents' && (
+              {(tab === 'agents' || tab === 'overview') && (
                 <button type="button" className="dp-btn dp-btn-primary" onClick={openNewAgentModal}>
                   <Plus size={15} /> Connect AI
                 </button>
@@ -1222,6 +1343,141 @@ export default function App() {
             </div>
           </div>
         </header>
+
+        {/* ── TAB 0: OVERVIEW ── */}
+        {tab === 'overview' && (
+          <div className="dp-content">
+            <div className="dp-kpi-grid">
+              <div className="dp-card" style={{ gap: 6 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-secondary)' }}>AI Agents</div>
+                <div style={{ fontSize: 28, fontWeight: 800 }}>{overview.agents.length}</div>
+                <div style={{ fontSize: 12, color: 'var(--safe-emerald)' }}>
+                  {overview.agents.filter((a) => a.is_active).length} active bots
+                </div>
+              </div>
+              <div className="dp-card" style={{ gap: 6 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-secondary)' }}>OAuth 2.0 Apps</div>
+                <div style={{ fontSize: 28, fontWeight: 800 }}>{overview.apps.length}</div>
+                <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>Sign in with Boo</div>
+              </div>
+              <div className="dp-card" style={{ gap: 6 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-secondary)' }}>Logged Invocations</div>
+                <div style={{ fontSize: 28, fontWeight: 800 }}>{overview.logs.length}</div>
+                <div style={{ fontSize: 12, color: 'var(--safe-emerald)' }}>{okLogsCount} succeeded</div>
+              </div>
+              <div className="dp-card" style={{ gap: 6 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-secondary)' }}>Avg Latency</div>
+                <div style={{ fontSize: 28, fontWeight: 800 }}>{avgLatencyMs}ms</div>
+                <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>Recent AI responses</div>
+              </div>
+            </div>
+
+            <div className="dp-grid-2">
+              <div className="dp-card">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div style={{ fontWeight: 800, fontSize: 15 }}>Quick Actions</div>
+                  <span className="dp-pill dp-pill-emerald">Workspace Ready</span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <button type="button" className="dp-btn dp-btn-tonal" style={{ justifyContent: 'flex-start', padding: '12px 14px', height: 'auto' }} onClick={openNewAgentModal}>
+                    <Bot size={16} /> Connect AI Account
+                  </button>
+                  <button type="button" className="dp-btn dp-btn-tonal" style={{ justifyContent: 'flex-start', padding: '12px 14px', height: 'auto' }} onClick={() => setAppModalOpen(true)}>
+                    <KeyRound size={16} /> New OAuth App
+                  </button>
+                  <button type="button" className="dp-btn dp-btn-tonal" style={{ justifyContent: 'flex-start', padding: '12px 14px', height: 'auto' }} onClick={() => setTab('webhooks')}>
+                    <Webhook size={16} /> Webhooks &amp; HMAC
+                  </button>
+                  <button type="button" className="dp-btn dp-btn-tonal" style={{ justifyContent: 'flex-start', padding: '12px 14px', height: 'auto' }} onClick={() => setTab('docs')}>
+                    <Terminal size={16} /> API Playground
+                  </button>
+                </div>
+              </div>
+
+              <div className="dp-card">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div style={{ fontWeight: 800, fontSize: 15 }}>Plan &amp; Billing</div>
+                  <span className="dp-pill dp-pill-emerald">Coming Soon</span>
+                </div>
+                <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
+                  You are on the <strong style={{ color: 'var(--ink-primary)' }}>Free Developer Tier</strong>. Usage-based billing, higher rate limits, and team seats are coming soon.
+                </div>
+                <div>
+                  <button type="button" className="dp-btn dp-btn-tonal" onClick={() => setTab('billing')}>
+                    <CreditCard size={15} /> View Billing Roadmap
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="dp-card">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, fontSize: 15 }}>
+                  <Activity size={16} style={{ color: 'var(--safe-emerald-accent)' }} />
+                  <span>Invocation Activity</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <input
+                    className="dp-input"
+                    style={{ width: 200, height: 34, fontSize: 12.5 }}
+                    placeholder="Filter logs…"
+                    value={logQuery}
+                    onChange={(e) => setLogQuery(e.target.value)}
+                  />
+                  {(['all', 'ok', 'err'] as const).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      className={`dp-btn ${logFilter === f ? 'dp-btn-primary' : 'dp-btn-tonal'}`}
+                      style={{ height: 32, padding: '0 10px', fontSize: 12 }}
+                      onClick={() => setLogFilter(f)}
+                    >
+                      {f === 'all' ? 'All' : f === 'ok' ? 'Success' : 'Errors'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredLogs.length === 0 ? (
+                <div style={{ fontSize: 13, color: 'var(--ink-muted)', padding: '16px 0' }}>
+                  No matching invocation logs yet. Connect an AI agent or run a test invocation to see live traces here.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {filteredLogs.slice(0, 12).map((l) => (
+                    <div
+                      key={l.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        padding: '10px 12px',
+                        borderRadius: 12,
+                        background: 'var(--bg-canvas)',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {l.error_message || (l.trigger_comment_id ? 'Comment Reply' : 'Post Mention')}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--ink-secondary)' }}>
+                          @{l.requester_username || 'user'} · {l.trigger_post_id ? `Post ${l.trigger_post_id.slice(0, 8)}` : 'Direct test'}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                        <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>{l.latency_ms}ms</span>
+                        <span className={`dp-pill ${l.status === 'ok' ? 'dp-pill-emerald' : 'dp-pill-danger'}`}>
+                          {l.status === 'ok' ? 'OK' : 'ERR'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* ── TAB 1: AI AGENTS ── */}
         {tab === 'agents' && (
@@ -1659,7 +1915,30 @@ export default function App() {
             </section>
 
             <section className="dp-card">
-              <div style={{ fontWeight: 800, fontSize: 15.5 }}>Sign in with Boo (OAuth 2.0 + PKCE)</div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                <div style={{ fontWeight: 800, fontSize: 15.5 }}>Quickstart &amp; SDK Snippets</div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {(['curl', 'js', 'python'] as const).map((lang) => (
+                    <button
+                      key={lang}
+                      type="button"
+                      className={`dp-btn ${docLang === lang ? 'dp-btn-primary' : 'dp-btn-tonal'}`}
+                      style={{ height: 30, padding: '0 10px', fontSize: 12 }}
+                      onClick={() => setDocLang(lang)}
+                    >
+                      {lang === 'curl' ? 'cURL' : lang === 'js' ? 'JavaScript' : 'Python'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="dp-code">
+{docLang === 'curl'
+  ? `curl -sS "${getApiBase()}/api/v1/me" \\\n  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"`
+  : docLang === 'js'
+    ? `const res = await fetch("${getApiBase()}/api/v1/me", {\n  headers: { Authorization: "Bearer YOUR_ACCESS_TOKEN" }\n});\nconst data = await res.json();`
+    : `import requests\nr = requests.get("${getApiBase()}/api/v1/me", headers={"Authorization": "Bearer YOUR_ACCESS_TOKEN"})\nprint(r.json())`}
+              </div>
+              <div style={{ fontWeight: 800, fontSize: 14.5 }}>Sign in with Boo (OAuth 2.0 + PKCE)</div>
               <div className="dp-code">
 {`GET https://boosocial.app/oauth/authorize
   ?client_id=YOUR_CLIENT_ID
@@ -1669,16 +1948,6 @@ export default function App() {
   &code_challenge=YOUR_S256_CHALLENGE
   &code_challenge_method=S256
   &state=random_state`}
-              </div>
-              <div className="dp-code">
-{`POST ${getApiBase()}/api/oauth/token
-{
-  "grant_type": "authorization_code",
-  "client_id": "YOUR_CLIENT_ID",
-  "code": "CODE_FROM_CALLBACK",
-  "redirect_uri": "https://yourapp.com/callback",
-  "code_verifier": "YOUR_PKCE_VERIFIER"
-}`}
               </div>
               <div className="dp-code">
 {`GET    ${getApiBase()}/api/v1/me
@@ -1692,23 +1961,220 @@ POST   ${getApiBase()}/api/v1/comments`}
             </section>
           </div>
         )}
+
+        {/* ── TAB 4: WEBHOOKS ── */}
+        {tab === 'webhooks' && (
+          <div className="dp-content">
+            <section className="dp-card">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: 16 }}>Configured Webhook Endpoints</div>
+                  <div style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 2 }}>
+                    Real-time signed events delivered for AI agent mentions and OAuth app triggers.
+                  </div>
+                </div>
+                <button type="button" className="dp-btn dp-btn-tonal" onClick={() => setTab('agents')}>
+                  <Bot size={14} /> Manage Agent Webhooks
+                </button>
+              </div>
+
+              {overview.agents.filter((a) => a.webhook_url).length === 0 &&
+              overview.apps.filter((app) => app.webhook_url).length === 0 ? (
+                <div style={{ fontSize: 13.5, color: 'var(--ink-muted)', padding: '14px 0' }}>
+                  No webhook URLs configured yet. Add a webhook URL when connecting an AI Agent or creating an OAuth App.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {overview.agents
+                    .filter((a) => a.webhook_url)
+                    .map((a) => (
+                      <div
+                        key={`wh-ag-${a.id}`}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          padding: '10px 12px',
+                          borderRadius: 12,
+                          background: 'var(--bg-canvas)',
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: 13.5 }}>@{a.bot_username} (AI Agent)</div>
+                          <div style={{ fontSize: 12, color: 'var(--ink-secondary)', fontFamily: 'ui-monospace, monospace', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {a.webhook_url}
+                          </div>
+                        </div>
+                        <span className={`dp-pill ${a.is_active ? 'dp-pill-emerald' : 'dp-pill-muted'}`}>
+                          {a.is_active ? 'Active' : 'Paused'}
+                        </span>
+                      </div>
+                    ))}
+                  {overview.apps
+                    .filter((app) => app.webhook_url)
+                    .map((app) => (
+                      <div
+                        key={`wh-app-${app.id}`}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          padding: '10px 12px',
+                          borderRadius: 12,
+                          background: 'var(--bg-canvas)',
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: 13.5 }}>{app.name} (OAuth App)</div>
+                          <div style={{ fontSize: 12, color: 'var(--ink-secondary)', fontFamily: 'ui-monospace, monospace', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {app.webhook_url}
+                          </div>
+                        </div>
+                        <span className="dp-pill dp-pill-emerald">Signed</span>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </section>
+
+            <section className="dp-card">
+              <div style={{ fontWeight: 800, fontSize: 15.5 }}>Verifying Webhook Signatures (`X-Boo-Signature`)</div>
+              <div style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>
+                Boo signs webhook payloads with HMAC-SHA256 using your app&apos;s webhook secret. Always verify the signature using constant-time comparison.
+              </div>
+              <div className="dp-code">
+{`import crypto from 'crypto';
+
+export function verifyBooWebhook(rawBody, signatureHeader, webhookSecret) {
+  const expected = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
+  return crypto.timingSafeEqual(Buffer.from(signatureHeader || ''), Buffer.from(expected));
+}`}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* ── TAB 5: BILLING (COMING SOON) ── */}
+        {tab === 'billing' && (
+          <div className="dp-content">
+            <section className="dp-card" style={{ gap: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <CreditCard size={20} style={{ color: 'var(--safe-emerald-accent)' }} />
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: 17 }}>Billing &amp; Usage Metering</div>
+                    <div style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>
+                      Automated developer billing, invoices, and usage-based API quotas are coming soon.
+                    </div>
+                  </div>
+                </div>
+                <span className="dp-pill dp-pill-emerald">Coming Soon</span>
+              </div>
+            </section>
+
+            <div className="dp-kpi-grid">
+              <div className="dp-card">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontWeight: 800, fontSize: 15 }}>Developer Sandbox</span>
+                  <span className="dp-pill dp-pill-emerald">Active</span>
+                </div>
+                <div style={{ fontSize: 24, fontWeight: 800 }}>Free</div>
+                <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
+                  Includes OAuth 2.0 apps, AI Agent connections, API Playground, and webhook delivery while billing is in preview.
+                </div>
+              </div>
+
+              <div className="dp-card" style={{ opacity: 0.85 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontWeight: 800, fontSize: 15 }}>Pro Scale</span>
+                  <span className="dp-pill dp-pill-muted">Coming Soon</span>
+                </div>
+                <div style={{ fontSize: 24, fontWeight: 800 }}>Pay-as-you-go</div>
+                <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
+                  Higher API rate limits, dedicated webhook retries, and multi-seat developer workspaces.
+                </div>
+              </div>
+
+              <div className="dp-card" style={{ opacity: 0.85 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontWeight: 800, fontSize: 15 }}>Enterprise</span>
+                  <span className="dp-pill dp-pill-muted">Coming Soon</span>
+                </div>
+                <div style={{ fontSize: 24, fontWeight: 800 }}>Custom</div>
+                <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
+                  Custom SLAs, dedicated throughput, and invoice billing for organizations on Boo.
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
 
       {/* Mobile Bottom Nav */}
       <nav className="dp-bottom-nav" aria-label="Primary">
+        <button type="button" className={`dp-bottom-tab ${tab === 'overview' ? 'active' : ''}`} onClick={() => setTab('overview')}>
+          <LayoutDashboard size={19} />
+          <span>Overview</span>
+        </button>
         <button type="button" className={`dp-bottom-tab ${tab === 'agents' ? 'active' : ''}`} onClick={() => setTab('agents')}>
-          <Bot size={20} />
-          <span>AI Agents</span>
+          <Bot size={19} />
+          <span>Agents</span>
         </button>
         <button type="button" className={`dp-bottom-tab ${tab === 'apps' ? 'active' : ''}`} onClick={() => setTab('apps')}>
-          <KeyRound size={20} />
-          <span>OAuth Apps</span>
+          <KeyRound size={19} />
+          <span>Apps</span>
         </button>
         <button type="button" className={`dp-bottom-tab ${tab === 'docs' ? 'active' : ''}`} onClick={() => setTab('docs')}>
-          <Code2 size={20} />
-          <span>API &amp; Docs</span>
+          <Code2 size={19} />
+          <span>Docs</span>
+        </button>
+        <button type="button" className={`dp-bottom-tab ${tab === 'billing' ? 'active' : ''}`} onClick={() => setTab('billing')}>
+          <CreditCard size={19} />
+          <span>Billing</span>
         </button>
       </nav>
+
+      {/* Cmd+K Quick Jump Modal */}
+      {cmdOpen && (
+        <div className="dp-modal-backdrop" style={{ alignItems: 'flex-start', paddingTop: '12vh' }} onClick={() => setCmdOpen(false)}>
+          <div className="dp-modal-sheet" style={{ maxWidth: 460, padding: 14, gap: 10 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Search size={15} style={{ color: 'var(--ink-muted)' }} />
+              <input
+                autoFocus
+                className="dp-input"
+                placeholder="Jump to Overview, AI Agents, OAuth Apps, Webhooks, Billing…"
+                value={cmdQuery}
+                onChange={(e) => setCmdQuery(e.target.value)}
+              />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {navItems
+                .filter((n) => n.label.toLowerCase().includes(cmdQuery.trim().toLowerCase()))
+                .map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    className={`dp-nav-item ${tab === n.id ? 'active' : ''}`}
+                    onClick={() => {
+                      setTab(n.id);
+                      setCmdOpen(false);
+                      setCmdQuery('');
+                    }}
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                      {renderNavIcon(n.id, 15)}
+                      <span>{n.label}</span>
+                    </span>
+                    <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>Enter</span>
+                  </button>
+                ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Connect / Edit AI Modal Sheet */}
       {agentModalOpen && (
