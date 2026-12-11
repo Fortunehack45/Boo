@@ -3280,6 +3280,7 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
     if (current.username && current.username !== nextUsername) {
       invalidateProfilePreviewCache(current.username);
     }
+    cacheService.delPrefix('feed:candidates:');
 
     const updated = await db.get(`
       SELECT id, email, phone, role, display_alias, username, username_change_count,

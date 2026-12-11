@@ -127,6 +127,69 @@ export function HomeFeed({
     if (refreshKey > 0) loadFeed(resolvedKey, true);
   }, [refreshKey]);
 
+  useEffect(() => {
+    const resolvedShape: 'circle' | 'square' | undefined =
+      user.avatar_shape === 'circle' || user.avatar_shape === 'square' ? user.avatar_shape : undefined;
+    const patchAuthor = (p: FeedPost): FeedPost => {
+      const next: FeedPost =
+        p.author_id === user.id
+          ? {
+              ...p,
+              author_alias: user.display_alias,
+              author_username: user.username,
+              author_avatar: user.avatar_url,
+              author_avatar_shape: resolvedShape,
+            }
+          : p;
+      const nextOrig =
+        next.original_post && next.original_post.author_id === user.id
+          ? {
+              ...next.original_post,
+              author_alias: user.display_alias,
+              author_username: user.username,
+              author_avatar: user.avatar_url,
+              author_avatar_shape: resolvedShape,
+            }
+          : next.original_post;
+      const nextQuoted =
+        next.quoted_post && next.quoted_post.author_id === user.id
+          ? {
+              ...next.quoted_post,
+              author_alias: user.display_alias,
+              author_username: user.username,
+              author_avatar: user.avatar_url,
+              author_avatar_shape: resolvedShape,
+            }
+          : next.quoted_post;
+      const nextCollabs = Array.isArray(next.collaborators)
+        ? next.collaborators.map((c) =>
+            c.id === user.id
+              ? { ...c, display_alias: user.display_alias, username: user.username, avatar_url: user.avatar_url }
+              : c
+          )
+        : next.collaborators;
+      return {
+        ...next,
+        ...(nextOrig !== next.original_post ? { original_post: nextOrig } : {}),
+        ...(nextQuoted !== next.quoted_post ? { quoted_post: nextQuoted } : {}),
+        ...(nextCollabs !== next.collaborators ? { collaborators: nextCollabs } : {}),
+      };
+    };
+
+    setPostsByTab((prev) => {
+      const updated: Record<string, FeedPost[]> = {};
+      for (const [k, list] of Object.entries(prev)) {
+        const mapped = list.map(patchAuthor);
+        updated[k] = mapped;
+        setCached(
+          `feed:${k}`,
+          mapped.filter((p) => !p.subscribers_only && !p.original_post?.subscribers_only)
+        );
+      }
+      return updated;
+    });
+  }, [user.id, user.display_alias, user.username, user.avatar_url, user.avatar_shape]);
+
   const patchPostInFeed = (postId: string, updater: (p: FeedPost) => FeedPost) => {
     setPostsByTab((prev) => {
       const next: Record<string, FeedPost[]> = {};
