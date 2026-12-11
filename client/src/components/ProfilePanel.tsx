@@ -851,10 +851,12 @@ export function ProfilePanel({
       : profile.avatar_shape === 'square' || isOrgProfile
         ? 'square'
         : 'circle';
-  const joinedFormatted = new Date(profile.created_at).toLocaleDateString('en-NG', {
+  const joinedDate = new Date(profile.created_at);
+  const joinedFormatted = joinedDate.toLocaleDateString('en-NG', {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
+    ...(joinedDate.getUTCFullYear() < 1 ? { era: 'short' as const } : {}),
   });
 
   // Dedicated Username History Page (Boo Connected Thread Board)
@@ -1823,10 +1825,14 @@ export function ProfilePanel({
                     <div style={{ fontSize: 14.5, color: 'var(--ink-primary)' }}>
                       Verified since{' '}
                       <strong>
-                        {new Date(profile.verified_at || profile.created_at).toLocaleDateString('en-US', {
-                          month: 'long',
-                          year: 'numeric',
-                        })}
+                        {(() => {
+                          const vd = new Date(profile.verified_at || profile.created_at);
+                          return vd.toLocaleDateString('en-US', {
+                            month: 'long',
+                            year: 'numeric',
+                            ...(vd.getUTCFullYear() < 1 ? { era: 'short' as const } : {}),
+                          });
+                        })()}
                       </strong>
                       .
                     </div>
