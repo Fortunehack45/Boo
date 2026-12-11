@@ -111,6 +111,16 @@ export function createPostgresAdapter(rawConnectionString) {
     }
   }
 
+  // pg treats sslmode in the URL as verify-full and overrides the ssl option below,
+  // which breaks on self-signed certs. Strip it so the explicit ssl config applies.
+  try {
+    const u = new URL(connectionString);
+    for (const k of ['sslmode', 'uselibpqcompat', 'sslrootcert', 'sslcert', 'sslkey']) u.searchParams.delete(k);
+    connectionString = u.toString();
+  } catch {
+    connectionString = connectionString.replace(/([?&])sslmode=[^&]*&?/, '$1').replace(/[?&]$/, '');
+  }
+
   // Reuse a single pool per Node process to avoid leaking connections across module reloads
   const poolKey = '__booPgPool';
   let pool = globalThis[poolKey];
