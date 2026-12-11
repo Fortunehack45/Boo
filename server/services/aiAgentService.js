@@ -519,12 +519,30 @@ async function assertSafeAgentEndpoint(rawUrl) {
   return check.normalized;
 }
 
+function deriveEncryptionKey(secret) {
+  return crypto.createHash('sha256').update(`boo-ai-key:${secret}`).digest();
+}
+
 function getEncryptionKey() {
   const secret =
+    process.env.BOO_AI_ENCRYPTION_KEY ||
     process.env.BOO_TOKEN_SECRET ||
     process.env.AEGIS_TOKEN_SECRET ||
     'dev-only-insecure-token-secret-change-in-prod';
-  return crypto.createHash('sha256').update(`boo-ai-key:${secret}`).digest();
+  return deriveEncryptionKey(secret);
+}
+
+function getDecryptionKeys() {
+  const secrets = [
+    process.env.BOO_AI_ENCRYPTION_KEY,
+    process.env.BOO_AI_ENCRYPTION_KEY_PREVIOUS,
+    process.env.BOO_TOKEN_SECRET,
+    process.env.BOO_TOKEN_SECRET_PREVIOUS,
+    process.env.AEGIS_TOKEN_SECRET,
+    process.env.AEGIS_TOKEN_SECRET_PREVIOUS,
+    'dev-only-insecure-token-secret-change-in-prod',
+  ].filter(Boolean);
+  return [...new Set(secrets)].map(deriveEncryptionKey);
 }
 
 export function encryptApiKey(plainText) {
@@ -541,15 +559,28 @@ export function decryptApiKey(cipherText) {
   const raw = String(cipherText || '').trim();
   if (!raw) return '';
   const parts = raw.split(':');
-  if (parts.length !== 3) return '';
+  if (parts.length !== 3) {
+    throw new Error(
+      'Unable to decrypt this AI agent API key. Check the server encryption-key configuration or update the API key in the Developer Portal.'
+    );
+  }
   const [ivHex, tagHex, dataHex] = parts;
-  const decipher = crypto.createDecipheriv(ENC_ALGO, getEncryptionKey(), Buffer.from(ivHex, 'hex'));
-  decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
-  const decrypted = Buffer.concat([
-    decipher.update(Buffer.from(dataHex, 'hex')),
-    decipher.final(),
-  ]);
-  return decrypted.toString('utf8');
+  for (const key of getDecryptionKeys()) {
+    try {
+      const decipher = crypto.createDecipheriv(ENC_ALGO, key, Buffer.from(ivHex, 'hex'));
+      decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+      const decrypted = Buffer.concat([
+        decipher.update(Buffer.from(dataHex, 'hex')),
+        decipher.final(),
+      ]);
+      return decrypted.toString('utf8');
+    } catch {
+      // Try the remaining active and previous keys.
+    }
+  }
+  throw new Error(
+    'Unable to decrypt this AI agent API key. The encryption key may have changed; restore the key used when it was saved as BOO_AI_ENCRYPTION_KEY_PREVIOUS, or update the API key in the Developer Portal.'
+  );
 }
 
 function extractMentions(text) {

@@ -177,6 +177,8 @@ npm --prefix admin run build
 | `BOO_TOKEN_SECRET` | Yes (Prod) | 32+ char secret for JWT & refresh token signing |
 | `BOO_KYC_PEPPER` | Yes (Prod) | 32+ char pepper for HMAC-SHA256 KYC hashing |
 | `BOO_DM_KEY` | Yes (Prod) | 32+ char primary AES-256-GCM DM encryption key |
+| `BOO_AI_ENCRYPTION_KEY` | Recommended | Stable secret shared by API/worker instances to encrypt AI provider keys |
+| `BOO_AI_ENCRYPTION_KEY_PREVIOUS` | Optional | Previous AI encryption key during rotation; remove after re-saving affected provider keys |
 | `ADMIN_EMAILS` | Recommended | Comma-separated admin allowlist |
 | `CLIENT_URL` | Recommended | Canonical web origin (`https://boosocial.app`) |
 | `REDIS_URL` | Optional | Enables distributed cache & rate limiting (falls back to in-memory) |
