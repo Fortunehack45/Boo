@@ -14,6 +14,12 @@ import { cacheService } from './cacheService.js';
 
 export const MIN_SAMPLE_IMPRESSIONS = 10;
 
+export function buildAffinityClamp(db, innerExpr) {
+  return db.dialect === 'postgres'
+    ? `GREATEST(-5.0, LEAST(12.0, (${innerExpr})::double precision))`
+    : `MAX(-5.0, MIN(12.0, ${innerExpr}))`;
+}
+
 const STOPWORDS = new Set([
   'about', 'after', 'again', 'also', 'been', 'before', 'being', 'between', 'could',
   'every', 'first', 'from', 'have', 'here', 'just', 'like', 'more', 'most', 'much',
@@ -296,7 +302,8 @@ export async function flushFypTelemetryQueue(db) {
         ev.isBackground,
         ev.createdAt
       );
-    } catch {
+    } catch (err) {
+      console.error('[FYP Telemetry] Failed to insert event:', err);
       continue;
     }
 
@@ -314,44 +321,60 @@ export async function flushFypTelemetryQueue(db) {
     const incVidReplay = ev.eventType === 'video_replay' ? 1 : 0;
     const incEng = ev.eventType === 'share' || ev.eventType === 'profile_visit' || ev.eventType === 'expand' ? 1 : 0;
 
-    await db.run(
-      `INSERT INTO post_performance_stats (
-        post_id, impressions, meaningful_reads, fast_skips, total_dwell_ms,
-        video_starts, video_completions, video_replays, positive_engagements,
-        negative_feedbacks, quality_score, confidence, distribution_stage, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0.5, 0, 'SEED', ?)
-      ON CONFLICT(post_id) DO UPDATE SET
-        impressions = post_performance_stats.impressions + excluded.impressions,
-        meaningful_reads = post_performance_stats.meaningful_reads + excluded.meaningful_reads,
-        fast_skips = post_performance_stats.fast_skips + excluded.fast_skips,
-        total_dwell_ms = post_performance_stats.total_dwell_ms + excluded.total_dwell_ms,
-        video_starts = post_performance_stats.video_starts + excluded.video_starts,
-        video_completions = post_performance_stats.video_completions + excluded.video_completions,
-        video_replays = post_performance_stats.video_replays + excluded.video_replays,
-        positive_engagements = post_performance_stats.positive_engagements + excluded.positive_engagements,
-        updated_at = excluded.updated_at`,
-      ev.postId,
-      incImp,
-      incMeaningful,
-      incSkip,
-      ev.dwellMs,
-      incVidStart,
-      incVidComplete,
-      incVidReplay,
-      incEng,
-      ev.createdAt
-    );
+    try {
+      await db.run(
+        `INSERT INTO post_performance_stats (
+          post_id, impressions, meaningful_reads, fast_skips, total_dwell_ms,
+          video_starts, video_completions, video_replays, positive_engagements,
+          negative_feedbacks, quality_score, confidence, distribution_stage, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0.5, 0, 'SEED', ?)
+        ON CONFLICT(post_id) DO UPDATE SET
+          impressions = post_performance_stats.impressions + excluded.impressions,
+          meaningful_reads = post_performance_stats.meaningful_reads + excluded.meaningful_reads,
+          fast_skips = post_performance_stats.fast_skips + excluded.fast_skips,
+          total_dwell_ms = post_performance_stats.total_dwell_ms + excluded.total_dwell_ms,
+          video_starts = post_performance_stats.video_starts + excluded.video_starts,
+          video_completions = post_performance_stats.video_completions + excluded.video_completions,
+          video_replays = post_performance_stats.video_replays + excluded.video_replays,
+          positive_engagements = post_performance_stats.positive_engagements + excluded.positive_engagements,
+          updated_at = excluded.updated_at`,
+        ev.postId,
+        incImp,
+        incMeaningful,
+        incSkip,
+        ev.dwellMs,
+        incVidStart,
+        incVidComplete,
+        incVidReplay,
+        incEng,
+        ev.createdAt
+      );
+    } catch (err) {
+      console.error('[FYP Telemetry] Failed to update post stats:', err);
+      continue;
+    }
 
-    const updatedStats = await db.get('SELECT * FROM post_performance_stats WHERE post_id = ?', ev.postId);
+    let updatedStats;
+    try {
+      updatedStats = await db.get('SELECT * FROM post_performance_stats WHERE post_id = ?', ev.postId);
+    } catch (err) {
+      console.error('[FYP Telemetry] Failed to read post stats:', err);
+      continue;
+    }
     if (updatedStats) {
       const dist = computeProgressiveDistribution(updatedStats);
-      await db.run(
-        `UPDATE post_performance_stats SET quality_score = ?, confidence = ?, distribution_stage = ? WHERE post_id = ?`,
-        dist.qualityScore,
-        dist.confidence,
-        dist.distributionStage,
-        ev.postId
-      );
+      try {
+        await db.run(
+          `UPDATE post_performance_stats SET quality_score = ?, confidence = ?, distribution_stage = ? WHERE post_id = ?`,
+          dist.qualityScore,
+          dist.confidence,
+          dist.distributionStage,
+          ev.postId
+        );
+      } catch (err) {
+        console.error('[FYP Telemetry] Failed to update post distribution:', err);
+        continue;
+      }
     }
 
     // Update user_interest_profiles (creator + topics + format)
@@ -365,32 +388,36 @@ export async function flushFypTelemetryQueue(db) {
         ...topics.map((t) => ({ type: 'topic', key: t })),
       ];
 
-      const clampExpr =
-        db.dialect === 'postgres'
-          ? 'GREATEST(-5.0, LEAST(12.0, (user_interest_profiles.affinity_score * 0.96 + excluded.affinity_score)::double precision))'
-          : 'MAX(-5.0, MIN(12.0, user_interest_profiles.affinity_score * 0.96 + excluded.affinity_score))';
+      const clampExpr = buildAffinityClamp(
+        db,
+        'user_interest_profiles.affinity_score * 0.96 + excluded.affinity_score'
+      );
       for (const ent of entities) {
-        await db.run(
-          `INSERT INTO user_interest_profiles (
-            user_id, entity_type, entity_key, affinity_score, positive_signals, negative_signals, total_dwell_ms, impressions, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(user_id, entity_type, entity_key) DO UPDATE SET
-            affinity_score = ${clampExpr},
-            positive_signals = user_interest_profiles.positive_signals + excluded.positive_signals,
-            negative_signals = user_interest_profiles.negative_signals + excluded.negative_signals,
-            total_dwell_ms = user_interest_profiles.total_dwell_ms + excluded.total_dwell_ms,
-            impressions = user_interest_profiles.impressions + excluded.impressions,
-            updated_at = excluded.updated_at`,
-          ev.userId,
-          ent.type,
-          ent.key,
-          signal.affinityDelta,
-          posDelta,
-          negDelta,
-          ev.dwellMs,
-          incImp,
-          ev.createdAt
-        );
+        try {
+          await db.run(
+            `INSERT INTO user_interest_profiles (
+              user_id, entity_type, entity_key, affinity_score, positive_signals, negative_signals, total_dwell_ms, impressions, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, entity_type, entity_key) DO UPDATE SET
+              affinity_score = ${clampExpr},
+              positive_signals = user_interest_profiles.positive_signals + excluded.positive_signals,
+              negative_signals = user_interest_profiles.negative_signals + excluded.negative_signals,
+              total_dwell_ms = user_interest_profiles.total_dwell_ms + excluded.total_dwell_ms,
+              impressions = user_interest_profiles.impressions + excluded.impressions,
+              updated_at = excluded.updated_at`,
+            ev.userId,
+            ent.type,
+            ent.key,
+            signal.affinityDelta,
+            posDelta,
+            negDelta,
+            ev.dwellMs,
+            incImp,
+            ev.createdAt
+          );
+        } catch (err) {
+          console.error('[FYP Telemetry] Failed to update affinity:', err);
+        }
       }
       touchedUsers.add(ev.userId);
     }
@@ -442,10 +469,7 @@ export async function applyPositiveEngagementSignal(db, userId, postId, weight =
     { type: 'format', key: meta.contentType },
     ...topics.map((t) => ({ type: 'topic', key: t })),
   ];
-  const posClamp =
-    db.dialect === 'postgres'
-      ? 'GREATEST(-5.0, LEAST(12.0, (user_interest_profiles.affinity_score + ?)::double precision))'
-      : 'MAX(-5.0, MIN(12.0, user_interest_profiles.affinity_score + ?))';
+  const posClamp = buildAffinityClamp(db, 'user_interest_profiles.affinity_score + ?');
   for (const ent of entities) {
     await db.run(
       `INSERT INTO user_interest_profiles (
@@ -485,10 +509,7 @@ export async function recordUserFeedFeedback(db, userId, { postId, feedbackType 
     const delta = isPositive ? 2.5 : feedbackType === 'less_like_this' ? -2.0 : -3.0;
     const topics = extractTopicsFromPost(post);
     const entities = [{ type: 'creator', key: post.author_id }, ...topics.map((t) => ({ type: 'topic', key: t }))];
-    const fbClamp =
-      db.dialect === 'postgres'
-        ? 'GREATEST(-5.0, LEAST(12.0, (user_interest_profiles.affinity_score + ?)::double precision))'
-        : 'MAX(-5.0, MIN(12.0, user_interest_profiles.affinity_score + ?))';
+    const fbClamp = buildAffinityClamp(db, 'user_interest_profiles.affinity_score + ?');
     for (const ent of entities) {
       await db.run(
         `INSERT INTO user_interest_profiles (
