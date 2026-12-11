@@ -958,7 +958,11 @@ export function registerSocialRoutes(app, db, requireAuth, options = {}) {
     const events = Array.isArray(req.body?.events) ? req.body.events : [];
     const queued = enqueueFypTelemetryEvents(db, req.user.id, events);
     if (req.body?.flushNow) {
-      await flushFypTelemetryQueue(db);
+      try {
+        await flushFypTelemetryQueue(db);
+      } catch (err) {
+        console.error('[FYP Telemetry] flush failed:', err);
+      }
     }
     res.status(202).json({ queued });
   });

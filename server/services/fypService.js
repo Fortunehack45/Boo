@@ -226,11 +226,15 @@ export function enqueueFypTelemetryEvents(db, userId, events = []) {
   pendingTelemetryQueue.push(...accepted);
 
   if (pendingTelemetryQueue.length >= 32) {
-    void flushFypTelemetryQueue(db);
+    void flushFypTelemetryQueue(db).catch((err) => {
+      console.error('[FYP Telemetry] flush failed:', err);
+    });
   } else if (!flushTimer && db) {
     flushTimer = setTimeout(() => {
       flushTimer = null;
-      void flushFypTelemetryQueue(db);
+      void flushFypTelemetryQueue(db).catch((err) => {
+        console.error('[FYP Telemetry] flush failed:', err);
+      });
     }, 1500);
     if (typeof flushTimer.unref === 'function') flushTimer.unref();
   }
@@ -250,185 +254,197 @@ const VALID_EVENT_TYPES = new Set([
 ]);
 
 export async function flushFypTelemetryQueue(db) {
-  if (!db || pendingTelemetryQueue.length === 0) return { processed: 0 };
-  const batch = pendingTelemetryQueue.splice(0, 100);
-  if (flushTimer) {
-    clearTimeout(flushTimer);
-    flushTimer = null;
-  }
-
-  // Preload post metadata in one batched query
-  const uniquePostIds = [...new Set(batch.map((e) => e.postId))];
-  const placeholders = uniquePostIds.map(() => '?').join(',');
-  const posts = await db
-    .all(`SELECT id, author_id, content, media_url, media_items FROM posts WHERE id IN (${placeholders})`, ...uniquePostIds)
-    .catch(() => []);
-  const postMap = new Map(posts.map((p) => [p.id, p]));
-
   let processed = 0;
-  const touchedUsers = new Set();
+  try {
+    if (!db || pendingTelemetryQueue.length === 0) return { processed: 0 };
+    const batch = pendingTelemetryQueue.splice(0, 100);
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
 
-  for (const ev of batch) {
-    if (!VALID_EVENT_TYPES.has(ev.eventType)) continue;
-    const post = postMap.get(ev.postId);
-    if (!post) continue;
-
-    const meta = inferPostContentMeta(post);
-    const signal = classifyDwellSignal({
-      dwellMs: ev.dwellMs,
-      expectedConsumeSec: meta.expectedConsumeSec,
-      isBackground: Boolean(ev.isBackground),
-      eventType: ev.eventType,
-      completionRatio: ev.completionRatio,
-      replayed: ev.eventType === 'video_replay',
-    });
-
+    // Preload post metadata in one batched query
+    const uniquePostIds = [...new Set(batch.map((e) => e.postId))];
+    const placeholders = uniquePostIds.map(() => '?').join(',');
+    let posts;
     try {
-      await db.run(
-        `INSERT INTO post_telemetry_events (
-          id, user_id, post_id, event_type, dwell_ms, video_watch_ms, video_duration_ms,
-          completion_ratio, content_type, content_length, is_background, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        crypto.randomUUID(),
-        ev.userId,
-        ev.postId,
-        ev.eventType,
-        ev.dwellMs,
-        ev.videoWatchMs,
-        ev.videoDurationMs,
-        ev.completionRatio,
-        meta.contentType,
-        meta.contentLength,
-        ev.isBackground,
-        ev.createdAt
+      posts = await db.all(
+        `SELECT id, author_id, content, media_url, media_items FROM posts WHERE id IN (${placeholders})`,
+        ...uniquePostIds
       );
     } catch (err) {
-      console.error('[FYP Telemetry] Failed to insert event:', err);
-      continue;
+      console.error('[FYP Telemetry] Failed to load posts:', err);
+      return { processed };
     }
+    const postMap = new Map(posts.map((p) => [p.id, p]));
 
-    if (signal.classification === 'background' || signal.classification === 'accidental') {
-      processed += 1;
-      continue;
-    }
+    const touchedUsers = new Set();
 
-    // Update post_performance_stats
-    const incImp = ev.eventType === 'impression' ? 1 : 0;
-    const incMeaningful = signal.isMeaningful ? 1 : 0;
-    const incSkip = signal.isSkip || ev.eventType === 'skip' ? 1 : 0;
-    const incVidStart = ev.eventType === 'video_progress' && ev.videoWatchMs > 1000 ? 1 : 0;
-    const incVidComplete = ev.eventType === 'video_complete' || ev.completionRatio >= 0.85 ? 1 : 0;
-    const incVidReplay = ev.eventType === 'video_replay' ? 1 : 0;
-    const incEng = ev.eventType === 'share' || ev.eventType === 'profile_visit' || ev.eventType === 'expand' ? 1 : 0;
+    for (const ev of batch) {
+      if (!VALID_EVENT_TYPES.has(ev.eventType)) continue;
+      const post = postMap.get(ev.postId);
+      if (!post) continue;
 
-    try {
-      await db.run(
-        `INSERT INTO post_performance_stats (
-          post_id, impressions, meaningful_reads, fast_skips, total_dwell_ms,
-          video_starts, video_completions, video_replays, positive_engagements,
-          negative_feedbacks, quality_score, confidence, distribution_stage, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0.5, 0, 'SEED', ?)
-        ON CONFLICT(post_id) DO UPDATE SET
-          impressions = post_performance_stats.impressions + excluded.impressions,
-          meaningful_reads = post_performance_stats.meaningful_reads + excluded.meaningful_reads,
-          fast_skips = post_performance_stats.fast_skips + excluded.fast_skips,
-          total_dwell_ms = post_performance_stats.total_dwell_ms + excluded.total_dwell_ms,
-          video_starts = post_performance_stats.video_starts + excluded.video_starts,
-          video_completions = post_performance_stats.video_completions + excluded.video_completions,
-          video_replays = post_performance_stats.video_replays + excluded.video_replays,
-          positive_engagements = post_performance_stats.positive_engagements + excluded.positive_engagements,
-          updated_at = excluded.updated_at`,
-        ev.postId,
-        incImp,
-        incMeaningful,
-        incSkip,
-        ev.dwellMs,
-        incVidStart,
-        incVidComplete,
-        incVidReplay,
-        incEng,
-        ev.createdAt
-      );
-    } catch (err) {
-      console.error('[FYP Telemetry] Failed to update post stats:', err);
-      continue;
-    }
+      const meta = inferPostContentMeta(post);
+      const signal = classifyDwellSignal({
+        dwellMs: ev.dwellMs,
+        expectedConsumeSec: meta.expectedConsumeSec,
+        isBackground: Boolean(ev.isBackground),
+        eventType: ev.eventType,
+        completionRatio: ev.completionRatio,
+        replayed: ev.eventType === 'video_replay',
+      });
 
-    let updatedStats;
-    try {
-      updatedStats = await db.get('SELECT * FROM post_performance_stats WHERE post_id = ?', ev.postId);
-    } catch (err) {
-      console.error('[FYP Telemetry] Failed to read post stats:', err);
-      continue;
-    }
-    if (updatedStats) {
-      const dist = computeProgressiveDistribution(updatedStats);
       try {
         await db.run(
-          `UPDATE post_performance_stats SET quality_score = ?, confidence = ?, distribution_stage = ? WHERE post_id = ?`,
-          dist.qualityScore,
-          dist.confidence,
-          dist.distributionStage,
-          ev.postId
+          `INSERT INTO post_telemetry_events (
+            id, user_id, post_id, event_type, dwell_ms, video_watch_ms, video_duration_ms,
+            completion_ratio, content_type, content_length, is_background, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          crypto.randomUUID(),
+          ev.userId,
+          ev.postId,
+          ev.eventType,
+          ev.dwellMs,
+          ev.videoWatchMs,
+          ev.videoDurationMs,
+          ev.completionRatio,
+          meta.contentType,
+          meta.contentLength,
+          ev.isBackground,
+          ev.createdAt
         );
       } catch (err) {
-        console.error('[FYP Telemetry] Failed to update post distribution:', err);
+        console.error('[FYP Telemetry] Failed to insert event:', err);
         continue;
       }
-    }
 
-    // Update user_interest_profiles (creator + topics + format)
-    if (signal.affinityDelta !== 0) {
-      const topics = extractTopicsFromPost(post);
-      const posDelta = signal.affinityDelta > 0 ? signal.affinityDelta : 0;
-      const negDelta = signal.affinityDelta < 0 ? Math.abs(signal.affinityDelta) : 0;
-      const entities = [
-        { type: 'creator', key: post.author_id },
-        { type: 'format', key: meta.contentType },
-        ...topics.map((t) => ({ type: 'topic', key: t })),
-      ];
+      if (signal.classification === 'background' || signal.classification === 'accidental') {
+        processed += 1;
+        continue;
+      }
 
-      const clampExpr = buildAffinityClamp(
-        db,
-        'user_interest_profiles.affinity_score * 0.96 + excluded.affinity_score'
-      );
-      for (const ent of entities) {
+      // Update post_performance_stats
+      const incImp = ev.eventType === 'impression' ? 1 : 0;
+      const incMeaningful = signal.isMeaningful ? 1 : 0;
+      const incSkip = signal.isSkip || ev.eventType === 'skip' ? 1 : 0;
+      const incVidStart = ev.eventType === 'video_progress' && ev.videoWatchMs > 1000 ? 1 : 0;
+      const incVidComplete = ev.eventType === 'video_complete' || ev.completionRatio >= 0.85 ? 1 : 0;
+      const incVidReplay = ev.eventType === 'video_replay' ? 1 : 0;
+      const incEng = ev.eventType === 'share' || ev.eventType === 'profile_visit' || ev.eventType === 'expand' ? 1 : 0;
+
+      try {
+        await db.run(
+          `INSERT INTO post_performance_stats (
+            post_id, impressions, meaningful_reads, fast_skips, total_dwell_ms,
+            video_starts, video_completions, video_replays, positive_engagements,
+            negative_feedbacks, quality_score, confidence, distribution_stage, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0.5, 0, 'SEED', ?)
+          ON CONFLICT(post_id) DO UPDATE SET
+            impressions = post_performance_stats.impressions + excluded.impressions,
+            meaningful_reads = post_performance_stats.meaningful_reads + excluded.meaningful_reads,
+            fast_skips = post_performance_stats.fast_skips + excluded.fast_skips,
+            total_dwell_ms = post_performance_stats.total_dwell_ms + excluded.total_dwell_ms,
+            video_starts = post_performance_stats.video_starts + excluded.video_starts,
+            video_completions = post_performance_stats.video_completions + excluded.video_completions,
+            video_replays = post_performance_stats.video_replays + excluded.video_replays,
+            positive_engagements = post_performance_stats.positive_engagements + excluded.positive_engagements,
+            updated_at = excluded.updated_at`,
+          ev.postId,
+          incImp,
+          incMeaningful,
+          incSkip,
+          ev.dwellMs,
+          incVidStart,
+          incVidComplete,
+          incVidReplay,
+          incEng,
+          ev.createdAt
+        );
+      } catch (err) {
+        console.error('[FYP Telemetry] Failed to update post stats:', err);
+        continue;
+      }
+
+      let updatedStats;
+      try {
+        updatedStats = await db.get('SELECT * FROM post_performance_stats WHERE post_id = ?', ev.postId);
+      } catch (err) {
+        console.error('[FYP Telemetry] Failed to read post stats:', err);
+        continue;
+      }
+      if (updatedStats) {
+        const dist = computeProgressiveDistribution(updatedStats);
         try {
           await db.run(
-            `INSERT INTO user_interest_profiles (
-              user_id, entity_type, entity_key, affinity_score, positive_signals, negative_signals, total_dwell_ms, impressions, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(user_id, entity_type, entity_key) DO UPDATE SET
-              affinity_score = ${clampExpr},
-              positive_signals = user_interest_profiles.positive_signals + excluded.positive_signals,
-              negative_signals = user_interest_profiles.negative_signals + excluded.negative_signals,
-              total_dwell_ms = user_interest_profiles.total_dwell_ms + excluded.total_dwell_ms,
-              impressions = user_interest_profiles.impressions + excluded.impressions,
-              updated_at = excluded.updated_at`,
-            ev.userId,
-            ent.type,
-            ent.key,
-            signal.affinityDelta,
-            posDelta,
-            negDelta,
-            ev.dwellMs,
-            incImp,
-            ev.createdAt
+            `UPDATE post_performance_stats SET quality_score = ?, confidence = ?, distribution_stage = ? WHERE post_id = ?`,
+            dist.qualityScore,
+            dist.confidence,
+            dist.distributionStage,
+            ev.postId
           );
         } catch (err) {
-          console.error('[FYP Telemetry] Failed to update affinity:', err);
+          console.error('[FYP Telemetry] Failed to update post distribution:', err);
+          continue;
         }
       }
-      touchedUsers.add(ev.userId);
+
+      // Update user_interest_profiles (creator + topics + format)
+      if (signal.affinityDelta !== 0) {
+        const topics = extractTopicsFromPost(post);
+        const posDelta = signal.affinityDelta > 0 ? signal.affinityDelta : 0;
+        const negDelta = signal.affinityDelta < 0 ? Math.abs(signal.affinityDelta) : 0;
+        const entities = [
+          { type: 'creator', key: post.author_id },
+          { type: 'format', key: meta.contentType },
+          ...topics.map((t) => ({ type: 'topic', key: t })),
+        ];
+
+        const clampExpr = buildAffinityClamp(
+          db,
+          'user_interest_profiles.affinity_score * 0.96 + excluded.affinity_score'
+        );
+        for (const ent of entities) {
+          try {
+            await db.run(
+              `INSERT INTO user_interest_profiles (
+                user_id, entity_type, entity_key, affinity_score, positive_signals, negative_signals, total_dwell_ms, impressions, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(user_id, entity_type, entity_key) DO UPDATE SET
+                affinity_score = ${clampExpr},
+                positive_signals = user_interest_profiles.positive_signals + excluded.positive_signals,
+                negative_signals = user_interest_profiles.negative_signals + excluded.negative_signals,
+                total_dwell_ms = user_interest_profiles.total_dwell_ms + excluded.total_dwell_ms,
+                impressions = user_interest_profiles.impressions + excluded.impressions,
+                updated_at = excluded.updated_at`,
+              ev.userId,
+              ent.type,
+              ent.key,
+              signal.affinityDelta,
+              posDelta,
+              negDelta,
+              ev.dwellMs,
+              incImp,
+              ev.createdAt
+            );
+          } catch (err) {
+            console.error('[FYP Telemetry] Failed to update affinity:', err);
+          }
+        }
+        touchedUsers.add(ev.userId);
+      }
+
+      processed += 1;
     }
 
-    processed += 1;
+    for (const uid of touchedUsers) {
+      cacheService.delPrefix(`fyp:${uid}:`);
+    }
+    return { processed };
+  } catch (err) {
+    console.error('[FYP Telemetry] Unexpected flush failure:', err);
+    return { processed };
   }
-
-  for (const uid of touchedUsers) {
-    cacheService.delPrefix(`fyp:${uid}:`);
-  }
-  return { processed };
 }
 
 export async function applyPositiveEngagementSignal(db, userId, postId, weight = 1.5) {

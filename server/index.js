@@ -19,6 +19,7 @@ const CLIENT_URL =
 
 const db = createDatabase();
 console.log('DB dialect:', db.dialect);
+console.log('BOOT', process.env.RAILWAY_GIT_COMMIT_SHA || 'no-sha', process.env.RAILWAY_GIT_BRANCH || 'no-branch');
 process.on('unhandledRejection', (err) => {
   console.error('[Boo Unhandled Rejection]', err);
 });
